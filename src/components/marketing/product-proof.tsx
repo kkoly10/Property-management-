@@ -10,16 +10,16 @@ import { SurfaceTheme } from "@/components/crecy/surface-theme";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Badge } from "@/components/ui/badge";
 
-export function OperatorCommandCenterProof({ className = "" }: { className?: string }) {
+export function OperatorCommandCenterProof() {
   return (
     <MarketingProductStage
-      label="Crecy OS · Command center"
+      label="Crecy OS"
       meta="Representative demo data"
-      className={className}
+      chrome="none"
     >
-      <SurfaceTheme surface="os" className="bg-[var(--surface-canvas)]">
-        <div className="grid min-h-[430px] grid-cols-1 text-[10px] sm:grid-cols-[132px_minmax(0,1fr)] lg:grid-cols-[148px_minmax(0,1fr)]">
-          <aside className="hidden border-r bg-card p-3 sm:block">
+      <SurfaceTheme surface="os" className="@container bg-[var(--surface-canvas)]">
+        <div className="grid grid-cols-1 text-[10px] @[34rem]:grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div className="hidden border-r bg-card p-3 @[34rem]:block">
             <Wordmark className="max-w-[5.4rem]" />
             <div className="mt-5 space-y-4">
               {[
@@ -47,71 +47,32 @@ export function OperatorCommandCenterProof({ className = "" }: { className?: str
                 </div>
               ))}
             </div>
-          </aside>
+          </div>
 
           <div className="min-w-0">
-            <div className="flex h-11 items-center border-b bg-card px-4">
-              <div className="h-6 w-full max-w-[230px] rounded-md border bg-background px-2 py-1 text-[8px] text-muted-foreground">
-                Search properties, residents, leases…
-              </div>
+            <div className="border-b bg-card px-4 py-3 sm:px-5">
+              <p className="text-xs font-medium text-muted-foreground">Maple Property Group</p>
+              <p className="mt-1 text-base font-semibold tracking-[-0.025em]">Command center</p>
             </div>
 
             <div className="space-y-3 p-3 sm:p-4">
-              <div>
-                <p className="text-[8px] font-medium text-muted-foreground">Maple Property Group</p>
-                <p className="mt-1 text-sm font-semibold tracking-[-0.025em]">Command center</p>
-              </div>
-
               <MetricStrip
-                className="grid-cols-2 shadow-none sm:grid-cols-2 xl:grid-cols-4"
+                className="grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]! gap-px bg-border shadow-none [&>*]:border-0! [&>*]:bg-card [&>*]:px-3 [&>*]:py-3 sm:[&>*]:px-4"
                 items={[
                   { label: "Occupancy", value: "94%", detail: "47 of 50 units" },
-                  { label: "Open work", value: "7", detail: "3 need review", emphasis: "warning" },
-                  { label: "Leases expiring", value: "4", detail: "Next 90 days" },
-                  { label: "Owner approvals", value: "2", detail: "Awaiting decisions", emphasis: "brand" },
+                  { label: "Rent collected", value: "$184,500", detail: "USD · selected period", emphasis: "finance" },
                 ]}
               />
 
-              <div className="grid gap-3 lg:grid-cols-[1.25fr_.75fr]">
-                <WorkspacePanel title="Payments & reconciliation" bodyClassName="p-0" className="shadow-none">
-                  <div className="grid grid-cols-[1fr_auto] items-end gap-3 px-3 py-3">
-                    <div>
-                      <p className="text-[8px] text-muted-foreground">USD · selected period</p>
-                      <p className="mt-1 text-base font-semibold tracking-[-0.03em]">$184,500</p>
-                      <p className="mt-1 text-[8px] text-muted-foreground">Rent collected</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-semibold text-warning">$12,750</p>
-                      <p className="text-[8px] text-muted-foreground">Overdue now</p>
-                    </div>
-                  </div>
-                  <div className="border-t px-3 py-2 text-[8px] font-medium text-primary">Review ledger →</div>
-                </WorkspacePanel>
-
-                <WorkspacePanel title="Needs attention" bodyClassName="px-2" className="shadow-none">
-                  <OperatorAttentionRail
-                    items={[
-                      { title: "Owner approval requested", meta: "Maple Court · furnace repair", status: <Badge variant="warning">Pending</Badge> },
-                      { title: "Reconciliation exception", meta: "Settlement amount mismatch", status: <Badge variant="neutral">Review</Badge> },
-                    ]}
-                  />
-                </WorkspacePanel>
-              </div>
-
-              <div className="overflow-hidden rounded-lg border bg-card">
-                <div className="grid grid-cols-[minmax(0,1fr)_56px_62px] border-b bg-[var(--surface-subtle)] px-3 py-2 text-[8px] text-muted-foreground sm:grid-cols-[minmax(0,1fr)_64px_70px]">
-                  <span>Property</span><span>Occupancy</span><span>Open work</span>
-                </div>
-                {[
-                  ["Maple Court", "96%", "2"],
-                  ["Harbour Row", "92%", "4"],
-                  ["Riverside", "95%", "1"],
-                ].map((row) => (
-                  <div key={row[0]} className="grid grid-cols-[minmax(0,1fr)_56px_62px] border-b px-3 py-2 last:border-0 sm:grid-cols-[minmax(0,1fr)_64px_70px]">
-                    <span className="font-medium">{row[0]}</span><span>{row[1]}</span><span>{row[2]}</span>
-                  </div>
-                ))}
-              </div>
+              <WorkspacePanel title="Needs attention" bodyClassName="px-2" className="shadow-none">
+                <OperatorAttentionRail
+                  className="[&_.truncate]:whitespace-normal [&_.truncate]:wrap-anywhere"
+                  items={[
+                    { title: "Furnace repair approval", meta: "Maple Court · Owner approval", status: <Badge variant="warning">Pending</Badge>, priority: "medium" },
+                    { title: "Reconciliation exception", meta: "Settlement amount mismatch", status: <Badge variant="neutral">Review</Badge> },
+                  ]}
+                />
+              </WorkspacePanel>
             </div>
           </div>
         </div>

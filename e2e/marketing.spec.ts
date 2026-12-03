@@ -97,14 +97,35 @@ test.describe("public marketing surface", () => {
       ["Product", "/product"],
       ["Landlords", "/landlords"],
       ["Pricing", "/pricing"],
-      ["Crecy Living", "/crecy-living"],
-      ["Security", "/security"],
-      ["Pilot", "/pilot"],
     ] as const) {
       await page.goto("/");
-      await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: label, exact: true }).click();
+      await page.getByRole("banner").getByRole("link", { name: label, exact: true }).click();
       await page.waitForURL(`**${path}`);
       await expect(page.locator("h1")).toHaveCount(1);
+    }
+  });
+
+  test("the homepage headline and signup fit the first screen", async ({ page }) => {
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+
+      const hero = page.locator("main > section").first();
+      const lines = await hero.getByRole("heading", { level: 1 }).evaluate((heading) => (
+        heading.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(heading).lineHeight)
+      ));
+      expect(lines, `homepage headline is too tall at ${width}px`).toBeLessThan(3.1);
+      await expect(hero.getByRole("link", { name: "Start free" })).toBeInViewport({ ratio: 1 });
+
+      const navigation = page.getByRole("navigation", { name: "Primary", exact: true });
+      if (width >= 1024) {
+        const linkRows = await navigation.getByRole("link").evaluateAll((links) => (
+          new Set(links.map((link) => Math.round(link.getBoundingClientRect().top))).size
+        ));
+        expect(linkRows, `desktop navigation wraps at ${width}px`).toBe(1);
+      } else {
+        await expect(navigation).toBeHidden();
+      }
     }
   });
 
@@ -308,19 +329,18 @@ test.describe("shared header at 200% text-only enlargement", () => {
       await expect(header.getByRole("link", { name: "Crecy home" })).toBeVisible();
 
       // Below the desktop crossover the destinations live behind the disclosure, which must still open.
-      const desktopNav = header.getByRole("navigation", { name: "Primary" });
-      if (!(await desktopNav.isVisible())) {
+      const isDesktop = await header.getByRole("navigation", { name: "Primary", exact: true }).isVisible();
+      if (!isDesktop) {
         await page.locator('label[for="marketing-menu"]').click();
       }
-      const menu = (await desktopNav.isVisible())
-        ? desktopNav
-        : header.getByRole("navigation", { name: "Primary mobile" });
 
-      for (const label of ["Product", "Landlords", "Pricing", "Crecy Living", "Security", "Pilot"]) {
-        await expect(menu.getByRole("link", { name: label }), `${label} unreachable at ${width}px`).toBeVisible();
+      for (const label of ["Product", "Landlords", "Pricing", "Find rentals", "Sign in", "Start free"]) {
+        await expect(header.getByRole("link", { name: label, exact: true }), `${label} unreachable at ${width}px`).toBeVisible();
       }
-      await expect(header.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
-      await expect(header.getByRole("link", { name: "Start free" }).first()).toBeVisible();
+      const secondaryLinks = isDesktop ? page.getByRole("contentinfo") : header;
+      for (const label of ["Crecy Living", "Security", "Pilot"]) {
+        await expect(secondaryLinks.getByRole("link", { name: label, exact: true }), `${label} unreachable at ${width}px`).toBeVisible();
+      }
     });
   }
 

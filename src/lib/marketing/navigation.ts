@@ -1,22 +1,21 @@
-/**
- * The public navigation and footer, in one place so the header, the mobile menu, the footer and the
- * sitemap cannot disagree about what exists.
- */
 export type MarketingRoute = { href: string; label: string; description: string };
 
-export const MARKETING_ROUTES: MarketingRoute[] = [
+export const PRIMARY_MARKETING_ROUTES: MarketingRoute[] = [
   { href: "/product", label: "Product", description: "How Crecy handles portfolio, leasing, rent, maintenance, documents and owner visibility." },
   { href: "/landlords", label: "Landlords", description: "A simpler Crecy workspace for people who manage their own home, basement, room or rental." },
   { href: "/pricing", label: "Pricing", description: "Plans, included units and payment disclosure for the United States, Canada and Mexico." },
+];
+
+export const MARKETING_ROUTES: MarketingRoute[] = [
+  ...PRIMARY_MARKETING_ROUTES,
   { href: "/crecy-living", label: "Crecy Living", description: "The resident experience: balance, payments, receipts, maintenance and documents." },
   { href: "/security", label: "Security", description: "How Crecy isolates tenants, scopes access and records what happened." },
   { href: "/pilot", label: "Pilot", description: "Join the Crecy early program." },
 ];
 
-export const MARKETING_NAV_LINKS = [
-  { href: "/search", label: "Find rentals" },
-  ...MARKETING_ROUTES,
-];
+export const RENTAL_SEARCH_LINK = { href: "/search", label: "Find rentals" };
+
+export const MARKETING_NAV_LINKS = [RENTAL_SEARCH_LINK, ...MARKETING_ROUTES];
 
 /** Routes the marketing site links to that are not marketing pages. */
 export const LEGAL_ROUTES: MarketingRoute[] = [

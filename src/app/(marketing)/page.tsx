@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { ArrowRight } from "lucide-react";
 import {
   LivingPlaceProof,
   MoneyRail,
@@ -33,30 +34,28 @@ const usd = PRICE_BOOKS.US;
 export default function HomePage() {
   return (
     <>
-      <Section className="!pb-16 !pt-14 sm:!pt-20 lg:!pb-28 lg:!pt-24">
-        <div className="grid items-center gap-14 xl:grid-cols-[0.86fr_1.14fr] xl:gap-20">
-          <div className="max-w-2xl">
-            <h1 className="text-[clamp(3.4rem,7vw,6.75rem)] font-normal leading-[0.88] tracking-[-0.075em] text-balance">
-              The operating system for <span className="text-primary">every rental relationship.</span>
+      <Section className="!py-12 sm:!py-16 lg:!py-20">
+        <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-10 xl:gap-12">
+          <div className="max-w-xl">
+            <h1 className="text-[clamp(2.5rem,4.8vw,4.125rem)] font-normal leading-[1.02] tracking-[-0.06em]">
+              Rental operations, <span className="block text-primary">finally connected.</span>
             </h1>
 
-            <p className="mt-8 max-w-xl text-lg leading-8 text-muted-foreground text-pretty sm:text-xl sm:leading-9">
-              Crecy keeps operators, residents and owners connected to the same properties, payments,
-              maintenance, documents and financial records—without giving every relationship the same view.
+            <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground text-pretty sm:text-lg sm:leading-8">
+              Manage leases, rent, and maintenance in one workspace, with dedicated portals for residents and owners.
             </p>
 
-            <div className="mt-9 flex flex-wrap items-center gap-3">
+            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
               <Button asChild size="lg"><Link href="/signup">Start free</Link></Button>
-              <Button asChild size="lg" variant="outline"><Link href="/product">Explore Crecy OS</Link></Button>
+              <Link href="/product" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:text-primary hover:underline">
+                See the platform <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
             </div>
 
-            <div className="mt-8 border-t pt-5 text-sm leading-6 text-muted-foreground">
-              <p>{GROWTH_TRIAL_COPY}.</p>
-              <p>Designed for the United States, Canada and Mexico.</p>
-            </div>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">{GROWTH_TRIAL_COPY}.</p>
           </div>
 
-          <OperatorCommandCenterProof className="min-w-0" />
+          <OperatorCommandCenterProof />
         </div>
       </Section>
 
