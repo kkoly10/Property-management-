@@ -12,13 +12,14 @@ const returnUrl = "https://crecyliving.com/payments/new?payment=returned";
 const originalRent = 125000;
 const lateOnlinePayment = 40000;
 const openRent = 95000;
+const openOpeningBalance = 1750;
 
 await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const sql = (statement) => psql(database, statement, { script: true });
   const asUser = (id) => (statement) => sql(
-    `set role authenticated; set request.jwt.claim.sub=${quote(id)}; set request.jwt.claim.aal='aal2'; ${statement}`,
+    `set role authenticated; set request.jwt.claim.sub=${quote(id)}; set request.jwt.claim.aal='aal2'; set time zone ${quote(nextZone)}; ${statement}`,
   );
   const service = (statement) => sql(`set role service_role; ${statement}`);
   const rpc = (run, call) => JSON.parse(run(`select to_json(public.${call});`) || "null");
@@ -34,8 +35,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     'self_managing','US','en-US',${quote(priorZone)},
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())})`);
   const org = quote(organizationId);
-  const [priorEnd, firstDue, followingEnd, rollingStart] = sql(`select boundary-1,
-    (boundary-1-interval '1 month')::date,boundary+75,(earliest-interval '3 months')::date
+  const [priorEnd, firstDue, followingEnd, rollingStart, propertyDate, sessionDate] = sql(`select boundary-1,
+    (boundary-1-interval '1 month')::date,boundary+75,(earliest-interval '3 months')::date,earliest,boundary
     from (select (now() at time zone ${quote(nextZone)})::date as boundary,
       (now() at time zone ${quote(priorZone)})::date as earliest) days;`).split("|");
 
@@ -59,12 +60,12 @@ await withLocalPostgres(async ({ psql, postgres }) => {
           'application/pdf',128,${quote(digest)},'fixture.pdf',${quote(owner)},'clean');`);
     return { id, version };
   }
-  function activate(unitId, residentId, email, startOn, endOn, amount, evidenceId) {
+  function activate(unitId, residentId, email, startOn, endOn, amount, evidenceId, openingMinor = 0) {
     const lease = { source: "operator_supplied", signedDocumentId: evidenceId, startDate: startOn,
       endDate: endOn, rentAmountMinor: amount, currencyCode: "USD", rentFrequency: "monthly" };
     const household = { displayName: email, members: [{ firstName: "Resident", lastName: "Fixture",
       email, primaryContact: true, financiallyResponsible: true }] };
-    const record = ownerRpc(`activate_existing_lease(${org},${parcel},${quote(unitId)},${json(household)},${json(lease)},0,
+    const record = ownerRpc(`activate_existing_lease(${org},${parcel},${quote(unitId)},${json(household)},${json(lease)},${openingMinor},
       ${quote(startOn)},${quote(randomUUID())})`);
     sql(`insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
       select ${quote(residentId)},${org},'resident_person',h.person_id,'active' from public.household_members h
@@ -74,8 +75,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const originalProof = document(fixed.unitId, "Synthetic original term signed evidence");
   const checkedRenewal = document(fixed.unitId, "Synthetic continuing term signed evidence");
   const openProof = document(rolling.unitId, "Synthetic existing open-ended term signed evidence");
+  assert.ok(priorEnd >= propertyDate && priorEnd < sessionDate);
   const original = activate(fixed.unitId, resident, fixedEmail, firstDue, priorEnd, originalRent, originalProof.id);
-  const open = activate(rolling.unitId, otherResident, rollingEmail, rollingStart, "", openRent, openProof.id);
+  const open = activate(rolling.unitId, otherResident, rollingEmail, rollingStart, "", openRent, openProof.id, openOpeningBalance);
+  assert.equal(sql(`select effective_date from public.journal_transactions where organization_id=${org} and source_id=${quote(open.tenancyId)}
+    and source_type='tenancy' and transaction_type='opening_balance';`), propertyDate);
   const oldSchedule = quote(original.chargeScheduleId);
   const tenancy = quote(original.tenancyId);
   const schedule = (id) => JSON.parse(sql(`select row_to_json(s)::text from (
@@ -181,8 +185,12 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const leaseProofs = JSON.parse(asUser(resident)(`select jsonb_agg(jsonb_build_object('version',signed_document_version_id,
     'end',end_date,'previous',supersedes_lease_id,'amount',rent_amount_minor) order by start_date) from public.leases
     where id in (${quote(original.leaseId)},${quote(effective.leaseId)});`));
-  assert.deepEqual(leaseProofs, [{ version: originalProof.version, end: priorEnd, previous: null, amount: originalRent },
+  assert.deepEqual(leaseProofs, [{ version: null, end: priorEnd, previous: null, amount: originalRent },
     { version: checkedRenewal.version, end: followingEnd, previous: original.leaseId, amount: originalRent }]);
+  const visibleVersions = JSON.parse(asUser(resident)(`select jsonb_agg(v.id order by v.id) from public.document_versions v
+    join public.documents d on d.organization_id=v.organization_id and d.id=v.document_id
+    where d.tenancy_id=${tenancy} and v.id in (${quote(originalProof.version)},${quote(checkedRenewal.version)});`));
+  assert.deepEqual(visibleVersions, [originalProof.version, checkedRenewal.version].sort());
   assert.deepEqual(rollingResidentRpc("get_resident_balance_summary()").items.map(({ tenancyId }) => tenancyId), [open.tenancyId]);
 
   const openLeaseRead = ownerRpc(`get_tenancy_renewal(${org},${quote(open.tenancyId)})`);
@@ -197,12 +205,15 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(new Set(recurring.map(({ due }) => due)).size, 3);
   assert.deepEqual(recurring.map(({ amount, receivable }) => [amount, receivable]),
     Array.from({ length: 3 }, () => [openRent, open.receivableAccountId]));
-  assert.equal(rollingResidentRpc("get_resident_balance_summary()").items.find(({ tenancyId }) => tenancyId === open.tenancyId).balanceMinor, 3 * openRent);
+  assert.equal(rollingResidentRpc("get_resident_balance_summary()").items.find(({ tenancyId }) => tenancyId === open.tenancyId).balanceMinor,
+    openOpeningBalance + 3 * openRent);
   assert.equal(sql(`select count(*) from (select journal_transaction_id from public.journal_entries where organization_id=${org}
     group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatches;`), "0");
   console.log(JSON.stringify({ postgres, migrations, originalTermCharges: 2, renewedTermCharges: 1, priorTermCaughtUpOnOriginalSchedule: true,
     priorTermLateConnectedPaymentMinor: lateOnlinePayment, priorTermLateExternalPaymentMinor: remainder,
-    unchangedRenewedTermReceivableMinor: originalRent, preservedSignedVersions: 2, openEndedRecordedTermCharges: recurring.length,
-    openEndedReceivableMinor: 3 * openRent, renewalCreatedNoPaymentAttempt: true, unauthorizedHistoricalReceiptDenied: true,
+    unchangedRenewedTermReceivableMinor: originalRent, originalAndRenewedDocumentsVisible: true, renewedSignedVersionPinned: true,
+    openEndedRecordedTermCharges: recurring.length,
+    openEndedReceivableMinor: openOpeningBalance + 3 * openRent, activationAndOpeningBalanceUsePropertyDate: true,
+    renewalCreatedNoPaymentAttempt: true, unauthorizedHistoricalReceiptDenied: true,
     unbalancedJournals: 0, excluded: ["changed rate or cadence", "roommate liability change", "fixed-to-open term conversion", "real provider settlement"] }));
 });
