@@ -38,6 +38,23 @@ passed in the checkpoint run above. An earlier run at application revision
 migrations. Its ordered migration SHA-256 was
 `e614a4f8dbae6a6bc980649609cf055097d4c42988ccf10a10d43eb23c5353e6`.
 
+## Move-out deposit notice qualification — December 4, 2026
+
+The focused connected deposit notice test passed on application revision
+`9c5e3b87da515b566105234892469008813c41eb` with an updated synthetic fixture and browser harness.
+The disposable native stack ran PostgreSQL 17.12 with 165 expand and seven contract migrations.
+Its ordered migration SHA-256 was `a7fc406b9a0fe2d6ef89c2b23da000be93e9f443e8a25f23578e5085b4969ba2`.
+
+The operator linked the scanned evidence to a move-out report and shared that report with two
+co-residents. The selected recipient received the $25 external deduction and its later correction.
+The co-resident accessed their copy of the report without receiving either notice. The recipient's
+correction linked to the original notice, and neither resident page included internal references,
+the private evidence version ID, or the deposit entry ID in its serialized HTML.
+
+Database readback confirmed one finalized report, two deliveries, the exact evidence attachment,
+and two notice audit events. Both notices went to the selected delivery, the correction targeted
+the original deduction, and the external deposit register generated zero ledger journals.
+
 ## Reproduce the strict suite locally
 
 Start a fresh local Supabase project with the repository configuration and all expand migrations.
@@ -67,6 +84,19 @@ To include local support enrollment, enable `enroll_enabled` and `verify_enabled
 `E2E_LOCAL_TOTP=1` for the strict suite with a fresh synthetic fixture. The enrollment test requires
 loopback application and Supabase origins. It disables browser screenshots and traces for the
 synthetic enrollment secret.
+
+To run the move-out deposit notice journey, set `E2E_LOCAL_DEPOSIT_NOTICE=1` when creating a fresh
+fixture after applying `20261204020660_share_inspection_deposit_notices.sql`. The fixture adds a
+dedicated tenancy with two verified co-residents, clean evidence in local Storage, and a synthetic
+external deduction. Source the new environment file and select the deposit spec on its own.
+
+```bash
+E2E_LOCAL_DEPOSIT_NOTICE=1 node scripts/seed-local-connected-fixtures.mjs "$scratch/status.json" "$scratch/deposit-fixture.env"
+set -a
+. "$scratch/deposit-fixture.env"
+set +a
+pnpm run test:e2e:connected:full e2e-connected/deposit-notice-local.spec.ts
+```
 
 Local results cover connected browser behavior. The report lists excluded provider journeys.
 Scanner, mail, and payment provider certification and the hosted cutover each require their own evidence.

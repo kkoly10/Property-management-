@@ -83,6 +83,10 @@ async function uploadDocument(organizationId, actor, parentType, parentId, type,
 if (sql("select to_regclass('public.tenancies_unit_active_unique') is null and to_regprocedure('public.complete_document_scan_attempt(uuid,text,text,text,text,text)') is not null;") !== "t") {
   throw new Error("Apply the current expand and contract migrations to the disposable stack before seeding.");
 }
+const includeDepositNotices = process.env.E2E_LOCAL_DEPOSIT_NOTICE === "1";
+if (includeDepositNotices && sql("select to_regclass('private.inspection_deposit_notices') is not null;") !== "t") {
+  throw new Error("Apply the inspection deposit notices migration before seeding the opt-in fixture.");
+}
 
 const [operator, onboarding, switcher, resident, owner, support] = await Promise.all([
   createActor("operator"), createActor("onboarding"), createActor("switcher"), createActor("resident"), createActor("owner"),
@@ -155,6 +159,55 @@ const payment = rpc("authenticated", operator.id,
 const conversationId = sql(`select id from public.conversations where tenancy_id=${sqlLiteral(tenancy.tenancyId)} and conversation_type='operator_resident';`);
 if (!conversationId || !payment.paymentId || !notice.versionId) throw new Error("A required connected fixture is missing.");
 
+async function seedDepositNotices() {
+  const [recipient, coResident] = await Promise.all([createActor("deposit-recipient"), createActor("deposit-coresident")]);
+  const depositUnit = inWorkspace("create_unit", propertyId, null, "E2E-DEPOSIT", "Apartment", 2, 1, 950, key()).unitId;
+  const agreement = await uploadDocument(mainOrg, operator, "unit", depositUnit, "signed_lease",
+    "E2E Deposit Lease", "deposit-lease.pdf", "application/pdf", pdf);
+  const internalPrefix = `E2E-DEPOSIT-PRIVATE-${run}`;
+  const evidenceTitle = `${internalPrefix}-EVIDENCE`;
+  const evidence = await uploadDocument(mainOrg, operator, "property", propertyId, "deposit_evidence",
+    evidenceTitle, "deposit-evidence.pdf", "application/pdf", pdf);
+  const people = [
+    { firstName: "Casey", lastName: "Deposit", email: recipient.email, primaryContact: true, financiallyResponsible: true },
+    { firstName: "Avery", lastName: "Deposit", email: coResident.email, primaryContact: false, financiallyResponsible: true },
+  ];
+  const depositTenancy = inWorkspace("activate_existing_lease", propertyId, depositUnit,
+    JSON.stringify({ displayName: "E2E Deposit Household", members: people }),
+    JSON.stringify({ ...lease, externalReference: `DEPOSIT-${run}`, signedDocumentId: agreement.documentId }), 0, "2026-08-20", key());
+  for (const actor of [recipient, coResident]) {
+    const personId = sql(`select p.id from public.household_members m
+      join public.people p on p.organization_id=m.organization_id and p.id=m.person_id
+      where m.household_id=${sqlLiteral(depositTenancy.householdId)} and p.email=${sqlLiteral(actor.email)};`);
+    if (!personId) throw new Error("Deposit tenancy activation did not create both fixture residents.");
+    sql(`insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
+      values (${argumentsSql([actor.id, mainOrg, "resident_person", personId, "active"])});`);
+  }
+
+  const effectiveOn = sql("select (now() at time zone 'America/New_York')::date;");
+  const recordDeposit = (version, entry) => inWorkspace("record_tenancy_deposit_entry",
+    depositTenancy.tenancyId, version, key(), JSON.stringify({ effectiveOn, ...entry }));
+  recordDeposit(0, { kind: "obligation", amountMinor: 10000 });
+  const receipt = recordDeposit(1, { kind: "receipt", amountMinor: 10000, confirmed: true,
+    reference: `${internalPrefix}-RECEIPT`, custodian: `${internalPrefix}-CUSTODIAN` });
+  const deduction = recordDeposit(2, { kind: "deduction", amountMinor: 2500, confirmed: true,
+    targetId: receipt.entryId, evidenceVersionId: evidence.versionId, reference: `${internalPrefix}-DEDUCTION`,
+    detail: `${internalPrefix}-DETAIL`, noticeReference: `${internalPrefix}-NOTICE`, approvalReference: `${internalPrefix}-APPROVAL` });
+
+  return {
+    E2E_LOCAL_DEPOSIT_NOTICE: "1",
+    E2E_DEPOSIT_TENANCY_ID: depositTenancy.tenancyId,
+    E2E_DEPOSIT_RECIPIENT_EMAIL: recipient.email,
+    E2E_DEPOSIT_RECIPIENT_PASSWORD: recipient.password,
+    E2E_DEPOSIT_CORESIDENT_EMAIL: coResident.email,
+    E2E_DEPOSIT_CORESIDENT_PASSWORD: coResident.password,
+    E2E_DEPOSIT_EFFECTIVE_ON: effectiveOn,
+    E2E_DEPOSIT_EVIDENCE_VERSION_ID: evidence.versionId,
+    E2E_DEPOSIT_DEDUCTION_ID: deduction.entryId,
+    E2E_DEPOSIT_INTERNAL_PREFIX: internalPrefix,
+  };
+}
+
 const env = {
   NEXT_PUBLIC_SUPABASE_URL: api.origin,
   CRECY_E2E_SUPABASE_ORIGIN: api.origin,
@@ -191,6 +244,7 @@ const env = {
   E2E_OWNER_ENTITY_ID: ownerEntityId,
   E2E_CONV_ID: conversationId,
   E2E_IMPORT_SOURCE_TITLE: sourceTitle,
+  ...(includeDepositNotices ? await seedDepositNotices() : {}),
 };
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 writeFileSync(environmentFile, Object.entries(env).map(([name, value]) => `${name}=${shellQuote(value)}\n`).join(""),
