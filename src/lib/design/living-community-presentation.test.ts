@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { AUTH_ENTRY_COPY } from "../auth/entry-copy";
 
 const authLayout = readFileSync(resolve(__dirname, "../../app/(auth)/layout.tsx"), "utf8");
 const login = readFileSync(resolve(__dirname, "../../app/(auth)/login/page.tsx"), "utf8");
@@ -50,7 +51,9 @@ describe("Crecy Living community presentation", () => {
     expect(authLayout).toContain("getPublicLivingCommunityPresentation");
     expect(stage).toContain("community?.heroImageUrl");
     expect(stage).toContain('"Crecy Living · Demo"');
-    expect(login).toContain("Sign in to");
+    expect(login).toContain("text.communitySignIn(community.displayName)");
+    expect(AUTH_ENTRY_COPY["en-US"].communitySignIn("Maple Court")).toBe("Sign in to Maple Court");
+    expect(AUTH_ENTRY_COPY["es-MX"].communitySignIn("Maple Court")).toBe("Inicia sesión en Maple Court");
   });
 
   it("uses authenticated resident scope for community media on the Living home", () => {
