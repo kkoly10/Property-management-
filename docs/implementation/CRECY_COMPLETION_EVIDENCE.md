@@ -23,7 +23,7 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 
 | Case | Evidence and remaining gate |
 |---|---|
-| T01 | Local draft fixture saves a landlord's first action and replays the exact private rental receipt without publishing or creating a tenancy. Verify connected first use and mobile recovery. |
+| T01 | Connected first use started with a confirmed synthetic Auth actor. Separate 320px and 390px contexts resumed the workspace and rental drafts. The operator accepted current consent, recorded a private Canadian CAD basement, and reached its chosen first action. Database readback found one property and unit and zero listings, tenancies, charges and invitations. Real verification mail remains open. [Connected landlord journey](../../e2e-local/landlord-first-use.spec.ts) |
 | T02 | Existing workspace selection and verified intent have local evidence. A saved organization or inventory draft belongs to the verified actor. Prove cross-device resume under connected Auth. |
 | T03 | Canada annual Pro and Free intent remain separate from assigned trial entitlements. Live provider prices and paid conversion are a separate gate. |
 | T04 | Organization, book, property and landlord drafts have local version and replay fixtures. A native two-session race confirms that a stale organization writer waits, loses and leaves the first revision intact. The strict connected suite verified organization, book and property draft save and reload. |
@@ -59,7 +59,7 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 | Plan | Cloud evidence |
 |---|---|
 | UX-01–03 | Explicit pricing intent and durable consent context use signup, check-email and verified continuation. The intent follows original and replacement links and carries no workspace or entitlement authority. |
-| UX-04–05 | The landlord flow creates a private rental and remembers the chosen first action. Saved inputs and operation receipts have cross-session and stale-write coverage. Connected first use remains open. |
+| UX-04–05 | The connected landlord flow resumed saved inputs across phone-sized browser contexts, created a private rental and opened the selected first action. Embedded fixtures cover stale writes and the durable creation receipt. |
 | UX-06, UX-08 | Professional setup offers the existing import center and authoritative workspace progress. The full professional first-use path remains a connected qualification case. |
 | UX-07 | The enterprise form creates a bounded assessment. A verified contact claims an exact workspace and the owner can review the exact committed import and opening balances. Staged activation remains open. |
 | UX-09–12 | Organization and inventory setup use explicit draft saves, current legal consent and book-based defaults. Recovery keeps nonsecret email input, supports keyboard focus and passed a 320px browser check. Real mail and supported-language coverage remain open. |
