@@ -135,7 +135,7 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
   const [dedupeMode, setDedupeMode] = useState<"strict" | "review">(currentOptions?.dedupeMode ?? "strict");
   const [pending, setPending] = useState<"validate" | "commit" | null>(null);
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
-  const locked = disabled || status === "completed" || pending !== null;
+  const locked = disabled || status === "completed" || status === "canceled" || pending !== null;
 
   async function validate() {
     setPending("validate"); setMessage(null);

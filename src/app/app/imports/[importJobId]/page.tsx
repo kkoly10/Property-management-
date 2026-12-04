@@ -74,7 +74,7 @@ export default async function ImportDetailPage({ params }: { params: Promise<{ i
       {state.mode === "ready" && job.status === "ready" && context.active?.roleCode === "org_owner"
         && context.active.customerPath === "property_manager" ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>Record validation for an assisted assessment</Link>
+          <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>Review for assisted implementation</Link>
         </Button>
       ) : null}
       {job.status === "completed" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Import completed</AlertTitle><AlertDescription>{summarizeCommitted(committed)} The report document is retained with this job.</AlertDescription></Alert> : null}

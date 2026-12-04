@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
+import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
 
 const path = "/settings/assisted-implementation";
@@ -25,10 +26,12 @@ export default async function AssistedImplementationPage({
   const importJob = z.uuid().safeParse(query.importJob);
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
-  const [cutover, stages, selectedImport] = await Promise.all([
+  const stageJobId = importJob.success ? importJob.data : item?.latestValidation?.importJobId;
+  const [cutover, stages, selectedImport, importStage] = await Promise.all([
     item?.latestValidation ? getAssistedCutoverReview(workspace.organizationId) : null,
     item?.latestValidation ? getAssistedPossessionStages(workspace.organizationId, item.latestValidation.importJobId) : null,
     item?.acceptingValidation && importJob.success ? getImportJobDetail(workspace.organizationId, importJob.data) : null,
+    item && stageJobId ? getAssistedImportStage(workspace.organizationId, stageJobId) : null,
   ]);
   const proof = cutover?.proof;
   const currentReview = cutover?.latestReview?.current ? cutover.latestReview : null;
@@ -81,11 +84,14 @@ export default async function AssistedImplementationPage({
                   validationHash: readyImport.validationHash, revision: item.revision }} />
             </>
           ) : null}
-          {item.acceptingValidation && importJob.success && !readyImport ? (
+          {item.acceptingValidation && importJob.success && !readyImport && !importStage?.latest ? (
             <Alert variant="destructive"><AlertTitle>Import validation unavailable</AlertTitle>
               <AlertDescription>Open the exact ready job in this workspace to continue.</AlertDescription></Alert>
           ) : null}
         </CardContent></Card>
+      ) : null}
+      {item && stageJobId && importStage && (importStage.proof || importStage.latest) ? (
+        <ImportStageCard organizationId={workspace.organizationId} assessmentId={item.assessmentId} importJobId={stageJobId} stage={importStage} />
       ) : null}
       {item && cutover && (proof || cutover.latestReview) ? (
         <Card><CardHeader><CardTitle>Completed import review</CardTitle></CardHeader><CardContent className="space-y-4">

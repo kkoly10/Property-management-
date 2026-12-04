@@ -51,6 +51,31 @@ export async function getAssistedWorkspaceProgress(assessmentId: string) {
 
 const cutoverCount = z.int().nonnegative();
 const cutoverDigest = z.string().regex(/^[0-9a-f]{64}$/);
+const importStageSchema = z.object({
+  importStatus: z.enum(["uploaded", "mapping", "validating", "ready", "committing", "completed", "failed", "canceled"]),
+  proof: z.object({
+    assessmentId: z.uuid(), revision: z.int().positive(), validationReceiptId: z.uuid(), organizationId: z.uuid(),
+    importJobId: z.uuid(), importType: z.string(), validationHash: cutoverDigest,
+    validatedAt: z.iso.datetime({ offset: true }), sourceVersionId: z.uuid(), sourceSha256: cutoverDigest, proofHash: cutoverDigest,
+  }).nullable(),
+  latest: z.object({
+    actionId: z.uuid(), version: z.int().positive(), state: z.enum(["held", "approved", "canceled"]),
+    proofHash: cutoverDigest, current: z.boolean(), recordedAt: z.iso.datetime({ offset: true }),
+  }).nullable(),
+});
+
+export async function getAssistedImportStage(organizationId: string, importJobId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_import_stage", {
+      p_organization_id: organizationId, p_import_job_id: importJobId,
+    });
+    const result = importStageSchema.safeParse(data);
+    return !error && result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
 const cutoverReviewSchema = z.object({
   proof: z.object({
     validationReceiptId: z.uuid(), importJobId: z.uuid(), committedAt: z.iso.datetime({ offset: true }), proofHash: cutoverDigest,

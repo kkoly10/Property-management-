@@ -59,7 +59,50 @@ export async function saveAssistedImplementation(_state: { error: string }, form
     return { error: "We couldn’t confirm the workspace update. Try again with the same details." };
   }
   revalidatePath(path);
-  redirect(value.action === "claim" && value.requestedImport ? `${path}?importJob=${value.requestedImport}` : path);
+  const importJob = value.action === "claim" ? value.requestedImport : value.action === "validation" ? value.importJobId : undefined;
+  redirect(importJob ? `${path}?importJob=${importJob}` : path);
+}
+
+const importStageInput = z.object({
+  organizationId: z.uuid(), assessmentId: z.uuid(), importJobId: z.uuid(), operationKey: z.uuid(),
+  proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
+  state: z.enum(["held", "approved", "canceled"]), confirmed: z.literal("on"),
+});
+const importStageErrors: Record<string, string> = {
+  MFA_REQUIRED: "Verify with your authenticator and try again.",
+  ASSISTED_IMPORT_STAGE_VERSION_CHANGED: "The import stage changed. Refresh to review the latest status.",
+  ASSISTED_IMPORT_STAGE_PROOF_CHANGED: "The recorded validation or source changed. Review the current import before trying again.",
+  ASSISTED_IMPORT_STAGE_UNAVAILABLE: "This stage action is no longer available. Refresh to review what can be done.",
+  WORKSPACE_NEW_WORK_UNAVAILABLE: "This workspace has stopped accepting new import stages.",
+};
+
+export async function saveAssistedImportStage(_state: { error: string }, form: FormData) {
+  const input = importStageInput.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: "Confirm the import stage action and try again." };
+  const value = input.data;
+  const context = await getOrganizationContext();
+  if (context.state !== "active" || context.active.roleCode !== "org_owner" || context.active.organizationId !== value.organizationId) {
+    return { error: "The selected workspace changed. Reopen its implementation settings." };
+  }
+
+  try {
+    const { data, error } = await (await createClient()).rpc("record_assisted_import_stage", {
+      p_organization_id: value.organizationId, p_assessment_id: value.assessmentId, p_import_job_id: value.importJobId,
+      p_expected_version: value.version, p_expected_proof_hash: value.proofHash, p_state: value.state,
+      p_confirmed: true, p_operation_key: value.operationKey,
+    });
+    if (error?.code === "55P03") return { error: "Another import update is in progress. Try again after it finishes." };
+    if (error) return { error: importStageErrors[error.message] ?? "The import stage could not be recorded." };
+    const receipt = z.object({ actionId: z.uuid(), version: z.int().positive(), state: importStageInput.shape.state }).safeParse(data);
+    if (!receipt.success || receipt.data.version !== value.version + 1 || receipt.data.state !== value.state) {
+      return { error: "The import stage could not be confirmed. Retry with the same details." };
+    }
+  } catch {
+    return { error: "The import stage could not be confirmed. Retry with the same details." };
+  }
+  revalidatePath(path);
+  revalidatePath(`/app/imports/${value.importJobId}`);
+  redirect(`${path}?importJob=${value.importJobId}`);
 }
 
 const possessionInput = z.object({
