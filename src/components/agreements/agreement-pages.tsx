@@ -107,13 +107,23 @@ export async function AgreementDetail({ surface, agreementId }: { surface: Agree
       ? <section className="space-y-3 rounded-xl border p-4" aria-label="Renter signing invitation">
       <h2 className="font-semibold">Renter signing invitation</h2>
       <dl className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Email delivery</dt>
+        <dt className="text-muted-foreground">{invitation?.additional?.length ? "Primary applicant email delivery" : "Email delivery"}</dt>
         <dd className="font-medium">{invitation?.state ? invitationLabels[invitation.state] : "Status unavailable"}</dd>
       </dl>
-      {open && organizationId && invitation?.resendEligible ? <>
+      {open && organizationId && (invitation?.resendEligible || invitation?.additional?.some((signer) => signer.resendEligible)) &&
         <p className="text-sm text-muted-foreground">Resending requires <Link className="underline" href={mfaHref}>MFA verification</Link>.</p>
-        <AgreementInvitationResendForm agreementId={agreement.agreementId} organizationId={organizationId} operationId={crypto.randomUUID()} />
-      </> : null}
+      }
+      {open && organizationId && invitation?.resendEligible &&
+        <AgreementInvitationResendForm agreementId={agreement.agreementId} organizationId={organizationId} operationId={crypto.randomUUID()} />}
+      {invitation?.additional?.map((signer) => <div key={signer.slotId} className="space-y-3 border-t pt-3">
+        <dl className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-all text-sm">
+          <dt className="text-muted-foreground">{signer.email}</dt>
+          <dd className="font-medium">{signer.state ? invitationLabels[signer.state] : "Status unavailable"}</dd>
+        </dl>
+        {open && organizationId && signer.resendEligible && <AgreementInvitationResendForm
+          agreementId={agreement.agreementId} organizationId={organizationId} operationId={crypto.randomUUID()} signer={signer}
+        />}
+      </div>)}
       {agreement.status === "expired" && invitation?.reissue && <>
         <p className="text-sm text-muted-foreground">Return to the application to send a fresh signing request.</p>
         <Button asChild variant="outline"><Link href={`/app/rentals/${invitation.reissue.unitId}/applications/${invitation.reissue.applicationId}/agreement`}>

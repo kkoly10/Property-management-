@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { formatBalance } from "@/lib/tenancies/format-balance";
 import { closeoutReceipt, type CloseoutCommand, type TenancyCloseout } from "@/lib/validation/tenancy-closeout";
 
 const stateLabel = {
@@ -16,15 +17,6 @@ const stateLabel = {
   returned: "Possession returned",
 } as const;
 
-export function formatBalance(amountMinor: string, currency: string) {
-  const minor = BigInt(amountMinor);
-  const magnitude = minor < 0 ? -minor : minor;
-  const minorUnitsPerMajor = BigInt(100);
-  return new Intl.NumberFormat("en-US", { style: "currency", currency })
-    .formatToParts(magnitude / minorUnitsPerMajor)
-    .map((part) => part.type === "fraction" ? (magnitude % minorUnitsPerMajor).toString().padStart(2, "0") : part.value)
-    .join("");
-}
 
 export function TenancyCloseoutView({ closeout, organizationId, reservationReleased = false }: {
   closeout: TenancyCloseout;

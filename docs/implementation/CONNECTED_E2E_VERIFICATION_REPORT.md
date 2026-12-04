@@ -2,20 +2,41 @@
 
 ## Disposable native qualification — December 4, 2026
 
-The strict connected browser suite passed **21 of 21 tests across 12 spec files**, with zero failures
-or skips, using application revision `dbfc9eda81162f6e82cdf9857b9278e3f61af156`. Supabase
-ran locally with 140 expand and seven contract migrations. The ordered migration SHA-256 was
-`e614a4f8dbae6a6bc980649609cf055097d4c42988ccf10a10d43eb23c5353e6`.
+The strict connected browser suite passed **22 of 22 tests across 13 spec files**, with zero failures
+or skips, using application revision `fbe36b695517ba96f8b526cc6340bcb1829277f1`. The run used
+Supabase's native local stack on PostgreSQL 17.12 with 160 expand and seven contract migrations.
+The latest expand migration was `20261204020650_compare_finalized_condition_inspections.sql`.
+The ordered migration SHA-256 was `cc7ccb2575af6220a41786519e8fc60413b3e4b10e73a648d71a39e80533f189`.
+The browser harness used an updated organization switch assertion that waits for the selected
+workspace to appear in the shell before checking the workspace's pages.
 
-The browser exercised synthetic operator, resident, owner, and platform support sessions with local
-Auth, PostgREST, and Storage. Database readback verified a completed import, three active tenancies,
-an acknowledged document, an immutable owner statement, and balanced journals. The platform actor
-reached the MFA step-up screen without opening a support session.
+The browser exercised synthetic operator, resident, owner, and platform support accounts with local
+Auth, PostgREST, and Storage. The onboarding journey saved and resumed workspace, book, and property
+drafts. A resident recorded a disagreement on a finalized inspection, and the operator read it back.
+A separate browser test compared finalized move-in and move-out reports while an intervening draft
+remained in history. The platform actor reached the MFA step-up screen without opening a support
+session during the strict suite.
+
+Database readback verified one completed import, three active tenancies, one acknowledged document,
+one finalized owner statement, one disagreement on a finalized inspection, a repair cost of 25,000
+minor units, and zero unbalanced journals or active support sessions after the run.
 
 The run excluded Stripe provider payments, refunds, payouts and payout reconciliation,
 staff-invitation mail delivery, and the platform AAL2 support-session happy path. Synthetic upload
 and scanner settlement were exercised on local records. Hosted provider activation, a hosted restore,
 and production cutover require separate verification.
+
+A separate run on the same application build enabled TOTP enrollment and verification in the
+disposable Supabase configuration. The synthetic actor enrolled through the browser, opened an
+audited read-only session, viewed sanitized diagnostics, and ended the session. Readback confirmed one
+verified factor, an ended session, matching start and end audit events, and zero active sessions.
+
+The earlier 157-expand, seven-contract integrated snapshot passed 21 of 22 strict tests. Its lone
+failure read the organization switcher before the page had updated. The disclosed assertion change
+passed in the checkpoint run above. An earlier run at application revision
+`dbfc9eda81162f6e82cdf9857b9278e3f61af156` passed 21 of 21 tests with 140 expand and seven contract
+migrations. Its ordered migration SHA-256 was
+`e614a4f8dbae6a6bc980649609cf055097d4c42988ccf10a10d43eb23c5353e6`.
 
 ## Reproduce the strict suite locally
 
@@ -40,6 +61,12 @@ claim and settlement commands with deterministic scan verdicts for the synthetic
 payable rent, a payment for reversal, and an occupied portfolio CSV through the same data contracts
 as the application. Seed a new fixture for each run because the browser suite changes the records
 and consumes the import source. Stop the local stack after testing.
+
+To include local support enrollment, enable `enroll_enabled` and `verify_enabled` under
+`[auth.mfa.totp]` in the disposable stack's `supabase/config.toml` before startup. Set
+`E2E_LOCAL_TOTP=1` for the strict suite with a fresh synthetic fixture. The enrollment test requires
+loopback application and Supabase origins. It disables browser screenshots and traces for the
+synthetic enrollment secret.
 
 Local results cover connected browser behavior. The report lists excluded provider journeys.
 Scanner, mail, and payment provider certification and the hosted cutover each require their own evidence.

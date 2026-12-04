@@ -18,21 +18,25 @@ function ActionMessage({ state }: { state: ActionState }) {
   return <p role={state.status === "error" ? "alert" : "status"} className={state.status === "error" ? "text-sm text-destructive" : "text-sm"}>{state.message}</p>;
 }
 
-export function AgreementInvitationResendForm({ agreementId, organizationId, operationId }: {
+export function AgreementInvitationResendForm({ agreementId, organizationId, operationId, signer }: {
   agreementId: string;
   organizationId: string;
   operationId: string;
+  signer?: { slotId: string; email: string };
 }) {
   const [state, action, busy] = useActionState(resendAgreementInvitationAction, initialActionState);
   return <form action={action} className="space-y-3 border-t pt-3">
     <input type="hidden" name="agreementId" value={agreementId} />
     <input type="hidden" name="organizationId" value={organizationId} />
     <input type="hidden" name="operationId" value={operationId} />
+    {signer && <input type="hidden" name="slotId" value={signer.slotId} />}
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" name="confirmed" className="mt-1 h-4 w-4 shrink-0 accent-primary" required />
-      <span>Send a fresh link to the verified application email. The previous invitation link will stop working.</span>
+      <span>Send a fresh link to {signer?.email ?? "the verified application email"}. The previous invitation link will stop working.</span>
     </label>
-    <Button type="submit" variant="outline" disabled={busy}>{busy ? "Queuing invitation…" : "Resend signing invitation"}</Button>
+    <Button type="submit" variant="outline" aria-label={signer ? `Resend signing invitation to ${signer.email}` : undefined} disabled={busy}>
+      {busy ? "Queuing invitation…" : "Resend signing invitation"}
+    </Button>
     <ActionMessage state={state} />
   </form>;
 }
@@ -72,6 +76,7 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
           <ul className="mt-1 space-y-1 break-words text-muted-foreground">
             {application.requiredRenterEmails?.map((email, index) => <li key={index}>{email || "Email required"}</li>)}
           </ul>
+          <p className="mt-2 text-muted-foreground">Each renter reviews and signs separately using the email listed for them.</p>
         </div> : null}
       </div>
       <div className="space-y-3 rounded-lg border bg-muted/30 p-4">

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
-import { inspectionConditionLabel, inspectionDeliverySummary, inspectionPurposeLabel, residentInspection } from "@/lib/tenancies/condition-inspection";
+import { depositNoticeLabel, inspectionConditionLabel, inspectionDeliverySummary, inspectionPurposeLabel, residentDepositNotices, residentInspection } from "@/lib/tenancies/condition-inspection";
+import { formatBalance } from "@/lib/tenancies/format-balance";
 import { InspectionResponseForm } from "./response-form";
 
 export const dynamic = "force-dynamic";
@@ -22,15 +23,17 @@ export default async function MyConditionInspections({ searchParams }: {
   if (!getPublicSupabaseConfig()) return <div className="mx-auto max-w-3xl space-y-5">{header}<p>Shared inspections appear here when your workspace is connected.</p></div>;
 
   const client = await createClient();
-  const [{ data, error }, selectedResult] = await Promise.all([
+  const [{ data, error }, selectedResult, noticeResult] = await Promise.all([
     client.rpc("list_my_condition_inspections", {
       p_before_at: cursor.success ? cursor.data.beforeAt : null,
       p_before_id: cursor.success ? cursor.data.beforeId : null,
     }),
     selected.success ? client.rpc("get_my_condition_inspection", { p_delivery_id: selected.data }) : null,
+    selected.success ? client.rpc("get_my_inspection_deposit_notices", { p_delivery_id: selected.data }) : null,
   ]);
   const list = z.array(inspectionDeliverySummary).safeParse(data);
   const detail = residentInspection.safeParse(selectedResult?.data);
+  const notices = residentDepositNotices.safeParse(noticeResult?.data);
   const items = list.success ? list.data.slice(0, 25) : [];
   const after = items.at(-1);
 
@@ -50,6 +53,20 @@ export default async function MyConditionInspections({ searchParams }: {
         </div>)}
       </dl>
       {detail.data.notes ? <p className="whitespace-pre-wrap break-words text-sm">{detail.data.notes}</p> : null}
+      {notices.success && notices.data.length ? <section className="space-y-2 rounded-lg border p-3">
+        <h3 className="font-semibold">Deposit notices</h3>
+        <ul className="divide-y">
+          {notices.data.map((notice) => <li id={`deposit-notice-${notice.id}`} key={notice.id} className="space-y-1 py-2 text-sm">
+            <p className="font-medium">
+              {depositNoticeLabel[notice.kind]} · <time dateTime={notice.effectiveOn}>{notice.effectiveOn}</time>
+              {notice.kind !== "correction" ? ` · ${formatBalance(notice.amountMinor, notice.currency)}` : ""}
+            </p>
+            <p className="whitespace-pre-wrap break-words">{notice.explanation}</p>
+            {notice.hasCorrection ? <p className="text-muted-foreground">A correction is recorded for this entry.</p> : null}
+            {notice.correctedNoticeId ? <a href={`#deposit-notice-${notice.correctedNoticeId}`} className="underline">View original notice</a> : null}
+          </li>)}
+        </ul>
+      </section> : null}
       {detail.data.decision ? <div className="rounded-lg border p-3 text-sm">
         <p className="font-medium">{detail.data.decision === "acknowledged" ? "Receipt acknowledged" : "Disagreement recorded"}</p>
         {detail.data.comment ? <p className="whitespace-pre-wrap break-words">{detail.data.comment}</p> : null}

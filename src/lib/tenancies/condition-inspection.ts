@@ -76,3 +76,19 @@ export const inspectionEvidence = z.object({
   attached: z.array(inspectionEvidenceVersion.extend({ documentId: z.uuid(), available: z.boolean() })),
   choices: z.array(inspectionEvidenceVersion),
 });
+
+const depositNoticeEntry = z.object({
+  kind: z.enum(["deduction", "refund", "correction"]),
+  amountMinor: z.string().regex(/^\d+$/),
+  currency: z.enum(["USD", "CAD", "MXN"]),
+  effectiveOn: z.iso.date(),
+});
+
+export const depositNoticeLabel = { deduction: "External deduction", refund: "External refund", correction: "Correction" } as const;
+export const depositNoticeOptions = z.object({
+  entries: z.array(depositNoticeEntry.extend({ id: z.uuid(), version: z.number().int().positive() })),
+  recipients: z.array(z.object({ deliveryId: z.uuid(), label: z.string() })),
+});
+export const residentDepositNotices = z.array(depositNoticeEntry.extend({
+  id: z.uuid(), explanation: z.string(), correctedNoticeId: z.uuid().nullable(), hasCorrection: z.boolean(),
+}));

@@ -16,7 +16,7 @@ const EXTERNALLY_EXCLUDED_WORKFLOWS = [
   "Stripe refunds — needs test Connect keys",
   "Stripe payouts / payout reconciliation — needs test Connect keys",
   "Staff-invitation email delivery — needs SUPABASE_SECRET_KEY + a mail transport",
-  "Platform support-session MFA happy path — needs an AAL2/TOTP-enrolled platform actor",
+  "Hosted platform support-session MFA — needs a hosted TOTP-enabled test actor",
 ];
 
 const isExternal = (test: TestCase) => test.tags.includes("@external") || test.title.includes("@external");

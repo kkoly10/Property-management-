@@ -11,7 +11,8 @@ vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: () => null }));
 vi.mock("./agreement-forms", () => ({
   AgreementCloseForm: () => null, AgreementFilingForm: () => null,
   AgreementIssueForm: () => null, AgreementSignatureForm: () => null,
-  AgreementInvitationResendForm: () => <button>Resend signing invitation</button>,
+  AgreementInvitationResendForm: ({ signer }: { signer?: { email: string } }) =>
+    <button>{signer ? `Resend signing invitation to ${signer.email}` : "Resend signing invitation"}</button>,
 }));
 
 import { AgreementDetail } from "./agreement-pages";
@@ -58,6 +59,19 @@ it("offers a deliberate recovery action only when the exact invitation is eligib
   data.delivery.mockResolvedValue({ agreementId, state: "failed", reissue: null, resendEligible: true });
   render(await AgreementDetail({ surface: "operator", agreementId }));
   expect(screen.getByRole("button", { name: "Resend signing invitation" })).toBeVisible();
+});
+
+it("shows separate status and recovery for a first-time co-lessee", async () => {
+  data.delivery.mockResolvedValue({
+    agreementId, state: "delivered", reissue: null, resendEligible: false,
+    additional: [{ slotId: "8c000000-0000-4000-8000-00000000008c", email: "co-lessee@example.test", state: "failed", resendEligible: true }],
+  });
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(screen.getByText("Primary applicant email delivery")).toBeVisible();
+  expect(screen.getByText("co-lessee@example.test")).toBeVisible();
+  expect(screen.getByText("Failed")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Resend signing invitation to co-lessee@example.test" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Resend signing invitation" })).toBeNull();
 });
 
 it("links an expired invitation to its exact authorized signing setup", async () => {

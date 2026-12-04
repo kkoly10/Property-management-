@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 
 export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false,
   assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false,
-  assertInspectionDelivery = false, assertInspectionEvidence = false, assertInspectionRepair = false, assertInspectionComparison = false }) {
+  assertInspectionDelivery = false, assertInspectionEvidence = false, assertInspectionRepair = false,
+  assertInspectionComparison = false, assertDepositNotices = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) await db.exec(await readFile(new URL("../supabase/migrations/20261122152304_record_tenancy_move_in_handover.sql", import.meta.url), "utf8"));
 
@@ -227,6 +228,8 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
       assert(request?.property_id === rental.propertyId && request.unit_id === rental.unitId && request.tenancy_id === null
         && request.description === "The latch does not close.", "The repair copied private notes or the former resident's tenancy.");
     }
+    let checkInspectionRevocation;
+    let readDepositNotices;
     if (assertInspectionDelivery) {
       await act();
       const [option] = await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
@@ -250,14 +253,17 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
       await act();
       const [response] = await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
       assert(response.decision === "disagreed" && response.comment === "The door has more than a scuff.", "The operator lost the resident's response.");
-      await db.exec("reset role");
-      await db.query("update public.user_relationships set status='revoked' where id=$1", [option.relationshipId]);
-      await act(resident);
-      assert(await get() === null && (await rpc("list_my_condition_inspections()")).length === 0, "An ended relationship retained resident access.");
-      await act();
-      assert((await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]))[0].decision === "disagreed",
-        "The prior response disappeared from the operator record after revocation.");
-      await db.exec("reset role");
+      checkInspectionRevocation = async () => {
+        await db.exec("reset role");
+        await db.query("update public.user_relationships set status='revoked' where id=$1", [option.relationshipId]);
+        await act(resident);
+        assert(await get() === null && (await rpc("list_my_condition_inspections()")).length === 0, "An ended relationship retained resident access.");
+        if (readDepositNotices) assert((await readDepositNotices()).length === 0, "A revoked relationship retained deposit disclosure.");
+        await act();
+        assert((await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]))[0].decision === "disagreed",
+          "The prior response disappeared from the operator record after revocation.");
+        await db.exec("reset role");
+      };
     }
     if (assertInspectionComparison) {
       await act();
@@ -284,18 +290,46 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
       const deduction = await recordDeposit(2,{ ...disposition,kind:"deduction",amountMinor:2500,
         reference:"MOVE-OUT EXT-2",detail:"Externally approved latch repair",evidenceVersionId:evidenceVersion,
         noticeReference:"NOTICE-1",approvalReference:"APPROVAL-1" });
-      await recordDeposit(3,{ ...disposition,kind:"refund",amountMinor:7500,reference:"MOVE-OUT EXT-3" });
-      await recordDeposit(4,{ kind:"correction",targetId:deduction.entryId,detail:"Original deduction was recorded in error." });
+      const refund = await recordDeposit(3,{ ...disposition,kind:"refund",amountMinor:7500,reference:"MOVE-OUT EXT-3" });
+      const correction = await recordDeposit(4,{ kind:"correction",targetId:deduction.entryId,detail:"Original deduction was recorded in error." });
       const register = await rpc("get_tenancy_deposit($1,$2)", [organizationId,tenure.tenancyId]);
       const original = register.entries.find((entry) => entry.id === deduction.entryId);
       assert(register.heldMinor === "2500" && register.entries.length === 5 && original?.corrected && original.evidenceVersionId === evidenceVersion,
         "External deposit correction did not preserve the original inspection evidence and custody balance.");
+      if (assertDepositNotices) {
+        const [recipient] = await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,moveOut]);
+        const moveOutDelivery = await rpc("deliver_condition_inspection($1,$2,$3,$4)", [organizationId,tenure.tenancyId,moveOut,recipient.relationshipId]);
+        const noticeOptions = () => rpc("get_inspection_deposit_notice_options($1,$2,$3)", [organizationId,tenure.tenancyId,moveOut]);
+        const shareNotice = (entryId, explanation, deliveryId = moveOutDelivery) => rpc("share_inspection_deposit_notice($1,$2,$3,$4,$5,$6)",
+          [organizationId,tenure.tenancyId,moveOut,deliveryId,entryId,explanation]);
+        readDepositNotices = () => rpc("get_my_inspection_deposit_notices($1)", [moveOutDelivery]);
+        const explanation = "The original external register recorded an itemized deduction.";
+        assert((await noticeOptions()).recipients[0].deliveryId === moveOutDelivery, "The exact shared resident is missing from deposit notice options.");
+        await expectDatabaseError(() => shareNotice(correction.entryId,"The original amount was corrected."), "DEPOSIT_NOTICE_ENTRY_UNAVAILABLE");
+        await expectDatabaseError(() => shareNotice(deduction.entryId,explanation,randomUUID()), "DEPOSIT_NOTICE_RECIPIENT_UNAVAILABLE");
+        const firstNotice = await shareNotice(deduction.entryId,explanation);
+        assert(await shareNotice(deduction.entryId,explanation) === firstNotice, "The deposit notice could not be replayed exactly.");
+        await expectDatabaseError(() => shareNotice(deduction.entryId,"A different message about the deduction."), "DEPOSIT_NOTICE_ALREADY_SHARED");
+        await shareNotice(correction.entryId,"The prior recorded deduction has been corrected.");
+        await shareNotice(refund.entryId,"An external partial refund was recorded.");
+        await act(outsider);
+        assert((await readDepositNotices()).length === 0, "An outsider read notices by guessing the delivery.");
+        await act(resident);
+        const notices = await readDepositNotices();
+        assert(notices.length === 3 && notices.some((entry) => entry.correctedNoticeId === firstNotice)
+          && notices.some((entry) => entry.id === firstNotice && entry.hasCorrection)
+          && notices.some((entry) => entry.kind === "refund" && entry.amountMinor === "7500")
+          && !/APPROVAL-1|MOVE-OUT EXT|latch repair/.test(JSON.stringify(notices)),
+          "The resident did not see the scoped correction and refund or received private register text.");
+      }
       await db.exec("reset role");
     }
+    await checkInspectionRevocation?.();
   }
   return { planHold:true, noShowHold:true, rescheduled:true, idempotent:true, scoped:true, exactCleanSource:true, keysAndCondition:true, preservedFinancialDates:true,
     ...(assertResidentChecklist && { residentChecklist: true }), ...(assertListingAvailability && { listingAvailability: true }),
     ...(assertConditionInspection && { conditionInspection: true }), ...(assertInspectionDelivery && { inspectionDelivery: true }),
     ...(assertInspectionEvidence && { inspectionEvidence: true }), ...(assertInspectionRepair && { repairFromFinalizedFinding: true }),
-    ...(assertInspectionComparison && { inspectionComparisonAndExternalDepositCorrection: true }) };
+    ...(assertInspectionComparison && { inspectionComparisonAndExternalDepositCorrection: true }),
+    ...(assertDepositNotices && { exactResidentDepositNotices: true }) };
 }

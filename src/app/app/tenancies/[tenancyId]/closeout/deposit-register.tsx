@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { exactMoneyMinor } from "@/lib/validation/homeowner-lease";
 import { depositEntry, depositReceipt, type DepositCommand, type DepositEntryKind, type TenancyDeposit } from "@/lib/validation/tenancy-deposit";
-import { formatBalance } from "./tenancy-closeout-view";
+import { formatBalance } from "@/lib/tenancies/format-balance";
 
 const titles: Record<DepositEntryKind, string> = {
   obligation: "Deposit obligation",

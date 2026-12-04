@@ -100,11 +100,18 @@ export async function getAgreementFiling(organizationId: string, agreementId: st
   return !error && filing.success ? filing.data : null;
 }
 
+const invitationStateSchema = z.enum(["queued", "accepted", "delivered", "delayed", "failed"]).nullable();
 const invitationDeliverySchema = z.object({
   agreementId: z.uuid(),
-  state: z.enum(["queued", "accepted", "delivered", "delayed", "failed"]).nullable(),
+  state: invitationStateSchema,
   reissue: z.object({ unitId: z.uuid(), applicationId: z.uuid() }).nullable(),
   resendEligible: z.boolean().optional(),
+  additional: z.array(z.object({
+    slotId: z.uuid(),
+    email: z.email(),
+    state: invitationStateSchema,
+    resendEligible: z.boolean(),
+  })).max(7).optional(),
 });
 
 export async function getAgreementInvitationDelivery(organizationId: string, agreementId: string) {

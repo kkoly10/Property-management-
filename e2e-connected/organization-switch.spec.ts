@@ -100,12 +100,12 @@ test("an operator in two organizations switches context and every audited surfac
 
   // Switch to the second organization by name.
   await page.goto("/app");
-  await page.getByTestId("organization-switcher-options").getByRole("button", { name: SECOND_ORGANIZATION as string }).click();
-  await page.waitForLoadState("networkidle");
-
-  const secondOrganizationId = await activeOrganizationId(page);
+  const secondOption = page.getByTestId("organization-switcher-options").getByRole("button", { name: SECOND_ORGANIZATION as string });
+  const secondOrganizationId = await secondOption.getAttribute("value");
   expect(secondOrganizationId, "the switch did not change the active organization").not.toBe(firstOrganizationId);
   expect(secondOrganizationId).toBeTruthy();
+  await secondOption.click();
+  await expect(page.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", secondOrganizationId!);
 
   // And every audited surface must have followed — this is the no-mixed-rows assertion.
   for (const surface of AUDITED) {

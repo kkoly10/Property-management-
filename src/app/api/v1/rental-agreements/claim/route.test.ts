@@ -80,6 +80,26 @@ describe("first-time agreement claim", () => {
     expect(dependencies.caller).not.toHaveBeenCalled();
   });
 
+  it("binds two invitations for the same agreement to separate renters", async () => {
+    const coEmail = "co-lessee@example.test";
+    const coToken = "c".repeat(64);
+    const coHash = createHash("sha256").update(coToken).digest("hex");
+    dependencies.service.mockImplementation(async (_name, { p_token_hash }) => ({
+      data: { agreementId: id, expectedEmail: p_token_hash === coHash ? coEmail : email, throttled: false },
+    }));
+    expect((await post({ token })).status).toBe(202);
+    expect((await post({ token: coToken })).status).toBe(202);
+    expect(dependencies.sendSignIn).toHaveBeenNthCalledWith(1, { email, tokenHash, agreementId: id, invitationHash });
+    expect(dependencies.sendSignIn).toHaveBeenNthCalledWith(2, { email: coEmail, tokenHash, agreementId: id, invitationHash: coHash });
+
+    dependencies.getUser.mockResolvedValueOnce({ data: { user: authRecipient } });
+    expect((await post({ token: coToken })).status).toBe(404);
+    dependencies.getUser.mockResolvedValue({ data: { user: { ...authRecipient, email: coEmail } } });
+    expect((await post({ token })).status).toBe(404);
+    expect(dependencies.caller).not.toHaveBeenCalled();
+    expect((await post({ token: coToken })).status).toBe(200);
+  });
+
   it("checks the exact verified-account receipt and offers retry after ambiguous success", async () => {
     dependencies.getUser.mockResolvedValue({ data: { user: authRecipient } });
     dependencies.caller.mockResolvedValueOnce({ data: { agreementId: otherId, claimed: true, replayed: false } });

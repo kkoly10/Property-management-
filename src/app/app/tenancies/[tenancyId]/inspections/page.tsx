@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
+import { depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
+import { InspectionDepositNoticeForm } from "./deposit-notice-form";
 import { InspectionDeliveryForm } from "./delivery-form";
 import { InspectionEvidenceForm } from "./evidence-form";
 import { InspectionRepairForm } from "./repair-form";
@@ -47,7 +48,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const record = detail.success && detail.data.id === selectedId?.data ? detail.data : null;
   const { canManage, items, nextCursor } = workspace.data;
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.slice(0, 80) : "";
-  const [deliveryOptions, evidenceOptions, repairOptions, previousRecord] = await Promise.all([
+  const [deliveryOptions, evidenceOptions, repairOptions, previousRecord, noticeOptions] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
       : null,
@@ -56,10 +57,13 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     }) : null,
     record?.finalizedAt ? client.rpc("list_condition_inspection_repairs", { ...scope, p_inspection_id: record.id }) : null,
     record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
+    canManage && record?.finalizedAt && record.purpose === "move_out"
+      ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: record.id }) : null,
   ]);
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
   const evidence = inspectionEvidence.safeParse(evidenceOptions?.data);
   const previous = inspectionDetail.safeParse(previousRecord?.data);
+  const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const repairs = z.array(z.object({ itemIndex: z.number().int(), requestId: z.uuid(), reference: z.string() })).safeParse(repairOptions?.data);
   const findings = record && repairs.success ? record.checklist.flatMap((item, index) =>
     item.condition === "needs_attention" && !repairs.data.some((repair) => repair.itemIndex === index)
@@ -142,6 +146,12 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
         </ul> : null}
         {findings.length ? <InspectionRepairForm organizationId={organizationId} tenancyId={tenancyId.data}
           inspectionId={record.id} findings={findings} /> : null}
+      </section>
+    ) : null}
+    {record && notices.success && notices.data.recipients.length && notices.data.entries.length ? (
+      <section className="space-y-4 rounded-xl border p-4 sm:p-5">
+        <h2 className="text-lg font-semibold">Deposit notices</h2>
+        <InspectionDepositNoticeForm organizationId={organizationId} tenancyId={tenancyId.data} inspectionId={record.id} options={notices.data} />
       </section>
     ) : null}
     <section className="space-y-3 rounded-xl border p-4 sm:p-5">

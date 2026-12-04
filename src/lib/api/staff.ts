@@ -7,6 +7,7 @@ export function staffDatabaseError(message: string) {
   if (message.includes("AUTHENTICATION_REQUIRED")) return staffErrorResponse("AUTHENTICATION_REQUIRED", "Sign in to manage staff access.", 401);
   if (message.includes("ORGANIZATION_SCOPE_DENIED") || message.includes("OWNER_ROLE_REQUIRED")) return staffErrorResponse("FORBIDDEN", "You cannot manage staff for this organization.", 403);
   if (message.includes("MFA_STEP_UP_REQUIRED")) return staffErrorResponse("MFA_REQUIRED", "Verify with MFA before changing sensitive access.", 403);
+  if (message.includes("PLAN_UNAVAILABLE")) return staffErrorResponse("PLAN_UNAVAILABLE", "Check your subscription before adding staff access.", 422);
   if (message.includes("PLAN_LIMIT_EXCEEDED")) return staffErrorResponse("PLAN_LIMIT_EXCEEDED", "This plan has no available staff seats.", 422);
   if (message.includes("MEMBERSHIP_ALREADY_EXISTS")) return staffErrorResponse("MEMBERSHIP_ALREADY_EXISTS", "That person already has current access or a pending invitation.", 409);
   if (message.includes("MEMBERSHIP_VERSION_CONFLICT")) return staffErrorResponse("VERSION_CONFLICT", "This staff record changed. Refresh and try again.", 409);

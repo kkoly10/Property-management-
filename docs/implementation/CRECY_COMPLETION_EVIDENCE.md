@@ -1,6 +1,6 @@
 # Crecy completion evidence
 
-The Cloud branch tracks the December architecture plan. The review used `2255ceed`, and the first verified local implementation was `dbfc9ed`.
+The Cloud branch tracks the December architecture plan. The review used `2255ceed`. The first local implementation checkpoint was `dbfc9ed`, followed by the expanded checkpoint `fbe36b6`.
 
 ## Defects and scope extensions
 
@@ -13,7 +13,7 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 | D07 | Scoped prospect pages, old-message paging and direct case detail links are implemented. Site and connected evidence are tracked under T16 and T30. |
 | D08 | Professional listings use scoped property permissions, selected contact applications and the existing agreement and tenancy engine. Separate professional screening authority remains off. |
 | D09, D15 | Cost posting, external payable settlement and owner statement evidence are tracked under T15 and T21. Management fee policy remains subject to approval. |
-| D10 | Local signing includes the professional first-time primary and a separately verified named co-lessee. Joint first-time other parties, guarantors and signed changes remain open. |
+| D10 | Native signing covers two separately verified first-time co-lessees and owner takeover from a property staff preparer. Guarantors, delegated signing authority and signed changes remain open. |
 | D12 | Work orders, relationship conversations and verified prospect cases support exact accountable follow-up and revoked-assignee fallback. |
 | D13 | Terminal bank failure releases the reservation. Late success books unapplied cash when allocation conflicts. Live provider event semantics remain a sandbox gate. |
 | D14 | The first autopay authorization and worker policy is proposed. Approved terms, consent and provider sandbox verification are required. |
@@ -26,17 +26,17 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 | T01 | Local draft fixture saves a landlord's first action and replays the exact private rental receipt without publishing or creating a tenancy. Verify connected first use and mobile recovery. |
 | T02 | Existing workspace selection and verified intent have local evidence. A saved organization or inventory draft belongs to the verified actor. Prove cross-device resume under connected Auth. |
 | T03 | Canada annual Pro and Free intent remain separate from assigned trial entitlements. Live provider prices and paid conversion are a separate gate. |
-| T04 | Organization, book, property and landlord drafts have local version and replay fixtures. A native two-session race confirms that a stale organization writer waits, loses and leaves the first revision intact. |
+| T04 | Organization, book, property and landlord drafts have local version and replay fixtures. A native two-session race confirms that a stale organization writer waits, loses and leaves the first revision intact. The strict connected suite verified organization, book and property draft save and reload. |
 | T05 | Signup field errors, nonsecret field retention, and recovery have demo coverage. Actual mail delivery and all supported languages remain open. |
 | T06 | Existing signed and direct homeowner activation are exercised in embedded SQL. Confirm connected document and activation journeys. |
-| T07 | Native PostgreSQL exercised professional contact application, the first-time primary claim, a separately verified named co-lessee, every required signature and exact signed PDF filing. A second first-time applicant and guarantor remain open. |
+| T07 | Native PostgreSQL exercised separately verified first-time co-lessee claims at two previously unseen addresses, exact slot recovery, wrong-person denial, every required signature, and exact signed PDF filing. Guarantor signing remains open. |
 | T08 | Native PostgreSQL verified exact property staff preparation, denial of staff signing, explicit verified owner takeover, access loss for the former preparer and issuance by the owner. Authority to delegate the signature itself remains open. |
 | T09 | Unit lock, no overlap, explicit future availability and exact listing pause are exercised locally. |
-| T10 | Authorized scheduled release without financial obligations is covered. Signed cancellation with active obligations still requires an explicit settlement case. |
+| T10 | Native PostgreSQL exercised exact owner and MFA release of a signed, unfunded no-show. It preserved signed evidence and stopped future generation. Receivables and both held and fully refunded deposits block release. A funded release still needs historical receipt authority and a comprehensive clearance contract. [Reservation release evidence](./RESERVATION_RELEASE_FINANCIAL_EVIDENCE.md) |
 | T11 | Existing renewal records and charge date protections have local coverage. Changed rent, household changes and month-to-month terms must use approved terms and mandate rules. |
 | T12 | Former resident collection has local coverage. Native PostgreSQL verifies $1,850 in late unapplied cash and a $50 partial refund. Embedded fixtures cover exact application/reversal, dispute recovery and mixed ACH return. Provider sandbox is open. |
-| T13 | Embedded SQL exercises exact resident disagreement and revocation, scoped repair creation, previous finalized report comparison, attached clean evidence and external deposit deduction, partial refund and correction preserving the original. Connected T13 remains open. |
-| T14 | Episode nonoverlap and scheduler cases pass locally. Complete three independent physical handbacks and historical access reconciliation. |
+| T13 | Embedded SQL exercises exact resident disagreement and revocation, scoped repair creation, previous finalized report comparison, attached clean evidence and external deposit deduction, partial refund and correction preserving the original. Connected Auth verified inspection sharing, disagreement and comparison at `fbe36b6`. The combined connected sequence and resident deposit notices remain to qualify. |
+| T14 | Native PostgreSQL exercised three independently signed tenancies on one unit, three actual key handovers, two actual handbacks, and two same-day successor denials. Former residents retained their exact balances, receipts and signed evidence. Successors could not read them. [Native fixture](../../scripts/validate-tenancy-handback-postgres.mjs) |
 | T15 | Native 150-unit Pro import covered five properties, three owners, $2,500.00 opening A/R, $150,113.25 generated rent, and five immutable statements. A synthetic provider receipt, matched payout, external vendor payment and external owner remittance reconciled within the book. Approved management fee remains open. |
 | T16 | Exact scoped repairs, approvals and prospect paging pass local database tests, including 150 repairs and 105 owner approvals. Local 500/1,000 unit benchmarks use disposable capacity overrides. Hosted load remains open. |
 | T17 | A full ordered migration replay exercised no-show, reschedule, waiting for parts, resumption, retained pending approvals and revoked staff denial. The connected estimate rejection and reapproval sequence remains open. |
@@ -47,12 +47,12 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 | T22 | Combined import exercises validation, replay, blocked source and commit. An owner-confirmed review pins the exact committed source and reconciled openings. Enforced staged activation and connected rollback remain open. |
 | T23 | Scope revocation, handoff and follow-up fallback have coverage. Combined management transfer with open approvals and preserved financial history remains open. |
 | T24 | The confirmed assessment contact can bind one exact professional workspace at AAL2, with current validation and completed-import review receipts. Platform review sees milestone dates. Entitlements and staged activation remain open. |
-| T25 | Sandbox-only platform billing and current trial policy exist. Verify full billing recovery and grandfathered read/settlement rights. Live billing approval remains separate. |
-| T26 | Embedded replay and export route tests exercise a digested workspace ZIP, exact clean originals, owner/MFA, and permission and scan rechecks. The transactional closure fence remains open. |
+| T25 | Native PostgreSQL exercised trial expiry, renewal failure grace, unpaid restriction, cancellation and paid recovery. Authorized historical balances, receipts, export and exact settlement stayed available. Staff and inventory creation respect the billing access floor. Capacity-checked trial-to-Free is supported. Paid downgrade policy, owner remittance continuity under lost entitlement and live billing approval remain open. [Native fixture](../../scripts/validate-billing-continuity-postgres.mjs) |
+| T26 | Embedded replay and export route tests exercise a digested workspace ZIP, exact clean originals, owner/MFA, and permission and scan rechecks. Native tests prove a public listing and prospect admission fence. Full transactional closure remains open. [Closure boundary](../crecy-v4/WORKSPACE_CLOSURE_BOUNDARY.md) |
 | T27 | Worker claims, recovery and health diagnostics are tested locally. Verify configured mail, scanner and payment event recovery against isolated systems. |
-| T28 | Full native migration replay and synthetic database plus object restore passed. Hosted history reconciliation, claim drain and representative restore remain separate. |
+| T28 | The `fbe36b6` populated upgrade and synthetic DB plus object restore passed all 160 expand and seven contract migrations with digest `cc7ccb2575af6220a41786519e8fc60413b3e4b10e73a648d71a39e80533f189`. Hosted history reconciliation, claim drain and representative restore remain separate. [Restore runner](../../scripts/validate-local-restore.mjs) |
 | T29 | Native application lock races and two native checkout/manual payment orderings passed. Add tests for new transitions as they land. |
-| T30 | All 21 strict connected browser cases passed against the disposable native Supabase at `dbfc9ed`. Current-schema strict and hosted tests remain open. |
+| T30 | All 22 strict connected browser cases passed against the disposable native Supabase at `fbe36b6` with 160 expand and seven contract migrations. A focused inspection comparison also passed. Later slices and hosted verification remain open. [Connected verification report](./CONNECTED_E2E_VERIFICATION_REPORT.md) |
 
 ## Onboarding UX
 
@@ -65,3 +65,13 @@ The Cloud branch tracks the December architecture plan. The review used `2255cee
 | UX-09–12 | Organization and inventory setup use explicit draft saves, current legal consent and book-based defaults. Recovery keeps nonsecret email input, supports keyboard focus and passed a 320px browser check. Real mail and supported-language coverage remain open. |
 
 Reports should distinguish implemented product behavior, runtime operations, public launch surfaces, provider certification, and launch certification. A baseline fixture or local benchmark records the scenarios it actually exercised. Only the corresponding verified layer can be closed.
+
+## Readiness layers
+
+| Layer | Evidence and open work |
+|---|---|
+| Product implementation | The Cloud branch has executable tests for the slices above. Effective-term changes, guarantor authority, autopay, approved fee posting, end-to-end maintenance/approval handoff and governed activation and closure remain open. |
+| Runtime operation | Disposable PostgreSQL and native Supabase exercised local grants, worker fencing, database upgrade and independently restored Storage bytes. Hosted callers, worker drain, alerts and representative restore remain open. |
+| Public launch surface | Local browser suites cover marketing, pricing, acquisition, residential and operator entry points. Supported locale coverage and real signup mail remain open. |
+| Provider configuration and certification | Local synthetic Stripe events, mail work and scanner records cover domain and recovery rules. Actual approved Stripe, mail and scanner sandbox runs remain open. |
+| Integrated launch certification | The strict Cloud browser and native role tests give local release evidence. The full acceptance suite, hosted migration reconciliation, production authority and rollout evidence remain open. |

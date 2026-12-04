@@ -50,7 +50,7 @@ function agreementError(code: string | undefined): ActionState {
     case "APPLICATION_SIGNING_SETUP_UNAVAILABLE":
     case "APPLICATION_SIGNING_SETUP_CHANGED": return actionError("The prepared application changed. Return to the rental application to reopen the signing form.");
     case "APPLICATION_AGREEMENT_TERMS_INVALID": return actionError("Complete the future lease dates, rent, first charge, and responsible renter in lease setup before sending.");
-    case "APPLICATION_CO_SIGNERS_UNAVAILABLE": return actionError("Each additional renter needs a separate verified Crecy account. Confirm their email addresses before sending.");
+    case "APPLICATION_CO_SIGNERS_UNAVAILABLE": return actionError("A renter email could not be used. Confirm that each renter has a separate address and contact support if it still fails.");
     case "APPLICATION_AGREEMENT_TERM_UNAVAILABLE": return actionError("Another tenancy overlaps these lease dates. Review the unit’s reservations before sending.");
     case "APPLICATION_AGREEMENT_TERMS_LOCKED": return actionError("The approved lease terms changed. Return to the linked application before continuing.");
     case "APPLICANT_EVIDENCE_REVIEW_REQUIRED": return actionError("Complete the landlord review of the applicant’s current submission before sending an agreement.");
@@ -151,10 +151,12 @@ const resendInvitationSchema = z.object({
   agreementId: z.uuid(),
   organizationId: z.uuid(),
   operationId: z.uuid(),
+  slotId: z.uuid().nullable(),
   confirmed: checkbox,
 });
 const resendInvitationReceiptSchema = z.object({
   agreementId: z.uuid(),
+  slotId: z.uuid().optional(),
   notificationJobId: z.uuid(),
   replayed: z.boolean(),
 });
@@ -164,26 +166,30 @@ export async function resendAgreementInvitationAction(_previous: ActionState, fo
     agreementId: form.get("agreementId"),
     organizationId: form.get("organizationId"),
     operationId: form.get("operationId"),
+    slotId: form.get("slotId"),
     confirmed: form.get("confirmed"),
   });
-  if (!input.success) return actionError("Confirm you want to send a fresh invitation to the verified application email.");
+  if (!input.success) return actionError("Confirm you want to send a fresh invitation to the listed address.");
   const request = input.data;
   const session = await getAgreementSession("operator");
   if (session.mode !== "ready" || session.organizationId !== request.organizationId) {
     return actionError("The active workspace changed. Reopen the agreement in the intended workspace.");
   }
   try {
-    const { data, error } = await session.supabase.rpc("resend_rental_agreement_invitation", {
+    const argumentsByAgreement = {
       p_organization_id: session.organizationId, p_agreement_id: request.agreementId, p_operation_id: request.operationId,
-    });
+    };
+    const { data, error } = request.slotId
+      ? await session.supabase.rpc("resend_rental_agreement_signer_invitation", { ...argumentsByAgreement, p_slot_id: request.slotId })
+      : await session.supabase.rpc("resend_rental_agreement_invitation", argumentsByAgreement);
     if (error) return agreementError(error.message);
     const receipt = resendInvitationReceiptSchema.safeParse(data);
-    if (!receipt.success || receipt.data.agreementId !== request.agreementId) {
+    if (!receipt.success || receipt.data.agreementId !== request.agreementId || (receipt.data.slotId ?? null) !== request.slotId) {
       return actionError("The resend could not be confirmed. Retry without closing this page.");
     }
     if (!receipt.data.replayed) scheduleCriticalRentalMail("job", receipt.data.notificationJobId);
     refreshAgreement(request.agreementId);
-    return { status: "success", message: "A fresh signing invitation was queued for the verified application email." };
+    return { status: "success", message: "A fresh signing invitation was queued for the listed address." };
   } catch {
     return actionError("The resend could not be confirmed. Retry without closing this page.");
   }

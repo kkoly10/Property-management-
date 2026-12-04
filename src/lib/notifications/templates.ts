@@ -833,17 +833,17 @@ const RENTAL_ACTIONS = {
     agreement: "Open my lease", conversation: "Read the reply", listing: "View the rental", reference: "Reference",
     tourChange: "Ask to change the tour",
     time: "Tour time", place: "Meeting location", expires: "Sign by",
-    expiry: "If your invitation expires, ask your landlord for a new one. If you did not apply for this rental, ignore this email." },
+    expiry: "If your invitation expires, ask your landlord for a new one. If you weren’t expecting this invitation, ignore this email." },
   es: { dashboard: "Abrir el panel de Crecy", application: "Ver mi solicitud", sign: "Revisar y firmar el contrato",
     agreement: "Abrir mi contrato", conversation: "Leer la respuesta", listing: "Ver el alquiler", reference: "Referencia",
     tourChange: "Solicitar un cambio de visita",
     time: "Hora de la visita", place: "Lugar de encuentro", expires: "Fecha límite para firmar",
-    expiry: "Si la invitación vence, pide otra al propietario. Si no solicitaste este alquiler, ignora este mensaje." },
+    expiry: "Si la invitación vence, pide otra al propietario. Si no esperabas esta invitación, ignora este mensaje." },
   fr: { dashboard: "Ouvrir le tableau de bord Crecy", application: "Suivre ma demande", sign: "Examiner et signer le bail",
     agreement: "Ouvrir mon bail", conversation: "Lire la réponse", listing: "Voir le logement", reference: "Référence",
     tourChange: "Demander un changement de visite",
     time: "Heure de la visite", place: "Lieu de rendez-vous", expires: "Date limite de signature",
-    expiry: "Si l’invitation expire, demandez-en une nouvelle au propriétaire. Si vous n’avez pas demandé ce logement, ignorez ce courriel." },
+    expiry: "Si l’invitation expire, demandez-en une nouvelle au propriétaire. Si vous ne vous attendiez pas à cette invitation, ignorez ce courriel." },
 };
 
 function renderRentalLifecycle(

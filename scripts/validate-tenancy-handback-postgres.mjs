@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
+
+const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
+const json = (value) => quote(JSON.stringify(value)) + "::jsonb";
+const database = "crecy_handback_fixture";
+const disclosure = "esign_consent@1.0.0#260463bcf84a7827";
+const binding = "operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef";
+const postalAddress = {
+  kind: "new", accountingBookId: null, legalName: "Fixture Landlord", entityType: "individual", name: "Handback Fixture Rental",
+  addressLine1: "14 Fixture Street", addressLine2: "", locality: "Richmond", subdivisionCode: "VA",
+  postalCode: "23220", countryCode: "US", timeZone: "America/New_York",
+};
+const rentalSpace = {
+  name: "Suite", type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private",
+  kitchen: "private", bathroom: "private", laundry: "shared", utilitiesNotes: "", parkingNotes: "",
+};
+
+await withLocalPostgres(async ({ psql, postgres }) => {
+  psql("postgres", `create database ${database}`);
+  const migrations = replayCurrentSchema(psql, database);
+  const sql = (statement) => psql(database, statement, { script: true });
+  const actor = (userId, statement, level = "aal1") => sql(
+    `set role authenticated; set request.jwt.claim.sub=${quote(userId)}; set request.jwt.claim.aal=${quote(level)}; ${statement}`,
+  );
+  const service = (statement) => sql(`set role service_role; ${statement}`);
+  const rpc = (run, call) => JSON.parse(run(`select public.${call};`) || "null");
+  const owner = randomUUID();
+  const householdActors = Array.from({ length: 3 }, (_, index) => ({
+    id: randomUUID(), email: `tenant-${index + 1}@handback.example.invalid`, firstName: ["Ana", "Alma", "Rosa"][index],
+  }));
+  const users = [{ id: owner, email: "owner@handback.example.invalid" }, ...householdActors];
+  sql(`insert into auth.users(id,email,email_confirmed_at) values ${users.map(({ id, email }) => `(${quote(id)},${quote(email)},now())`).join(",")};`);
+  const operator = (statement) => actor(owner, statement, "aal2");
+  const { organizationId } = rpc(service, `create_organization_as_actor(
+    ${quote(owner)},'Handback Fixture','handback-fixture','self_managing','US','en-US','America/New_York',${quote(binding)},${quote(randomUUID())})`);
+  const org = quote(organizationId);
+  const { propertyId, unitId } = rpc(operator, `create_homeowner_rental(${org},${json({ property: postalAddress, space: rentalSpace })},${quote(randomUUID())})`);
+  const property = quote(propertyId);
+  const unit = quote(unitId);
+  const { today, dates } = JSON.parse(sql(`select jsonb_build_object(
+    'today', local_day, 'dates', jsonb_build_array(
+      jsonb_build_object('start',local_day-62,'return',local_day-31),
+      jsonb_build_object('start',local_day-28,'return',local_day-13),
+      jsonb_build_object('start',local_day-10,'return',null)
+    )
+  ) from (select (now() at time zone 'America/New_York')::date local_day) fixture;`));
+
+  // Only identities and clean file metadata are seeded. No storage upload or scan is certified here.
+  function document(type, title, mime = "application/pdf", tenancyId = null) {
+    const documentId = randomUUID();
+    const versionId = randomUUID();
+    const digest = createHash("sha256").update(title).digest("hex");
+    const filename = `${versionId}.${mime === "image/jpeg" ? "jpg" : "pdf"}`;
+    sql(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title,created_by)
+        values (${quote(documentId)},${org},${property},${unit},${tenancyId ? quote(tenancyId) : "null"},${quote(type)},${quote(title)},${quote(owner)});
+      insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+        mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+        values (${quote(versionId)},${org},${quote(documentId)},1,'private-documents',
+          ${quote(`organizations/${organizationId}/unit/${unitId}/${versionId}/${filename}`)},${quote(mime)},128,${quote(digest)},${quote(filename)},${quote(owner)},'clean');`);
+    return { documentId, versionId, digest };
+  }
+
+  const photo = document("rental_listing_photo", "Synthetic fixture photograph", "image/jpeg");
+  const listingDraft = rpc(operator, `save_rental_listing(${org},${unit},0,${json({
+    title: "Handback fixture suite", summary: "A synthetic suite listing for testing occupancy and return of possession.",
+    rentAmountMinor: 120000, availableOn: today, visibility: "unlisted", photos: [{ documentVersionId: photo.versionId, altText: "Fixture photograph" }],
+  })},${quote(randomUUID())})`);
+  const listingId = quote(listingDraft.listingId);
+  const publish = (version) => rpc(operator, `set_rental_listing_status(${org},${listingId},${version},'published',${quote(randomUUID())})`);
+  const published = publish(listingDraft.version);
+  const viewPublic = () => rpc(service, `get_public_rental_listing(${quote(published.publicId)})`);
+  const listingRecord = () => JSON.parse(sql(`select jsonb_build_object('version',version,'status',status) from public.rental_listings where id=${listingId};`));
+  assert.equal(viewPublic().publicId, published.publicId);
+
+  function executeAgreement(resident, episodeNumber) {
+    const agreementId = randomUUID();
+    const source = document("rental_agreement_source", `Signed evidence for fixture episode ${episodeNumber}`);
+    const issue = () => rpc(operator, `issue_rental_agreement(${org},${quote(agreementId)},${unit},${quote(source.versionId)},array[${quote(resident.email)}]::text[],14,true)`);
+    const sign = (actorId, name) => rpc(service, `sign_rental_agreement(
+      ${quote(actorId)},${quote(agreementId)},${quote(source.versionId)},${quote(source.digest)},${quote(name)},${quote(disclosure)},true,true)`);
+    assert.equal(issue().status, "open");
+    assert.equal(sign(owner, "Fixture Landlord").status, "open");
+    assert.equal(sign(resident.id, `${resident.firstName} Fixture`).status, "executed");
+    const file = () => rpc(operator, `file_executed_rental_agreement(${org},${quote(agreementId)})`);
+    const filed = file();
+    assert.equal(filed.documentId, source.documentId);
+    assert.equal(filed.tenancyId, null);
+    assert.deepEqual(file(), filed);
+    return { agreementId, ...source };
+  }
+
+  function activate(resident, source, start, rentMinor, operationId) {
+    const member = { firstName: resident.firstName, lastName: "Fixture", email: resident.email,
+      primaryContact: true, financiallyResponsible: true };
+    const household = json({ displayName: `${resident.firstName} household`, members: [member] });
+    const lease = json({ source: "operator_supplied", startDate: start, endDate: "", rentAmountMinor: rentMinor,
+      currencyCode: "USD", rentFrequency: "monthly", signedDocumentId: source.documentId });
+    return rpc(operator, `activate_existing_lease(${org},${property},${unit},${household},${lease},0,${quote(start)},${quote(operationId)})`);
+  }
+
+  const assembled = [];
+  for (const [index, resident] of householdActors.entries()) {
+    const datesForEpisode = dates[index];
+    const rentMinor = 120000 + index * 1000;
+    const paidMinor = 5000 + index * 1000;
+    const source = executeAgreement(resident, index + 1);
+    if (index) {
+      const returnedOn = dates[index - 1].return;
+      assert.throws(() => activate(resident, source, returnedOn, rentMinor, randomUUID()), /TENANCY_HANDBACK_OVERLAP/);
+    }
+    const activationKey = randomUUID();
+    const episode = activate(resident, source, datesForEpisode.start, rentMinor, activationKey);
+    const tenancy = quote(episode.tenancyId);
+    assert.equal(episode.possessionStatus, "active");
+    assert.equal(activate(resident, source, datesForEpisode.start, rentMinor, activationKey).tenancyId, episode.tenancyId);
+    const filing = rpc(operator, `get_rental_agreement_filing(${org},${quote(source.agreementId)})`);
+    assert.equal(filing.tenancyId, episode.tenancyId);
+    const statusDuringOccupancy = listingRecord();
+    assert.equal(statusDuringOccupancy.status, "paused");
+    assert.equal(viewPublic(), null);
+    assert.throws(() => publish(statusDuringOccupancy.version), /LISTING_AVAILABILITY_CONFLICT/);
+
+    const handoverKey = randomUUID();
+    const handover = () => rpc(operator, `record_tenancy_move_in(${org},${tenancy},0,${quote(handoverKey)},'handover',
+      ${quote(datesForEpisode.start)},2,${quote("Operator-recorded condition for fixture episode " + (index + 1))},true)`);
+    const recordedHandover = handover();
+    assert.equal(recordedHandover.state, "handed_over");
+    assert.deepEqual(handover(), recordedHandover);
+    const person = sql(`select person_id from public.household_members
+      where organization_id=${org} and household_id=${quote(episode.householdId)};`);
+    const tokenHash = createHash("sha256").update(randomUUID()).digest("hex");
+    const invite = rpc(operator, `invite_relationship_user(${org},${quote(resident.id)},'resident_person',${quote(person)},
+      ${quote(resident.email)},'en-US','crecy_living',${quote(tokenHash)},${quote(tokenHash.slice(0,10))},${quote(randomUUID())})`);
+    assert.ok(invite.invitationId);
+    rpc((statement) => actor(resident.id, statement), `accept_relationship_invitation(${quote(tokenHash)})`);
+
+    const rent = rpc(service, `generate_recurring_charges(${quote(datesForEpisode.start)},array[${quote(episode.chargeScheduleId)}]::uuid[],${quote(`handback-rent-${index + 1}`)})`);
+    assert.equal(rent.generatedCount, 1);
+    const paymentEvidence = document("payment_evidence", `Synthetic remittance evidence for episode ${index + 1}`, "application/pdf", episode.tenancyId);
+    assembled.push({ ...episode, resident, source, paidMinor, rentMinor, chargeId: rent.chargeIds[0], paymentEvidence, dates: datesForEpisode });
+
+    if (datesForEpisode.return) {
+      const operationId = randomUUID();
+      const recordReturn = () => rpc(operator, `transition_tenancy_closeout(${org},${tenancy},'record_return',0,
+        ${quote(datesForEpisode.return)},true,${quote(operationId)})`);
+      const returned = recordReturn();
+      assert.equal(returned.state, "returned");
+      assert.equal(returned.returnedOn, datesForEpisode.return);
+      assert.deepEqual(recordReturn(), returned);
+      const closed = rpc(operator, `get_tenancy_closeout(${org},${tenancy})`);
+      assert.equal(closed.tenancyStatus, "closed");
+      assert.equal(closed.accounting.balanceMinor, String(rentMinor));
+      const nextMonth = sql(`select (${quote(datesForEpisode.return)}::date+interval '1 month')::date;`);
+      const blockedRent = rpc(service, `generate_recurring_charges(${quote(nextMonth)},array[${quote(episode.chargeScheduleId)}]::uuid[],
+        ${quote(`handback-ended-schedule-${index + 1}`)})`);
+      assert.equal(blockedRent.generatedCount, 0);
+      assert.equal(viewPublic(), null);
+      publish(listingRecord().version);
+      assert.equal(viewPublic().publicId, published.publicId);
+    }
+  }
+
+  // Record synthetic receipts after both handbacks and after the third resident arrived.
+  const receivedAt = quote(sql("select now();"));
+  for (const item of assembled) {
+    const allocations = json([{ chargeId: item.chargeId, amountMinor: item.paidMinor }]);
+    const operationId = randomUUID();
+    const post = () => rpc(operator, `record_manual_payment(${org},${quote(item.tenancyId)},'check',${item.paidMinor},'USD',
+      ${receivedAt},'Synthetic payment after vacancy and reuse checks',${quote(item.paymentEvidence.documentId)},
+      ${allocations},${quote(`T14-${item.tenancyId}`)},${quote(operationId)})`);
+    item.payment = post();
+    assert.deepEqual(post(), item.payment);
+  }
+
+  for (const entry of assembled) {
+    const inspect = (statement) => actor(entry.resident.id, statement);
+    const balance = rpc(inspect, "get_resident_balance_summary()").items;
+    assert.equal(balance.length, 1);
+    assert.equal(balance[0].tenancyId, entry.tenancyId);
+    assert.equal(balance[0].balanceMinor, entry.rentMinor - entry.paidMinor);
+    assert.equal(balance[0].tenancyStatus, entry.dates.return ? "closed" : "active");
+    const history = rpc(inspect, "get_resident_payment_history()").items;
+    assert.equal(history.length, 1);
+    assert.equal(history[0].paymentId, entry.payment.paymentId);
+    const receipt = rpc(inspect, `get_payment_receipt(${quote(entry.payment.receiptDocumentId)})`);
+    assert.equal(receipt.amountMinor, entry.paidMinor);
+    assert.equal(receipt.householdName, `${entry.resident.firstName} household`);
+    const artifacts = rpc(inspect, `get_rental_agreement_artifacts(${quote(entry.source.agreementId)},null)`);
+    assert.equal(artifacts.source.versionId, entry.source.versionId);
+    const evidenceDigest = createHash("sha256").update(artifacts.evidenceText).digest("hex");
+    assert.equal(artifacts.evidenceSha256, evidenceDigest);
+    const deliveries = JSON.parse(inspect("select coalesce(jsonb_agg(document_version_id),'[]'::jsonb) from public.document_deliveries;"));
+    assert.deepEqual(deliveries, [entry.source.versionId]);
+    const checklist = rpc(inspect, "get_resident_move_in_checklist(null)").items;
+    assert.deepEqual(checklist.map((record) => record.tenancyId), entry.dates.return ? [] : [entry.tenancyId]);
+    for (const other of assembled.filter((item) => item.resident.id !== entry.resident.id)) {
+      assert.throws(() => rpc(inspect, `get_payment_receipt(${quote(other.payment.receiptDocumentId)})`), /RECEIPT_NOT_FOUND/);
+      assert.throws(() => rpc(inspect, `get_rental_agreement_artifacts(${quote(other.source.agreementId)},null)`), /AGREEMENT_FORBIDDEN/);
+    }
+  }
+
+  const trace = JSON.parse(sql(`select jsonb_build_object(
+    'episodes', (select jsonb_agg(jsonb_build_object('tenancyId',t.id,'state',t.status,'termStart',l.start_date,'termEnd',l.end_date,
+      'signedVersion',l.signed_document_version_id,'schedule',s.status,'returnedOn',c.returned_on)
+      order by t.possession_start) from public.tenancies t
+      join public.leases l on l.id=t.lease_id join public.charge_schedules s on s.tenancy_id=t.id
+      left join private.tenancy_closeouts c on c.tenancy_id=t.id where t.unit_id=${unit}),
+    'overlaps', (select count(*) from public.tenancies a join public.tenancies b on a.unit_id=b.unit_id and a.id<b.id
+      left join private.tenancy_closeouts ac on ac.tenancy_id=a.id
+      left join private.tenancy_closeouts bc on bc.tenancy_id=b.id
+      where a.unit_id=${unit}
+        and daterange(a.possession_start,ac.returned_on,'[]') && daterange(b.possession_start,bc.returned_on,'[]')),
+    'handoverAudits', (select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.move_in_handover'),
+    'handbackAudits', (select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.possession_returned'),
+    'handbackEvents', (select count(*) from private.outbox_events where organization_id=${org} and event_type='tenancy.possession_returned'),
+    'unbalancedJournals', (select count(*) from (select journal_transaction_id from public.journal_entries
+      where organization_id=${org} group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatches)
+  );`));
+  assert.deepEqual(trace.episodes, assembled.map((item) => ({
+    tenancyId: item.tenancyId, state: item.dates.return ? "closed" : "active",
+    termStart: item.dates.start, termEnd: null, signedVersion: item.source.versionId,
+    schedule: item.dates.return ? "ended" : "active", returnedOn: item.dates.return,
+  })));
+  assert.equal(trace.overlaps, 0);
+  assert.equal(trace.handoverAudits, 3);
+  assert.equal(trace.handbackAudits, 2);
+  assert.equal(trace.handbackEvents, 2);
+  assert.equal(trace.unbalancedJournals, 0);
+  for (const key of ["tenancyId", "leaseId", "householdId", "receivableAccountId", "chargeScheduleId"]) {
+    assert.equal(new Set(assembled.map((item) => item[key])).size, 3);
+  }
+  console.log(JSON.stringify({
+    postgres, migrations, signedEpisodes: 3, recordedHandovers: trace.handoverAudits,
+    recordedHandbacks: trace.handbackAudits, simultaneousPossession: trace.overlaps,
+    preservedContractTerms: true, listingPauses: 3, listingReopens: 2, formerResidentReceipts: 2,
+    crossHouseholdReceiptsAndArtifactsDenied: true, unbalancedJournals: trace.unbalancedJournals,
+    fixtureDates: "Retrospective recorded possession and early handback on signed open-ended terms",
+    excluded: ["real document bytes and scanning", "provider money movement", "public acquisition browser", "clock advance and scheduler races"],
+  }));
+});

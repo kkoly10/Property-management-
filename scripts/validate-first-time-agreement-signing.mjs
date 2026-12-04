@@ -2,19 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
-  assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false,
+  assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
 }) {
   await db.exec("reset role");
   const owner = randomUUID();
   const renter = randomUUID();
   const outsider = randomUUID();
-  const prefix = delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
-  const coLessee = namedCoLessee ? randomUUID() : null;
+  const prefix = jointFirstTime ? "joint-first-time-" : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+  const coLessee = namedCoLessee || jointFirstTime ? randomUUID() : null;
   const coLesseeEmail = `${prefix}additional-renter@example.test`;
   const email = `${prefix}first-time-renter@example.test`;
   await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",
     [owner, `${prefix}signing-owner@example.test`, outsider, `${prefix}wrong-account@example.test`]);
-  if (coLessee) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [coLessee,coLesseeEmail]);
+  if (coLessee && !jointFirstTime) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [coLessee,coLesseeEmail]);
   const rpc = async (sql, values = []) => (await db.query("select public." + sql + " as result", values)).rows[0].result;
   const role = async (databaseRole, actor, aal = "aal1") => {
     await db.exec("reset role; set role " + databaseRole);
@@ -147,11 +147,13 @@ export async function validateFirstTimeAgreementSigning(db, {
     [organizationId, application, prepared.setupId, prepared.applicationVersion, revision, id, selected],
   );
   if (coLessee) {
-    const member = { firstName:"Other", lastName:"Renter", email:"no-verified-account@example.test", phoneE164:"",
+    const member = { firstName:"Other", lastName:"Renter", email:coLesseeEmail, phoneE164:"",
       primaryContact:false, financiallyResponsible:true };
+    if (jointFirstTime) {
+      draft = await save(draft,{ members:[draft.draft.members[0],{ ...member,email:`${prefix}signing-owner@example.test` }] });
+      await expectDatabaseError(() => send(), "INVALID_AGREEMENT_PARTIES");
+    }
     draft = await save(draft,{ members:[draft.draft.members[0],member] });
-    await expectDatabaseError(() => send(), "APPLICATION_CO_SIGNERS_UNAVAILABLE");
-    draft = await save(draft,{ members:[draft.draft.members[0],{ ...member,email:coLesseeEmail }] });
     const terms = await rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]);
     assert(terms.requiredRenterEmails.length===2 && terms.requiredRenterEmails.includes(coLesseeEmail)
       && terms.requiredRenterEmails.includes(email), "Approved terms did not expose the exact required renter set to the owner.");
@@ -166,13 +168,15 @@ export async function validateFirstTimeAgreementSigning(db, {
   await expectDatabaseError(() => save(draft, { rentAmount: "1075.00" }), "APPLICATION_AGREEMENT_TERMS_LOCKED");
   await db.exec("reset role");
   await expectDatabaseError(() => addVersion(randomUUID(), 3), "APPLICATION_AGREEMENT_PDF_LOCKED");
-  const { rows: [invite] } = await db.query(`select j.id as job_id,j.payload->>'signingInvitationToken' as token,
-    c.token_hash as digest,j.recipient_address as address
+  const { rows: invites } = await db.query(`select j.id as job_id,j.payload->>'signingInvitationToken' as token,
+    c.token_hash as digest,j.recipient_address as address,j.payload ? 'applicationReference' as references_application
+    ${jointFirstTime ? ",c.id as slot_id" : ""}
     from private.rental_agreement_signer_claims c join private.notification_jobs j on j.id=c.notification_job_id
-    where c.agreement_id=$1`, [agreement]);
+    where c.agreement_id=$1 ${jointFirstTime ? "order by c.is_primary desc" : ""}`, [agreement]);
+  const [invite, coInvite] = invites;
   assert(invite.address===email && invite.digest===createHash("sha256").update(invite.token).digest("hex"),
     "Invitation delivery did not bind the exact scoped credential.");
-  if (coLessee) {
+  if (coLessee && !jointFirstTime) {
     const notice = (await db.query(`select j.id,j.payload from private.notification_jobs j
       where j.organization_id=$1 and j.recipient_user_id=$2 and j.template_code='rental_agreement_co_lessee_requested'`, [organizationId,coLessee])).rows[0];
     assert(notice?.payload.agreementId===agreement && Object.keys(notice.payload).length===1,
@@ -184,9 +188,77 @@ export async function validateFirstTimeAgreementSigning(db, {
     assert((await rpc("get_rental_agreement($1,null)", [agreement])).myCapacity==="lessee", "The co-lessee could not open their exact agreement.");
     await expectDatabaseError(() => rpc("claim_rental_application_agreement($1)", [agreement]), "AGREEMENT_CLAIM_UNAVAILABLE");
   }
+  const readDelivery = (org = organizationId, id = agreement) =>
+    rpc("get_rental_agreement_invitation_delivery($1,$2)", [org, id]);
+  const resendCo = (slot = coInvite?.slot_id, operation = randomUUID()) =>
+    rpc("resend_rental_agreement_signer_invitation($1,$2,$3,$4)", [organizationId,agreement,operation,slot]);
+  if (jointFirstTime) {
+    assert(invites.length===2 && coInvite.address===coLesseeEmail && coInvite.digest!==invite.digest
+      && coInvite.digest===createHash("sha256").update(coInvite.token).digest("hex")
+      && invite.references_application && !coInvite.references_application,
+    "The second renter did not get a different credential scoped to their own address.");
+    await service();
+    assert(await rpc("locate_rental_fast_mail('agreement',$1,null,null)", [agreement])===invite.job_id,
+      "The primary fast path selected a different renter's invitation.");
+    assert((await rpc("begin_rental_application_signer_access($1,true)", [invite.digest])).expectedEmail===email
+      && (await rpc("begin_rental_application_signer_access($1,true)", [coInvite.digest])).expectedEmail===coLesseeEmail
+      && (await rpc("begin_rental_application_signer_access($1,true)", [coInvite.digest])).throttled,
+    "Each exact address did not have its own authentication throttle.");
+    await role("authenticated",outsider,"aal2");
+    await expectDatabaseError(() => readDelivery(), "ORGANIZATION_SCOPE_DENIED");
+    await expectDatabaseError(() => resendCo(), "ORGANIZATION_SCOPE_DENIED");
+    await role("authenticated",owner);
+    await expectDatabaseError(() => resendCo(), "MFA_REQUIRED");
+    await operator();
+    const delivery = await readDelivery();
+    assert(delivery.additional.length===1 && delivery.additional[0].slotId===coInvite.slot_id
+      && delivery.additional[0].email===coLesseeEmail && delivery.additional[0].resendEligible
+      && Object.keys(delivery.additional[0]).sort().join(",")==="email,resendEligible,slotId,state",
+    "The issuing owner did not receive the exact additional renter's recovery state.");
+    await expectDatabaseError(() => resendCo(invite.slot_id), "AGREEMENT_FORBIDDEN");
+    await expectDatabaseError(() => resendCo(randomUUID()), "AGREEMENT_FORBIDDEN");
+    await expectDatabaseError(() => resendCo(), "AGREEMENT_INVITATION_RESEND_COOLDOWN");
+    await db.exec("reset role");
+    await db.query("update private.notification_jobs set created_at=now()-interval '6 minutes' where id=$1", [coInvite.job_id]);
+    await operator();
+    const operation = randomUUID();
+    const rotated = await resendCo(coInvite.slot_id,operation);
+    const replayed = await resendCo(coInvite.slot_id,operation);
+    assert(!rotated.replayed && replayed.replayed && rotated.notificationJobId===replayed.notificationJobId
+      && rotated.slotId===coInvite.slot_id && replayed.slotId===coInvite.slot_id,
+      "The exact additional invitation did not replay recovery safely.");
+    await db.exec("reset role");
+    const { rows: [replacement] } = await db.query(`select c.token_hash as digest,j.recipient_address as address,
+      j.payload ? 'applicationReference' as references_application,
+      old.status='canceled' and not (old.payload ? 'signingInvitationToken') as superseded
+      from private.rental_agreement_signer_claims c join private.notification_jobs j on j.id=c.notification_job_id
+      join private.notification_jobs old on old.id=$2
+      where c.id=$1 and j.id=$3`, [coInvite.slot_id,coInvite.job_id,rotated.notificationJobId]);
+    assert(replacement.address===coLesseeEmail && replacement.superseded
+      && !replacement.references_application && replacement.digest!==coInvite.digest,
+      "Recovery changed the recipient or kept the replaced invitation credential.");
+    await service();
+    assert(await rpc("begin_rental_application_signer_access($1,false)", [coInvite.digest])===null
+      && (await rpc("begin_rental_application_signer_access($1,false)", [invite.digest])).expectedEmail===email
+      && (await rpc("begin_rental_application_signer_access($1,true)", [replacement.digest])).expectedEmail===coLesseeEmail,
+    "Recovery of one slot changed another invitation or left a stale credential live.");
+    await db.exec("reset role; begin");
+    try {
+      await operator();
+      await rpc("close_pending_rental_agreement($1,'void',$2)", [agreement,organizationId]);
+      await db.exec("reset role");
+      const { rows: closed } = await db.query(`select j.recipient_address,j.payload
+        from private.outbox_events e join private.notification_jobs j
+          on j.organization_id=e.organization_id and j.idempotency_key like 'rental-event:'||e.id::text||':pending-applicant%'
+        where e.organization_id=$1 and e.aggregate_id=$2 and e.event_type='rental_agreement.void'`, [organizationId,agreement]);
+      assert(closed.map(job=>job.recipient_address).sort().join(",")===[email,coLesseeEmail].sort().join(",")
+        && closed.every(job=>Object.keys(job.payload).length===0),
+      "Closing the agreement did not independently and privately notify each pending renter.");
+    } finally {
+      await db.exec("rollback; reset role");
+    }
+  }
   if (assertDelivery) {
-    const readDelivery = (org = organizationId, id = agreement) =>
-      rpc("get_rental_agreement_invitation_delivery($1,$2)", [org, id]);
     await operator();
     const queued = await readDelivery();
     assert(queued.agreementId===agreement && queued.state==="queued" && queued.reissue===null
@@ -267,7 +339,8 @@ export async function validateFirstTimeAgreementSigning(db, {
         old.status='canceled' and not (old.payload ? 'signingInvitationToken') as replaced
         from private.rental_agreement_signer_claims c join private.notification_jobs j on j.id=c.notification_job_id
         join private.rental_agreements a on a.id=c.agreement_id
-        join private.notification_jobs old on old.id=$2 where c.agreement_id=$1`, [agreement, previous]);
+        join private.notification_jobs old on old.id=$2 where c.agreement_id=$1
+        ${jointFirstTime ? "and c.is_primary" : ""}`, [agreement, previous]);
       assert(mail.id===updated.notificationJobId && mail.recipient_address===email && mail.agreement_id===agreement
         && mail.replaced && mail.keeps_expiry && mail.token_hash!==activeDigest
         && mail.token_hash===createHash("sha256").update(mail.token).digest("hex"),
@@ -283,10 +356,10 @@ export async function validateFirstTimeAgreementSigning(db, {
     await operator();
     await expectDatabaseError(() => resend(), "AGREEMENT_INVITATION_RESEND_LIMIT");
   }
-  const sign = (actor, name) => rpc("sign_rental_agreement($1,$2,$3,$4,$5,'esign_consent@1.0.0#260463bcf84a7827',true,true)",
-    [actor, agreement, version, sha, name]);
+  const sign = (actor, name, intent = true) => rpc("sign_rental_agreement($1,$2,$3,$4,$5,'esign_consent@1.0.0#260463bcf84a7827',true,$6)",
+    [actor, agreement, version, sha, name, intent]);
   await service();
-  assert((await rpc("begin_rental_application_signer_access($1,true)", [activeDigest])).agreementId===agreement
+  assert((await rpc("begin_rental_application_signer_access($1,not $2::boolean)", [activeDigest,jointFirstTime])).agreementId===agreement
     && (await rpc("begin_rental_application_signer_access($1,true)", [activeDigest])).throttled,
   "The invitation did not resolve the exact pending signer with a send throttle.");
   assert((await sign(owner, "Test landlord")).status==="open", "Landlord alone executed an unclaimed applicant agreement.");
@@ -310,11 +383,28 @@ export async function validateFirstTimeAgreementSigning(db, {
   await service();
   const applicantSignature = await sign(renter, "Test applicant");
   if (coLessee) assert(applicantSignature.status==="open", "The agreement executed before the required co-lessee signed.");
+  if (jointFirstTime) {
+    await expectDatabaseError(() => sign(coLessee,"Other renter"), "AGREEMENT_FORBIDDEN");
+    await db.exec("reset role");
+    await db.query("insert into auth.users(id,email) values($1,$2)", [coLessee,coLesseeEmail]);
+    await role("authenticated",coLessee);
+    await expectDatabaseError(() => rpc("claim_rental_application_agreement($1)", [agreement]), "AGREEMENT_CLAIM_UNAVAILABLE");
+    await db.exec("reset role");
+    await db.query("update auth.users set email_confirmed_at=now() where id=$1", [coLessee]);
+    await role("authenticated",coLessee);
+    await expectDatabaseError(() => rpc("get_rental_agreement($1,null)", [agreement]), "AGREEMENT_FORBIDDEN");
+    assert((await rpc("claim_rental_application_agreement($1)", [agreement])).replayed===false
+      && (await rpc("claim_rental_application_agreement($1)", [agreement])).replayed===true,
+    "The second verified renter did not independently claim the correct agreement.");
+    await service();
+    await expectDatabaseError(() => sign(coLessee,"Other renter",false), "AGREEMENT_SIGNATURE_INVALID");
+  }
   const executed = coLessee ? await sign(coLessee,"Other renter") : applicantSignature;
   assert(executed.status==="executed" && executed.actorId===(coLessee ?? renter) && executed.sourceVersionId===version && executed.capacity==="lessee",
     "The returned signature receipt did not identify the exact actor or reviewed version.");
   await operator();
   if (assertRecovery) await expectDatabaseError(() => resend(), "AGREEMENT_INVITATION_NOT_OPEN");
+  if (jointFirstTime) await expectDatabaseError(() => resendCo(), "AGREEMENT_INVITATION_NOT_OPEN");
   const filed = await rpc("file_executed_rental_agreement($1,$2)", [organizationId, agreement]);
   const next = await getDraft();
   assert(filed.applicationSetupId===prepared.setupId && next.draft.documentVersionId===version && next.revision===draft.revision+1,
@@ -406,9 +496,16 @@ export async function validateFirstTimeAgreementSigning(db, {
   await role("authenticated", renter);
   const bundle = await rpc("get_rental_agreement_artifacts($1,null)", [agreement]);
   const result = await rpc("get_rental_agreement($1,null)", [agreement]);
-  assert(result.tenancyStatus==="scheduled" && bundle.source.versionId===version && JSON.parse(bundle.evidenceText).approvedTermsSha256,
+  const evidence = JSON.parse(bundle.evidenceText);
+  assert(result.tenancyStatus==="scheduled" && bundle.source.versionId===version && evidence.approvedTermsSha256,
     "Conversion made the persistent signed receipt inaccessible or lost the approved terms binding.");
   await db.exec("reset role");
+  if (jointFirstTime) {
+    const roster = await db.query(`select s.email_at_issue
+      from private.rental_agreement_signers s where s.agreement_id=$1 and s.capacity='lessee' order by s.email_at_issue`, [agreement]);
+    assert(roster.rows.map(row=>row.email_at_issue).join(",")===[email,coLesseeEmail].sort().join(",")
+      && evidence.signatures.length===3, "The filed agreement lost one of the separately verified renters.");
+  }
   const { rows: [effects] } = await db.query(`select
     (select count(*)::int from private.notification_jobs j where j.idempotency_key=$1) as invites,
     (select count(*)::int from private.outbox_events e where e.event_type='rental_agreement.signed' and e.aggregate_id=$2) as signed,
@@ -430,7 +527,8 @@ export async function validateFirstTimeAgreementSigning(db, {
   return { firstTimeClaim: true, frozenTerms: true, latestPdf: true, namedReceipt: true, persistentExecutedReceipt: true,
     ...(assertActivity && { scopedRentalActivity: true }), ...(assertDelivery && { scopedInvitationDelivery: true }),
     ...(assertRecovery && { exactInvitationResendRecovery: true }),
-    ...(assertMoveIn && { exactSignerAndResidentMoveIn: true }), ...(coLessee && { namedCoLessee: true }), ...(preparer && { delegatedPreparation: true }) };
+    ...(assertMoveIn && { exactSignerAndResidentMoveIn: true }), ...(coLessee && { namedCoLessee: true }),
+    ...(jointFirstTime && { exactIndependentInvitations: true }), ...(preparer && { delegatedPreparation: true }) };
 }
 
 export async function proveSelectedApplicationAgreement(db, fixture, { assert, expectDatabaseError, assertListingPaused = false }) {

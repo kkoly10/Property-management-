@@ -30,6 +30,7 @@ export async function POST(request: Request) {
     const message = error?.message ?? "";
     if (error?.code === "42501") return reply({ error: "This listing is outside your rental scope." }, 403);
     if (message.includes("LISTING_VERSION_CONFLICT")) return reply({ error: "This listing changed elsewhere. Reload before rotating its link." }, 409);
+    if (message.includes("RENTAL_LISTING_PUBLIC_UNAVAILABLE")) return reply({ error: "This workspace is unavailable for public listings." }, 422);
     if (message.includes("LISTING_CLOSED")) return reply({ error: "A closed listing cannot receive another share link." }, 422);
     if (message.includes("IDEMPOTENCY_CONFLICT")) return reply({ error: "This rotation operation was already used for another request." }, 409);
     return reply({ error: "The new share link could not be confirmed. Retry the same operation." }, 502);

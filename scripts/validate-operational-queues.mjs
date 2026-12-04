@@ -220,6 +220,8 @@ export async function validateOperationalQueues(db, { assertVisitRecovery = fals
       const resumed = await visitChange(waiting.version,"resume_after_parts",await nextOperation(),"Replacement part arrived and the repair resumed");
       assert.equal(resumed.status,"in_progress");
       assert.equal((await visitHistory()).events.length,4);
+      await asActor(resident);
+      assert.equal((await read("select public.get_resident_work_order_visit_update($1) as result", [requestIds["OLD-150"]])).action,"resume_after_parts");
       await db.exec("reset role");
       const trace = await read(`select jsonb_build_object(
         'audit',(select count(*) from audit.audit_events where resource_id=$1 and action_code='work_order.visit_recorded'),

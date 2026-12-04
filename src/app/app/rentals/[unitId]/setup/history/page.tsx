@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { leaseEpisodeHistorySchema } from "@/lib/homeowner/lease-state";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +17,21 @@ export default async function LeaseSetupHistoryPage({ params, searchParams }: {
   params: Promise<{ unitId: string }>;
   searchParams: Promise<{ after?: string }>;
 }) {
-  const [route, query, context] = await Promise.all([params, searchParams, getOrganizationContext()]);
+  const [route, query] = await Promise.all([params, searchParams]);
   const unitId = queueRecordId(route.unitId);
-  if (!unitId || context.state !== "active" || context.active.customerPath !== "self_managing") notFound();
+  if (!unitId) notFound();
   const path = `/app/rentals/${unitId}/setup/history`;
+  const backLink = <Button variant="ghost" asChild><Link href={`/app/rentals/${unitId}/setup`}>Back to rental setup</Link></Button>;
+  if (!getPublicSupabaseConfig()) {
+    if (unitId !== "80000000-0000-4000-8000-000000000008") notFound();
+    return <div className="mx-auto max-w-4xl space-y-6">
+      {backLink}
+      <PageHeader title="Rental history" />
+      <EmptyState icon={FileCheck2} title="No recorded rentals" description="Saved and completed rental setups appear here in a connected workspace." />
+    </div>;
+  }
+  const context = await getOrganizationContext();
+  if (context.state !== "active" || context.active.customerPath !== "self_managing") notFound();
   const afterId = queueCursorId(query.after, "history");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("get_homeowner_lease_episode_history", {
@@ -29,7 +41,7 @@ export default async function LeaseSetupHistoryPage({ params, searchParams }: {
   const parsed = leaseEpisodeHistorySchema.safeParse(data);
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <Button variant="ghost" asChild><Link href={`/app/rentals/${unitId}/setup`}>Back to rental setup</Link></Button>
+      {backLink}
       <PageHeader title="Rental history" description={parsed.success ? `${parsed.data.total} recorded rentals` : undefined} />
       {error || !parsed.success ? (
         <p role="alert">Rental history is unavailable. <Link className="underline" href={path}>Return to the first page</Link>.</p>
