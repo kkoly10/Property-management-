@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 4, 2026
 
-The latest disposable PostgreSQL 17.12 run used `f467bdefacafae1c1f57e7c58ae862b93558f5fc` with 193 expand and seven contract migrations. The ordered migration SHA-256 was `34455cc9e5b8e08cd311dfaaf8696933c081b495fdc435bf347b98d29f7c5126`.
+The latest disposable PostgreSQL 17.12 run used `70e3deb3deea3ccc77f14dd09775b0a590673433` with 195 expand and seven contract migrations. The ordered migration SHA-256 was `be6d35fc53d3128ed32cd1cb9ffd032bb51a858801a9590742e743a5d802841b`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `04:07:04.181Z` through verification at `04:07:09.789Z`.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `04:18:40.519Z` through verification at `04:18:43.688Z`.
 
-Earlier checkpoints including `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints including `f467bde`, `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 

@@ -44,3 +44,10 @@ The regression confirmed the legacy settlement grant was retired and the fenced 
 It detected an effective grant change, a function definition change, and a Storage policy predicate
 change on disposable fixtures. The offline CLI comparison passed for equivalent manifests and
 returned status one for a synthetic grant mismatch. The verification used local processes and files.
+
+The `70e3deb` replay used PostgreSQL 17.12 with 195 expand and seven contract migrations. The
+ordered migration SHA-256 was `be6d35fc53d3128ed32cd1cb9ffd032bb51a858801a9590742e743a5d802841b`.
+The independent catalog SHA-256 was `9a3eb7169027b5ebaf3dd7784f3b8544f1bd1cc0ebe74c1a793f5c20d6ccf70f`.
+The catalog captured 610 functions, 75 policies and 596 indexes. The privacy cancellation and
+closure readiness RPCs kept their authenticated-only grants. The restricted evidence readiness
+index was valid and the effective grant, function and Storage drift regression passed again.
