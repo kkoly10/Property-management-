@@ -69,7 +69,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
         values(${version},${organization},${photo},1,'private-documents',${version},'image/png',5,repeat('a',64),'fixture.png','clean');
       insert into public.rental_listing_photos(organization_id,listing_id,document_version_id,sort_order)
         values(${organization},${listing},${version},0);`);
-    const created = { owner, organization, listing, publicId };
+    const created = { owner, organization, property, listing, publicId };
     const published = JSON.parse(asOwner(created,
       `select public.set_rental_listing_status(${organization},${listing},1,'published',${sql(randomUUID())});`));
     assert.equal(published.status, "published");
@@ -179,7 +179,98 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   } finally {
     repeatable.stop();
   }
+  const review = (item) => {
+    const first = JSON.parse(asOwner(item, `select public.record_workspace_closure_action(${item.organization},null,0,
+      'request',${sql(randomUUID())});`));
+    return JSON.parse(asOwner(item, `select public.record_workspace_closure_action(${item.organization},${sql(first.caseId)},
+      1,'review',${sql(randomUUID())});`));
+  };
+  const pauseCall = (item, reviewed, operation, version = 0, confirmed = true) =>
+    `public.record_workspace_intake_action(${item.organization},${version},${sql(reviewed.caseId)},${reviewed.caseVersion},
+      'pause',${sql(operation)},${confirmed})`;
+  const hold = fixture();
+  const document = sql(randomUUID()), deliveryVersion = sql(randomUUID());
+  run(`insert into public.documents(id,organization_id,property_id,document_type,title)
+      values(${document},${hold.organization},${hold.property},'notice','Synthetic closure notice');
+    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,upload_status)
+      values(${deliveryVersion},${hold.organization},${document},1,'private-documents',${deliveryVersion},'application/pdf',
+        32,repeat('b',64),'notice.pdf','clean');`);
+  const signatureDelivery = (signature) => `insert into public.document_deliveries(organization_id,document_version_id,
+      recipient_user_id,delivery_channel,status,signature_requested_at)
+    values(${hold.organization},${deliveryVersion},${hold.owner},'portal','delivered',${signature ? "now()" : "null"});`;
+  const reviewed = review(hold);
+  const operation = randomUUID();
+  const pause = pauseCall(hold, reviewed, operation);
+  const readIntake = () => JSON.parse(asOwner(hold, `select public.get_workspace_intake_control(${hold.organization});`));
+  assert.deepEqual(readIntake(), { organizationId: hold.organization.slice(1, -1), version: 0,
+    action: null, recordedAt: null, activeRentSchedules: 0 });
+  assert.throws(() => asOwner(existing, `select ${pause};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => run(`set role authenticated; set request.jwt.claim.sub=${hold.owner};
+    set request.jwt.claim.aal='aal1'; select ${pause};`), /MFA_REQUIRED/);
+  assert.throws(() => asOwner(hold, `select ${pauseCall(hold, reviewed, operation, 0, false)};`), /INVALID_WORKSPACE_INTAKE_ACTION/);
+  assert.throws(() => asOwner(hold, `select ${pauseCall(hold, { ...reviewed, caseVersion: 1 }, operation)};`), /CLOSURE_VERSION_CONFLICT/);
+  assert.throws(() => run(`begin isolation level repeatable read; set local role authenticated;
+    set local request.jwt.claim.sub=${hold.owner}; set local request.jwt.claim.aal='aal2'; select ${pause};`),
+  /WORKSPACE_INTAKE_REFRESH_REQUIRED/);
+
+  const pendingDocument = watch(connect(database)), pauseWriter = watch(connect(database));
+  try {
+    const pendingId = await pendingDocument.start();
+    pendingDocument.send(`${signatureDelivery(true)}\n\\echo PENDING_SIGNATURE`);
+    await pendingDocument.until("PENDING_SIGNATURE");
+    const pauseId = await pauseWriter.start();
+    pauseWriter.send(`set local role authenticated; set local request.jwt.claim.sub=${hold.owner}; set local request.jwt.claim.aal='aal2';
+      do $$begin
+        perform ${pause};
+        raise exception 'SIGNATURE_COULD_NOT_BLOCK_PAUSE';
+      exception when check_violation then
+        if sqlerrm<>'WORKSPACE_INTAKE_OCCUPANCY_BLOCKED' then raise; end if;
+        raise notice 'SIGNATURE_BLOCKED_PAUSE';
+      end$$;\n\\echo PAUSE_REPLY`);
+    await assertWaiting(pauseId, pendingId);
+    pendingDocument.send("commit;\n\\echo SIGNATURE_COMMITTED");
+    await pendingDocument.until("SIGNATURE_COMMITTED");
+    await pauseWriter.until("PAUSE_REPLY");
+    assert.match(pauseWriter.errors, /SIGNATURE_BLOCKED_PAUSE/);
+    pauseWriter.send("rollback;\n\\echo PAUSE_ROLLED_BACK");
+    await pauseWriter.until("PAUSE_ROLLED_BACK");
+  } finally {
+    pendingDocument.stop();
+    pauseWriter.stop();
+  }
+  assert.equal(run(`select status from public.organizations where id=${hold.organization};`), "trial");
+  run(`update public.document_deliveries set status='revoked' where organization_id=${hold.organization};`);
+  const started = JSON.parse(asOwner(hold, `select ${pause};`));
+  assert.equal(started.organizationStatus, "closing");
+  assert.equal(started.version, 1);
+  assert.equal(started.replayed, false);
+  assert.deepEqual(readIntake(), { organizationId: started.organizationId, version: 1,
+    action: "pause", recordedAt: started.recordedAt, activeRentSchedules: 0 });
+  assert.deepEqual(JSON.parse(asOwner(hold, `select ${pause};`)), { ...started, replayed: true });
+  assert.equal(asService(`select public.get_public_rental_listing(${hold.publicId}) is null;`), "t");
+  assert.equal(asOwner(hold, `select count(*) from public.rental_listings where id=${hold.listing};`), "1");
+  assert.throws(() => run(signatureDelivery(true)), /WORKSPACE_NEW_WORK_UNAVAILABLE/);
+  run(signatureDelivery(false));
+  assert.equal(run(`select count(*) from public.document_deliveries where organization_id=${hold.organization};`), "2");
+  assert.throws(() => asOwner(hold, `select public.record_workspace_intake_action(${hold.organization},1,null,null,
+    'resume',${sql(operation)},true);`), /IDEMPOTENCY_CONFLICT/);
+  asOwner(hold, `select public.record_workspace_closure_action(${hold.organization},${sql(reviewed.caseId)},
+    ${reviewed.caseVersion},'cancel',${sql(randomUUID())});`);
+  const resume = `select public.record_workspace_intake_action(${hold.organization},1,null,null,'resume',${sql(randomUUID())},true);`;
+  const resumed = JSON.parse(asOwner(hold, resume));
+  assert.equal(resumed.organizationStatus, "trial");
+  assert.equal(resumed.version, 2);
+  assert.deepEqual(readIntake(), { organizationId: resumed.organizationId, version: 2,
+    action: "resume", recordedAt: resumed.recordedAt, activeRentSchedules: 0 });
+  assert.deepEqual(JSON.parse(asOwner(hold, resume)), { ...resumed, replayed: true });
+  assert.equal(asService(`select public.get_public_rental_listing(${hold.publicId}) is not null;`), "t");
+  assert.equal(run(`select count(*) from audit.audit_events where organization_id=${hold.organization}
+    and action_code in ('workspace_intake.pause','workspace_intake.resume');`), "2");
+  assert.equal(run(`select count(*) from private.outbox_events where organization_id=${hold.organization}
+    and event_type in ('workspace_intake.pause','workspace_intake.resume');`), "2");
   console.log(JSON.stringify({ postgres, migrations, intakeFirst: true, closureFirst: true, verificationDenied: true,
     closedListingHidden: true, liveRotationDenied: true, historicalListingAndPause: true,
-    noParentRowLock: true, staleSnapshotDenied: true }));
+    noParentRowLock: true, staleSnapshotDenied: true, ownerPauseAndResume: true,
+    signedDeliveryBlockerObservedAfterLock: true, historicalDeliveryAndCaseCancellationPreserved: true }));
 });

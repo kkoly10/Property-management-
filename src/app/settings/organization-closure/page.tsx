@@ -9,6 +9,7 @@ import {
   getOrganizationClosureReadiness, type ClosureCounts, type WorkspaceClosureReview,
 } from "@/lib/data/organization-closure";
 import { saveWorkspaceClosureAction } from "./actions";
+import { IntakePauseCard } from "./intake-pause-card";
 import { PortfolioExportForm } from "./portfolio-export-form";
 
 export const dynamic = "force-dynamic";
@@ -133,14 +134,19 @@ function WorkspaceClosureReviewCard({
 
 export default async function OrganizationClosurePage({
   searchParams,
-}: { searchParams: Promise<{ reviewError?: string }> }) {
+}: { searchParams: Promise<{ reviewError?: string; intakeError?: string }> }) {
   const workspace = await getOrganizationClosureReadiness();
   if (workspace.state === "workspace_required") redirect("/app");
   if (workspace.state === "sign_in_required") redirect("/login?next=%2Fsettings%2Forganization-closure");
-  const { reviewError } = await searchParams;
+  const { reviewError, intakeError } = await searchParams;
   const reviewMessage = reviewError === "changed"
     ? "The workspace or review changed. Check the current details before taking another action."
     : "The review action could not be recorded. Refresh the page and try again.";
+  const intakeMessage = intakeError === "blocked"
+    ? "Occupancy, rent schedules or signing responsibilities changed. Review the current counts and try again."
+    : intakeError === "changed"
+      ? "The workspace or review changed. Check the current intake status and try again."
+      : "The intake action could not be recorded. Refresh the page and check your access.";
 
   return <main className="min-h-screen gutter-5 py-5 lg:gutter-8 lg:py-10">
     <div className="mx-auto max-w-4xl space-y-6">
@@ -164,6 +170,8 @@ export default async function OrganizationClosurePage({
         <AlertDescription>Refresh to try again.</AlertDescription>
       </Alert>}
       {workspace.state === "ready" && <>
+        {intakeError && <Alert variant="destructive"><AlertTitle>Workspace intake action unavailable</AlertTitle>
+          <AlertDescription>{intakeMessage}</AlertDescription></Alert>}
         {(workspace.reviewUnavailable || reviewError) && <Alert variant="destructive">
           <AlertTitle>{workspace.reviewUnavailable ? "Closure review is temporarily unavailable" : "Review action unavailable"}</AlertTitle>
           <AlertDescription>{workspace.reviewUnavailable ? "Refresh to try again." : reviewMessage}</AlertDescription>
@@ -180,6 +188,10 @@ export default async function OrganizationClosurePage({
         {workspace.review && <WorkspaceClosureReviewCard
           review={workspace.review} workspaceName={workspace.workspaceName}
           canStart={workspace.readiness.organizationStatus !== "closing" && workspace.readiness.organizationStatus !== "closed"}
+        />}
+        {workspace.review && workspace.intake && <IntakePauseCard
+          review={workspace.review} control={workspace.intake} organizationStatus={workspace.readiness.organizationStatus}
+          counts={workspace.readiness.counts}
         />}
         {workspace.review ? <Card>
           <CardHeader><CardTitle>Portfolio export</CardTitle></CardHeader>

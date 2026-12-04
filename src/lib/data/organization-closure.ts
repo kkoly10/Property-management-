@@ -50,6 +50,24 @@ const closureActionInput = z.object({
 });
 export type WorkspaceClosureReview = z.infer<typeof closureReviewSchema>;
 
+const intakeControlSchema = z.object({
+  organizationId: z.uuid(),
+  version: count,
+  action: z.enum(["pause", "resume"]).nullable(),
+  recordedAt: z.iso.datetime({ offset: true }).nullable(),
+  activeRentSchedules: count,
+});
+export type WorkspaceIntakeControl = z.infer<typeof intakeControlSchema>;
+const intakeActionInput = z.object({
+  organizationId: z.uuid(),
+  version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
+  caseId: z.union([z.uuid(), z.literal("")]),
+  caseVersion: z.union([z.string().regex(/^[1-9][0-9]{0,8}$/).transform(Number), z.literal("")]),
+  action: z.enum(["pause", "resume"]),
+  operationId: z.uuid(),
+  confirmed: z.literal("on"),
+});
+
 async function readWorkspaceClosureReview(supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string) {
   try {
     const result = await supabase.rpc("get_workspace_closure_review", { p_organization_id: organizationId });
@@ -61,6 +79,16 @@ async function readWorkspaceClosureReview(supabase: Awaited<ReturnType<typeof cr
     return { review: review.data };
   } catch {
     return { reviewUnavailable: true };
+  }
+}
+
+async function readWorkspaceIntakeControl(supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string) {
+  try {
+    const result = await supabase.rpc("get_workspace_intake_control", { p_organization_id: organizationId });
+    const control = intakeControlSchema.safeParse(result.data);
+    return !result.error && control.success && control.data.organizationId === organizationId ? control.data : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -81,10 +109,55 @@ export async function getOrganizationClosureReadiness() {
     if (result.error || !readiness.success || readiness.data.organizationId !== active.organizationId) {
       return { state: "unavailable" } as const;
     }
-    const ownerReview = active.roleCode === "org_owner" ? await readWorkspaceClosureReview(supabase, active.organizationId) : {};
-    return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview } as const;
+    const [ownerReview, intake] = active.roleCode === "org_owner" ? await Promise.all([
+      readWorkspaceClosureReview(supabase, active.organizationId), readWorkspaceIntakeControl(supabase, active.organizationId),
+    ]) : [{}, undefined];
+    return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake } as const;
   } catch {
     return { state: "unavailable" } as const;
+  }
+}
+
+export async function recordWorkspaceIntakeAction(form: FormData) {
+  const input = intakeActionInput.safeParse({
+    organizationId: form.get("organizationId"), version: form.get("intakeVersion"), caseId: form.get("caseId"),
+    caseVersion: form.get("caseVersion"), action: form.get("intakeAction"), operationId: form.get("operationId"),
+    confirmed: form.get("confirmed"),
+  });
+  if (!input.success) return "invalid";
+  const data = input.data;
+  const context = await getOrganizationContext();
+  if (context.state !== "active" || context.active.organizationId !== data.organizationId) return "changed";
+  try {
+    const supabase = await createClient();
+    const { data: session, error: sessionError } = await supabase.auth.getUser();
+    if (sessionError || !session.user) return "forbidden";
+    const result = await supabase.rpc("record_workspace_intake_action", {
+      p_organization_id: context.active.organizationId,
+      p_expected_version: data.version,
+      p_review_case_id: data.caseId || null,
+      p_review_case_version: typeof data.caseVersion === "number" ? data.caseVersion : null,
+      p_action: data.action,
+      p_operation_id: data.operationId,
+      p_confirmed: true,
+    });
+    if (!result.error) {
+      return result.data?.organizationId === data.organizationId && result.data?.action === data.action ? "saved" : "unavailable";
+    }
+    switch (result.error.message) {
+      case "MFA_REQUIRED": return "mfa";
+      case "WORKSPACE_OWNER_REQUIRED":
+      case "ORGANIZATION_SCOPE_DENIED": return "forbidden";
+      case "WORKSPACE_INTAKE_OCCUPANCY_BLOCKED": return "blocked";
+      case "CLOSURE_VERSION_CONFLICT":
+      case "WORKSPACE_INTAKE_VERSION_CONFLICT":
+      case "WORKSPACE_INTAKE_REFRESH_REQUIRED":
+      case "WORKSPACE_INTAKE_ACTION_UNAVAILABLE":
+      case "IDEMPOTENCY_CONFLICT": return "changed";
+      default: return result.error.code === "40001" ? "changed" : "unavailable";
+    }
+  } catch {
+    return "unavailable";
   }
 }
 

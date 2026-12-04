@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getOrganizationClosureReadiness, recordWorkspaceClosureAction } from "./organization-closure";
+import { getOrganizationClosureReadiness, recordWorkspaceClosureAction, recordWorkspaceIntakeAction } from "./organization-closure";
 import { routeForHost } from "@/lib/runtime/host-routing";
 
 const bindings = vi.hoisted(() => ({ context: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
@@ -94,7 +94,7 @@ it("loads an owner review separately from general readiness and rejects mixed sn
   } };
   bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null }).mockResolvedValueOnce({ data: review, error: null });
   expect(await getOrganizationClosureReadiness()).toMatchObject({ state: "ready", review });
-  expect(bindings.rpc).toHaveBeenLastCalledWith("get_workspace_closure_review", { p_organization_id: organizationId });
+  expect(bindings.rpc).toHaveBeenCalledWith("get_workspace_closure_review", { p_organization_id: organizationId });
   bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null }).mockResolvedValueOnce({ data: {
     ...review, case: { ...review.case, reviewedReadiness: { caseVersion: 2, readiness: { ...receipt, organizationId: otherOrganization } } },
   }, error: null });
@@ -124,4 +124,48 @@ it("serves closure readiness on the operator and development hosts", () => {
   expect(routeForHost("app.crecyos.com", "/settings/organization-closure").type).toBe("continue");
   expect(routeForHost("localhost:3000", "/settings/organization-closure").type).toBe("continue");
   expect(routeForHost("owner.crecyos.com", "/settings/organization-closure").type).toBe("reject");
+});
+
+it("binds a confirmed intake pause to the selected workspace, its review and the observed control version", async () => {
+  const form = new FormData();
+  form.set("organizationId", otherOrganization);
+  form.set("intakeVersion", "1");
+  form.set("caseId", caseId);
+  form.set("caseVersion", "2");
+  form.set("intakeAction", "pause");
+  form.set("operationId", idempotencyKey);
+  expect(await recordWorkspaceIntakeAction(form)).toBe("invalid");
+
+  form.set("confirmed", "on");
+  expect(await recordWorkspaceIntakeAction(form)).toBe("changed");
+  expect(bindings.rpc).not.toHaveBeenCalled();
+
+  form.set("organizationId", organizationId);
+  bindings.rpc.mockResolvedValueOnce({ error: { message: "WORKSPACE_INTAKE_OCCUPANCY_BLOCKED" } });
+  expect(await recordWorkspaceIntakeAction(form)).toBe("blocked");
+  expect(bindings.rpc).toHaveBeenCalledWith("record_workspace_intake_action", {
+    p_organization_id: organizationId, p_expected_version: 1, p_review_case_id: caseId,
+    p_review_case_version: 2, p_action: "pause", p_operation_id: idempotencyKey, p_confirmed: true,
+  });
+});
+
+it("keeps existing closure readiness available when the intake projection is unavailable or from a different workspace", async () => {
+  bindings.context.mockResolvedValue({
+    state: "active", active: { organizationId, displayName: "Selected company", roleCode: "org_owner" },
+  });
+  const review = { organizationId, case: null };
+  bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null })
+    .mockResolvedValueOnce({ data: review, error: null })
+    .mockResolvedValueOnce({ error: { code: "PGRST202" } });
+  expect(await getOrganizationClosureReadiness()).toMatchObject({ state: "ready", review, intake: undefined });
+
+  const intake = { organizationId, version: 1, action: "pause", recordedAt: receipt.checkedAt, activeRentSchedules: 0 };
+  for (const result of [intake, { ...intake, organizationId: otherOrganization }]) {
+    bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null })
+      .mockResolvedValueOnce({ data: review, error: null })
+      .mockResolvedValueOnce({ data: result, error: null });
+    expect(await getOrganizationClosureReadiness()).toMatchObject({
+      state: "ready", review, intake: result.organizationId === organizationId ? intake : undefined,
+    });
+  }
 });

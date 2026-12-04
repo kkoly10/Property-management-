@@ -2,7 +2,7 @@
 
 4 December 2026 · Leasing, portfolio and financial prerequisites
 
-`/settings/organization-closure` records an owner review and a readiness receipt. The public leasing fence preserves these actions and does not expose an organization-status transition. It adds one private admission lock row per workspace. Existing workspaces receive the row during migration and new workspaces receive it on creation.
+`/settings/organization-closure` records an owner review, a readiness receipt and a reversible pause of tracked intake. The intake fences share one private admission lock row per workspace. Existing workspaces receive the row during migration and new workspaces receive it on creation.
 
 ## Admission and historical access
 
@@ -20,13 +20,23 @@ The unfinished-import count links an authorized owner to the import center. The 
 
 Starting a lease draft or application preparation, scheduling a signed renewal, and accepting or proposing new tour times also acquire the admission marker. Existing draft review and revision, application close, renewal cancel, tour cancel, and exact operation replay use their established permissions. A renewal denied at admission rolls back its proposed possession extension. The review counts scheduled renewals separately from current possession and continues to show earlier receipts at their original measurement coverage.
 
+A new individual document signature request acquires the same marker. Ordinary delivery of existing evidence, prior signature requests, their receipts and exact retries retain their established authority.
+
 ## Recurring charges and payment history
 
 The due-schedule selector excludes workspaces that stopped admitting work. `generate_recurring_charges` also checks the shared marker before each schedule update or journal write. A batch already selected before closure defers that workspace's schedules and can still post unrelated work. A wholly deferred batch leaves no posting receipt, so the same due periods can run if the workspace reopens that day. A batch that processed eligible schedules keeps its original replay result. The worker summary counts first-run closure deferrals.
 
 Current finance staff with the selected workspace, exact property access and MFA can export the same bounded sanitized payment CSV during `closing` and `closed`. A suspended workspace still denies the download. The closure date does not filter receipts out of their original reporting period. This path reads existing records.
 
-The promoted assisted cohort also acquires the workspace marker before the tenancy unit locks. Closing stops new promotion and recurring accrual. Settlement and append-only corrections have their own authority. No closure command is exposed by these gates.
+The promoted assisted cohort also acquires the workspace marker before the tenancy unit locks. Closing stops new promotion and recurring accrual. Settlement and append-only corrections have their own authority.
+
+## Reversible intake pause
+
+An unscoped workspace owner with MFA can pause tracked intake from the current reviewed closure case. The command takes the workspace row and the shared admission boundary in that order. Once admitted transactions finish, it rereads active and scheduled tenancies, scheduled renewals, active rent schedules and pending signing work. These items must clear before a pause. The owner also confirms review of external occupancy, rent and signing responsibilities. `READ COMMITTED` gives the command a fresh snapshot after the lock wait.
+
+Pause stores the prior workspace status, changes the status to `closing`, and records an exact operation receipt in the audit trail and outbox. Existing published listings are hidden. The operator can still review retained records, export the portfolio and resolve existing obligations under their usual authority. A later owner action can resume intake from the exact pause version and restores the recorded `trial` or `active` status. Published listings can become visible again. Subscription and payment actions continue under their own rules. The original closure review remains available and can be canceled while intake stays paused. [Intake migration](../../supabase/migrations/20261204022100_record_workspace_intake_pause.sql)
+
+The `closed` transition, final archive and retention approval remain separate. Before exposing that transition, verify the remaining mutation perimeter and the requirements below.
 
 ## Unassigned maintenance requests
 

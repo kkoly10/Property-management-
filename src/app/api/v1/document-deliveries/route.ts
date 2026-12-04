@@ -27,6 +27,7 @@ export async function POST(request: Request) {
 
   if (error || !data) {
     const code = error?.message ?? "";
+    if (code.includes("WORKSPACE_NEW_WORK_UNAVAILABLE")) return errorResponse("New signature requests are paused for this workspace.", 409);
     if (code.includes("PROPERTY_SCOPE_DENIED") || code.includes("DOCUMENTS_SCOPE_DENIED")) return errorResponse("You do not have document access for this property.", 403);
     if (code.includes("DOCUMENT_VERSION_NOT_FOUND") || code.includes("DOCUMENT_NOT_FOUND")) return errorResponse("That document was not found.", 404);
     if (code.includes("DELIVERY_RECIPIENT_NOT_FOUND")) return errorResponse("That recipient has no active portal access.", 404);
