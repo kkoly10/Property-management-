@@ -36,3 +36,30 @@ The local claim p50 / p95 round trips were 41.97 / 247.97 ms for overloaded emai
 - Use all claim slots when eligible work exists. One ready workspace can fill the batch. When workspaces compete, a scheduler can take one job from each before using remaining slots for another pass. Track a durable position by queue and channel so scheduling carries across cron ticks. With one scan slot and two continuously ready workspaces, the candidate rotates to the other workspace on the next tick. A per-batch reset to oldest-first would preserve the observed delay at batch size one.
 - Advance a service position only when a claim succeeds. Use nonblocking claims and test concurrent dispatch, transactional rollback, lost attempts, and retry recovery before rollout. Measure the indexed lookup with more simultaneous workspaces and confirmed load, then compare quiet claim age, dominant throughput, claim latency, slot utilization, and duplicate settlement prevention.
 - Choose the service objective against representative demand. One ready job per workspace per pass implies a longer pass as the number of ready workspaces grows, and more demand than available slots still grows the queue. If recovery work needs dedicated service, define its eligibility, capacity, and effect on ordinary work explicitly and benchmark both classes. Keep hosted cadence and provider limits separate from the database fairness decision.
+
+## Local round-robin qualification
+
+The candidate exposes separate notification and scan claim commands for the disposable database owner. The caller must use a PostgreSQL Unix socket, explicitly assume `service_role`, and enable the transaction-local test setting. The checked-in API and cron routes still call the existing FIFO commands. An API session through the gateway lacks the required database session identity even if it has the worker role. [Local candidate migration](../../supabase/migrations/20261204021750_add_local_workspace_fair_queue_claims.sql)
+
+Each notification channel and the scan queue have separate claim histories. A lane serves workspaces with the oldest recorded turns first and uses chronological order within each workspace. Platform-wide notifications participate under one system position in their channel. A claim and its turn commit together. A single ready workspace can fill all slots. A one-slot scanner carries its last committed turn into the next invocation. [Local qualifier](../../scripts/validate-worker-fairness-postgres.mjs)
+
+Notification claims use the existing exact-job guards for preference and recipient checks. Scan claims lock the exact quarantined version and check its workspace, storage bucket, object path, and checksum before claiming it. Fenced settlement and retry scheduling use the existing commands, and a retry rejoins the same lane when it becomes eligible.
+
+Append-only turns avoid a shared workspace update lock during claiming. Overlapping workers can read the same last committed turn and claim different unlocked jobs from one workspace. Rotation applies across committed calls. Any wider activation needs a bounded retention and compaction decision for turn history, preserving the latest committed turn for each lane and workspace. It also needs a concurrent and higher-cardinality load check with queue age and throughput budgets. Current fixture coverage uses two workspaces and synthetic results.
+
+```sh
+node scripts/validate-worker-fairness-postgres.mjs --selection fair
+node scripts/validate-worker-fairness-postgres.mjs --selection fair --scanner sandbox
+```
+
+In the same overloaded workload, the candidate kept every slot filled and all 12 quiet jobs in each queue reached service during the sustained phase. The remaining busy jobs settled in the drain.
+
+| Queue and slot count | Busy / quiet claims in the 48 ticks | First quiet claim, FIFO → candidate | Quiet lag p95, FIFO → candidate |
+|---|---:|---:|---:|
+| Email, six slots | 276 / 12 | 490 → 0 min | 580 → 0 min |
+| Relay scan, three slots | 132 / 12 | 490 → 0 min | 670 → 0 min |
+| Sandbox scan, one slot | 36 / 12 | 500 → 10 min | 1,050 → 10 min |
+
+A zero-minute result means service in the same modeled tick. The safety checks also exercise overlapping claims on different jobs in one workspace, rollback of a claim and its turn, stale settlement after a retry, channel isolation, system notifications, preserved FIFO callers, recipient guards, and rejection of a mismatched scan workspace. These checks use real worker commands with synthetic receipts and scan verdicts.
+
+The comparison used PostgreSQL 17.12 with 184 expand and seven contract migrations and ordered migration digest `bd8a6a7e8a84c92751fb4ff9e6a85ba9db280695a21efae74664b471a9eb0ce9`. In paired relay workload runs on the shared Cloud host, database claim latency p50 / p95 went from 79.56 / 181.78 ms to 97.97 / 207.95 ms for email and from 7.11 / 27.66 ms to 42.43 / 181.08 ms for scans. The one-slot scan candidate measured 15.74 / 39.52 ms in its own run. These timings use the database clock around the claim RPC and exclude settlement and subprocess startup. The candidate recomputes the available workspace heads between slots. Characterize that cost on representative queue sizes before expanding activation.
