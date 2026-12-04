@@ -6578,6 +6578,8 @@ async function validateRecurringCharges() {
     "20261204021700_explain_reservation_release_financial_blockers.sql",
     "20261204021750_add_local_workspace_fair_queue_claims.sql",
     "20261204021780_serialize_scheduled_reservation_updates.sql",
+    "20261204021800_approve_assisted_import_before_commit.sql",
+    "20261204021840_page_operator_owner_directory.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
