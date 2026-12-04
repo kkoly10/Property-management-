@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 4, 2026
 
-The latest disposable PostgreSQL 17.12 run used `9de47f4fb94da48911e3b09d68ad57775f0a7393` with 178 expand and seven contract migrations. The ordered migration SHA-256 was `a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`.
+The latest disposable PostgreSQL 17.12 run used `1b3d1749b8cffdcb347e2608a6eb8f6414e57d2a` with 181 expand and seven contract migrations. The ordered migration SHA-256 was `10c07802712b71d925e126367d9ddcb12ac482a2e03629b8e731387c3d086f44`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `02:49:43.421Z` through verification at `02:49:50.424Z`.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `03:05:00.454Z` through verification at `03:05:03.321Z`.
 
-Earlier checkpoints `fbe36b6`, `9c5e3b8` and `6d74d98` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints `fbe36b6`, `9c5e3b8`, `6d74d98` and `9de47f4` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 
