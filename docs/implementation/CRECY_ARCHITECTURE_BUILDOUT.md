@@ -26,9 +26,20 @@ Production contract retirement requires hosted schema verification, caller compa
 - Use `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm test:db` for application and embedded SQL checks.
 - Use `pnpm test:db:postgres:b4` for the application race scenarios against the entire migration manifest in disposable PostgreSQL 17. Set `CRECY_TEST_POSTGRES_BIN` for a non-PATH installation.
 - Use `pnpm test:db:postgres:finance` to exercise both real lock orders between checkout reservation and manual settlement after handback, plus late unapplied cash and partial refund.
-- Use `pnpm test:db:postgres:portfolio` to import 150 units on the Pro limit, verify role isolation, post recurring charges, reconcile a synthetic provider payment and payout, record external vendor and owner payments, and finalize five owner statements. The optional `--benchmark 500|1000` modes override capacity inside the disposable database and report scoped queue latency. Commercial capacity requires hosted evidence.
+- Use `pnpm test:db:postgres:portfolio` to import 150 units on the Pro limit, verify role isolation, post recurring charges, reconcile a synthetic provider payment and payout, record external vendor and owner payments, and finalize five owner statements. The optional `--benchmark 500|1000` modes override capacity inside the disposable database and measure scoped repair and statement reads during a second rent cycle. Commercial capacity requires hosted evidence.
 - Use `node scripts/validate-tenancy-handback-postgres.mjs`, `node scripts/validate-workspace-closure-fence-postgres.mjs` and `node scripts/validate-billing-continuity-postgres.mjs` for native lifecycle, closure admission races and platform billing continuity. These also use `CRECY_TEST_POSTGRES_BIN` when required.
 - Use `node scripts/validate-reservation-financial-release-postgres.mjs` to verify no-show release, retained signed evidence and the financial-history gate.
 - Use `node scripts/validate-effective-term-finance-postgres.mjs` and `node scripts/validate-staff-handoff-postgres.mjs` to verify effective-term settlement and same-workspace staff handoff with preserved approvals and accounting.
 - Use `node scripts/validate-assisted-possession-postgres.mjs`, `node scripts/validate-workspace-financial-closure-postgres.mjs`, `node scripts/validate-work-order-recovery-postgres.mjs` and `node scripts/validate-worker-cutover-postgres.mjs` for scheduled tranche, finance closure, revised estimate, and worker retirement races.
 - Use `pnpm test:e2e` for the demo UI and the connected configuration with an isolated Auth, Storage and role fixture environment.
+
+## Synthetic portfolio contention
+
+PostgreSQL 17.12 replayed 178 expand and seven contract migrations from `6736f8a` with the benchmark harness applied. The 150-unit first cycle passed at published Pro capacity. The 500- and 1,000-unit runs used a temporary entitlement override and had one open and one historical repair per imported unit. Each large run held the first due schedule in a separate transaction, confirmed the rent worker was waiting on that lock, and verified completed reads from two staff sessions while the worker waited. After release, the worker generated the full second cycle and all journals balanced.
+
+| Units | Observed worker wait, lower bound | Scoped repair page p50 / p95 | Owner statement draft p50 / p95 |
+|---:|---:|---:|---:|
+| 500 | 1,652 ms | 92 / 198 ms | 25 / 60 ms |
+| 1,000 | 1,980 ms | 169 / 239 ms | 59 / 96 ms |
+
+Each percentile uses 24 PostgreSQL RPC samples for the named read, half during the controlled lock wait and half after release. `EXPLAIN (ANALYZE, BUFFERS)` recorded top-level function execution and buffer use for each read. Both runs observed zero temporary blocks written by those plans. API latency, process memory, representative workload limits and provider cost remain to be measured for hosted qualification. [Native portfolio fixture](../../scripts/validate-professional-portfolio-postgres.mjs)

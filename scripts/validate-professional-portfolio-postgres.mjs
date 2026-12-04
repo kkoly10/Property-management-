@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 import { prepareProfessionalFirstCycle } from "./validate-professional-first-cycle-accounting.mjs";
+import { measureConcurrentPortfolioWork } from "./measure-professional-portfolio-concurrency.mjs";
 
 const sql = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const json = (value) => sql(JSON.stringify(value)) + "::jsonb";
@@ -22,7 +23,7 @@ const mapping = {
   leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency", openingBalanceMinor: "Opening",
 };
 
-await withLocalPostgres(async ({ psql, postgres }) => {
+await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", "create database " + database);
   const migrationManifest = replayCurrentSchema(psql, database);
   const execute = (statement) => psql(database, statement, { script: true });
@@ -216,6 +217,12 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const sortedPageTimings = pageTimings.toSorted((left, right) => left - right);
   const pageTiming = (quantile) => Math.round(sortedPageTimings[Math.ceil(quantile * sortedPageTimings.length) - 1]);
 
+  const concurrentWork = entitlementOverride ? await measureConcurrentPortfolioWork({
+    connect: () => connect(database), execute, asUser, admin, manager, organization: org, book,
+    property: sql(properties[0]), owner: sql(owners[0]), fixtureDate: sql(fixtureDate), periodEnd: sql(periodEnd),
+    schedules: schedules.map(sql), chargeBatchLimit, unitCount, unitsPerProperty, pageSize,
+  }) : null;
+
   console.log(JSON.stringify({
     postgres, migrationManifest, properties: propertyCount, owners: owners.length, units: unitCount,
     ...(entitlementOverride ? {} : { proUnits: unitCount }), publishedProUnitLimit, entitlementOverride,
@@ -225,8 +232,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       crossPropertyDetailDenied: true, pageSamples: pageTimings.length },
     syntheticTimingMs: { import: importMs, generation: generateMs, statements: statementsMs, maintenancePortfolioFirstPage: portfolioFirstPageMs,
       maintenanceScopedPageP50: pageTiming(0.5), maintenanceScopedPageP95: pageTiming(0.95) },
+    ...(concurrentWork ? { concurrentWork } : {}),
     timingScope: "Local wall time including PostgreSQL client invocation",
-    excluded: ["concurrent workers and staff", "browser and API timing", "lock waits and worker fairness", "provider calls and costs",
+    excluded: [...(concurrentWork ? [] : ["concurrent workers and staff", "lock waits"]), "browser and API timing", "worker fairness", "provider calls and costs",
       "scanner delivery", "live provider settlement and bank evidence", "management fee policy", "commercial capacity certification"],
   }));
 });
