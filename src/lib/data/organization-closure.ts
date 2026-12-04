@@ -15,6 +15,7 @@ const readinessSchema = z.object({
     openWorkOrders: count, pendingOwnerApprovals: count, ownerLedgerPositions: count,
     openPrivacyRequests: count, privacyCasesWithHolds: count,
     // Historical saved review receipts and an older release during rollout lack these measurements.
+    scheduledRenewals: count.optional(),
     unappliedResidentPayments: count.optional(), openVendorPayables: count.optional(),
     openMaintenanceRequests: count.optional(), unfinishedImportJobs: count.optional(), publishedListings: count.optional(),
     openRentalInquiries: count.optional(), openRentalTours: count.optional(), openRentalApplications: count.optional(),

@@ -34,6 +34,7 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const message = error?.message ?? "";
+    if (message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return reply({ error: "This workspace has stopped scheduling new tour times." }, 409);
     if (error?.code === "42501") return reply({ error: "This tour is outside your rental scope." }, 403);
     if (message.includes("TOUR_VERSION_CONFLICT")) {
       return reply({ error: "This tour changed elsewhere. Reload before confirming it." }, 409);

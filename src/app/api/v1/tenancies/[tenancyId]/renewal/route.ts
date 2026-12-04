@@ -55,6 +55,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     } : {}),
   });
   if (error) {
+    if (error.message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return reply({ error: "This workspace has stopped accepting new lease terms." }, 409);
     if (error.code === "28000") return reply({ error: "Sign in again to update this renewal." }, 401);
     if (error.message === "MFA_REQUIRED") return reply({ error: "Verify with your authenticator before updating the signed rent change." }, 403);
     if (error.message === "RENEWAL_OWNER_APPROVAL_REQUIRED") {

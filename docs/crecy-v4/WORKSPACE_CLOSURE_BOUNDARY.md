@@ -16,6 +16,8 @@ Property, building and unit creation, inventory reactivation, new recorded lease
 
 The five import commit commands first lock their job, then the parent workspace with `FOR NO KEY UPDATE`, then the shared admission marker. The parent lock serializes imports and permits `KEY SHARE` for foreign-key checks by already admitted inventory writes. Unit creation takes the marker before its subscription lock, matching the inventory triggers. An assisted possession action requests the property units without waiting so it can yield to an ongoing tenancy or agreement write.
 
+Starting a lease draft or application preparation, scheduling a signed renewal, and accepting or proposing new tour times also acquire the admission marker. Existing draft review and revision, application close, renewal cancel, tour cancel, and exact operation replay use their established permissions. A renewal denied at admission rolls back its proposed possession extension. The review counts scheduled renewals separately from current possession and continues to show earlier receipts at their original measurement coverage.
+
 ## Recurring charges and payment history
 
 The due-schedule selector excludes workspaces that stopped admitting work. `generate_recurring_charges` also checks the shared marker before each schedule update or journal write. A batch already selected before closure defers that workspace's schedules and can still post unrelated work. A wholly deferred batch leaves no posting receipt, so the same due periods can run if the workspace reopens that day. A batch that processed eligible schedules keeps its original replay result. The worker summary counts first-run closure deferrals.
@@ -29,7 +31,7 @@ The promoted assisted cohort also acquires the workspace marker before the tenan
 | Surface | Current implementation and needed boundary |
 |---|---|
 | Core organization access | `private.enter_organization_context` checks live membership. It does not classify a request as historical read, new business, settlement, or privacy fulfillment. Keep its existing identity and read semantics. Give future mutators the lifecycle boundary appropriate to their effects. |
-| Portfolio, leases and import | Core inventory, lease and agreement creation, import intake and commit, and due tenancy promotion use the marker. Validate separate preparation, renewal scheduling, document upload and delivery paths against their lifecycle obligations. |
+| Portfolio, leases and import | The marker covers core inventory, lease preparation, renewal scheduling, lease and agreement creation, import intake and commit, new tour times, and due tenancy promotion. Document upload and delivery still need classification by lifecycle obligation. |
 | Recurring charges | Selection and posting use the admission marker. In-flight financial settlement retains its separate command authority and must be evaluated before a final close. |
 | Payments and provider events | Posted receipts, append-only corrections, pending provider results, settlement, returns, refunds, and disputes may need to remain writable after intake stops. Categorize and verify the supported paths. |
 | Existing work and delivery | Maintenance disposition, owner approvals, already-authorized notifications, active queues, document scan and retained access need distinct rules for closure and recovery. A prior worker claim can outlive the transaction that selected it. |
@@ -46,4 +48,4 @@ The readiness query now counts queued or claimed notifications and document scan
 
 These point-in-time counts help direct a review. A final transition also needs admission and settlement locks, current blockers, and evidence of hosted worker drain. [Local worker retirement and recovery](../implementation/RUNTIME_WORKER_RECOVERY.md)
 
-`node scripts/validate-workspace-intake-closure-postgres.mjs` exercises no-key workspace locking against admitted foreign-key checks, rejection after closure, the five import commands, agreement void, historical lease and import replay, and resumed import. The fixture uses disposable PostgreSQL statuses.
+`node scripts/validate-workspace-intake-closure-postgres.mjs` exercises no-key workspace locking against admitted foreign-key checks, rejection after closure, the five import commands, agreement void, historical lease and import replay, and resumed import. It also exercises lease preparation, tour scheduling and renter reschedule rollback, scheduled renewal counts, and renewal cancellation. The fixture uses disposable PostgreSQL statuses.

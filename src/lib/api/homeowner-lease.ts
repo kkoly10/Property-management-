@@ -13,6 +13,7 @@ export async function leaseRequestClient(organizationId: string) {
 }
 export function leaseDatabaseError(error: { code?: string; message?: string }) {
   const code = error.message ?? "";
+  if (code === "WORKSPACE_NEW_WORK_UNAVAILABLE") return leaseReply({ error: "This workspace has stopped accepting new lease setups and tenancies.", code }, 409);
   if (error.code === "42501") return leaseReply({ error: "You no longer have the required lease, document or financial permission for this rental." }, 403);
   if (/REVISION_CONFLICT|IDEMPOTENCY_CONFLICT|ALREADY_ACTIVATED|SETUP_DRAFT_ALREADY_EXISTS/.test(code)) return leaseReply({ error: "This setup changed in another tab or a draft already exists. Reload the saved setup before continuing.", code }, 409);
   if (/AGREEMENT_SIGNING_ADDRESS_CHANGED/.test(code)) return leaseReply({ error: "A renter’s verified email has changed since signing. Issue a new signing request before activating the tenancy.", code }, 409);

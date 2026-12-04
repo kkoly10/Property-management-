@@ -17,6 +17,7 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
   { title: "Occupancy and signing", items: [
     ["occupiedTenancies", "Active or ending tenancies"],
     ["scheduledTenancies", "Scheduled tenancies"],
+    ["scheduledRenewals", "Signed renewals awaiting application"],
     ["pendingAgreements", "Open rental agreements"],
     ["pendingDocumentSignatures", "Pending document signatures"],
   ] },

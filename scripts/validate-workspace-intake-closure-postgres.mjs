@@ -88,17 +88,54 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
 
   const [signed, signedVersion] = addPdf("signed_lease", closeoutUnit);
   const [secondSigned, secondVersion] = addPdf("signed_lease", unit);
+  const [, renewalVersion] = addPdf("signed_lease", closeoutUnit);
   const today = run("select (now() at time zone 'America/New_York')::date::text;");
+  const initialEnd = run(`select (${quote(today)}::date+20)::text;`);
+  const renewalEnd = run(`select (${quote(today)}::date+90)::text;`);
   const household = { displayName: "Fixture resident", members: [{
     firstName: "Fixture", lastName: "Renter", primaryContact: true, financiallyResponsible: true,
     email: "intake-renter@example.invalid",
   }] };
   const activate = (unitId, document, version, operation = key()) => `activate_existing_lease(${org},${property},${unitId},${json(household)},
-    ${json({ source: "operator_supplied", startDate: today, rentAmountMinor: 110000, currencyCode: "USD", rentFrequency: "monthly",
+    ${json({ source: "operator_supplied", startDate: today, endDate: initialEnd, rentAmountMinor: 110000, currencyCode: "USD", rentFrequency: "monthly",
       signedDocumentId: document.slice(1, -1), signedDocumentVersionId: version.slice(1, -1) })},0,${quote(today)},${operation})`;
   const leaseCall = activate(closeoutUnit, signed, signedVersion);
   const existingTenancy = asOwner(leaseCall);
   assert.equal(existingTenancy.possessionStatus, "active");
+  const tenancy = quote(existingTenancy.tenancyId);
+  const terms = asOwner(`get_tenancy_renewal(${org},${tenancy})`);
+  assert.equal(terms.canSchedule, true);
+  const scheduleRenewal = (operation = key()) => `transition_tenancy_renewal(${org},${tenancy},'schedule',${operation},null,
+    ${quote(existingTenancy.leaseId)},${quote(renewalEnd)},${quote(terms.firstContinuingChargeOn)},${renewalVersion},true)`;
+  const renewalCall = scheduleRenewal();
+  const renewalCount = () => asOwner(`get_organization_closure_readiness(${org})`).counts.scheduledRenewals;
+  assert.equal(renewalCount(), 0);
+
+  const [listing, application, lateApplication, tour, lateTour] = Array.from({ length: 5 }, key);
+  const tourSession = quote("b".repeat(64));
+  const tourReference = (id) => quote("TOUR-" + id.slice(1, -1).replaceAll("-", "").slice(0, 12).toUpperCase());
+  run(`insert into public.rental_listings(id,organization_id,property_id,unit_id,title,summary,rent_amount_minor,currency_code,available_on,country_code,status,published_at)
+    values(${listing},${org},${property},${unit},'Fixture rental','Synthetic leasing work for closure testing.',110000,'USD',current_date,'US','published',now());
+    insert into public.rental_applications(id,public_reference,organization_id,listing_id,property_id,unit_id,first_name,last_name,email,
+      desired_move_in_on,listing_title_snapshot,listing_rent_amount_minor,currency_code,listing_available_on,status,verified_at)
+    select id,'APPLICATION-'||id::text,${org},${listing},${property},${unit},'Fixture','Applicant','fixture@example.invalid',
+      current_date+10,'Fixture rental',110000,'USD',current_date,'submitted',now()
+    from unnest(array[${application},${lateApplication}]::uuid[]) rows(id);
+    insert into public.rental_tour_requests(id,public_reference,organization_id,listing_id,property_id,unit_id,first_name,last_name,email,
+      property_time_zone,status,verified_at) values
+      (${tour},${tourReference(tour)},${org},${listing},${property},${unit},'Fixture','Visitor','fixture@example.invalid','America/New_York','requested',now()),
+      (${lateTour},${tourReference(lateTour)},${org},${listing},${property},${unit},'Fixture','Visitor','late@example.invalid','America/New_York','requested',now());
+    insert into public.rental_tour_preferences(organization_id,tour_request_id,position,local_start,starts_at,ends_at)
+    select ${org},id,position,starts at time zone 'America/New_York',starts,starts+interval '30 minutes'
+    from (values (${tour}::uuid,0,now()+interval '2 days'),(${tour}::uuid,1,now()+interval '3 days'),
+      (${lateTour}::uuid,0,now()+interval '4 days')) slots(id,position,starts);
+    insert into private.rental_prospect_access(organization_id,case_kind,case_id,challenge_hash,challenge_expires_at,session_hash,session_expires_at)
+    values(${org},'tour',${lateTour},repeat('1',64),now()+interval '1 hour',encode(sha256(convert_to(${tourSession},'UTF8')),'hex'),now()+interval '1 hour');`);
+  const prepare = (id, operation = key()) => `prepare_rental_application_lease(${org},${id},1,${operation})`;
+  const preparation = prepare(application);
+  const confirmTour = (id, version = 1, preference = 0, operation = key()) =>
+    `confirm_rental_tour(${org},${id},${version},${preference},'Fixture meeting point',${operation})`;
+  const firstTour = confirmTour(tour);
 
   const sample = { Property: "Imported garden", Type: "multifamily", Address: "200 Fixture Lane", City: "Richmond",
     Country: "US", TZ: "America/New_York", Unit: "101" };
@@ -147,7 +184,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const admitted = watch(connect(db)), closing = watch(connect(db));
   try {
     const firstPid = await admitted.start();
-    admitted.send(`select private.lock_workspace_open_for_new_work(${org});\n\\echo MARKER_SHARED`);
+    admitted.send(auth + ` select public.${renewalCall}; select public.${preparation}; select public.${firstTour};\n\\echo MARKER_SHARED`);
     await admitted.until("MARKER_SHARED");
     const secondPid = await closing.start();
     closing.send(`select id from public.organizations where id=${org} for no key update;\n\\echo ORG_LOCKED`);
@@ -190,6 +227,29 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(asOwner(issue(agreement)).replayed, true);
   assert.equal(asOwner(leaseCall).tenancyId, existingTenancy.tenancyId);
   assert.equal(asOwner(`close_pending_rental_agreement(${agreement},'void',${org})`).status, "void");
+  assert.equal(asOwner(preparation).status, "lease_preparation");
+  assert.equal(asOwner(firstTour).version, 2);
+  assert.equal(renewalCount(), 1);
+  const planned = asOwner(renewalCall);
+  assert.equal(planned.state, "scheduled");
+  assert.equal(asOwner(`transition_tenancy_renewal(${org},${tenancy},'cancel',${key()},${quote(planned.renewalId)},null,null,null,null,false)`).state, "canceled");
+  assert.equal(renewalCount(), 0);
+  assert.throws(() => run(`update private.tenancy_renewals set state='scheduled',canceled_at=null where id=${quote(planned.renewalId)};`), denied);
+  assert.throws(() => asOwner(scheduleRenewal()), denied);
+  assert.equal(run(`select possession_end::text from public.tenancies where id=${tenancy};`), initialEnd);
+  assert.throws(() => asOwner(confirmTour(lateTour)), denied);
+  assert.throws(() => asOwner(confirmTour(tour, 2, 1)), denied);
+  const renterTime = run(`select to_char(now() at time zone 'America/New_York'+interval '5 days','YYYY-MM-DD"T"HH24:MI');`);
+  const renterReschedule = `manage_rental_prospect_tour(${tourSession},${tourReference(lateTour)},'reschedule',1,${key()},${json([renterTime])})`;
+  const tourPreferences = () => run(`select jsonb_agg(starts_at order by position) from public.rental_tour_preferences where tour_request_id=${lateTour};`);
+  const preferencesBefore = tourPreferences();
+  assert.throws(() => run(`set role service_role; select public.${renterReschedule};`), denied);
+  assert.equal(tourPreferences(), preferencesBefore);
+  assert.equal(asOwner(`cancel_rental_tour(${org},${tour},2,${key()})`).status, "cancelled");
+  assert.equal(asOwner(`close_rental_application(${org},${application},2,${key()})`).status, "closed");
+  assert.throws(() => asOwner(prepare(lateApplication)), denied);
+  assert.equal(run(`select status from public.rental_applications where id=${lateApplication};`), "submitted");
+  assert.equal(run(`select count(*) from private.homeowner_lease_setups where source_rental_application_id=${lateApplication};`), "0");
   assert.equal(validate(readyPortfolio).status, "ready");
   run(`update public.units set operational_status='retired',archived_at=now() where id=${offlineUnit};
     update public.import_jobs set status='canceled' where id=${readyJobs.at(-1)[1]};`);
@@ -197,7 +257,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   run(changeStatus("active"));
   const success = asOwner(`commit_portfolio_import(${readyPortfolio},${quote(validate(readyPortfolio).validationHash)})`);
   assert.equal(success.status, "completed");
-  const firstClose = watch(connect(db)), lateWrite = watch(connect(db));
+  const firstClose = watch(connect(db)), lateWrite = watch(connect(db)), lateLeasing = watch(connect(db));
   try {
     const holder = await firstClose.start();
     firstClose.send(changeStatus("closed") + "\n\\echo CLOSED_AHEAD");
@@ -213,20 +273,36 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     \\echo LATE_REPLIED`);
     await waitForBlock(waiting, holder);
     assert.equal(run(`select count(*) from (select id from public.organization_subscriptions where organization_id=${org} for update nowait) s;`), "1");
+    const leasingPid = await lateLeasing.start();
+    lateLeasing.send(auth + ` do $$ begin
+      perform public.${scheduleRenewal()};
+      raise exception 'LATE_RENEWAL_SUCCEEDED';
+      exception when object_not_in_prerequisite_state then
+        if sqlerrm<>'WORKSPACE_NEW_WORK_UNAVAILABLE' then raise; end if;
+        raise notice 'LATE_RENEWAL_DENIED';
+    end $$;
+    \\echo RENEWAL_REPLIED`);
+    await waitForBlock(leasingPid, holder);
+    assert.equal(run(`select possession_end::text from public.tenancies where id=${tenancy};`), initialEnd);
     firstClose.send("commit;\n\\echo CLOSED_COMMITTED");
     await firstClose.until("CLOSED_COMMITTED");
     await lateWrite.until("LATE_REPLIED");
     assert.match(lateWrite.errors, /LATE_WRITE_DENIED/);
+    await lateLeasing.until("RENEWAL_REPLIED");
+    assert.match(lateLeasing.errors, /LATE_RENEWAL_DENIED/);
   } finally {
     firstClose.stop();
     lateWrite.stop();
+    lateLeasing.stop();
   }
   assert.equal(run(`select count(*) from public.units where organization_id=${org} and unit_code='Late write';`), "0");
+  assert.equal(renewalCount(), 0);
   assert.throws(() => asOwner(importCall("combined")), denied);
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='import.failed';`), "0");
   assert.equal(run(`select count(*) from public.organizations where id=${org} and status='closed';`), "1");
   console.log(JSON.stringify({ postgres, migrations, fkWhileClosureWaited: true, closureFirstRejected: true,
     inventoryAndLeaseIntake: true, fiveImportCommitsFenced: true, importValidationRetained: true,
     agreementVoidRetained: true, historicalReplay: true, importCompatibleWithFkKeyShare: true,
-    markerBeforeSubscription: true, resumedImport: true }));
+    markerBeforeSubscription: true, resumedImport: true, newLeasePreparationDenied: true,
+    signedRenewalCountAndCancellation: true, tourAdmissionAndCancellation: true, renterRescheduleRollback: true }));
 });

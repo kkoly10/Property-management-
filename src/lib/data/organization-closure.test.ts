@@ -43,7 +43,7 @@ it("shows current operations counts while preserving an older immutable owner re
   const current = { ...receipt, counts: { ...counts,
     openMaintenanceRequests: 4, unfinishedImportJobs: 2, publishedListings: 1,
     openRentalInquiries: 2, openRentalTours: 0, openRentalApplications: 1,
-    queuedOrClaimedNotifications: 3, notificationsRequiringReview: 2,
+    scheduledRenewals: 1, queuedOrClaimedNotifications: 3, notificationsRequiringReview: 2,
     queuedOrClaimedScans: 1, scansRequiringReview: 0, providerEventsRequiringReview: 1,
   } };
   const review = { organizationId, case: {
