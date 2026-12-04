@@ -46,6 +46,10 @@ The resident keeps access to the original report, evidence, and a closed status.
 
 `node scripts/validate-unassigned-maintenance-closure-postgres.mjs` verifies the readiness change, exact replay, resident history and redaction, out-of-scope denials, both PostgreSQL lock orders with normal assignment, and repeatable-read protection against an earlier direct work-order insert. The fixture uses a disposable closing workspace.
 
+The connected maintenance fixture requires a disposable loopback Supabase stack with TOTP and the full migration manifest. Build with the stack's local keys, set `CRECY_E2E_SUPABASE_ORIGIN` and `CRECY_MAINTENANCE_E2E_DB_URL`, then run `pnpm exec playwright test --config playwright.maintenance-closure-local.config.ts`. The test app listens on `127.0.0.1:3248`. [Browser fixture](../../e2e-local/maintenance-closure.spec.ts)
+
+The connected test passed on application revision `f467bdefacafae1c1f57e7c58ae862b93558f5fc` with PostgreSQL 17.12, 193 expand and seven contract migrations, manifest SHA-256 `34455cc9e5b8e08cd311dfaaf8696933c081b495fdc435bf347b98d29f7c5126`. The resident submitted the original report in Living. The owner verified an authenticator and followed the readiness link to the exact request. Staff scoped to another property received a 404. On a 390 px viewport, the authorized operator confirmed closure and reloaded the durable outcome. The resident kept the report with status Closed in history and could not see the internal outcome or note. The live blocker fell from one to zero and the saved review still showed one. Database readback found one audit event, one outbox event, zero work orders and the original workspace status.
+
 ## Remaining closure prerequisites
 
 | Surface | Current implementation and needed boundary |
