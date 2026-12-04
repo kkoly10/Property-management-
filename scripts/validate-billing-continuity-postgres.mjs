@@ -27,8 +27,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const sql = (statement) => psql(database, statement, { script: true });
-  const asUser = (userId) => (statement) => sql(
-    `set role authenticated; set request.jwt.claim.sub=${quote(userId)}; set request.jwt.claim.aal='aal2'; ${statement}`,
+  const asUser = (userId, assurance = "aal2") => (statement) => sql(
+    `set role authenticated; set request.jwt.claim.sub=${quote(userId)}; set request.jwt.claim.aal=${quote(assurance)}; ${statement}`,
   );
   const operator = asUser(owner);
   const tenant = asUser(resident);
@@ -88,6 +88,59 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     array[${quote(chargeScheduleId)}]::uuid[],'billing-continuity-previous-rent')`);
   const handback = rpc(operator, `transition_tenancy_closeout(${org},${tenancy},'record_return',0,${quote(handedBackOn)},true,${quote(randomUUID())})`);
   assert.equal(handback.state, "returned");
+  const book = sql(`select accounting_book_id from public.properties where organization_id=${org} and id=${parcel};`);
+  const { ownerEntityId } = rpc(operator, `create_owner_entity(${org},'Synthetic property owner','person',null,null,
+    'billing-continuity-create-property-owner')`);
+  const ownerEntity = quote(ownerEntityId);
+  rpc(operator, `create_ownership_interest(${org},${parcel},${ownerEntity},1,${quote(startedOn)},null,
+    'billing-continuity-create-ownership')`);
+  const statementArguments = `${org},${quote(book)},${ownerEntity},${parcel},${quote(startedOn)},${quote(handedBackOn)}`;
+  const draft = rpc(operator, `get_owner_statement_draft(${statementArguments})`);
+  const finalize = () => rpc(operator, `finalize_owner_statement(${statementArguments},${quote(draft.sha256Hex)},
+    'billing-continuity-finalize-statement')`);
+  const statement = finalize();
+  assert.equal(draft.netOwnerPositionMinor, rentMinor);
+  const settlementEvidence = sql(`insert into public.documents(organization_id,property_id,document_type,title,created_by)
+    values(${org},${parcel},'owner_remittance_evidence','Synthetic transfer receipt',${quote(owner)}) returning id;`);
+  sql(`insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+    values(${org},${quote(settlementEvidence)},1,'private-documents','synthetic-owner-transfer.pdf','application/pdf',128,
+      ${quote("d".repeat(64))},'synthetic-owner-transfer.pdf',${quote(owner)},'clean');`);
+  const [paidOn] = sql(`select current_date;`).split("|");
+  const ownerStatementId = quote(statement.statementSnapshotId);
+  const ownerContext = (actor = operator) => rpc(actor, `get_operator_owner_statement_workspace(${org})`)
+    .owners.find((item) => item.ownerEntityId === ownerEntityId);
+  const statementRead = (actor = operator) => rpc(actor, `get_owner_statement_detail(${ownerStatementId})`);
+  const recordOwnerPayment = ({ actor = operator, snapshot = statement.statementSnapshotId, amount, reference, key,
+    evidenceDocument = settlementEvidence }) =>
+    rpc(actor, `record_owner_remittance(${org},${ownerEntity},${parcel},${quote(snapshot)},${amount},'USD',${quote(paidOn)},
+      ${quote(reference)},${quote(evidenceDocument)},${quote(`billing-continuity-owner-${key}`)})`);
+  const bookRevision = () => sql(`select xmin::text from public.accounting_books where id=${quote(book)};`);
+  const legacyOwnerPayment = { snapshot: null, amount: 500, reference: null, key: "legacy-open-plan" };
+  assert.equal(ownerContext().settlementOnly, false);
+  const legacyReceipt = recordOwnerPayment({ ...legacyOwnerPayment, actor: asUser(owner, "aal1") });
+  let ownerPayable = rentMinor - legacyOwnerPayment.amount;
+  const ownerSettlements = [];
+  function verifyOwnerSettlement(state, amount) {
+    const request = { amount, reference: `SYNTHETIC-${state}`, key: state };
+    const original = bookRevision();
+    const receipt = recordOwnerPayment(request);
+    assert.notEqual(bookRevision(), original);
+    const after = bookRevision();
+    assert.deepEqual(recordOwnerPayment(request), receipt);
+    assert.equal(bookRevision(), after);
+    ownerPayable -= amount;
+    assert.equal(receipt.availableOwnerPayableMinor, ownerPayable);
+    assert.equal(ownerContext().settlementOnly, true);
+    assert.equal(ownerContext().latestStatement.statementSnapshotId, statement.statementSnapshotId);
+    assert.equal(statementRead().sha256Hex, draft.sha256Hex);
+    assert.equal(statementRead().remittances.filter((item) => item.remittanceId === receipt.remittanceId).length, 1);
+    const posted = JSON.parse(sql(`select jsonb_object_agg(a.account_code,e.debit_minor-e.credit_minor)
+      from public.journal_entries e join public.ledger_accounts a on a.id=e.ledger_account_id and a.organization_id=e.organization_id
+      where e.organization_id=${org} and e.journal_transaction_id=${quote(receipt.journalTransactionId)};`));
+    assert.deepEqual(posted, { 1040: -amount, 2100: amount });
+    ownerSettlements.push(state);
+  }
   const evidence = randomUUID();
   const evidenceVersion = randomUUID();
   sql(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title,created_by)
@@ -166,6 +219,21 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(addRental(property, rentalKey), initialRental);
   verifyHistoricalBalance();
   verifyExternalSettlement("trial-expired", 1000);
+  assert.equal(ownerContext().settlementOnly, true);
+  assert.equal(ownerContext().settlementVerificationRequired, false);
+  assert.equal(ownerContext(asUser(owner, "aal1")).settlementVerificationRequired, true);
+  assert.deepEqual(recordOwnerPayment(legacyOwnerPayment), legacyReceipt);
+  const pendingOwnerPayment = { amount: 100, reference: "SYNTHETIC-PENDING", key: "blocked" };
+  const beforeDenied = bookRevision();
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, actor: asUser(owner, "aal1") }), /OWNER_REMITTANCE_MFA_REQUIRED/);
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, actor: unrelated }), /OWNER_REMITTANCE_SCOPE_DENIED/);
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, snapshot: null }), /OWNER_REMITTANCE_PLAN_UNAVAILABLE/);
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, snapshot: randomUUID() }), /OWNER_STATEMENT_NOT_FOUND/);
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, reference: null }), /OWNER_REMITTANCE_REFERENCE_REQUIRED/);
+  assert.throws(() => recordOwnerPayment({ ...pendingOwnerPayment, evidenceDocument: evidence }), /REMITTANCE_EVIDENCE_REQUIRED/);
+  assert.throws(() => finalize(), /OWNER_STATEMENT_PLAN_UNAVAILABLE/);
+  assert.equal(bookRevision(), beforeDenied);
+  verifyOwnerSettlement("trial-expired", 1200);
 
   sql(`update public.units set archived_at=now() where id=${quote(excessTrialUnit)};`);
   assert.deepEqual(chooseFree(), { status: "free", replayed: false });
@@ -176,6 +244,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(() => sql(`update public.units set archived_at=null where id=${quote(excessTrialUnit)};`), /PLAN_LIMIT_EXCEEDED/);
   verifyHistoricalBalance();
   verifyExternalSettlement("no-card-downgrade", 500);
+  assert.throws(() => statementRead(unrelated), /OWNER_STATEMENT_NOT_FOUND/);
+  verifyOwnerSettlement("no-card-downgrade", 2300);
 
   const billing = billingPrepare();
   assert.equal(bindCheckout(billing.attemptId, "cs_test_BillingContinuityOriginal"), true);
@@ -192,6 +262,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(inviteStaff, /PLAN_UNAVAILABLE/);
   verifyHistoricalBalance();
   verifyExternalSettlement("unpaid-restricted", 3000);
+  verifyOwnerSettlement("unpaid-restricted", 3400);
   applyEvent("evt_BillingContinuityGraceRecovered", "invoice.paid", originalSubscription, "active", true);
   assert.equal(subscription().status, "active");
   applyEvent("evt_BillingContinuityScheduledCancel", "customer.subscription.updated", originalSubscription, "active", true, null, true);
@@ -206,6 +277,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(claim("evt_BillingContinuityLateOld", "invoice.paid", originalSubscription), null);
   verifyHistoricalBalance();
   verifyExternalSettlement("canceled", 4000);
+  verifyOwnerSettlement("canceled", 4500);
+  const workspaceStatus = sql(`select status from public.organizations where id=${org};`);
+  sql(`update public.organizations set status='suspended' where id=${org};`);
+  assert.throws(() => recordOwnerPayment(pendingOwnerPayment), /OWNER_REMITTANCE_PLAN_UNAVAILABLE/);
+  sql(`update public.organizations set status=${quote(workspaceStatus)} where id=${org};`);
 
   assert.throws(() => rpc(unrelated, `prepare_portfolio_export(${org},false)`), /SCOPE_DENIED|WORKSPACE_OWNER_REQUIRED/);
   const exported = rpc(operator, `prepare_portfolio_export(${org},false)`);
@@ -254,6 +330,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(addUnit, /PLAN_UNAVAILABLE/);
   applyEvent("evt_BillingContinuityReplacementPaid", "invoice.paid", replacementSubscription, "active", true);
   assert.equal(subscription().status, "active");
+  assert.equal(ownerContext().settlementOnly, false);
   assert.ok(addUnit().unitId);
   assert.ok(inviteStaff().invitationId);
   assert.equal(paymentCount(), paymentSnapshot);
@@ -267,6 +344,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     formerTenancyManualSettlementsMinor: amounts, canceledStateDirectRentSettlementMinor: providerAmount,
     finalReceivableMinor: remaining, historyReceipts, restrictedOwnerExport: true, outsideReadsAndWritesDenied: true,
     verifiedNoCardDowngradeUnitLimit: 1, restoredPaidCapacity: true, rentAttemptCountUnchangedOnBillingRecovery: true,
+    ownerSettlementStates: ownerSettlements, exactOwnerStatementReceiptAfterPlanLoss: true,
+    preservedOwnerStatementHash: true, finalOwnerPayableMinor: ownerPayable,
     unbalancedJournals: 0,
     excluded: ["real Stripe calls or webhook signatures", "paid-plan downgrade policy", "live autopay mandates"],
   }));

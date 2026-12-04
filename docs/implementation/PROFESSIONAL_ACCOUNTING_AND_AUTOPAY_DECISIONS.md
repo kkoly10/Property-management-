@@ -24,6 +24,12 @@ Reuse the approved work-order cost entry. It debits maintenance expense and cred
 
 The existing online and manual paths now share the exact allocation check inside their transaction. PostgreSQL races verify that one payer can reserve an eligible charge and that an older snapshot cannot post around that reservation. The preflight gives a future mandate worker a verified allocation boundary. [Allocation prerequisite](./AUTOPAY_ALLOCATION_PREREQUISITE.md)
 
+## Existing owner payables after a plan change
+
+The operator can review and export a finalized owner statement after the workspace loses owner-feature access. Recording a payment already completed outside Crecy requires current owner and finance permissions for that property, MFA, the current statement version, an external payment reference, and the usual scanned evidence and ownership checks. Statement finalization keeps its existing entitlement. Settlement uses the existing payable and clearing accounts and the same accounting book lock as statement finalization. [Settlement migration](../../supabase/migrations/20261204021920_preserve_existing_owner_remittance_settlement.sql)
+
+The PostgreSQL fixture exercised trial expiry, trial-to-Free selection, unpaid restriction and subscription cancellation. It verified the statement hash, one balanced journal per receipt, exact replay, and rejection for missing evidence scope, MFA, reference or current statement context. The same fixture checks that paid recovery leaves prior resident attempts unchanged. [Native billing fixture](../../scripts/validate-billing-continuity-postgres.mjs)
+
 ## Approval and acceptance
 
 | Decision owner | Record this decision |

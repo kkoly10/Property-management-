@@ -30,7 +30,9 @@ export async function POST(request: Request) {
   if (error || !data) {
     const code = error?.message ?? "";
     if (code.includes("OWNER_REMITTANCE_SCOPE_DENIED")) return errorResponse("You need owner and finance management access for this property.", 403);
-    if (code.includes("OWNER_REMITTANCE_PLAN_UNAVAILABLE")) return errorResponse("Owner remittances require an active Growth or Pro plan.", 403);
+    if (code.includes("OWNER_REMITTANCE_PLAN_UNAVAILABLE")) return errorResponse("Select a finalized statement to record an existing owner payment after plan access ends.", 403);
+    if (code.includes("OWNER_REMITTANCE_MFA_REQUIRED")) return errorResponse("Verify with your authenticator before recording this existing settlement.", 403);
+    if (code.includes("OWNER_REMITTANCE_REFERENCE_REQUIRED")) return errorResponse("Enter the reference for the payment already made to this owner.", 422);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original remittance.", 409);
     if (code.includes("DUPLICATE_EXTERNAL_REFERENCE")) return errorResponse("That external remittance reference has already been recorded for this property.", 409);
     if (code.includes("OWNER_STATEMENT_VERSION_SUPERSEDED")) return errorResponse("That statement has a newer corrected version. Refresh before recording the remittance.", 409);

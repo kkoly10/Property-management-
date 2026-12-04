@@ -49,6 +49,8 @@ export type OwnerRemittanceEvidence = {
 
 export type OperatorOwnerStatementContext = {
   organizationId: string;
+  settlementOnly: boolean;
+  settlementVerificationRequired: boolean;
   ownerEntityId: string;
   ownerName: string;
   email: string | null;
@@ -133,6 +135,8 @@ const previewSummary: OwnerStatementSummary = {
 };
 
 const previewContext: OperatorOwnerStatementContext = {
+  settlementOnly: false,
+  settlementVerificationRequired: false,
   organizationId: "d0000000-0000-4000-8000-000000000001",
   ownerEntityId: previewSummary.ownerEntityId,
   ownerName: previewSummary.ownerName,
@@ -257,6 +261,8 @@ function normalizeContext(raw: unknown): OperatorOwnerStatementContext {
   const remittances = Array.isArray(item.remittances) ? item.remittances : [];
   return {
     organizationId: stringValue(item.organizationId),
+    settlementOnly: item.settlementOnly === true,
+    settlementVerificationRequired: item.settlementVerificationRequired === true,
     ownerEntityId: stringValue(item.ownerEntityId),
     ownerName: stringValue(item.ownerName),
     email: nullableString(item.email),

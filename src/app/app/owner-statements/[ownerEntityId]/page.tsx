@@ -4,6 +4,7 @@ import { ArrowLeft, CircleAlert, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getOperatorOwnerStatementWorkspace } from "@/lib/data/owner-statements";
+import { OwnerRemittanceForm } from "./owner-remittance-form";
 import { OwnerStatementPreparation } from "./owner-statement-preparation";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 
@@ -29,6 +30,21 @@ export default async function OwnerStatementPreparationPage({
   const owner = workspace.owners.find((item) => item.ownerEntityId === ownerEntityId && item.propertyId === propertyId);
   if (workspace.mode === "ready" && !owner) notFound();
   const period = previousMonth();
+
+  if (workspace.mode === "ready" && owner?.settlementOnly) {
+    return <div className="space-y-6">
+      <Button asChild variant="ghost" size="sm"><Link href="/app/owner-statements"><ArrowLeft className="h-4 w-4" />Owner statements</Link></Button>
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight">Owner settlement</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{owner.ownerName} · {owner.propertyName}</p>
+      </div>
+      {owner.latestStatement && owner.settlementVerificationRequired ? <Alert variant="info"><ShieldCheck className="h-5 w-5" />
+        <AlertTitle>Verify to record a payment</AlertTitle>
+        <AlertDescription><Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(`/app/owner-statements/${owner.ownerEntityId}?propertyId=${owner.propertyId}`)}`}>Verify with your authenticator</Link> to record a payment against this statement.</AlertDescription>
+      </Alert> : null}
+      <OwnerRemittanceForm owner={owner} disabled={owner.settlementVerificationRequired} />
+    </div>;
+  }
 
   return <div className="space-y-6">
     <Button asChild variant="ghost" size="sm"><Link href="/app/owner-statements"><ArrowLeft className="h-4 w-4" />Owner statements</Link></Button>

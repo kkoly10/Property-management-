@@ -626,6 +626,8 @@ Permission: `organization.manage`; role/scope changes use expected version, acti
 
 Request includes owner, property, optional statement version, amount/currency, paid date, external reference, evidence document, and idempotency key. Permission: property-scoped `owner.manage` + `finance.manage`. P0 records funds paid outside Crecy; it does not transmit funds.
 
+After owner-feature access ends, authorized operators can review and export an existing finalized statement. A new external settlement requires AAL2, the exact current version, and an external payment reference. The record still uses the existing property evidence, ownership on the paid date, currency, and available-payable checks. Statement finalization and remittance share a book write boundary so the final checks use the current statement and amounts. An exact authorized retry keeps its original receipt. [Accounting and billing continuity](../implementation/PROFESSIONAL_ACCOUNTING_AND_AUTOPAY_DECISIONS.md#existing-owner-payables-after-a-plan-change)
+
 ### 4.22 SendConversationMessage
 
 `POST /api/v1/conversations/{id}/messages`

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle, ReceiptText, ShieldAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -39,6 +39,7 @@ export function OwnerRemittanceForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ reference: string; amountMinor: number } | null>(null);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const latest = owner.latestStatement;
   const amountMinor = parseMoneyToMinor(amount);
   const unavailable = disabled || !latest || latest.availableToRemitMinor <= 0 || owner.evidenceDocuments.length === 0;
@@ -53,6 +54,18 @@ export function OwnerRemittanceForm({
       setError(`The maximum available amount is ${money(latest.availableToRemitMinor, owner.currencyCode)}.`);
       return;
     }
+    const body = JSON.stringify({
+      organizationId: owner.organizationId,
+      ownerEntityId: owner.ownerEntityId,
+      propertyId: owner.propertyId,
+      statementSnapshotId: latest.statementSnapshotId,
+      amountMinor,
+      currencyCode: owner.currencyCode,
+      paidOn,
+      externalReference: externalReference.trim(),
+      evidenceDocumentId,
+    });
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     setBusy(true);
     setError(null);
     setSuccess(null);
@@ -61,25 +74,16 @@ export function OwnerRemittanceForm({
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "idempotency-key": crypto.randomUUID(),
+          "idempotency-key": attempt.current.key,
         },
-        body: JSON.stringify({
-          organizationId: owner.organizationId,
-          ownerEntityId: owner.ownerEntityId,
-          propertyId: owner.propertyId,
-          statementSnapshotId: latest.statementSnapshotId,
-          amountMinor,
-          currencyCode: owner.currencyCode,
-          paidOn,
-          externalReference: externalReference.trim(),
-          evidenceDocumentId,
-        }),
+        body,
       });
-      const body = await response.json().catch(() => ({}));
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(body.error ?? "The remittance could not be recorded.");
+        setError(result.error ?? "The remittance could not be recorded.");
       } else {
-        setSuccess({ reference: String(body.publicReference), amountMinor: Number(body.amountMinor) });
+        setSuccess({ reference: String(result.publicReference), amountMinor: Number(result.amountMinor) });
+        attempt.current = null;
         setAmount("");
         setExternalReference("");
         router.refresh();
@@ -94,7 +98,7 @@ export function OwnerRemittanceForm({
   return <Card>
     <CardHeader>
       <CardTitle>Record an external remittance</CardTitle>
-      <CardDescription>Reconcile funds the operator already paid to this owner. Crecy records the accounting evidence; it does not transmit money.</CardDescription>
+      <CardDescription>Reconcile an external payment already made to this owner against the selected statement.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -109,7 +113,7 @@ export function OwnerRemittanceForm({
       <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
         <div className="space-y-2"><Label htmlFor="remittance-amount">Amount ({owner.currencyCode})</Label><Input id="remittance-amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={unavailable || busy} /></div>
         <div className="space-y-2"><Label htmlFor="remittance-paid-on">Paid date</Label><Input id="remittance-paid-on" type="date" max={new Date().toISOString().slice(0, 10)} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} required disabled={unavailable || busy} /></div>
-        <div className="space-y-2"><Label htmlFor="remittance-reference">External reference</Label><Input id="remittance-reference" value={externalReference} onChange={(event) => setExternalReference(event.target.value)} maxLength={200} placeholder="ACH or check reference" disabled={unavailable || busy} /></div>
+        <div className="space-y-2"><Label htmlFor="remittance-reference">External reference</Label><Input id="remittance-reference" value={externalReference} onChange={(event) => setExternalReference(event.target.value)} maxLength={200} placeholder="ACH or check reference" required={owner.settlementOnly} disabled={unavailable || busy} /></div>
         <div className="space-y-2"><Label htmlFor="remittance-evidence">Payment evidence</Label><NativeSelect id="remittance-evidence" value={evidenceDocumentId} onChange={(event) => setEvidenceDocumentId(event.target.value)} required disabled={unavailable || busy}>{owner.evidenceDocuments.map((document) => <option key={document.documentId} value={document.documentId}>{document.title} · {document.originalFilename}</option>)}</NativeSelect></div>
         <Button className="md:col-span-2" type="submit" disabled={unavailable || busy || amountMinor === null || amountMinor > (latest?.availableToRemitMinor ?? 0)}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ReceiptText className="h-4 w-4" />}Record funds paid outside Crecy</Button>
       </form>
