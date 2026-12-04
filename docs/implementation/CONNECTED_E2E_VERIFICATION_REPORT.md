@@ -3,10 +3,12 @@
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
-or skips, using application revision `6d74d98805db93231c6f740b76dfa5d54c9708f1` and the updated
-lease-activation harness. The native local Supabase stack ran on PostgreSQL 17.12 with 168 expand
-and seven contract migrations. Its ordered migration SHA-256 was
-`541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+or skips, using application and test revision `9de47f4fb94da48911e3b09d68ad57775f0a7393`.
+The native local Supabase stack ran on PostgreSQL 17.12 with 178 expand and seven contract
+migrations. The latest expand migration was `20261204021500_include_worker_obligations_in_closure_readiness.sql`.
+Its ordered migration SHA-256 was `a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`.
+The [disposable worker cutover rehearsal](RUNTIME_WORKER_RECOVERY.md#disposable-postgresql-verification)
+also passed with that schema fingerprint.
 
 The fresh synthetic fixture included the optional move-out deposit and TOTP enrollment journeys.
 Database readback confirmed one completed import, four active tenancies, one acknowledged document,
@@ -21,6 +23,10 @@ reconciliation, staff invitation mail delivery, hosted support MFA, scanner prov
 hosted restore, and production cutover.
 
 ## Earlier strict connected checkpoints — December 4, 2026
+
+Application revision `6d74d98805db93231c6f740b76dfa5d54c9708f1` also passed **25 of 25 tests**
+using the updated lease-activation harness with 168 expand and seven contract migrations. Its
+ordered migration SHA-256 was `541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
 
 The strict connected browser suite passed **22 of 22 tests across 13 spec files**, with zero failures
 or skips, using application revision `fbe36b695517ba96f8b526cc6340bcb1829277f1`. The run used

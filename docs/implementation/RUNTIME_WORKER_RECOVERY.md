@@ -23,9 +23,11 @@ socket and replays the checked-in migrations. It provisions two synthetic organi
 uses staff invitations and document finalization to enqueue work. It injects only synthetic mail
 receipts and scan verdicts, and advances claim and backoff timestamps in the disposable database.
 
-The fixture passed at application and schema revision `97cc021d7b735c4ad915f6084d8b7581554cba1e`
-with PostgreSQL 17.12 and 168 expand and seven contract migrations. The ordered schema SHA-256
-was `541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+The fixture passed at application and schema revision `9de47f4fb94da48911e3b09d68ad57775f0a7393`
+with PostgreSQL 17.12 and 178 expand and seven contract migrations. The ordered schema SHA-256
+was `a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`. The earlier
+`97cc021d7b735c4ad915f6084d8b7581554cba1e` baseline also passed with 168 expand and seven
+contract migrations.
 
 - Before the worker contract, two claims settled normally and two expired claims returned to their
   queues. Zero claims remained in flight when the real contract revoked all four old worker grants.
