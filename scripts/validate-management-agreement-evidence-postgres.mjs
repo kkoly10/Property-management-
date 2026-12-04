@@ -21,7 +21,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     (select count(*) from public.journal_entries where organization_id=${org}) || '|' ||
     (select count(*) from public.payments where organization_id=${org}) || '|' ||
     (select count(*) from reporting.owner_statement_snapshots where organization_id=${org}) || '|' ||
-    (select count(*) from private.outbox_events where organization_id=${org});`);
+    (select count(*) from private.notification_jobs where organization_id=${org});`);
   function upload(title, site = property, clean = true) {
     const sha = digest(title);
     const grant = command(admin, `create_document_upload_grant(${org},'property',${site},'management_agreement',${quote(title)},
@@ -119,10 +119,18 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.ok(exported.files.some((file) => file.versionId===second.versionId && file.sha256===second.sha));
   assert.ok(!exported.files.some((file) => file.versionId===pending.versionId));
   assert.equal(sql(`select count(*) from audit.audit_events where organization_id=${org} and action_code like 'management_agreement.evidence_%';`), "3");
+  const events = JSON.parse(sql(`select jsonb_agg(jsonb_build_object('type',event_type,'aggregate',aggregate_type,
+    'id',aggregate_id,'correlation',correlation_id,'payload',payload) order by (payload->>'revision')::integer)
+    from private.outbox_events where organization_id=${org} and event_type like 'management_agreement.evidence_%';`));
+  assert.deepEqual(events, [[created, operation],[replaced, replace.key],[withdrawn, withdraw.key]].map(([entry, correlation]) => ({
+    type: `management_agreement.evidence_${entry.action}`, aggregate: "management_agreement", id: recordId, correlation,
+    payload: { recordId, revision: entry.revision, action: entry.action },
+  })));
   assert.equal(ledgerState(), financialBaseline);
 
   console.log(JSON.stringify({ postgres, migrations, immutableReviewedRevisions: 3, pinnedCleanSignedVersions: 2,
     staleRepeatAndWrongScopeRejected: true, blockedQuarantineAndStaleUpload: true, mfaRequired: true,
-    closingReadAndExactReplayRetained: true, portfolioExportIncludesSanitizedEvidence: true, financialAndOutboxDeltas: 0,
+    closingReadAndExactReplayRetained: true, portfolioExportIncludesSanitizedEvidence: true, scopedOutboxEvents: events.length,
+    financialAndNotificationDeltas: 0,
     excluded: ["physical document bytes and external signature verification", "fee approval and calculated accounting consequences"] }));
 });
