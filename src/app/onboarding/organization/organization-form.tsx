@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { createOrganizationAction } from "@/app/onboarding/organization/actions";
 import { FieldError } from "@/components/forms/field-error";
@@ -13,14 +13,9 @@ import { InfoHint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { initialActionState, type ActionState } from "@/lib/actions/state";
 import type { PriceBook } from "@/lib/marketing/pricing";
+import { operatingGeography } from "@/lib/organization/operating-geography";
 import type { organizationDraftSchema } from "@/lib/validation/onboarding";
 import type { z } from "zod";
-
-const defaults = {
-  US: { locale: "en-US", timeZone: "America/New_York" },
-  CA: { locale: "en-CA", timeZone: "America/Toronto" },
-  MX: { locale: "es-MX", timeZone: "America/Mexico_City" },
-} as const;
 
 function suggestIdentifier(name: string) {
   return name.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase()
@@ -61,12 +56,17 @@ export function OrganizationForm({
   const [path, setPath] = useState(savedDraft?.fields.customerPath ?? initialCustomerPath);
   const restoredCountry = savedDraft?.fields.headquartersCountryCode ?? initialCountry;
   const [country, setCountry] = useState(restoredCountry);
-  const [locale, setLocale] = useState<string>(savedDraft?.fields.defaultLocale ?? defaults[restoredCountry].locale);
-  const [timeZone, setTimeZone] = useState<string>(savedDraft?.fields.defaultTimeZone ?? defaults[restoredCountry].timeZone);
+  const [locale, setLocale] = useState<string>(savedDraft?.fields.defaultLocale ?? operatingGeography[restoredCountry].locale);
+  const [timeZone, setTimeZone] = useState<string>(savedDraft?.fields.defaultTimeZone ?? operatingGeography[restoredCountry].timeZones[0]);
+  const acceptance = useRef<HTMLInputElement>(null);
+  const timeZones = Array.from(new Set([...operatingGeography[country].timeZones, timeZone]));
   const draftDocuments = consentDocuments.filter((document) => document.state !== "published");
   const suggestedIdentifier = name.trim() ? `${suggestIdentifier(name) || "workspace"}-${idempotencyKey.slice(0, 8)}` : "";
   return (
-    <form action={action} className="space-y-6" noValidate>
+    <form action={action} onReset={(event) => {
+      event.preventDefault();
+      if (acceptance.current) acceptance.current.checked = false;
+    }} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       {savedDraft ? (
         <>
@@ -116,20 +116,39 @@ export function OrganizationForm({
             const value = event.target.value;
             if (value !== "US" && value !== "CA" && value !== "MX") return;
             setCountry(value);
-            setLocale(defaults[value].locale);
-            setTimeZone(defaults[value].timeZone);
+            setLocale((current) => current === operatingGeography[country].locale ? operatingGeography[value].locale : current);
+            setTimeZone(operatingGeography[value].timeZones[0]);
           }}><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option></NativeSelect>
           <FieldError messages={state.fieldErrors?.headquartersCountryCode} />
           {initialCountry !== country && signupIntentId ? <p className="mt-2 text-sm text-muted-foreground">Your selected price book was {initialCountry}. Confirm the billing country when you choose a subscription.</p> : null}
         </div>
-        <div><Label htmlFor="defaultLocale">Default language</Label><NativeSelect id="defaultLocale" name="defaultLocale" className="mt-2" value={locale} onChange={(event) => setLocale(event.target.value)}><option value="en-US">English (United States)</option><option value="es-MX">Español (México)</option><option value="en-CA">English (Canada)</option><option value="fr-CA">Français (Canada)</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultLocale} /></div>
-        <div><Label htmlFor="defaultTimeZone">Time zone</Label><NativeSelect id="defaultTimeZone" name="defaultTimeZone" className="mt-2" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}><option value="America/New_York">Eastern Time</option><option value="America/Chicago">Central Time</option><option value="America/Denver">Mountain Time</option><option value="America/Los_Angeles">Pacific Time</option><option value="America/Toronto">Toronto</option><option value="America/Vancouver">Vancouver</option><option value="America/Mexico_City">Mexico City</option><option value="America/Tijuana">Tijuana</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultTimeZone} /></div>
+        <div>
+          <Label htmlFor="defaultLocale">Workspace locale</Label>
+          <NativeSelect id="defaultLocale" name="defaultLocale" className="mt-2" value={locale}
+            onChange={(event) => setLocale(event.target.value)} aria-invalid={Boolean(state.fieldErrors?.defaultLocale)}
+            aria-describedby={state.fieldErrors?.defaultLocale ? "workspace-locale-hint workspace-locale-error" : "workspace-locale-hint"}>
+            <option value="en-US" lang="en-US">English (United States)</option>
+            <option value="es-MX" lang="es-MX">Español (México)</option>
+            <option value="en-CA" lang="en-CA">English (Canada)</option>
+            <option value="fr-CA" lang="fr-CA">Français (Canada)</option>
+          </NativeSelect>
+          <p id="workspace-locale-hint" className="mt-1.5 text-xs text-muted-foreground">Used by some workspace notifications. Setup and account recovery are available in English.</p>
+          <FieldError id="workspace-locale-error" messages={state.fieldErrors?.defaultLocale} />
+        </div>
+        <div>
+          <Label htmlFor="defaultTimeZone">Time zone</Label>
+          <NativeSelect id="defaultTimeZone" name="defaultTimeZone" className="mt-2" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}
+            aria-invalid={Boolean(state.fieldErrors?.defaultTimeZone)} aria-describedby={state.fieldErrors?.defaultTimeZone ? "workspace-timezone-error" : undefined}>
+            {timeZones.map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+          </NativeSelect>
+          <FieldError id="workspace-timezone-error" messages={state.fieldErrors?.defaultTimeZone} />
+        </div>
       </div>
       {/* The checkbox names the exact artifacts and versions being accepted, and links to each one.
           It previously said "the Terms" and "the Privacy Notice" while linking to nothing at all. */}
       <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/40 p-4 text-sm leading-5">
-          <input type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary" />
+          <input ref={acceptance} type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary" />
           <span data-testid="consent-statement">
             I agree to the{" "}
             {consentDocuments.map((document, index) => (

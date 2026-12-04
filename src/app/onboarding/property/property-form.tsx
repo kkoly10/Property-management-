@@ -12,13 +12,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { initialActionState, type ActionState } from "@/lib/actions/state";
 import type { AccountingBookOption } from "@/lib/data/portfolio";
+import type { OperatorOrganization } from "@/lib/organization/context";
+import { operatingGeography, suggestedPropertyTimeZone } from "@/lib/organization/operating-geography";
 import type { PropertySetupDraft } from "@/lib/validation/inventory-setup";
-
-const regions = {
-  US: { label: "United States", zones: ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"] },
-  CA: { label: "Canada", zones: ["America/Toronto", "America/Winnipeg", "America/Edmonton", "America/Vancouver", "America/Halifax", "America/St_Johns"] },
-  MX: { label: "Mexico", zones: ["America/Mexico_City", "America/Cancun", "America/Chihuahua", "America/Mazatlan", "America/Tijuana"] },
-} as const;
 
 const addressFields = [
   { name: "addressLine1", label: "Street address", required: true, wide: true },
@@ -29,10 +25,11 @@ const addressFields = [
 ] as const;
 
 export function PropertyForm({
-  books, organizationId, draft, operationKey,
+  books, organizationId, workspaceGeography, draft, operationKey,
 }: {
   books: AccountingBookOption[];
   organizationId?: string;
+  workspaceGeography?: Pick<OperatorOrganization, "headquartersCountryCode" | "defaultTimeZone">;
   draft?: { revision: number; fields: PropertySetupDraft };
   operationKey: string;
 }) {
@@ -41,8 +38,8 @@ export function PropertyForm({
   const [bookId, setBookId] = useState(draft?.fields.accountingBookId ?? books[0]?.id ?? "");
   const book = books.find((item) => item.id === bookId);
   const country = book?.countryCode === "CA" || book?.countryCode === "MX" ? book.countryCode : "US";
-  const region = regions[country];
-  const timeZone = fields.timeZone ?? region.zones[0];
+  const region = operatingGeography[country];
+  const timeZone = fields.timeZone ?? suggestedPropertyTimeZone(country, workspaceGeography);
 
   function changeBook(id: string) {
     setBookId(id);
@@ -51,7 +48,7 @@ export function PropertyForm({
   }
 
   return (
-    <form action={action} className="space-y-6" noValidate>
+    <form action={action} onReset={(event) => event.preventDefault()} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={operationKey} />
       <input type="hidden" name="revision" value={state.revision ?? draft?.revision ?? 0} />
       <input type="hidden" name="countryCode" value={country} />
@@ -103,7 +100,7 @@ export function PropertyForm({
           <Label htmlFor="timeZone">Time zone</Label>
           <NativeSelect id="timeZone" name="timeZone" className="mt-2" value={timeZone}
             onChange={(event) => setFields((current) => ({ ...current, timeZone: event.target.value }))}>
-            {Array.from(new Set([timeZone, ...region.zones])).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+            {Array.from(new Set([timeZone, ...region.timeZones])).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
           </NativeSelect>
           <FieldError messages={state.fieldErrors?.timeZone} />
         </div>

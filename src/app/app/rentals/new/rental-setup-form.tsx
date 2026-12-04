@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { homeownerRentalSchema, rentalOperationKeySchema, spaceTypes, type HomeownerRentalInput } from "@/lib/validation/homeowner-rental";
 import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
+import { operatingGeography, suggestedPropertyTimeZone } from "@/lib/organization/operating-geography";
 import type { RentalSetupDraft } from "@/lib/validation/inventory-setup";
 import { saveRentalSetupDraft } from "./draft-action";
 
@@ -40,8 +41,9 @@ export function RentalSetupForm({ workspace, draft, operationKey }: {
   const fields = draft?.fields;
   const [propertyId, setPropertyId] = useState(workspace.properties.find((item) => item.id === fields?.propertyId)?.id ?? "");
   const [bookId, setBookId] = useState(workspace.books.find((item) => item.id === fields?.bookId)?.id ?? "");
-  const [country, setCountry] = useState(fields?.countryCode ?? workspace.organization?.headquartersCountryCode ?? "US");
-  const [timeZone, setTimeZone] = useState(fields?.timeZone ?? workspace.organization?.defaultTimeZone ?? "America/New_York");
+  const initialCountry = fields?.countryCode ?? workspace.organization?.headquartersCountryCode ?? "US";
+  const [country, setCountry] = useState(initialCountry);
+  const [timeZone, setTimeZone] = useState(fields?.timeZone ?? suggestedPropertyTimeZone(initialCountry, workspace.organization ?? undefined));
   const [draftRevision, setDraftRevision] = useState(draft?.revision);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [review, setReview] = useState<Attempt | null>(null);
@@ -170,8 +172,10 @@ export function RentalSetupForm({ workspace, draft, operationKey }: {
             const next = event.target.value;
             if (next !== "US" && next !== "CA" && next !== "MX") return;
             setCountry(next);
-            setTimeZone({ US: "America/New_York", CA: "America/Toronto", MX: "America/Mexico_City" }[next]);
-          }}><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option></NativeSelect></div>
+            setTimeZone(suggestedPropertyTimeZone(next, workspace.organization ?? undefined));
+          }}>
+            {Object.entries(operatingGeography).map(([code, region]) => <option key={code} value={code}>{region.label}</option>)}
+          </NativeSelect></div>
           <div className="space-y-2 sm:col-span-2"><Label htmlFor="timeZone">Property time zone</Label><Input id="timeZone" name="timeZone" required value={timeZone} maxLength={80} onChange={(event) => setTimeZone(event.target.value)} /><p className="text-sm text-muted-foreground">Confirm the rental’s local time zone, for example America/New_York. This controls local scheduling.</p></div>
         </div>}
       </section>

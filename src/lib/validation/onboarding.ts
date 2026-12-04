@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { operatingGeography } from "@/lib/organization/operating-geography";
 
 const countryCode = z.enum(["US", "CA", "MX"]);
 const customerPath = z.enum(["self_managing", "property_manager"]);
@@ -73,7 +74,7 @@ export const entityBookSchema = z
     idempotencyKey: z.uuid(),
   })
   .superRefine((value, context) => {
-    const expectedCurrency = { US: "USD", CA: "CAD", MX: "MXN" }[value.countryCode];
+    const expectedCurrency = operatingGeography[value.countryCode].currency;
     if (value.currencyCode !== expectedCurrency) {
       context.addIssue({ code: "custom", path: ["currencyCode"], message: `${value.countryCode} books must start in ${expectedCurrency}.` });
     }

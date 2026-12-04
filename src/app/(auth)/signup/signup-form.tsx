@@ -78,6 +78,7 @@ export function SignupForm({
   const [email, setEmail] = useState("");
   const [customerPath, setCustomerPath] = useState(initialCustomerPath ?? "");
   const [showPassword, setShowPassword] = useState(false);
+  const passwordInput = useRef<HTMLInputElement>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const emailErrors = state.fieldErrors?.email;
   const passwordErrors = state.fieldErrors?.password;
@@ -98,7 +99,12 @@ export function SignupForm({
   }
 
   return (
-    <form action={action} onSubmit={rememberMaskedEmail} className="space-y-5" noValidate>
+    <form action={action} onSubmit={rememberMaskedEmail} onReset={(event) => {
+      // The native reset clears the workspace select after a server validation response.
+      event.preventDefault();
+      if (passwordInput.current) passwordInput.current.value = "";
+      setShowPassword(false);
+    }} className="space-y-5" noValidate>
       {pricing ? (
         <>
           <input type="hidden" name="plan" value={pricing.plan} />
@@ -145,7 +151,7 @@ export function SignupForm({
             {showPassword ? "Hide password" : "Show password"}
           </button>
         </div>
-        <Input id="password" name="password" type={showPassword ? "text" : "password"}
+        <Input ref={passwordInput} id="password" name="password" type={showPassword ? "text" : "password"}
           autoComplete="new-password" className="mt-2" required
           aria-invalid={passwordErrors?.length ? true : undefined}
           aria-describedby={passwordErrors?.length ? "signup-password-hint signup-password-error" : "signup-password-hint"} />

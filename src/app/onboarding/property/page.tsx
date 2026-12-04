@@ -29,7 +29,7 @@ export default async function PropertyOnboardingPage() {
                 <Button variant="outline" asChild><Link href="/app/imports/new">Import portfolio</Link></Button>
               </div>
             ) : null}
-            <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId}
+            <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId} workspaceGeography={active ?? undefined}
               draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} />
           </>
         ) : (
