@@ -75,7 +75,39 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(from(otherOwner, hold), /ORGANIZATION_SCOPE_DENIED|WORKSPACE_OWNER_REQUIRED/);
   assert.throws(from(owner, attempt(proofFixture, "held", 0, first.proof.proofHash, key(), otherOrg)), /ASSISTED_IMPORT_STAGE_UNAVAILABLE/);
   assert.equal(asOwner(`get_assisted_import_stage(${otherOrg},${proofFixture.job})`), null);
-  assert.equal(asOwner(hold).state, "held");
+  const ordinaryReview = asOwner(`get_import_job_cancellation(${org},${proofFixture.job})`);
+  const ordinaryCancel = `cancel_import_job(${org},${proofFixture.job},${quote(ordinaryReview.revision)},true,${key()})`;
+  const staleSession = connect(db);
+  staleSession.stdin.on("error", () => {});
+  const staleExit = once(staleSession, "exit");
+  let staleOutput = "", staleErrors = "";
+  staleSession.stdout.on("data", (chunk) => { staleOutput += chunk; });
+  staleSession.stderr.on("data", (chunk) => { staleErrors += chunk; });
+  const staleWait = async (marker) => {
+    for (let i = 0; i < 100 && !staleOutput.includes(marker) && staleSession.exitCode === null; i++) await pause(25);
+    assert.ok(staleOutput.includes(marker), staleErrors);
+  };
+  try {
+    staleSession.stdin.write(`begin isolation level repeatable read; set local statement_timeout='8s'; ${auth(owner)}
+      select public.get_import_job_cancellation(${org},${proofFixture.job});\n\\echo ORDINARY_REVIEW_PINNED\n`);
+    await staleWait("ORDINARY_REVIEW_PINNED");
+    assert.equal(asOwner(hold).state, "held");
+    for (const [call, label] of [[ordinaryCancel, "CANCEL"], [commit(proofFixture), "COMMIT"]]) {
+      staleSession.stdin.write(`do $$begin
+        perform public.${call}; raise exception 'STALE_IMPORT_COMMAND_SUCCEEDED';
+        exception when serialization_failure then raise notice 'STALE_IMPORT_${label}_DENIED';
+      end$$;\n\\echo STALE_${label}_REPLIED\n`);
+      await staleWait(`STALE_${label}_REPLIED`);
+      assert.match(staleErrors, new RegExp(`STALE_IMPORT_${label}_DENIED`));
+    }
+  } finally {
+    staleSession.stdin.end("rollback;\n\\q\n");
+    await staleExit;
+  }
+  assert.deepEqual(asOwner(`get_import_job_cancellation(${org},${proofFixture.job})`), {
+    status: "ready", assisted: true, canceledAt: null, revision: null,
+  });
+  assert.throws(from(owner, ordinaryCancel), /IMPORT_CANCELLATION_ASSISTED/);
   assert.equal(asOwner(hold).version, 1);
   assert.throws(from(owner, commit(proofFixture)), /ASSISTED_IMPORT_APPROVAL_REQUIRED/);
 
@@ -150,5 +182,5 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(stageEvents, "6");
   console.log(JSON.stringify({ postgres, migrations, ownerMfa: true, exactWorkspace: true, approvalAndReplay: true,
     changedSourceOrChecksumDenied: true, quarantineDenied: true, staleRevisionDenied: true, caseLockRetry: true, stageEvents: Number(stageEvents),
-    ordinaryCommit: true, cancellationAndReplay: true, noTenancyOrJournal: true }));
+    ordinaryCommit: true, cancellationAndReplay: true, staleOrdinaryCancelAndCommitDenied: true, noTenancyOrJournal: true }));
 });

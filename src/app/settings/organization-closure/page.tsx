@@ -193,7 +193,9 @@ export default async function OrganizationClosurePage({
             <CardContent>
               <dl className="divide-y">
                 {items.map(([key, label]) => <div key={key} className="flex items-start justify-between gap-4 py-2 text-sm">
-                  <dt>{label}</dt><dd className="text-right font-semibold tabular-nums">
+                  <dt>{key === "unfinishedImportJobs" && workspace.review && (workspace.readiness.counts[key] ?? 0) > 0
+                    ? <Link className="underline underline-offset-4" href="/app/imports">{label}</Link> : label}</dt>
+                  <dd className="text-right font-semibold tabular-nums">
                     {workspace.readiness.counts[key]?.toLocaleString("en-US") ?? "Awaiting current check"}
                   </dd>
                 </div>)}

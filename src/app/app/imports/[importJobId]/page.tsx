@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, Download, ShieldCheck } from "lucide-react";
 import { ImportWorkflow } from "./import-workflow";
+import { CancelImportForm } from "./cancel-import-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getImportJobDetail } from "@/lib/data/imports";
+import { getImportCancellation, getImportJobDetail } from "@/lib/data/imports";
 import { getOrganizationContext } from "@/lib/organization/context";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +64,9 @@ export default async function ImportDetailPage({ params }: { params: Promise<{ i
   const state = await getImportJobDetail(organizationId, importJobId);
   if (!state.job) return <div className="mx-auto max-w-3xl"><Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Import not found</AlertTitle><AlertDescription>This job is unavailable or outside your organization scope. {state.requestId ? `Request ${state.requestId}.` : ""}</AlertDescription></Alert></div>;
   const job = state.job;
+  const cancellation = state.mode === "ready" && organizationId && context.active?.roleCode === "org_owner"
+    && job.status !== "completed" && job.status !== "committing" ? await getImportCancellation(organizationId, job.id) : null;
+  const cancellationReview = cancellation?.mode === "ready" && cancellation.review.status === job.status ? cancellation.review : null;
   const heading = IMPORT_TYPE_HEADINGS[job.importType] ?? "Portfolio import";
   const totals = job.summary.totals ?? { rows: 0, valid: 0, warnings: 0, errors: 0, creates: 0, updates: 0, skips: 0 };
   const committed = job.summary.commitResponse?.committed;
@@ -71,13 +76,28 @@ export default async function ImportDetailPage({ params }: { params: Promise<{ i
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-primary">{heading}</p><Badge variant={badgeVariant(job.status)}>{job.status}</Badge></div><h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">{job.sourceTitle}</h1><p className="mt-2 text-sm text-muted-foreground">Original source retained · Job <span className="font-mono">{job.id.slice(0, 8)}</span></p></div><Button asChild variant="outline" className="w-full sm:w-auto"><Link href={`/api/v1/documents/${job.sourceDocumentId}/download`}><Download className="h-4 w-4" />Original CSV</Link></Button></div>
       {state.mode === "setup" ? <Alert variant="info"><CircleAlert className="h-5 w-5" /><AlertTitle>Import workflow preview</AlertTitle><AlertDescription>Connect Supabase and apply the import migration to validate and commit live rows.</AlertDescription></Alert> : null}
       {job.errorMessage ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Last commit failed safely</AlertTitle><AlertDescription>{job.errorMessage} No partial rows were retained.</AlertDescription></Alert> : null}
-      {state.mode === "ready" && job.status === "ready" && context.active?.roleCode === "org_owner"
+      {state.mode === "ready" && job.status === "ready" && !cancellationReview?.assisted && context.active?.roleCode === "org_owner"
         && context.active.customerPath === "property_manager" ? (
         <Button asChild variant="outline" size="sm">
           <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>Review for assisted implementation</Link>
         </Button>
       ) : null}
       {job.status === "completed" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Import completed</AlertTitle><AlertDescription>{summarizeCommitted(committed)} The report document is retained with this job.</AlertDescription></Alert> : null}
+      {job.status === "canceled" ? <Alert variant="info"><AlertTitle>Import canceled</AlertTitle>
+        {cancellationReview?.canceledAt ? <AlertDescription>Recorded <time dateTime={cancellationReview.canceledAt}>
+          {new Date(cancellationReview.canceledAt).toISOString().slice(0, 10)}
+        </time></AlertDescription> : null}
+      </Alert> : null}
+      {job.status !== "canceled" && cancellationReview?.assisted ? <Button asChild variant="outline" size="sm">
+        <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>Manage staged import</Link>
+      </Button> : null}
+      {job.status !== "canceled" && cancellation?.mode === "mfa" ? <Button asChild variant="outline" size="sm">
+        <Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(`/app/imports/${job.id}`)}`}>Verify to cancel import</Link>
+      </Button> : null}
+      {organizationId && cancellationReview?.revision ? <details className="space-y-3 rounded-xl border p-4">
+        <summary className="cursor-pointer font-medium">Cancel import</summary>
+        <CancelImportForm organizationId={organizationId} importJobId={job.id} revision={cancellationReview.revision} operationKey={randomUUID()} />
+      </details> : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold">{totals.rows}</p><p className="text-sm text-muted-foreground">Rows</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-success">{totals.valid}</p><p className="text-sm text-muted-foreground">Valid</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-primary">{totals.creates}</p><p className="text-sm text-muted-foreground">Creates</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-destructive">{totals.errors}</p><p className="text-sm text-muted-foreground">Error rows</p></CardContent></Card></div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
         <Card className="overflow-hidden"><CardHeader className="flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Row review</CardTitle><CardDescription>Errors are blocking; clean rows are a preview until commit.</CardDescription></div>{state.mode === "ready" && totals.errors ? (

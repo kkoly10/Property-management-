@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { importSourceMimeTypes } from "@/lib/imports/source-mime";
@@ -100,5 +101,23 @@ export async function getImportJobDetail(organizationId: string | null, importJo
     };
   } catch {
     return { mode: "error", job: null, requestId: crypto.randomUUID() };
+  }
+}
+
+const importCancellation = z.object({
+  status: z.string(), assisted: z.boolean(), canceledAt: z.iso.datetime({ offset: true }).nullable(),
+  revision: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+});
+
+export async function getImportCancellation(organizationId: string, importJobId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_import_job_cancellation", {
+      p_organization_id: organizationId, p_import_job_id: importJobId,
+    });
+    if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
+    const result = importCancellation.safeParse(data);
+    return !error && result.success ? { mode: "ready", review: result.data } as const : null;
+  } catch {
+    return null;
   }
 }

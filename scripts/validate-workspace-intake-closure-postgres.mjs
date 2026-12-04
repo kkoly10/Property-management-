@@ -172,6 +172,9 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     run(`update public.import_jobs set status='ready',validation_hash=${hash} where id=${id};`);
     readyJobs.push([command, id, hash]);
   }
+  const readCancellation = (id) => asOwner(`get_import_job_cancellation(${org},${id})`);
+  const cancelImport = (id, revision, operation = key(), confirmed = true) =>
+    `cancel_import_job(${org},${id},${quote(revision)},${confirmed},${operation})`;
 
   async function waitForBlock(waiting, holding) {
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -251,12 +254,65 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(run(`select status from public.rental_applications where id=${lateApplication};`), "submitted");
   assert.equal(run(`select count(*) from private.homeowner_lease_setups where source_rental_application_id=${lateApplication};`), "0");
   assert.equal(validate(readyPortfolio).status, "ready");
-  run(`update public.units set operational_status='retired',archived_at=now() where id=${offlineUnit};
-    update public.import_jobs set status='canceled' where id=${readyJobs.at(-1)[1]};`);
+  run(`update public.units set operational_status='retired',archived_at=now() where id=${offlineUnit};`);
+  const canceledId = readyJobs.at(-1)[1];
+  const oldDetail = asOwner(`get_import_job_detail(${canceledId})`);
+  const oldCount = asOwner(`get_organization_closure_readiness(${org})`).counts.unfinishedImportJobs;
+  const reviewed = readCancellation(canceledId);
+  const cancellationKey = key();
+  const cancellation = cancelImport(canceledId, reviewed.revision, cancellationKey);
+  assert.throws(() => run(auth.replace("'aal2'", "'aal1'") + `select public.${cancellation};`), /MFA_REQUIRED/);
+  assert.throws(() => run(auth.replace(owner, renter) + `select public.${cancellation};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => asOwner(cancelImport(canceledId, reviewed.revision, key(), false)), /IMPORT_CANCELLATION_CONFIRMATION_REQUIRED/);
+  const canceledReceipt = asOwner(cancellation);
+  assert.equal(canceledReceipt.status, "canceled");
+  assert.deepEqual(asOwner(cancellation), canceledReceipt);
+  assert.throws(() => asOwner(cancelImport(readyPortfolio, reviewed.revision, cancellationKey)), /IDEMPOTENCY_CONFLICT/);
+  assert.deepEqual(asOwner(`get_import_job_detail(${canceledId})`), { ...oldDetail, status: "canceled" });
+  assert.equal(asOwner(`get_organization_closure_readiness(${org})`).counts.unfinishedImportJobs, oldCount - 1);
+  assert.equal(readCancellation(canceledId).canceledAt, canceledReceipt.canceledAt);
+  assert.equal(readCancellation(portfolioId).revision, null);
+  assert.throws(() => asOwner(cancelImport(portfolioId, reviewed.revision)), /IMPORT_CANCELLATION_UNAVAILABLE/);
+  const priorRevision = readCancellation(readyPortfolio).revision;
+  assert.equal(validate(readyPortfolio).validationHash, readyJobs[0][2].slice(1, -1));
+  assert.notEqual(readCancellation(readyPortfolio).revision, priorRevision);
+  assert.throws(() => asOwner(cancelImport(readyPortfolio, priorRevision)), /IMPORT_CANCELLATION_REVISION_CHANGED/);
 
   run(changeStatus("active"));
   const success = asOwner(`commit_portfolio_import(${readyPortfolio},${quote(validate(readyPortfolio).validationHash)})`);
   assert.equal(success.status, "completed");
+  async function raceImport(cancelFirst) {
+    const id = quote(asOwner(importCall("portfolio")).importJobId);
+    const hash = quote(validate(id).validationHash);
+    const commit = `commit_portfolio_import(${id},${hash})`;
+    const cancel = cancelImport(id, readCancellation(id).revision);
+    const [first, second] = [watch(connect(db)), watch(connect(db))];
+    try {
+      const firstPid = await first.start();
+      first.send(auth + `select public.${cancelFirst ? cancel : commit};\n\\echo IMPORT_WINNER_READY`);
+      await first.until("IMPORT_WINNER_READY");
+      const secondPid = await second.start();
+      const expected = quote(cancelFirst ? "IMPORT_NOT_READY" : "IMPORT_CANCELLATION_UNAVAILABLE");
+      second.send(auth + `do $$ begin
+        perform public.${cancelFirst ? commit : cancel};
+        raise exception 'COMPETING_IMPORT_COMMAND_SUCCEEDED';
+        exception when others then
+          if sqlerrm<>${expected} then raise; end if;
+          raise notice 'COMPETING_IMPORT_DENIED';
+      end $$;\n\\echo IMPORT_LOSER_REPLIED`);
+      await waitForBlock(secondPid, firstPid);
+      first.send("commit;\n\\echo IMPORT_WINNER_COMMITTED");
+      await first.until("IMPORT_WINNER_COMMITTED");
+      await second.until("IMPORT_LOSER_REPLIED");
+      assert.match(second.errors, /COMPETING_IMPORT_DENIED/);
+    } finally {
+      first.stop();
+      second.stop();
+    }
+    assert.equal(readCancellation(id).status, cancelFirst ? "canceled" : "completed");
+  }
+  await raceImport(false);
+  await raceImport(true);
   const firstClose = watch(connect(db)), lateWrite = watch(connect(db)), lateLeasing = watch(connect(db));
   try {
     const holder = await firstClose.start();
@@ -298,11 +354,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(run(`select count(*) from public.units where organization_id=${org} and unit_code='Late write';`), "0");
   assert.equal(renewalCount(), 0);
   assert.throws(() => asOwner(importCall("combined")), denied);
+  const closedPendingId = readyJobs[1][1];
+  assert.equal(asOwner(cancelImport(closedPendingId, readCancellation(closedPendingId).revision)).status, "canceled");
+  assert.deepEqual(asOwner(cancellation), canceledReceipt);
+  assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and resource_id=${canceledId} and action_code='import.canceled';`), "1");
+  assert.equal(run(`select count(*) from private.outbox_events where organization_id=${org} and aggregate_id=${canceledId} and event_type='import.canceled';`), "1");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='import.failed';`), "0");
   assert.equal(run(`select count(*) from public.organizations where id=${org} and status='closed';`), "1");
   console.log(JSON.stringify({ postgres, migrations, fkWhileClosureWaited: true, closureFirstRejected: true,
     inventoryAndLeaseIntake: true, fiveImportCommitsFenced: true, importValidationRetained: true,
     agreementVoidRetained: true, historicalReplay: true, importCompatibleWithFkKeyShare: true,
     markerBeforeSubscription: true, resumedImport: true, newLeasePreparationDenied: true,
-    signedRenewalCountAndCancellation: true, tourAdmissionAndCancellation: true, renterRescheduleRollback: true }));
+    signedRenewalCountAndCancellation: true, tourAdmissionAndCancellation: true, renterRescheduleRollback: true,
+    staleImportCancellationDenied: true, cancellationOrCommitWins: true, closedImportCancellationRetainsSource: true }));
 });
