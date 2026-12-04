@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { documentMimeTypes, maximumDocumentSizeBytes } from "@/lib/validation/documents";
 
 type UploadState = "idle" | "hashing" | "uploading" | "finalizing" | "complete" | "error";
+const ownerRemittanceEvidence = "owner_remittance_evidence";
 
 async function sha256Hex(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -36,7 +37,11 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
     const form = new FormData(event.currentTarget);
     const file = form.get("file");
     const propertyId = depositEvidenceProperty?.id ?? String(form.get("propertyId") ?? "");
+    const documentType = signedLeaseUnitId ? "signed_lease" : depositEvidenceProperty ? "deposit_evidence" : String(form.get("documentType"));
     if (!(file instanceof File) || !file.size || !organizationId) return;
+    if (documentType === ownerRemittanceEvidence && !propertyId) {
+      setState("error"); setMessage("Choose the property for this owner remittance evidence."); return;
+    }
     if (signedLeaseUnitId && file.type !== "application/pdf") {
       setState("error"); setMessage("Choose the signed lease PDF."); return;
     }
@@ -56,7 +61,7 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
         body: JSON.stringify({
           organizationId,
           parent: signedLeaseUnitId ? { type: "unit", id: signedLeaseUnitId } : propertyId ? { type: "property", id: propertyId } : { type: "organization", id: organizationId },
-          documentType: signedLeaseUnitId ? "signed_lease" : depositEvidenceProperty ? "deposit_evidence" : String(form.get("documentType")), title: String(form.get("title")),
+          documentType, title: String(form.get("title")),
           originalFilename: file.name, mimeType: file.type, sizeBytes: file.size,
         }),
       });
@@ -94,7 +99,7 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2"><Label htmlFor="document-title">Title</Label><Input id="document-title" name="title" placeholder={depositEvidenceProperty ? "Move-out evidence" : "Signed lease — Unit 101"} required maxLength={200} disabled={disabled || busy} /></div>
       {signedLeaseUnitId ? <p className="text-sm text-muted-foreground">Upload the externally signed lease PDF for this rental. It becomes selectable once scanning finishes.</p> : depositEvidenceProperty ? <p className="break-words text-sm text-muted-foreground">Upload to {depositEvidenceProperty.name}. Once the file clears scanning, select its version when recording the deduction.</p> : <>
-        <div className="space-y-2"><Label htmlFor="document-type">Document type</Label><NativeSelect id="document-type" name="documentType" defaultValue="signed_lease" disabled={disabled || busy}><option value="signed_lease">Signed lease</option><option value="rental_agreement_source">Rental agreement for signature</option><option value="management_agreement">Signed management agreement</option><option value="property_record">Property record</option><option value="portfolio_import">Portfolio import source</option><option value="resident_import">Resident import source</option><option value="owner_document">Owner document</option><option value="other">Other</option></NativeSelect></div>
+        <div className="space-y-2"><Label htmlFor="document-type">Document type</Label><NativeSelect id="document-type" name="documentType" defaultValue="signed_lease" disabled={disabled || busy}><option value="signed_lease">Signed lease</option><option value="rental_agreement_source">Rental agreement for signature</option><option value="management_agreement">Signed management agreement</option><option value={ownerRemittanceEvidence}>Owner remittance evidence</option><option value="property_record">Property record</option><option value="portfolio_import">Portfolio import source</option><option value="resident_import">Resident import source</option><option value="owner_document">Owner document</option><option value="other">Other</option></NativeSelect></div>
         <div className="space-y-2"><Label htmlFor="document-property">Location</Label><NativeSelect id="document-property" name="propertyId" defaultValue="" disabled={disabled || busy}><option value="">Organization-wide</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</NativeSelect></div>
       </>}
       <div className="space-y-2"><Label htmlFor="document-file">File</Label><Input id="document-file" name="file" type="file" accept={signedLeaseUnitId ? "application/pdf" : documentMimeTypes.join(",")} required disabled={disabled || busy} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{signedLeaseUnitId ? "PDF. Maximum 25 MB." : "PDF, CSV, Word, PNG, JPEG, or ZIP. Maximum 25 MB."}</p></div>

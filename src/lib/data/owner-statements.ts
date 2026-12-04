@@ -391,6 +391,7 @@ export async function getOwnerStatementDetail(statementSnapshotId: string): Prom
     const { data, error } = await supabase.rpc("get_owner_statement_detail", {
       p_statement_snapshot_id: statementSnapshotId,
     });
+    if (error?.code === "P0002" && error.message === "OWNER_STATEMENT_NOT_FOUND") return { mode: "ready" };
     if (error || !data) throw error ?? new Error("Owner statement detail is unavailable.");
     return { mode: "ready", item: normalizeDetail(data) };
   } catch {

@@ -32,6 +32,8 @@ The PostgreSQL fixture exercised trial expiry, trial-to-Free selection, unpaid r
 
 The connected Chromium fixture used application revision `18212ec18867fad0c2501288cd7fd0b4c3e99f11` with 189 migrations and seven contract migrations on disposable PostgreSQL 17.12. After a synthetic paid cancellation, the operator used the regular statement register, exported version 1, completed local authenticator verification, and recorded and replayed a $125.25 external remittance. The $550.00 statement and its SHA-256 stayed unchanged, the owner payable became $424.75, and a balanced journal debited 2100 and credited 1040. The fixture proved scoped staff and unrelated owners could not settle or obtain unauthorized CSV content. Exact-checkpoint CSV denial returned a generic 502, and the fixture used existing property evidence created through the canonical private storage and scan commands. No transfer or notification delivery ran. [Connected scenario](../../e2e-local/owner-settlement.spec.ts)
 
+The follow-up connected run rebuilt that revision with the two targeted product fixes. The Documents form accepted the existing owner remittance evidence type only with a selected property. The private upload produced its exact SHA-256, stayed outside the settlement picker during quarantine, and became selectable after the local scan completed. Staff scoped to a different property could not create an upload grant, and another owner received the same 404 as a missing statement. The same run rechecked MFA, exact replay, the balanced journal, and the unchanged finalized statement. [Connected scenario](../../e2e-local/owner-settlement.spec.ts)
+
 ## Approval and acceptance
 
 | Decision owner | Record this decision |

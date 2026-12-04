@@ -11,6 +11,8 @@ const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TES
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const listPath = "/app/owner-statements";
 const recordPath = "/api/v1/owner-remittances";
+const grantPath = "/api/v1/documents/upload-grants";
+const documentType = "owner_remittance_evidence";
 
 function localSql(url: string, statement: string) {
   if (url !== databaseUrl || new URL(url).hostname !== "127.0.0.1" || new URL(apiOrigin).hostname !== "127.0.0.1"
@@ -109,7 +111,7 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
     const bytes = syntheticPdf(title);
     const sha256 = digest(bytes);
     const filename = title.toLowerCase().replaceAll(" ", "-") + ".pdf";
-    const grant = command(admin, `create_document_upload_grant(${org},'property',${quote(site)},'owner_remittance_evidence',
+    const grant = command(admin, `create_document_upload_grant(${org},'property',${quote(site)},${quote(documentType)},
       ${quote(title)},${quote(filename)},'application/pdf',${bytes.length},${quote(randomUUID())})`);
     const stored = await localAdmin.storage.from("private-documents").upload(grant.storagePath, bytes, { contentType: "application/pdf" });
     expect(stored.error).toBeNull();
@@ -117,19 +119,19 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
       ${quote(sha256)},${quote(randomUUID())})`);
     return { ...finalized, title, sha256 };
   }
-  const evidence = await storeEvidence("Synthetic original receipt", primaryProperty);
   const pendingEvidence = await storeEvidence("Synthetic unscanned receipt", primaryProperty);
   const siblingEvidence = await storeEvidence("Synthetic sibling property receipt", separateProperty);
-  const scanRun = `historical-settlement-${nonce}`;
-  const scans = service<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(
-    `claim_document_scan_jobs(10,${quote(scanRun)})`,
-  );
-  for (const file of [evidence, siblingEvidence]) {
+  function markEvidenceClean(file: { versionId: string; sha256: string }) {
+    const scanRun = `historical-settlement-${randomUUID()}`;
+    const scans = service<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(
+      `claim_document_scan_jobs(10,${quote(scanRun)})`,
+    );
     const job = scans.jobs.find(({ documentVersionId }) => documentVersionId === file.versionId);
     if (!job) throw new Error("A synthetic owner receipt was not queued for scanning.");
     service(`complete_document_scan_attempt(${quote(job.documentScanJobId)},${quote(scanRun)},'clean',${quote(file.sha256)},
       'connected_fixture',${quote(randomUUID())})`);
   }
+  markEvidenceClean(siblingEvidence);
 
   const billingAccount = quote(`acct_Settlement${nonce}`);
   const subscription = quote(`sub_Settlement${nonce}`);
@@ -166,17 +168,47 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
     'remittances',(select count(*) from public.owner_remittance_records where organization_id=${org}));`);
   const baseline = financialState();
   expect(baseline).toMatchObject({ transactions: 3, entries: 6, remittances: 0, payments: 0, attempts: 0, connections: 0, mailDeliveries: 0 });
-  const body = { organizationId, ownerEntityId: ownerId, propertyId: primaryProperty, statementSnapshotId: original.id,
-    ...remittance, evidenceDocumentId: evidence.documentId };
-  const post = (page: Page, data: Partial<typeof body> = {}, key: string = randomUUID()) => page.request.post(recordPath, {
-    data: { ...body, ...data }, headers: { "idempotency-key": key },
-  });
-
   const contexts = await Promise.all(Array.from({ length: 5 }, () => browser.newContext({ baseURL })));
   const [page, samePropertyPage, otherPropertyPage, ownerPage, siblingOwnerPage] = await Promise.all(contexts.map((context) => context.newPage()));
   try {
+    const grantInput = { organizationId, parent: { type: "property", id: primaryProperty },
+      documentType, title: "Synthetic original receipt", originalFilename: "owner-remittance.pdf", mimeType: "application/pdf" };
+    const bytes = syntheticPdf(grantInput.title);
+    const evidence = await test.step("upload settlement evidence to the exact property through private quarantine", async () => {
+      await signIn(page, admin.email, password, "/app/documents");
+      await page.getByLabel("Document type").selectOption({ label: "Owner remittance evidence" });
+      await page.getByLabel("Title").fill(grantInput.title);
+      await page.locator("#document-file").setInputFiles({ name: grantInput.originalFilename, mimeType: grantInput.mimeType, buffer: bytes });
+      await page.getByRole("button", { name: "Upload securely" }).click();
+      await expect(page.getByText("Choose the property for this owner remittance evidence.")).toBeVisible();
+
+      await page.getByLabel("Location").selectOption(primaryProperty);
+      const granted = page.waitForResponse((response) => new URL(response.url()).pathname === grantPath);
+      const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+      await page.getByRole("button", { name: "Upload securely" }).click();
+      const [grant, final] = await Promise.all([granted, finalized]);
+      expect(grant.status()).toBe(201);
+      expect(grant.request().postDataJSON()).toEqual({ ...grantInput, sizeBytes: bytes.length });
+      expect(final.status()).toBe(201);
+      await expect(page.getByText(/The document is quarantined/)).toBeVisible();
+      const { documentId, versionId } = await final.json();
+      const sha256 = digest(bytes);
+      expect(read<unknown>(`select jsonb_build_object('scope',d.property_id,'type',d.document_type,'sha',v.sha256_hex,'scan',v.upload_status)
+        from public.documents d join public.document_versions v on v.document_id=d.id and v.organization_id=d.organization_id
+        where d.id=${quote(documentId)} and v.id=${quote(versionId)} and d.organization_id=${org};`))
+        .toEqual({ scope: primaryProperty, type: documentType, sha: sha256, scan: "quarantined" });
+      expect(ownerRow().evidenceDocuments).toEqual([]);
+      markEvidenceClean({ versionId, sha256 });
+      expect(ownerRow().evidenceDocuments).toEqual([expect.objectContaining({ documentId })]);
+      return { documentId };
+    });
+    const body = { organizationId, ownerEntityId: ownerId, propertyId: primaryProperty, statementSnapshotId: original.id,
+      ...remittance, evidenceDocumentId: evidence.documentId };
+    const post = (contextPage: Page, data: Partial<typeof body> = {}, key: string = randomUUID()) => contextPage.request.post(recordPath, {
+      data: { ...body, ...data }, headers: { "idempotency-key": key },
+    });
     await test.step("keep the exact finalized statement readable and settlement controls gated at AAL1", async () => {
-      await signIn(page, admin.email, password, listPath);
+      await page.goto(listPath);
       const row = page.locator("article").filter({ has: page.getByRole("heading", { name: "Fixture owner A", exact: true }) });
       await expect(row.getByText(/Latest:.*v1.*550\.00/)).toBeVisible();
       await expect(row.getByRole("link", { name: "CSV" })).toHaveAttribute("href", exportPath(original.id));
@@ -238,12 +270,16 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
       expect((await ownerPage.request.get(exportPath(original.id))).status()).toBe(200);
       for (const [actor, deniedId] of [[ownerPage, sibling.id], [siblingOwnerPage, original.id]] as const) {
         const deniedExport = await actor.request.get(exportPath(deniedId));
-        expect(deniedExport.ok()).toBe(false);
+        expect(deniedExport.status()).toBe(404);
         expect(deniedExport.headers()["content-type"]).toContain("application/json");
-        expect(await deniedExport.json()).toEqual({ error: "The statement export could not be prepared." });
+        expect(await deniedExport.json()).toEqual({ error: "That statement was not found." });
       }
       const staffRoutes = await Promise.all([samePropertyPage.goto(ownerPath), otherPropertyPage.goto(ownerPath)]);
       expect(staffRoutes.map((response) => response?.status())).toEqual([404, 404]);
+      const foreignGrant = await otherPropertyPage.request.post(grantPath, {
+        data: { ...grantInput, sizeBytes: bytes.length }, headers: { "idempotency-key": randomUUID() },
+      });
+      expect(foreignGrant.status()).toBe(403);
       const attempts = await Promise.all([samePropertyPage, otherPropertyPage, ownerPage, siblingOwnerPage].map((actor) => post(actor)));
       expect(attempts.map((response) => response.status())).toEqual([403, 403, 403, 403]);
       for (const response of attempts) expect((await response.json()).error).toContain("owner and finance management access");
