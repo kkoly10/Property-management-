@@ -4,7 +4,7 @@ The restore drill is a hard pilot-admission gate: before the first real operator
 restore procedure must have been exercised, the operational owner must know where this runbook is, and
 the last successful restore date must be recorded (plan §7.5, Recovery / restore coupling).
 
-## Current state — BLOCKER (verified 2026-09-04, live)
+## Hosted backup observation on September 4, 2026
 
 | Fact | Value | Source |
 | --- | --- | --- |
@@ -13,8 +13,7 @@ the last successful restore date must be recorded (plan §7.5, Recovery / restor
 | Point-in-time recovery (PITR) | **disabled** | `GET /database/backups` → `pitr_enabled: false` |
 | Backups on record | **0** | `backups_count: 0`, `latest: null` |
 
-**The production database has no disaster-recovery protection.** A pilot must not admit real financial
-and resident-PII data onto a database with no backup. This is a billing/plan decision (founder):
+The September observation showed no hosted backups. Current backup availability and disaster-recovery capability must be verified before admitting pilot financial and resident records. The founder owns the billing and plan decision.
 
 - **Minimum:** upgrade the `Property` project's org to **Supabase Pro**, which provides automated
   daily backups (7-day retention).
@@ -22,6 +21,14 @@ and resident-PII data onto a database with no backup. This is a billing/plan dec
   incident can be rewound to a moment, not just to the prior nightly backup.
 
 Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
+
+## Cloud populated upgrade and restore on December 4, 2026
+
+The disposable PostgreSQL 17.12 run used `9c5e3b87da515b566105234892469008813c41eb` with 165 expand and seven contract migrations. The ordered migration SHA-256 was `a7fc406b9a0fe2d6ef89c2b23da000be93e9f443e8a25f23578e5085b4969ba2`.
+
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `02:11:20.047Z` through verification at `02:11:21.405Z`.
+
+The prior checkpoint `fbe36b6` also passed populated upgrade and local restore on the 160-expand and seven-contract manifest. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 
