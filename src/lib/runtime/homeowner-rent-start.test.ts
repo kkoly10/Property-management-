@@ -19,4 +19,17 @@ describe("scheduled homeowner rental orchestration", () => {
     expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({ ok: false, status: 502 });
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+  it("reports schedules deferred by a closure after selection without counting a replay twice", async () => {
+    rpc.mockResolvedValueOnce({ data: { started: 0 }, error: null })
+      .mockResolvedValueOnce({ data: { evaluatedAt: "2026-09-26T12:00:00Z", batches: [
+        { timeZone: "America/New_York", localDate: "2026-09-26", workerRunId: "mixed-batch", scheduleIds: ["a", "b"] },
+        { timeZone: "America/Chicago", localDate: "2026-09-26", workerRunId: "prior-batch", scheduleIds: ["c"] },
+      ] }, error: null })
+      .mockResolvedValueOnce({ data: { generatedCount: 1, deferredClosureSchedules: 1 }, error: null })
+      .mockResolvedValueOnce({ data: { generatedCount: 2, replayed: true, deferredClosureSchedules: 2 }, error: null });
+    expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({
+      ok: true,
+      summary: { generatedCharges: 1, deferredClosureSchedules: 1, replayedBatches: 1, failedBatches: [] },
+    });
+  });
 });

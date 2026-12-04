@@ -381,6 +381,7 @@ export async function runRecurringChargeGeneration(
 
   let generated = 0;
   let replayed = 0;
+  let deferredClosureSchedules = 0;
   const failures: { timeZone: string; error: string }[] = [];
   for (const batch of batches) {
     const { data, error } = await supabase.rpc("generate_recurring_charges", {
@@ -394,9 +395,12 @@ export async function runRecurringChargeGeneration(
       failures.push({ timeZone: batch.timeZone, error: error?.message ?? "GENERATION_FAILED" });
       continue;
     }
-    const result = data as { generatedCount?: number; replayed?: boolean };
+    const result = data as { generatedCount?: number; replayed?: boolean; deferredClosureSchedules?: number };
     if (result.replayed) replayed += 1;
-    else generated += result.generatedCount ?? 0;
+    else {
+      generated += result.generatedCount ?? 0;
+      deferredClosureSchedules += result.deferredClosureSchedules ?? 0;
+    }
   }
 
   return {
@@ -405,6 +409,7 @@ export async function runRecurringChargeGeneration(
       evaluatedAt: evaluated.evaluatedAt,
       zonesDue: batches.length,
       generatedCharges: generated,
+      deferredClosureSchedules,
       startedHomeownerTenancies: (started as { started?: number }).started ?? 0,
       tenancyStartLimitReached: (started as { limitReached?: boolean }).limitReached === true,
       replayedBatches: replayed,
