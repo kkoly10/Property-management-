@@ -32,6 +32,9 @@ export const createUploadGrantSchema = z.object({
   if (value.documentType === "deposit_evidence" && value.parent.type !== "property") {
     context.addIssue({ code: "custom", path: ["parent"], message: "Deposit evidence must be attached to the property." });
   }
+  if (value.documentType === "management_agreement" && (value.parent.type !== "property" || value.mimeType !== "application/pdf")) {
+    context.addIssue({ code: "custom", path: ["parent"], message: "Attach the signed management agreement PDF to its property." });
+  }
   if (value.parent.type === "tenancy") {
     if (value.documentType !== "maintenance_evidence") context.addIssue({ code: "custom", path: ["documentType"], message: "Tenancy uploads must be maintenance evidence." });
     if (value.mimeType !== "image/png" && value.mimeType !== "image/jpeg") context.addIssue({ code: "custom", path: ["mimeType"], message: "Maintenance evidence must be a PNG or JPEG image." });

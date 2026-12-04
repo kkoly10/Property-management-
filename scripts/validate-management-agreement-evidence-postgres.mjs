@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
+import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
+
+const database = "crecy_management_agreement_evidence";
+const literal = (value) => value == null ? "null" : quote(value);
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+
+await withLocalPostgres(async ({ psql, postgres }) => {
+  psql("postgres", `create database ${database}`);
+  const migrations = replayCurrentSchema(psql, database);
+  const { sql, command, org, book, property, separateProperty, admin, predecessor, successor, ownerA, ownerB, resident, owners }
+    = prepareMaintenancePostgresFixture(psql, database);
+  const owner = quote(owners[0].ownerEntityId);
+  const interest = sql(`select id from public.ownership_interests where organization_id=${org} and property_id=${property} and owner_entity_id=${owner};`);
+  const [today, nextDay, yesterday] = sql("select d,d+1,d-1 from (select (now() at time zone 'America/New_York')::date d) x;").split("|");
+  const fullScope = `${org},${property},${owner},${book}`;
+  const ledgerState = () => sql(`select
+    (select count(*) from public.journal_transactions where organization_id=${org}) || '|' ||
+    (select count(*) from public.journal_entries where organization_id=${org}) || '|' ||
+    (select count(*) from public.payments where organization_id=${org}) || '|' ||
+    (select count(*) from reporting.owner_statement_snapshots where organization_id=${org}) || '|' ||
+    (select count(*) from private.outbox_events where organization_id=${org});`);
+  function upload(title, site = property, clean = true) {
+    const sha = digest(title);
+    const grant = command(admin, `create_document_upload_grant(${org},'property',${site},'management_agreement',${quote(title)},
+      'fixture-management-agreement.pdf','application/pdf',128,${quote(randomUUID())})`);
+    const file = JSON.parse(sql(`set role service_role; select public.finalize_document(${quote(admin.id)},${quote(grant.grantId)},
+      ${quote(sha)},${quote(randomUUID())});`));
+    if (clean) sql(`update public.document_versions set upload_status='clean' where id=${quote(file.versionId)};`);
+    return { ...file, sha };
+  }
+  const first = upload("Agreement signed by the existing property parties");
+  const second = upload("Replacement signed by the same property parties");
+  const pending = upload("Quarantine control", property, false);
+  const wrongProperty = upload("Wrong property control", quote(separateProperty));
+  const superseded = upload("Stale exact file control");
+  sql(`insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,
+    sha256_hex,original_filename,uploaded_by,upload_status,supersedes_version_id)
+    values(${org},${quote(superseded.documentId)},2,'private-documents','fixtures/newer-management-evidence.pdf','application/pdf',128,
+      ${quote(digest("newer"))},'newer.pdf',${quote(admin.id)},'quarantined',${quote(superseded.versionId)});`);
+  const statement = () => command(admin, `get_owner_statement_draft(${org},${book},${owner},${property},${quote(today)},${quote(today)})`);
+  const financialBaseline = ledgerState();
+  const statementBaseline = statement();
+
+  const recordId = randomUUID();
+  const operation = randomUUID();
+  function record({ who = admin, level = "aal2", id = recordId, key = operation, revision = 0, action = "recorded", file = first,
+    scope = fullScope, interestId = interest, hash = file?.sha, signed = today, starts = today, ends = null,
+    review = "management_agreement_evidence@1", confirmed = true, reason = null } = {}) {
+    return command(who, `record_management_agreement_evidence(${scope},${quote(id)},${revision},${quote(key)},${quote(action)},
+      ${literal(interestId)},${literal(file?.versionId)},${literal(hash)},${literal(signed)},${literal(starts)},${literal(ends)},
+      ${literal(review)},${confirmed},${literal(reason)})`, level);
+  }
+  const read = (who = admin, level = "aal2", selectedOwner = owner, before = null) => command(who,
+    `get_management_agreement_evidence(${org},${property},${selectedOwner},${literal(before)},'')`, level);
+
+  assert.throws(() => record({ level: "aal1" }), /MFA_REQUIRED/);
+  for (const who of [ownerA, ownerB, resident, predecessor, successor]) {
+    assert.throws(() => record({ who }), /SCOPE_DENIED/);
+  }
+  for (const who of [ownerA, ownerB, resident]) {
+    assert.throws(() => read(who), /ORGANIZATION_SCOPE_DENIED/);
+  }
+  assert.equal(read(successor), null);
+  assert.throws(() => record({ file: wrongProperty }), /MANAGEMENT_AGREEMENT_PDF_UNAVAILABLE/);
+  assert.throws(() => record({ file: pending }), /MANAGEMENT_AGREEMENT_PDF_UNAVAILABLE/);
+  assert.throws(() => record({ file: superseded }), /MANAGEMENT_AGREEMENT_PDF_UNAVAILABLE/);
+  assert.throws(() => record({ hash: digest("wrong hash") }), /MANAGEMENT_AGREEMENT_PDF_UNAVAILABLE/);
+  assert.throws(() => record({ review: "stale_review@0" }), /INVALID_MANAGEMENT_AGREEMENT_EVIDENCE/);
+  assert.throws(() => record({ confirmed: false }), /INVALID_MANAGEMENT_AGREEMENT_EVIDENCE/);
+  assert.throws(() => record({ signed: nextDay }), /MANAGEMENT_AGREEMENT_DATES_UNAVAILABLE/);
+  assert.throws(() => record({ ends: yesterday }), /INVALID_MANAGEMENT_AGREEMENT_EVIDENCE/);
+  assert.throws(() => record({ scope: `${org},${property},${quote(owners[1].ownerEntityId)},${book}` }), /MANAGEMENT_AGREEMENT_DATES_UNAVAILABLE/);
+  assert.throws(() => record({ scope: `${org},${property},${owner},${quote(randomUUID())}` }), /MANAGEMENT_AGREEMENT_CONTEXT_CHANGED/);
+
+  const created = record();
+  assert.deepEqual(record(), created);
+  assert.throws(() => record({ file: second }), /MANAGEMENT_AGREEMENT_RETRY_CONFLICT/);
+  assert.equal(read().records[0].sha256, first.sha);
+  assert.equal(read().records[0].documentVersionId, first.versionId);
+  assert.equal(read(predecessor).records[0].documentVersionId, first.versionId);
+  assert.equal(read(predecessor).canManage, false);
+  assert.throws(() => sql(`update public.document_versions set sha256_hex=${quote(digest("different bytes"))}
+    where id=${quote(first.versionId)};`), /MANAGEMENT_AGREEMENT_FILE_IDENTITY_IMMUTABLE/);
+  assert.equal(read(admin, "aal2", quote(owners[1].ownerEntityId)).records.length, 0);
+  const replace = { revision: 1, action: "replaced", key: randomUUID(), file: second, reason: "Later executed copy supplied" };
+  const replaced = record(replace);
+  assert.deepEqual(record(replace), replaced);
+  assert.throws(() => record({ ...replace, key: randomUUID() }), /MANAGEMENT_AGREEMENT_REVISION_CONFLICT/);
+  const changed = read().records;
+  assert.deepEqual(changed.map(({ revision, current, documentVersionId }) => [revision,current,documentVersionId]),
+    [[2,true,second.versionId],[1,false,first.versionId]]);
+  assert.deepEqual(read(admin,"aal2",owner,replaced.id).records.map(({ id }) => id), [created.id]);
+
+  const withdraw = { revision: 2, action: "withdrawn", key: randomUUID(), interestId: null, file: null, signed: null,
+    starts: null, review: null, confirmed: false, reason: "Recorded evidence withdrawn by operator" };
+  const withdrawn = record(withdraw);
+  assert.deepEqual(record(withdraw), withdrawn);
+  assert.throws(() => record({ ...replace, revision: 3, key: randomUUID() }), /MANAGEMENT_AGREEMENT_REVISION_CONFLICT/);
+  assert.equal(read().records[0].documentVersionId, second.versionId);
+  assert.throws(() => sql(`delete from private.management_agreement_evidence where id=${quote(created.id)};`), /MANAGEMENT_AGREEMENT_EVIDENCE_IMMUTABLE/);
+  assert.equal(ledgerState(), financialBaseline);
+  assert.deepEqual(statement(), statementBaseline);
+
+  sql(`update public.organizations set status='closing' where id=${org};`);
+  assert.equal(read().canManage, false);
+  assert.equal(read().records.length, 3);
+  assert.deepEqual(record(), created);
+  assert.throws(() => record({ id: randomUUID(), key: randomUUID() }), /MANAGEMENT_AGREEMENT_WORKSPACE_READ_ONLY/);
+  assert.throws(() => command(admin, `prepare_portfolio_export(${org},true)`, "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => command(ownerA, `prepare_portfolio_export(${org},true)`), /ORGANIZATION_SCOPE_DENIED|WORKSPACE_OWNER_REQUIRED/);
+  const exported = command(admin, `prepare_portfolio_export(${org},true)`);
+  const datasets = JSON.parse(exported.snapshotText).datasets;
+  assert.deepEqual(datasets.management_agreement_evidence.map(({ id }) => id).sort(), [created.id,replaced.id,withdrawn.id].sort());
+  assert.doesNotMatch(JSON.stringify(datasets.management_agreement_evidence), /reason|request_hash|reviewed_by|storage_path/);
+  assert.ok(exported.files.some((file) => file.versionId===first.versionId && file.sha256===first.sha));
+  assert.ok(exported.files.some((file) => file.versionId===second.versionId && file.sha256===second.sha));
+  assert.ok(!exported.files.some((file) => file.versionId===pending.versionId));
+  assert.equal(sql(`select count(*) from audit.audit_events where organization_id=${org} and action_code like 'management_agreement.evidence_%';`), "3");
+  assert.equal(ledgerState(), financialBaseline);
+
+  console.log(JSON.stringify({ postgres, migrations, immutableReviewedRevisions: 3, pinnedCleanSignedVersions: 2,
+    staleRepeatAndWrongScopeRejected: true, blockedQuarantineAndStaleUpload: true, mfaRequired: true,
+    closingReadAndExactReplayRetained: true, portfolioExportIncludesSanitizedEvidence: true, financialAndOutboxDeltas: 0,
+    excluded: ["physical document bytes and external signature verification", "fee approval and calculated accounting consequences"] }));
+});

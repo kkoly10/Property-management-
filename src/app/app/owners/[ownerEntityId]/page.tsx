@@ -35,7 +35,7 @@ export default async function OperatorOwnerDetailPage({ params }: { params: Prom
         <CardHeader><CardTitle>Property holdings</CardTitle><CardDescription>The properties this owner holds a share of, and the effective period.</CardDescription></CardHeader>
         <CardContent className="p-0">
           {detail.interests.length ? <ul className="divide-y">{detail.interests.map((interest) => <li key={interest.ownershipInterestId} className="flex items-center justify-between gap-3 p-5">
-            <div className="min-w-0"><div className="flex items-center gap-2"><Building2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">{interest.propertyName}</h2></div><p className="mt-1 text-sm text-muted-foreground">{interest.effectiveFrom} → {interest.effectiveTo ?? "ongoing"}</p></div>
+            <div className="min-w-0"><div className="flex items-center gap-2"><Building2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" /><h2 className="font-semibold">{interest.propertyName}</h2></div><p className="mt-1 text-sm text-muted-foreground">{interest.effectiveFrom} → {interest.effectiveTo ?? "ongoing"}</p>{!disabled ? <Link className="mt-2 inline-block text-sm underline" href={`/app/owners/${ownerEntityId}/management-agreements?property=${interest.propertyId}`}>Management agreements</Link> : null}</div>
             <span className="font-mono text-lg font-semibold">{(interest.ownershipFraction * 100).toFixed(interest.ownershipFraction * 100 % 1 === 0 ? 0 : 2)}%</span>
           </li>)}</ul> : <p className="px-5 py-12 text-center text-sm text-muted-foreground">No property interests recorded yet.</p>}
         </CardContent>

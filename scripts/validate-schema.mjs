@@ -6568,6 +6568,8 @@ async function validateRecurringCharges() {
     "20261204021100_revise_work_order_estimate_approval.sql",
     "20261204021200_preserve_historical_payment_exports.sql",
     "20261204021210_fence_recurring_rent_during_workspace_closure.sql",
+    "20261204021300_record_management_agreement_evidence.sql",
+    "20261204021310_export_management_agreement_evidence.sql",
     "20261204021400_fence_workspace_inventory_agreement_and_import_admission.sql",
     "20261204021500_include_worker_obligations_in_closure_readiness.sql",
   ]) {
