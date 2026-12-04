@@ -19,3 +19,11 @@ The embedded fixture covers professional owner publication, named-property staff
 Professional listings now accept verified contact applications through the shared listing and identity flow. Professional applications collect contact details and rental preferences. Staff with existing property or lease authority can review the exact unit's verified queue. Staff with both lease and document permissions can prepare its unsigned lease draft. A verified workspace owner explicitly takes over the exact draft, reviews its terms and uses their existing authority to issue the signing request and activate the tenancy. Takeover records a new draft revision and leaves the prior preparer outside the draft's edit scope.
 
 Lease setup opens from the exact application, preserves the approved terms and PDF, and activates only after the executed agreement is filed. Each named co-lessee may use an existing verified account or verify their own address through a separate invitation. The issuing owner can recover each open invitation independently. Applicant document intake, screening and delegated execution authority require separate decisions.
+
+Professional draft preparation, draft saves, owner takeover, and application
+agreement issuance use the shared staff-authority write fence before acquiring
+unit and setup locks. Each command rechecks the property scope after waiting.
+An earlier authorized draft survives a later revocation and can be taken over
+through the owner review. The native fixture covers both commit orders, a stale
+repeatable-read snapshot, and rejection of a clean PDF from another workspace.
+[Authority migration](../../supabase/migrations/20261204021940_serialize_professional_lease_authority.sql) [Native fixture](../../scripts/validate-professional-lease-authority-postgres.mjs)
