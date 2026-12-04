@@ -19,6 +19,7 @@ const statusLabel: Record<string, string> = {
   being_repaired: "Being repaired",
   waiting_for_confirmation: "Waiting for confirmation",
   completed: "Completed",
+  closed: "Closed",
   canceled: "Canceled",
 };
 
@@ -77,7 +78,7 @@ export default async function ResidentMaintenancePage({ searchParams }: { search
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={item.residentVisibleStatus === "completed" ? "success" : item.residentVisibleStatus === "canceled" ? "neutral" : "info"}>
+                      <Badge variant={item.residentVisibleStatus === "completed" ? "success" : ["closed", "canceled"].includes(item.residentVisibleStatus) ? "neutral" : "info"}>
                         {statusLabel[item.residentVisibleStatus] ?? item.residentVisibleStatus}
                       </Badge>
                       <span className="font-mono text-xs text-muted-foreground">{item.publicReference}</span>

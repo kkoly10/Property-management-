@@ -15,10 +15,12 @@ import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-pa
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, workOrderAssignee } from "@/lib/data/maintenance";
+import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
 import { AssignVendorForm } from "./assign-vendor-form";
+import { CloseUnassignedMaintenanceForm } from "./close-unassigned-maintenance-form";
 import { RecordCostForm } from "./record-cost-form";
 import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
@@ -71,6 +73,9 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  const disposition = detail.mode === "ready" && organizationId && !workOrder
+    ? await getUnassignedMaintenanceDisposition(organizationId, item.maintenanceRequestId)
+    : null;
   const visitCursor = Number(query.visitBefore);
   const visitBefore = typeof query.visitBefore === "string" && Number.isInteger(visitCursor)
     && visitCursor >= 2 && visitCursor <= 2147483647 ? visitCursor : null;
@@ -313,14 +318,29 @@ export default async function OperatorMaintenanceDetailPage({
                 />
               ) : null}
             </>
-          ) : (
+          ) : ["new", "triaged", "canceled"].includes(item.status) ? (
             <AssignVendorForm
               maintenanceRequestId={item.maintenanceRequestId}
               organizationId={item.organizationId}
               vendors={directory.vendors}
               disabled={detail.mode !== "ready"}
             />
-          )}
+          ) : null}
+          {disposition?.canClose && organizationId ? <CloseUnassignedMaintenanceForm
+            key={disposition.version}
+            organizationId={organizationId}
+            requestId={item.maintenanceRequestId}
+            version={disposition.version}
+            operationKey={crypto.randomUUID()}
+          /> : null}
+          {disposition?.receipt ? <WorkspacePanel
+            title="Closed without a work order"
+            description={`Recorded ${new Date(disposition.receipt.recordedAt).toLocaleString()}`}
+            bodyClassName="space-y-2 p-5"
+          >
+            <p className="text-sm font-semibold">{unassignedDispositionLabels[disposition.receipt.disposition]}</p>
+            {disposition.receipt.reason ? <p className="whitespace-pre-wrap break-words text-sm">{disposition.receipt.reason}</p> : null}
+          </WorkspacePanel> : null}
         </aside>
       </div>
     </div>

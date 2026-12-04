@@ -3,6 +3,15 @@ import "server-only";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { queueRecordId } from "@/lib/data/queue-cursor";
+import { unassignedMaintenanceDispositionSchema } from "@/lib/validation/maintenance";
+
+export async function getUnassignedMaintenanceDisposition(organizationId: string, requestId: string) {
+  const { data, error } = await (await createClient()).rpc("get_unassigned_maintenance_disposition", {
+    p_organization_id: organizationId, p_request_id: requestId,
+  });
+  const disposition = unassignedMaintenanceDispositionSchema.safeParse(data);
+  return error || !disposition.success ? null : disposition.data;
+}
 
 export type DataMode = "setup" | "ready" | "error";
 export type MaintenanceTenancy = { tenancyId: string; organizationId: string; propertyName: string; unitCode: string };

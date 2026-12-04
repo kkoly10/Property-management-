@@ -17,6 +17,14 @@ export function LivingRequestProgress({
   status: string;
   className?: string;
 }) {
+  if (status === "closed") {
+    return (
+      <div className={cn("rounded-xl border bg-card px-4 py-3", className)}>
+        <p className="text-sm font-semibold">The property team closed this request.</p>
+      </div>
+    );
+  }
+
   if (status === "canceled") {
     return (
       <div className={cn("rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3", className)}>

@@ -28,6 +28,14 @@ Current finance staff with the selected workspace, exact property access and MFA
 
 The promoted assisted cohort also acquires the workspace marker before the tenancy unit locks. Closing stops new promotion and recurring accrual. Settlement and append-only corrections have their own authority. No closure command is exposed by these gates.
 
+## Unassigned maintenance requests
+
+The open-maintenance count links the owner review to the maintenance queue. Staff with `maintenance.manage` for the exact property can close a new or triaged request without a work order after confirming that it was resolved outside Crecy, transferred, a duplicate, or withdrawn. The command binds the current request version and records the outcome, staff note, and one audit receipt. A concurrent work-order creation competes for the same request row. A request with work-order history uses the existing work-order disposition and settlement workflow.
+
+The resident keeps access to the original report, evidence, and a closed status. The outcome and internal note stay on the operator surface. The command removes the closed request from the live blocker count. Existing review receipts keep their recorded counts. Resident safety and maintenance reporting and existing work-order resolution remain available during closing.
+
+`node scripts/validate-unassigned-maintenance-closure-postgres.mjs` verifies the readiness change, exact replay, resident history and redaction, out-of-scope denials, both PostgreSQL lock orders with normal assignment, and repeatable-read protection against an earlier direct work-order insert. The fixture uses a disposable closing workspace.
+
 ## Remaining closure prerequisites
 
 | Surface | Current implementation and needed boundary |

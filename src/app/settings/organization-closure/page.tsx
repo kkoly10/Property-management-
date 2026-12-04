@@ -59,6 +59,10 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
 ];
 
 const statusLabels = { trial: "Trial", active: "Active", suspended: "Suspended", closing: "Closing", closed: "Closed" };
+const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
+  unfinishedImportJobs: "/app/imports",
+  openMaintenanceRequests: "/app/maintenance?view=open",
+};
 const reviewStates = { requested: "Review requested", reviewed: "Readiness reviewed", canceled: "Review canceled" };
 const reviewActions = { request: "Request closure review", review: "Record current readiness", cancel: "Cancel closure review" };
 
@@ -192,13 +196,17 @@ export default async function OrganizationClosurePage({
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
             <CardContent>
               <dl className="divide-y">
-                {items.map(([key, label]) => <div key={key} className="flex items-start justify-between gap-4 py-2 text-sm">
-                  <dt>{key === "unfinishedImportJobs" && workspace.review && (workspace.readiness.counts[key] ?? 0) > 0
-                    ? <Link className="underline underline-offset-4" href="/app/imports">{label}</Link> : label}</dt>
-                  <dd className="text-right font-semibold tabular-nums">
-                    {workspace.readiness.counts[key]?.toLocaleString("en-US") ?? "Awaiting current check"}
-                  </dd>
-                </div>)}
+                {items.map(([key, label]) => {
+                  const href = readinessActions[key];
+                  const count = workspace.readiness.counts[key];
+                  return <div key={key} className="flex items-start justify-between gap-4 py-2 text-sm">
+                    <dt>{href && workspace.review && count != null && count > 0
+                      ? <Link className="underline underline-offset-4" href={href}>{label}</Link> : label}</dt>
+                    <dd className="text-right font-semibold tabular-nums">
+                      {count?.toLocaleString("en-US") ?? "Awaiting current check"}
+                    </dd>
+                  </div>;
+                })}
               </dl>
             </CardContent>
           </Card>)}
