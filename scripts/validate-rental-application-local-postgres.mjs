@@ -63,7 +63,7 @@ export async function withLocalPostgres(run) {
   }
 }
 
-export function replayCurrentSchema(psql, database) {
+export function replayCurrentSchema(psql, database, { beforeContract } = {}) {
   const source = readFileSync(resolve(root, "scripts/validate-schema.mjs"), "utf8");
   const prelude = source.match(/async function prepareSupabasePrelude\(db\) \{\s*await db\.exec\(`([\s\S]*?)`\);\s*\}/)?.[1];
   if (!prelude) throw new Error("Canonical Supabase test prelude not found.");
@@ -80,6 +80,7 @@ export function replayCurrentSchema(psql, database) {
       const sql = readFileSync(migration, "utf8").replaceAll("\r\n", "\n");
       digest.update(`${directory}/${file}\n${sql}\n`);
       try {
+        if (directory === "migrations-contract") beforeContract?.(file);
         psql(database, sql, { script: true });
       } catch (error) {
         throw new Error(`${directory}/${file}: ${error.message}`, { cause: error });

@@ -15,6 +15,53 @@ Automatic recovery re-queues stale claims under the existing delay and attempt l
 
 A scheduled notification tick claims six messages and sends up to three at once. Two waves of 15-second relay timeouts plus reserved DB time fit inside the 60-second function budget. Monitor queue age after deployment. The scan relay uses the scanner-specific status mapping where 402 is recoverable within the existing retry bound. Apply the same mapping when integrating the homeowner branch's Cloudmersive adapter.
 
+## Disposable PostgreSQL verification
+
+Run `node scripts/validate-worker-cutover-postgres.mjs` with PostgreSQL 17 on `PATH`. Set
+`CRECY_TEST_POSTGRES_BIN` to the binary directory when needed. The fixture creates a private Unix
+socket and replays the checked-in migrations. It provisions two synthetic organizations and
+uses staff invitations and document finalization to enqueue work. It injects only synthetic mail
+receipts and scan verdicts, and advances claim and backoff timestamps in the disposable database.
+
+The fixture passed at application and schema revision `97cc021d7b735c4ad915f6084d8b7581554cba1e`
+with PostgreSQL 17.12 and 168 expand and seven contract migrations. The ordered schema SHA-256
+was `541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+
+- Before the worker contract, two claims settled normally and two expired claims returned to their
+  queues. Zero claims remained in flight when the real contract revoked all four old worker grants.
+- The fenced workers rejected stale settlement and an empty notification receipt. A timed-out
+  notification honored backoff and eventually recorded one accepted receipt, including after replay.
+  The staff workspace showed the resulting state, and the terminal job cleared invitation credentials.
+- Four scanner timeouts exhausted the recovered scan's budget. Scoped support diagnostics showed
+  the dead letter. The audited operator retry preserved quarantine, and the next fenced claim
+  attached a single clean verdict to that exact synthetic version.
+- Two overlapping PostgreSQL claim tests exercised one ready job from each organization. In each
+  queue, the second worker claimed the other organization's job while the first claim remained
+  uncommitted. The run ended with four notifications and four scans settled, no pending fixture jobs,
+  and the newer of two recorded heartbeats preserved.
+
+The overlapping claim tests establish disjoint work under this contention case. Per-organization
+fairness under sustained backlog and production-volume queue age require separate measurement.
+
+## Checked-in scheduler configuration
+
+At the same revision, `vercel.json` registers four `GET` cron routes. Each checks a cron credential
+and wraps its runner with a runtime heartbeat.
+
+| Route under `/api/internal/cron` | UTC cadence |
+|---|---|
+| `recurring-charges` | Hourly at minute zero |
+| `notifications` | Every ten minutes |
+| `document-scans` | Every ten minutes |
+| `operational-sweep` | Daily at 04:17 |
+
+The manual notification and document-scan routes use the same fenced dispatch implementations
+as their scheduled routes. The rental fast-mail path also calls the shared notification runner.
+The document cron runs a separate rental-evidence scan alongside ordinary document dispatch.
+The PostgreSQL fixture covers ordinary notification and document queue settlement. The deployed
+scheduler, live caller inventory and drain, provider delivery and attestations, payment recovery,
+alert delivery, and representative queue load require separate release evidence.
+
 ## Deployment order
 
 1. Apply `20261122144012_queue_attempt_and_runtime_health.sql` to a disposable database and other approved targets before their worker deployment. The existing settlement RPC grants remain active during this step.
