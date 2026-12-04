@@ -1,0 +1,44 @@
+# PostgreSQL schema inventory preflight
+
+The inventory runner uses disposable PostgreSQL 17 and the current ordered expand and contract
+migrations. Set `CRECY_TEST_POSTGRES_BIN` if the PostgreSQL commands are outside `PATH`.
+
+```bash
+node scripts/schema-inventory.mjs > expected-catalog.json
+node scripts/validate-schema-inventory-postgres.mjs
+```
+
+The manifest includes the ordered migration fingerprint, relation DML grants and RPC execution grants for the API roles,
+RPC signatures and definition hashes, RLS settings, policy roles and predicate hashes, constraints,
+indexes, and triggers. The policy inventory includes `storage.objects` and `storage.buckets`.
+The query selects PostgreSQL catalog metadata and hashes definitions in the database. The output
+contains catalog identities and fingerprints.
+
+`--sql` prints the read-only catalog query. An approved reviewer can run it in the nominated
+environment and save the single JSON result as a sanitized manifest. The comparison consumes two
+local files. It reports missing, unexpected, and changed catalog identities and exits with status
+one when it finds drift.
+
+```bash
+node scripts/schema-inventory.mjs --sql > catalog-readonly.sql
+node scripts/schema-inventory.mjs --compare expected-catalog.json observed-catalog.json
+```
+
+Compare manifests captured for the same migration phase. Review PostgreSQL and managed Storage
+versions when interpreting definition hashes. Deployment alias and commit binding, migration ledger
+aliases, worker drain, backup and restore provenance, and provider evidence require separate records.
+
+## Local evidence — December 4, 2026
+
+The old in-memory replay failed at `btree_gist` on revision
+`67181980fa41aa382dde41b4668eeac3e3d7ab2d`. The native replacement and synthetic regression passed
+on that application and schema snapshot with the inventory changes. PostgreSQL 17.12 replayed 186
+expand and seven contract files with ordered SHA-256
+`bffea332d7e4cda9798c49b7885a44781596c921da47be2e507606eb6669e621`.
+
+The inventory captured 599 function signatures and 75 policies, including three Storage policies.
+Two independent native replays produced byte-identical manifests.
+The regression confirmed the legacy settlement grant was retired and the fenced grant remained.
+It detected an effective grant change, a function definition change, and a Storage policy predicate
+change on disposable fixtures. The offline CLI comparison passed for equivalent manifests and
+returned status one for a synthetic grant mismatch. The verification used local processes and files.
