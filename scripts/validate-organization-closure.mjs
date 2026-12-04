@@ -122,7 +122,7 @@ export async function validateOrganizationClosure(db) {
   const listing = randomUUID();
   await db.query("insert into public.units(id,organization_id,property_id,unit_code) values($1,$2,$3,'Available unit')", [listingUnit, org, property]);
   await db.query(`insert into public.rental_listings(id,organization_id,property_id,unit_id,title,rent_amount_minor,currency_code,available_on,country_code,status)
-    values($1,$2,$3,$4,'Open listing',10000,'USD',current_date,'US','published'),
+    values($1,$2,$3,$4,'Open listing',10000,'USD',current_date,'US','draft'),
       (gen_random_uuid(),$2,$3,$4,'Former listing',9000,'USD',current_date,'US','closed')`, [listing, org, property, listingUnit]);
   await db.query(`insert into public.import_jobs(organization_id,import_type,status,source_document_id,source_document_version_id)
     select $1,'combined',st::public.import_status,$2,$3
@@ -149,6 +149,8 @@ export async function validateOrganizationClosure(db) {
       current_date+interval '1 day','Open listing',10000,'USD',current_date,st,
       case when st<>'pending_verification' then now() end, case when st='closed' then now() end
     from (values ('submitted'),('closed'),('pending_verification')) applications(st)`, [org, listing, property, listingUnit]);
+  // Represent retained legacy work. Current professional public admission rejects new applications.
+  await db.query("update public.rental_listings set status='published' where id=$1 and organization_id=$2", [listing, org]);
 
   try {
     await setActor(operator);
