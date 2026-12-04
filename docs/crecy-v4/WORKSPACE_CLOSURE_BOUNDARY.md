@@ -66,11 +66,15 @@ The connected test passed on application revision `f467bdefacafae1c1f57e7c58ae86
 
 The `f467bde` migration set passed the expanded pause-and-resume fixture on PostgreSQL 17.12 with 193 expand and seven contract migrations. A pending signature committed while the pause waited on admission. The pause reread that commitment and refused the change. After revocation, a confirmed owner pause hid the public listing and refused new signature admission, while ordinary document delivery and the retained operator listing still worked. The owner canceled the closure review separately and resumed the exact pause to the original `trial` status. Each command produced one audit event and one outbox record. Exact retries returned the corresponding saved receipt. [Native fixture](../../scripts/validate-workspace-closure-fence-postgres.mjs)
 
+The exact `f467bde` connected browser used a disposable Auth session and local TOTP. The two intake commands refused the verified owner at AAL1. With MFA, the owner recorded readiness, confirmed pause, canceled the review independently, and confirmed resume. A separate anonymous browser saw the public listing go from HTTP 200 to 404 and back to 200. The exact original listing and photo checksum stayed unchanged. The two actions produced one audit and outbox record each. [Connected fixture](../../e2e-local/workspace-intake-pause.spec.ts)
+
 `node scripts/validate-workspace-financial-closure-postgres.mjs` verifies both lock orders with independent PostgreSQL sessions, closure deferral, unrelated workspace posting, same-day resume, replay after closing, retained historical payment scope and MFA, and balanced journals. The test uses synthetic status updates because the workspace transition is still gated.
 
 ## Worker obligations in the owner review
 
 The readiness query now counts queued or claimed notifications and document scans, notifications and scans requiring review, and unresolved payment-provider inbox events for the exact workspace. Sent or canceled notifications, completed scans, processed or ignored provider events, and provider events without an identified workspace do not affect these counts. Existing MFA and organization-management authority still apply. Older review receipts retain their original counts and can be refreshed explicitly.
+
+Restricted rental application evidence has separate readiness counts. Quarantined and scanning files count while the packet remains editable. A current scanner lease also counts after packet closure until the lease expires. A rejected file counts while the applicant can replace or remove it. The projection contains totals for the selected workspace and no file metadata. The worker admission and retention rules stay separate. [Native restricted-scan fixture](../../scripts/validate-workspace-evidence-scan-readiness-postgres.mjs)
 
 These point-in-time counts help direct a review. A final transition also needs admission and settlement locks, current blockers, and evidence of hosted worker drain. [Local worker retirement and recovery](../implementation/RUNTIME_WORKER_RECOVERY.md)
 
