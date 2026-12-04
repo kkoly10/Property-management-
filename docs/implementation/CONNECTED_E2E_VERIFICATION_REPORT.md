@@ -3,10 +3,10 @@
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
-or skips, using application and test revision `7d62b9d0359f362e3705073fe140580b5fe858a7`.
-The native local Supabase stack ran on PostgreSQL 17.12 with 184 expand and seven contract
-migrations. The latest expand migration was `20261204021780_serialize_scheduled_reservation_updates.sql`.
-Its ordered migration SHA-256 was `bd8a6a7e8a84c92751fb4ff9e6a85ba9db280695a21efae74664b471a9eb0ce9`.
+or skips, using application and test revision `67181980fa41aa382dde41b4668eeac3e3d7ab2d`.
+The native local Supabase stack ran on PostgreSQL 17.12 with 186 expand and seven contract
+migrations. The latest expand migration was `20261204021840_page_operator_owner_directory.sql`.
+Its ordered migration SHA-256 was `bffea332d7e4cda9798c49b7885a44781596c921da47be2e507606eb6669e621`.
 
 The fresh synthetic fixture included the optional move-out deposit and TOTP enrollment journeys.
 Database readback confirmed one completed import, four active tenancies, one acknowledged document,
@@ -21,6 +21,10 @@ reconciliation, staff invitation mail delivery, hosted support MFA, scanner prov
 hosted restore, and production cutover.
 
 ## Earlier strict connected checkpoints — December 4, 2026
+
+Application and test revision `7d62b9d0359f362e3705073fe140580b5fe858a7` passed **25 of 25 tests**
+with 184 expand and seven contract migrations. Its ordered migration SHA-256 was
+`bd8a6a7e8a84c92751fb4ff9e6a85ba9db280695a21efae74664b471a9eb0ce9`.
 
 Application and test revision `9de47f4fb94da48911e3b09d68ad57775f0a7393` passed **25 of 25 tests**
 with 178 expand and seven contract migrations. Its ordered migration SHA-256 was
