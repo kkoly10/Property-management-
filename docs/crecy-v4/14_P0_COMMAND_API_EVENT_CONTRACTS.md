@@ -841,7 +841,8 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 ### Scheduled reservation release
 
-- `release_unstarted_tenancy_reservation(organizationId, tenancyId, expectedMoveInVersion, operationId, evidenceReference, confirmed)` records an organization owner's authorized external cancellation decision before handover. The owner needs current property lease authority and MFA. The command releases the unit reservation, ends future charge schedules and retains lease dates, signed evidence and history. Posted accounting, payments, or deposit entries require a settlement review. Exact retries replay the original receipt and `tenancy.reservation_released` is recorded once.
+- `release_unstarted_tenancy_reservation(organizationId, tenancyId, expectedMoveInVersion, operationId, evidenceReference, confirmed)` records an organization owner's authorized external cancellation decision before handover. The owner needs current property lease authority and MFA. The command releases the unit reservation, ends future charge schedules and retains lease dates, signed evidence and history. Charge, payment, ledger, or external deposit records require a settlement review, including settled activity. Exact retries replay the original receipt and `tenancy.reservation_released` is recorded once.
+- `get_tenancy_reservation_release(organizationId, tenancyId)` exposes blocker categories for the exact scheduled tenancy to an eligible releasing owner with property finance access. The move-in review links to that tenancy's accounting and deposit records. The release command rechecks those same categories in its transaction.
 
 ### Condition inspections
 

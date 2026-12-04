@@ -26,12 +26,14 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   );
   const owner = randomUUID();
   const outsider = randomUUID();
+  const reviewer = randomUUID();
   const operator = (statement) => actor(owner, statement, "aal2");
   const service = (statement) => sql(`set role service_role; ${statement}`);
   const rpc = (run, call) => JSON.parse(run(`select public.${call};`) || "null");
   sql(`insert into auth.users(id,email,email_confirmed_at) values
     (${quote(owner)},'owner@reservation-fixture.example.invalid',now()),
-    (${quote(outsider)},'outsider@reservation-fixture.example.invalid',now());`);
+    (${quote(outsider)},'outsider@reservation-fixture.example.invalid',now()),
+    (${quote(reviewer)},'reviewer@reservation-fixture.example.invalid',now());`);
   const { today, tomorrow } = JSON.parse(sql(`select jsonb_build_object('today',local_day,'tomorrow',local_day+1)
     from (select (now() at time zone 'America/New_York')::date local_day) fixture;`));
 
@@ -109,12 +111,14 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       join public.document_versions v on v.id=l.signed_document_version_id join public.documents d on d.id=v.document_id
       where t.id=${tenancy};`));
     const artifacts = (user = resident) => rpc((statement) => actor(user, statement), `get_rental_agreement_artifacts(${agreementId},null)`);
-    return { ...activated, tenancy, org, versionId, evidence, release, snapshot, artifacts };
+    const review = (run = operator, reviewOrg = org) => rpc(run, `get_tenancy_reservation_release(${reviewOrg},${tenancy})`);
+    return { ...activated, tenancy, org, property, versionId, evidence, release, snapshot, artifacts, review };
   }
 
   const unfunded = reservation("unfunded");
   const before = unfunded.snapshot();
   const signedBefore = unfunded.artifacts();
+  assert.deepEqual(unfunded.review(), { canRelease: true, releasedAt: null, evidenceReference: null });
   assert.equal(signedBefore.source.versionId, unfunded.versionId);
   assert.throws(() => unfunded.release(operator, 1), /MOVE_IN_VERSION_CONFLICT/);
   assert.throws(() => unfunded.release((statement) => actor(owner, statement)), /MFA_REQUIRED/);
@@ -124,7 +128,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(released.replayed, false);
   assert.deepEqual(unfunded.release(), { ...released, replayed: true });
   assert.throws(() => unfunded.release(operator, 2, randomUUID()), /RESERVATION_RELEASE_ALREADY_RECORDED/);
-  assert.deepEqual(rpc(operator, `get_tenancy_reservation_release(${unfunded.org},${unfunded.tenancy})`), {
+  assert.deepEqual(unfunded.review(), {
     canRelease: false, releasedAt: released.releasedAt, evidenceReference: unfunded.evidence,
   });
   assert.deepEqual(unfunded.snapshot(), { ...before, status: "closed", leaseStatus: "terminated", schedule: "ended", nextRun: null,
@@ -135,10 +139,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(rpc(service, `generate_recurring_charges(${quote(tomorrow)},array[${quote(unfunded.chargeScheduleId)}]::uuid[],
     'reservation-fixture-after-release')`).generatedCount, 0);
 
-  function assertBlocked(item) {
+  function assertBlocked(item, financialBlockers) {
     const original = item.snapshot();
     const evidence = item.artifacts().evidenceSha256;
     assert.equal(original.status, "scheduled");
+    assert.deepEqual(item.review(), { canRelease: false, releasedAt: null, evidenceReference: null, financialBlockers });
     assert.throws(() => item.release(), /RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED/);
     assert.deepEqual(item.snapshot(), original);
     assert.equal(item.artifacts().evidenceSha256, evidence);
@@ -146,7 +151,34 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const accountsReceivable = reservation("receivable", 115);
   assert.equal(accountsReceivable.snapshot().ar, 115);
   assert.equal(accountsReceivable.snapshot().entries, 2);
-  assertBlocked(accountsReceivable);
+  assertBlocked(accountsReceivable, ["ledger_entries"]);
+  assert.equal(accountsReceivable.review((statement) => actor(outsider, statement, "aal2")), null);
+  assert.equal(accountsReceivable.review(operator, unfunded.org), null);
+  const reviewerMembership = sql(`insert into public.organization_memberships(organization_id,user_id,role_code,status)
+    values(${accountsReceivable.org},${quote(reviewer)},'leasing_agent','active') returning id;`);
+  sql(`insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+    values(${accountsReceivable.org},${quote(reviewerMembership)},${accountsReceivable.property});`);
+  const scopedReviewer = (statement) => actor(reviewer, statement, "aal2");
+  assert.deepEqual(accountsReceivable.review(scopedReviewer), { canRelease: false, releasedAt: null, evidenceReference: null });
+  assert.throws(() => scopedReviewer(`select private.reservation_release_financial_blockers(${accountsReceivable.org},${accountsReceivable.tenancy});`),
+    /permission denied/);
+
+  const posted = reservation("posted-activity");
+  assert.equal(posted.review().canRelease, true);
+  // Exercise charge generation, then restore the scheduled episode state to
+  // model retained posted activity before possession. The release creates no money.
+  sql(`update public.tenancies set status='active' where id=${posted.tenancy};`);
+  assert.equal(rpc(service, `generate_recurring_charges(${quote(tomorrow)},array[${quote(posted.chargeScheduleId)}]::uuid[],
+    'reservation-fixture-posted-activity')`).generatedCount, 1);
+  sql(`update public.tenancies set status='scheduled' where id=${posted.tenancy};`);
+  assertBlocked(posted, ["charges", "ledger_entries"]);
+  sql(`insert into public.payments(organization_id,operating_entity_id,accounting_book_id,receivable_account_id,tenancy_id,
+    public_reference,payment_source,amount_minor,currency_code,status)
+    select t.organization_id,p.operating_entity_id,p.accounting_book_id,t.receivable_account_id,t.id,
+      'PAY-RELEASE-FIXTURE','provider',1500,'USD','created'
+    from public.tenancies t join public.properties p on p.id=t.property_id and p.organization_id=t.organization_id
+    where t.id=${posted.tenancy};`);
+  assertBlocked(posted, ["charges", "payments", "ledger_entries"]);
 
   const external = reservation("external-deposit");
   const writeDeposit = (version, entry) => rpc(operator, `record_tenancy_deposit_entry(${external.org},${external.tenancy},${version},
@@ -157,7 +189,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const received = writeDeposit(1, { kind: "receipt", amountMinor, custodian: "Fixture external custodian",
     reference: "Fixture deposit receipt", confirmed: true });
   assert.equal(deposit().heldMinor, String(amountMinor));
-  assertBlocked(external);
+  assertBlocked(external, ["deposit_records"]);
   writeDeposit(2, { kind: "refund", amountMinor, targetId: received.entryId, reference: "Fixture external refund receipt", confirmed: true });
   writeDeposit(3, { kind: "obligation", amountMinor: 0, detail: "Fixture cancellation waives deposit obligation" });
   const settledRegister = deposit();
@@ -166,10 +198,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(settledRegister.entries.find((entry) => entry.id === received.entryId).remainingMinor, "0");
   assert.equal(external.snapshot().entries, 0);
   assert.equal(external.snapshot().payments, 0);
-  assertBlocked(external);
+  assertBlocked(external, ["deposit_records"]);
   assert.deepEqual(deposit(), settledRegister);
 
   console.log(JSON.stringify({ postgres, migrations, signedNoShowUnfundedRelease: true, exactReplay: true,
     zeroFutureRent: true, historicalSignatureEvidence: true, accountsReceivableReleaseDenied: true,
-    heldAndExternallyResolvedDepositReleaseDenied: true, noMoneyMoved: true }));
+    heldAndExternallyResolvedDepositReleaseDenied: true, noMoneyMoved: true,
+    scopedBlockerCategories: true, foreignAndLeaseOnlyAccessDenied: true, newlyPostedActivityBlocksRelease: true }));
 });

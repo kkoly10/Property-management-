@@ -25,6 +25,12 @@ const importedAgreement = z.object({
   selected: agreementChoice.nullable(),
 });
 const eventLabels = { plan: "Appointment set", no_show: "No-show recorded", handover: "Handover confirmed" };
+const releaseBlockerLabels = {
+  charges: "Charge records",
+  payments: "Payment records",
+  ledger_entries: "Ledger entries",
+  deposit_records: "External deposit records",
+};
 
 export default async function MoveInPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;
@@ -70,7 +76,9 @@ export default async function MoveInPage({ params, searchParams }: {
   const canHandover = mayEdit && (moveIn.status === "scheduled" || moveIn.status === "active") && moveIn.startOn <= moveIn.localToday;
   const parsedRelease = reservationReleaseState.safeParse(release.data);
   const reservation = parsedRelease.success ? parsedRelease.data : null;
-  const assurance = reservation?.canRelease ? await supabase.auth.mfa.getAuthenticatorAssuranceLevel() : null;
+  const financialBlockers = reservation?.financialBlockers ?? [];
+  const canRelease = reservation?.canRelease && !financialBlockers.length;
+  const assurance = canRelease ? await supabase.auth.mfa.getAuthenticatorAssuranceLevel() : null;
   const mfaLink = `/settings/security/mfa?returnTo=${encodeURIComponent(`/app/tenancies/${tenancyId.data}/move-in`)}`;
 
   return <div className="mx-auto max-w-3xl space-y-5">
@@ -127,7 +135,22 @@ export default async function MoveInPage({ params, searchParams }: {
       <h2 className="font-semibold">Reservation released</h2>
       <p className="break-words text-sm">Cancellation record {reservation.evidenceReference}</p>
     </section> : null}
-    {reservation?.canRelease ? <section className="space-y-2 rounded-xl border p-4">
+    {financialBlockers.length ? <section className="space-y-3 rounded-xl border p-4" aria-labelledby="reservation-review-heading">
+      <h2 id="reservation-review-heading" className="font-semibold">Financial review required</h2>
+      <p className="text-sm text-muted-foreground">These records block this release. Review the tenancy’s financial history, including settled activity.</p>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {financialBlockers.map((blocker) => <li key={blocker}>{releaseBlockerLabels[blocker]}</li>)}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        {financialBlockers.some((blocker) => blocker !== "deposit_records") && <Button asChild variant="outline">
+          <Link href={back + "#tenancy-accounting"}>Review tenancy accounting</Link>
+        </Button>}
+        {financialBlockers.includes("deposit_records") && <Button asChild variant="outline">
+          <Link href={back + "#tenancy-deposit"}>Review security deposit</Link>
+        </Button>}
+      </div>
+    </section> : null}
+    {canRelease ? <section className="space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Release this reservation</h2>
       <p className="text-sm text-muted-foreground">Record an authorized cancellation before handover. Releasing the reservation stops future rent schedules and keeps the recorded agreement on file.</p>
       {assurance?.data?.currentLevel === "aal2"

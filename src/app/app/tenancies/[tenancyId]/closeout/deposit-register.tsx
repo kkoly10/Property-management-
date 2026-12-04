@@ -104,7 +104,7 @@ export function DepositRegister({ register, organizationId, property }: {
     void send({ organizationId, operationKey: crypto.randomUUID(), expectedVersion: register.version, entry: entry.data });
   }
 
-  return <Card>
+  return <Card id="tenancy-deposit">
     <CardHeader>
       <CardTitle>Security deposit</CardTitle>
       <CardDescription>Track the deposit obligation and confirmed external activity. Crecy records the evidence separately from the posted receivable balance.</CardDescription>

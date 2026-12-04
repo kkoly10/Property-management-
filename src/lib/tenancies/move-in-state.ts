@@ -22,8 +22,10 @@ export const moveInState = z.object({
 
 export type MoveInState = z.infer<typeof moveInState>;
 
+const financialBlocker = z.enum(["charges", "payments", "ledger_entries", "deposit_records"]);
 export const reservationReleaseState = z.object({
   canRelease: z.boolean(),
   releasedAt: z.string().nullable(),
   evidenceReference: z.string().nullable(),
+  financialBlockers: z.array(financialBlocker).min(1).max(4).optional(),
 });

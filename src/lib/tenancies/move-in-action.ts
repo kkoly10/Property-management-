@@ -68,7 +68,7 @@ const releaseErrors: Record<string, string> = {
   MOVE_IN_VERSION_CONFLICT: "The move-in record changed. Reload this page before trying again.",
   RESERVATION_RELEASE_UNAVAILABLE: "This tenancy has started or has a recorded handover. Review its latest status.",
   RESERVATION_RELEASE_ALREADY_RECORDED: "This reservation was already released. Reload to see the recorded decision.",
-  RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED: "This tenancy has financial or deposit records. Review them before releasing the reservation.",
+  RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED: "The reservation requires a financial review. Open the latest move-in record to see the blocking records.",
 };
 
 export async function releaseReservationAction(_state: ActionState, form: FormData): Promise<ActionState> {
@@ -94,7 +94,12 @@ export async function releaseReservationAction(_state: ActionState, form: FormDa
     p_evidence_reference: data.evidenceReference,
     p_confirmed: true,
   });
-  if (error) return { status: "error", message: releaseErrors[error.message] ?? "The reservation release could not be saved. Check access and retry the same form." };
+  if (error) {
+    if (error.message === "RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED") {
+      revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
+    }
+    return { status: "error", message: releaseErrors[error.message] ?? "The reservation release could not be saved. Check access and retry the same form." };
+  }
   revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
   revalidatePath(`/app/tenancies/${data.tenancyId}/closeout`);
   return { status: "success", message: "Reservation released. The recorded agreement remains on file." };

@@ -158,7 +158,7 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
       </CardContent>
     </Card>}
 
-    <Card>
+    <Card id="tenancy-accounting">
       <CardHeader>
         <CardTitle>Final accounting review</CardTitle>
         <CardDescription>Review posted activity for this tenancy. Outstanding charges and unsettled payments can still change the balance.</CardDescription>
