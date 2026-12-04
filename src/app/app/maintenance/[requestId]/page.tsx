@@ -73,6 +73,8 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  const canAssign = item.status === "new" || item.status === "triaged"
+    || (item.status === "canceled" && item.canAssignWorkOrder !== false);
   const disposition = detail.mode === "ready" && organizationId && !workOrder
     ? await getUnassignedMaintenanceDisposition(organizationId, item.maintenanceRequestId)
     : null;
@@ -318,7 +320,7 @@ export default async function OperatorMaintenanceDetailPage({
                 />
               ) : null}
             </>
-          ) : ["new", "triaged", "canceled"].includes(item.status) ? (
+          ) : canAssign ? (
             <AssignVendorForm
               maintenanceRequestId={item.maintenanceRequestId}
               organizationId={item.organizationId}

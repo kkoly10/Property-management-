@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     if (code.includes("MAINTENANCE_REQUEST_NOT_FOUND")) return errorResponse("That maintenance request was not found.", 404);
     if (code.includes("MAINTENANCE_REQUEST_NOT_ELIGIBLE")) return errorResponse("This request already has an active work order or is closed.", 422);
     if (code.includes("WORK_ORDER_ALREADY_EXISTS")) return errorResponse("This request already has an active work order.", 409);
+    if (code === "WORKSPACE_NEW_WORK_UNAVAILABLE") return errorResponse("Reopening canceled maintenance is unavailable in a closed workspace.", 409);
     if (code.includes("VENDOR_NOT_FOUND")) return errorResponse("The selected vendor is unavailable.", 422);
     if (code.includes("WORK_ORDER_CURRENCY_MISMATCH")) return errorResponse("The estimated cost currency must match the property's accounting book.", 422);
     if (code.includes("OWNER_APPROVER_NOT_CONFIGURED")) return errorResponse("Add an active owner relationship for this property before requiring owner approval.", 422);

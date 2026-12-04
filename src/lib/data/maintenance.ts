@@ -44,6 +44,7 @@ export type OperatorMaintenanceItem = {
   title: string; description: string; priorityRequested: string | null; officialPriority: string; status: string;
   accessPermission: string | null; preferredTimes: Array<{ start: string; end: string }>; createdAt: string;
   targetAt: string | null; evidenceCount: number; workOrder: OperatorWorkOrder | null;
+  canAssignWorkOrder?: boolean;
 };
 export type Vendor = { vendorId: string; displayName: string; email: string | null; phoneE164: string | null; status: string };
 /**
@@ -116,6 +117,7 @@ function normalizeOperatorItems(data: unknown): OperatorMaintenanceItem[] {
     officialPriority: String(item.officialPriority), status: String(item.status), accessPermission: item.accessPermission ? String(item.accessPermission) : null,
     preferredTimes: windows(item.preferredTimes), createdAt: String(item.createdAt), targetAt: item.targetAt ? String(item.targetAt) : null, evidenceCount: Number(item.evidenceCount),
     workOrder: normalizeWorkOrder(item.workOrder),
+    ...(typeof item.canAssignWorkOrder === "boolean" ? { canAssignWorkOrder: item.canAssignWorkOrder } : {}),
   }; });
 }
 function normalizeVendors(data: unknown): Vendor[] {
