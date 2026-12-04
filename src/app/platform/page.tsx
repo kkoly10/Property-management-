@@ -105,10 +105,11 @@ export default async function PlatformOverviewPage() {
   const cronHealth: MetricStripItem[] = runtime ? (Object.keys(cronLabels) as RuntimeJob[]).map((job) => {
     const heartbeat = runtime.heartbeats[job];
     const value = runtimeJobStatus(job, heartbeat, nowMs);
+    const build = heartbeat?.deploymentRevision?.slice(0, 12) ?? heartbeat?.deploymentId;
     return {
       label: cronLabels[job],
       value,
-      detail: heartbeat ? when(heartbeat.finishedAt) : undefined,
+      detail: heartbeat ? [when(heartbeat.finishedAt), build && `Build ${build}`].filter(Boolean).join(" · ") : undefined,
       emphasis: value === "On schedule" ? "default" : "warning",
     };
   }) : [];

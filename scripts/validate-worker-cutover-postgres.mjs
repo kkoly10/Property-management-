@@ -235,10 +235,27 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(worker(scanComplete(firstScan, "document_scan_jobs-contended-first")).uploadStatus, "clean");
   assert.equal(worker(scanComplete(secondScan, "document_scan_jobs-contended-second")).uploadStatus, "clean");
 
+  const revision = "a".repeat(40);
+  const deployment = "dpl_CrecyFixtureHeartbeat01";
+  const started = run("select now()::text;");
+  const invocation = `record_runtime_deployment_heartbeat('document-scans',${quote(started)},200,${quote(revision)},${quote(deployment)})`;
+  assert.throws(() => asActor(first.owner, invocation), /permission denied/);
   run(`set role service_role;
-    select public.record_runtime_heartbeat('document-scans',now()-interval '1 minute',200);
-    select public.record_runtime_heartbeat('document-scans',now()-interval '2 minutes',503);`);
+    select public.${invocation};
+    select public.record_runtime_heartbeat('document-scans',${quote(started)}::timestamptz-interval '1 minute',503);
+    select public.record_runtime_heartbeat('document-scans',${quote(started)},503);`);
   assert.equal(run("select status from private.runtime_heartbeats where job='document-scans';"), "200");
+  const admin = actor("runtime-platform-admin");
+  run(`insert into private.platform_actors(user_id,platform_role,status,display_name)
+    values(${quote(admin.id)},'platform_admin','active','Fixture platform administrator');`);
+  const readHeartbeat = () => asActor(admin.id, "platform_business_overview_with_runtime()").operations.runtime.heartbeats["document-scans"];
+  assert.equal(readHeartbeat().deploymentRevision, revision);
+  assert.equal(readHeartbeat().deploymentId, deployment);
+  assert.throws(() => asActor(first.owner, "platform_business_overview_with_runtime()"), /NOT_PLATFORM_ADMIN/);
+  run(`set role service_role;
+    select public.record_runtime_heartbeat('document-scans',${quote(started)}::timestamptz+interval '1 millisecond',200);`);
+  assert.equal(readHeartbeat().deploymentRevision, null);
+  assert.equal(readHeartbeat().deploymentId, null);
   assert.equal(run(`select count(*) from private.notification_deliveries where notification_job_id=${quote(completedMail.id)}
     and status='accepted';`), "1");
   assert.equal(run("select count(*) from private.notification_jobs where status='sent';"), "4");
@@ -249,6 +266,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   console.log(JSON.stringify({
     postgres, migrations, workerContract, organizations: 2, retiredWorkerGrants: 4, legacyClaimsDrained: 4,
     notificationsSettled: 4, scansSettled: 4, scanTimeoutsBeforeRecovery: scanMaxAttempts - 1,
-    disjointClaimRaces: 2, finalPendingJobs: 0, newerHeartbeatPreserved: true,
+    disjointClaimRaces: 2, finalPendingJobs: 0, newerHeartbeatPreserved: true, deploymentHeartbeatScoped: true,
+    legacyHeartbeatClearsOldDeployment: true,
   }, null, 2));
 });

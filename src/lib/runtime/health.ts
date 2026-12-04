@@ -34,7 +34,7 @@ export const RUNTIME_JOB_FRESHNESS_MINUTES = {
 } as const;
 
 export type RuntimeJob = keyof typeof RUNTIME_JOB_FRESHNESS_MINUTES;
-export type RuntimeHeartbeat = { finishedAt: string; status: number };
+export type RuntimeHeartbeat = { finishedAt: string; status: number; deploymentRevision?: string; deploymentId?: string };
 export type RuntimeHealthSnapshot = {
   heartbeats: Partial<Record<RuntimeJob, RuntimeHeartbeat>>;
   oldestDueNotificationAt: string | null;

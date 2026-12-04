@@ -8,7 +8,7 @@ Cron routes retain the existing credential checks. Both the scheduled and manual
 |---|---|---|
 | Notification worker | `complete_notification_attempt`, `fail_notification_attempt` | Service role only. Locks the notification job and checks the current claim ID. Preserves the existing attempt result, next retry, terminal audit, provider receipt and token scrubbing in the existing notification tables and triggers. |
 | Document scan worker | `complete_document_scan_attempt`, `fail_document_scan_attempt` | Service role only. Locks the scan job and checks the current claim ID before the existing digest, document and queue transitions. The existing operator command can retry a terminal scanner failure. |
-| Four scheduled routes | `record_runtime_heartbeat` | Service role only. Private latest-run records preserve invocation outcome and completion time, including successful ticks with no work due. An older invocation cannot replace a newer record. |
+| Four scheduled routes | `record_runtime_heartbeat`, `record_runtime_deployment_heartbeat` | Service role only. Private latest-run records preserve invocation outcome, completion time and available deployment identity, including successful ticks with no work due. Only a later-started invocation replaces a recorded tick. |
 | Platform overview | `platform_business_overview_with_runtime` | Inherits the existing platform administrator and AAL2 checks and audit. Returns worker freshness and the oldest ready queue entries, without exposing recipients or document metadata. |
 
 Automatic recovery re-queues stale claims under the existing delay and attempt limits. An attempt that loses its claim can no longer record a result for a subsequent claim through the fenced commands. A malformed or missing mail acknowledgement is retryable with the original message idempotency key. The provider's idempotency window is finite, so externally ambiguous sends still require reconciliation. An accepted receipt is evidence of provider acknowledgment. Recipient mail-server delivery requires separate provider evidence.
@@ -63,6 +63,12 @@ The document cron runs a separate rental-evidence scan alongside ordinary docume
 The PostgreSQL fixture covers ordinary notification and document queue settlement. The deployed
 scheduler, live caller inventory and drain, provider delivery and attestations, payment recovery,
 alert delivery, and representative queue load require separate release evidence.
+
+## Identify the running deployment
+
+The scheduler captures the runtime values of `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID` when supplied by the host. The service-role RPC accepts validated identifiers and stores them with the same invocation result. The AAL2 platform overview returns both fields and shows a shortened build identifier. The legacy RPC remains available during a rolling deploy. A newer legacy invocation clears provenance so a previous build is never credited with the later job. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables) · [Heartbeat migration](../../supabase/migrations/20261204021980_bind_runtime_heartbeats_to_deployment.sql)
+
+After cutover, compare the recorded identifiers for all four jobs to the expected deployment from the release record and verify every tick started after the alias switch. Confirm caller drain, queue progress and provider outcomes independently. A fresh heartbeat records invocation completion, including when no work was due. [Schema inventory preflight](./SCHEMA_INVENTORY_PREFLIGHT.md)
 
 ## Deployment order
 
