@@ -1,5 +1,6 @@
 import type { CrecyProduct } from "@/components/brand/wordmark";
 import type { HostClassification } from "@/lib/runtime/host";
+import type { AuthEntryLocale } from "./entry-locale";
 
 /**
  * Which Crecy audience is signing in, and what the sign-in screen should say to them.
@@ -113,3 +114,14 @@ export const AUTH_SURFACE_COPY: Record<AuthSurface, AuthSurfaceCopy> = {
     homePath: "/owner",
   },
 };
+
+const SPANISH_SIGN_IN: Record<AuthSurface, Pick<AuthSurfaceCopy, "title" | "description" | "emailLabel">> = {
+  operator: { title: "Inicia sesión en Crecy", description: "Continúa a tu espacio de administración.", emailLabel: "Correo de trabajo" },
+  resident: { title: "Inicia sesión en Crecy Living", description: "Continúa a tu portal de residentes.", emailLabel: "Correo electrónico" },
+  owner: { title: "Inicia sesión en Crecy", description: "Continúa a tu portal de propietarios.", emailLabel: "Correo electrónico" },
+};
+
+export function authSignInCopy(surface: AuthSurface, locale: AuthEntryLocale) {
+  const copy = AUTH_SURFACE_COPY[surface];
+  return locale === "es-MX" ? { ...copy, ...SPANISH_SIGN_IN[surface] } : copy;
+}

@@ -78,6 +78,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("requestPasswordRecovery", () => {
+  it("keeps Spanish recovery responses neutral and forwards only the allowlisted presentation locale", async () => {
+    const spanish = requestForm("fixture@example.com");
+    spanish.set("lang", "es-MX");
+    const result = await requestPasswordRecovery(IDLE, spanish);
+    expect(result.message).toContain("Si ese correo está asociado con una cuenta de Crecy");
+    expect(mocks.sendLink).toHaveBeenCalledWith({
+      actionType: "recovery", audience: "owner", email: "fixture@example.com", tokenHash: HASH, locale: "es-MX",
+    });
+    mocks.rpc.mockResolvedValueOnce({ data: { allowed: false }, error: null });
+    expect(await requestPasswordRecovery(IDLE, spanish)).toEqual(result);
+    expect(mocks.sendLink).toHaveBeenCalledTimes(1);
+  });
+
   it("shares the sign-in throttle and uses a recognized audience", async () => {
     const result = await requestPasswordRecovery(IDLE, requestForm("Fixture@Example.com"));
     expect(mocks.rpc).toHaveBeenCalledWith("claim_public_signin_link_attempt", {

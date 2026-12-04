@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAgreementSignInLink } from "@/lib/auth/agreement-sign-in-link";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { passwordRecoveryUrl } from "@/lib/auth/password-recovery";
 import { renderAuthEmail } from "@/lib/notifications/auth-email";
 import { renderEmailHtml } from "@/lib/notifications/html-email";
@@ -12,7 +13,7 @@ type AuthLink = {
   email: string;
   tokenHash: string;
   audience: LinkAudience;
-} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery" });
+} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery"; locale?: AuthEntryLocale });
 
 export async function sendAuthLink(input: AuthLink) {
   const origin = originForAudience(input.audience);
@@ -21,7 +22,9 @@ export async function sendAuthLink(input: AuthLink) {
   const confirmUrl = input.actionType === "recovery"
     ? passwordRecoveryUrl(origin, input.tokenHash)
     : new URL("/auth/confirm", origin);
-  if (input.actionType !== "recovery") {
+  if (input.actionType === "recovery") {
+    if (input.locale === "es-MX") confirmUrl.searchParams.set("lang", input.locale);
+  } else {
     confirmUrl.searchParams.set("token_hash", input.tokenHash);
     confirmUrl.searchParams.set("type", input.actionType);
     confirmUrl.searchParams.set("next", input.next);

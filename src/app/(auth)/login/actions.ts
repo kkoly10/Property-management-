@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
+import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { AUTH_SURFACE_COPY, authSurfaceFor } from "@/lib/auth/surface-copy";
@@ -14,7 +16,7 @@ import { senderFor } from "@/lib/notifications/sender";
 import { classifyHost } from "@/lib/runtime/host";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { loginSchema, signInLinkSchema } from "@/lib/validation/auth";
+import { authEntrySchemas } from "@/lib/validation/auth";
 
 /**
  * Where to land someone who signed in without a `next`.
@@ -32,14 +34,16 @@ function rateKey(value: string): string {
 }
 
 export async function loginAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
-  const result = loginSchema.safeParse({
+  const locale = authEntryLocale(formData.get("lang"));
+  const copy = AUTH_ENTRY_COPY[locale];
+  const result = authEntrySchemas[locale].loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
     next: formData.get("next") || undefined,
   });
 
   if (!result.success) {
-    return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
+    return { status: "error", message: copy.checkFields, fieldErrors: result.error.flatten().fieldErrors };
   }
 
   try {
@@ -47,10 +51,10 @@ export async function loginAction(_previousState: ActionState, formData: FormDat
     const { error } = await supabase.auth.signInWithPassword({ email: result.data.email, password: result.data.password });
 
     if (error) {
-      return { status: "error", message: "The email or password is incorrect.", requestId: crypto.randomUUID() };
+      return { status: "error", message: copy.incorrectCredentials, requestId: crypto.randomUUID() };
     }
-  } catch (error) {
-    return { status: "error", message: error instanceof Error ? error.message : "Unable to sign in.", requestId: crypto.randomUUID() };
+  } catch {
+    return { status: "error", message: copy.unableToSignIn, requestId: crypto.randomUUID() };
   }
 
   redirect(safeRedirectPath(result.data.next, await defaultLandingPath()));
@@ -72,18 +76,20 @@ export async function loginAction(_previousState: ActionState, formData: FormDat
  * request, or a provider failure so this form cannot be used as an account-enumeration oracle.
  */
 export async function requestSignInLinkAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
-  const result = signInLinkSchema.safeParse({
+  const locale = authEntryLocale(formData.get("lang"));
+  const copy = AUTH_ENTRY_COPY[locale];
+  const result = authEntrySchemas[locale].signInLinkSchema.safeParse({
     email: formData.get("email"),
     next: formData.get("next") || undefined,
   });
 
   if (!result.success) {
-    return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
+    return { status: "error", message: copy.checkFields, fieldErrors: result.error.flatten().fieldErrors };
   }
 
   const sent: ActionState = {
     status: "success",
-    message: "If that address has a Crecy account, a sign-in link is on its way. It expires shortly, so open it soon.",
+    message: copy.signInLinkNeutral,
   };
 
   try {
@@ -129,6 +135,7 @@ export async function requestSignInLinkAction(_previousState: ActionState, formD
     confirmUrl.searchParams.set("token_hash", tokenHash);
     confirmUrl.searchParams.set("type", "magiclink");
     confirmUrl.searchParams.set("next", next);
+    if (locale === "es-MX") confirmUrl.searchParams.set("lang", locale);
 
     const rendered = renderAuthEmail({
       actionType: "magiclink",

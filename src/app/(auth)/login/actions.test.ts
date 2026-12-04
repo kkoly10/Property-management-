@@ -73,6 +73,22 @@ beforeEach(() => {
 });
 
 describe("browser-independent login magic links", () => {
+  it("retains Spanish presentation in the link while keeping public account outcomes neutral", async () => {
+    generateLink.mockResolvedValueOnce({ data: { user: { id: "user-es" }, properties: { hashed_token: GOOD_HASH } }, error: null });
+    const spanish = form("known@example.com", "/settings/team");
+    spanish.set("lang", "es-MX");
+    const known = await requestSignInLinkAction({ status: "idle" }, spanish);
+    const message = sendViaResend.mock.calls[0][0];
+    expect(message.text).toContain("lang=es-MX");
+    expect(message.text).toContain("next=%2Fsettings%2Fteam");
+    expect(message.subject).toBe("Your Crecy sign-in link");
+    expect(known.message).toContain("Si ese correo está asociado con una cuenta de Crecy");
+    generateLink.mockResolvedValueOnce({ data: null, error: { code: "user_not_found" } });
+    spanish.set("email", "unknown@example.com");
+    expect(await requestSignInLinkAction({ status: "idle" }, spanish)).toEqual(known);
+    expect(sendViaResend).toHaveBeenCalledTimes(1);
+  });
+
   it("mints a token hash and sends a Crecy /auth/confirm link instead of a Supabase PKCE callback", async () => {
     generateLink.mockResolvedValue({
       data: { user: { id: "user-123" }, properties: { hashed_token: GOOD_HASH } },

@@ -10,18 +10,22 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/actions/state";
+import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
+import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 
 /**
  * Two ways in, because one of them was impossible for a whole class of user.
  *
  * Residents and owners may start with an email link before they set a password.
  */
-export function LoginForm({ next, emailLabel, showTrialLink, resumeSignup = false }: {
+export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignup = false }: {
+  locale: AuthEntryLocale;
   next?: string;
   emailLabel: string;
   showTrialLink: boolean;
   resumeSignup?: boolean;
 }) {
+  const copy = AUTH_ENTRY_COPY[locale];
   const [mode, setMode] = useState<"password" | "link">(resumeSignup ? "link" : "password");
   const [state, action] = useActionState(loginAction, initialActionState);
   const [linkState, linkAction] = useActionState(requestSignInLinkAction, initialActionState);
@@ -45,32 +49,33 @@ export function LoginForm({ next, emailLabel, showTrialLink, resumeSignup = fals
     return (
       <form key="email-link" action={linkAction} className="space-y-5" noValidate>
         <input type="hidden" name="next" value={target} />
+        <input type="hidden" name="lang" value={locale} />
         {linkState.status === "success" ? (
           <Alert ref={feedback} tabIndex={-1} variant="success" role="status">
             <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Check your email</AlertTitle>
+            <AlertTitle>{copy.checkEmail}</AlertTitle>
             <AlertDescription>{linkState.message}</AlertDescription>
           </Alert>
         ) : null}
         {linkState.status === "error" ? (
           <Alert ref={feedback} tabIndex={-1} variant="destructive">
             <AlertCircle aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>We could not send the link</AlertTitle>
+            <AlertTitle>{copy.linkFailed}</AlertTitle>
             <AlertDescription>{linkState.message}</AlertDescription>
           </Alert>
         ) : null}
         <div>
-          <Label htmlFor="link-email">Email</Label>
+          <Label htmlFor="link-email">{copy.email}</Label>
           <Input ref={emailInput} id="link-email" name="email" type="email" autoComplete="email" className="mt-2" required
             value={email} onChange={(event) => setEmail(event.target.value)}
             aria-invalid={linkEmailErrors?.length ? true : undefined}
             aria-describedby={linkEmailErrors?.length ? "login-link-email-error login-link-email-hint" : "login-link-email-hint"} />
           <FieldError id="login-link-email-error" messages={linkEmailErrors} />
-          <p id="login-link-email-hint" className="mt-2 text-sm text-muted-foreground">{resumeSignup ? "Use the address you entered at signup." : "Use the address tied to your Crecy account."}</p>
+          <p id="login-link-email-hint" className="mt-2 text-sm text-muted-foreground">{resumeSignup ? copy.useSignupAddress : copy.useAccountAddress}</p>
         </div>
-        <SubmitButton className="w-full"><Mail className="h-4 w-4" />Email me a sign-in link</SubmitButton>
+        <SubmitButton className="w-full" pendingLabel={copy.working}><Mail className="h-4 w-4" />{copy.signInUsingLink}</SubmitButton>
         <p className="text-center text-sm text-muted-foreground">
-          <button type="button" onClick={() => setMode("password")} className="font-semibold text-primary hover:underline">Sign in with a password instead</button>
+          <button type="button" onClick={() => setMode("password")} className="font-semibold text-primary hover:underline">{copy.signInUsingPasswordInstead}</button>
         </p>
       </form>
     );
@@ -79,11 +84,12 @@ export function LoginForm({ next, emailLabel, showTrialLink, resumeSignup = fals
   return (
     <form key="password" action={action} className="space-y-5" noValidate>
       <input type="hidden" name="next" value={target} />
+      <input type="hidden" name="lang" value={locale} />
       {state.status === "error" ? (
         <Alert ref={feedback} tabIndex={-1} variant="destructive">
           <AlertCircle aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>We could not sign you in</AlertTitle>
-          <AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription>
+          <AlertTitle>{copy.signInFailed}</AlertTitle>
+          <AlertDescription>{state.message}{state.requestId ? ` ${copy.request} ${state.requestId}.` : ""}</AlertDescription>
         </Alert>
       ) : null}
       <div>
@@ -96,20 +102,20 @@ export function LoginForm({ next, emailLabel, showTrialLink, resumeSignup = fals
       </div>
       <div>
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="password">Password</Label>
-          <Link href="/forgot-password" className="text-sm font-semibold text-primary hover:underline">Forgot password?</Link>
+          <Label htmlFor="password">{copy.password}</Label>
+          <Link href={authEntryPath("/forgot-password", locale, { next })} className="text-sm font-semibold text-primary hover:underline">{copy.forgotPassword}</Link>
         </div>
         <Input id="password" name="password" type="password" autoComplete="current-password" className="mt-2" required
           aria-invalid={passwordErrors?.length ? true : undefined}
           aria-describedby={passwordErrors?.length ? "login-password-error" : undefined} />
         <FieldError id="login-password-error" messages={passwordErrors} />
       </div>
-      <SubmitButton className="w-full">Sign in</SubmitButton>
+      <SubmitButton className="w-full" pendingLabel={copy.working}>{copy.signIn}</SubmitButton>
       <p className="text-center text-sm text-muted-foreground">
-        <button type="button" onClick={() => setMode("link")} className="font-semibold text-primary hover:underline">Email me a sign-in link instead</button>
+        <button type="button" onClick={() => setMode("link")} className="font-semibold text-primary hover:underline">{copy.signInUsingLinkInstead}</button>
       </p>
       {showTrialLink ? (
-        <p className="text-center text-sm text-muted-foreground">Need an account? <Link href="/signup" className="font-semibold text-primary hover:underline">Start a trial</Link></p>
+        <p className="text-center text-sm text-muted-foreground">{copy.needAccount} <Link href="/signup" className="font-semibold text-primary hover:underline">{copy.startTrial}</Link></p>
       ) : null}
     </form>
   );
