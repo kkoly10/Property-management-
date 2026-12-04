@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { prepareMaintenancePostgresFixture, quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
 
 const databaseUrl = process.env.CRECY_OWNER_SETTLEMENT_E2E_DB_URL!;
 const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -26,41 +27,6 @@ function localSql(url: string, statement: string) {
   });
   if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || "no response"}`);
   return result.stdout.trim();
-}
-
-function syntheticPdf(title: string) {
-  let file = `%PDF-1.4\n% Synthetic ${title}\n`;
-  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"];
-  const offsets = objects.map((object, index) => {
-    const offset = Buffer.byteLength(file);
-    file += `${index + 1} 0 obj\n${object}\nendobj\n`;
-    return `${String(offset).padStart(10, "0")} 00000 n `;
-  });
-  const xref = Buffer.byteLength(file);
-  return Buffer.from(`${file}xref\n0 4\n0000000000 65535 f \n${offsets.join("\n")}\ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-}
-
-function authenticatorCode(secret: string) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const value = secret.trim().toUpperCase().replace(/=+$/, "");
-  if (!/^[A-Z2-7]{16,}$/.test(value)) throw new Error("Invalid synthetic enrollment secret format.");
-  const key = Buffer.alloc(Math.floor(value.length * 5 / 8));
-  let bits = 0;
-  let pending = 0;
-  let position = 0;
-  for (const char of value) {
-    pending = (pending << 5) | alphabet.indexOf(char);
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      key[position++] = pending >>> bits;
-    }
-  }
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
-  const hmac = createHmac("sha1", key).update(counter).digest();
-  return String((hmac.readUInt32BE(hmac[hmac.length - 1] & 0xf) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
 }
 
 async function signIn(page: Page, email: string, password: string, next: string) {
@@ -232,14 +198,7 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
     await test.step("verify the exact MFA return and reject invalid external evidence or references", async () => {
       await page.getByRole("link", { name: "Verify with your authenticator" }).click();
       await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === ownerPath);
-      await page.getByRole("button", { name: "Set up authenticator" }).click();
-      await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
-      const factor = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
-      if (!factor) throw new Error("The synthetic enrollment secret was not rendered.");
-      await page.getByLabel("Six-digit code").fill(authenticatorCode(factor));
-      await page.getByRole("button", { name: "Verify and continue" }).click();
-      await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await enrollLocalAuthenticator(page);
       await expect(page).toHaveURL((url) => url.pathname + url.search === ownerPath);
       await expect(page.getByRole("link", { name: "Verify with your authenticator" })).toHaveCount(0);
       const picker = page.getByLabel("Payment evidence", { exact: true });

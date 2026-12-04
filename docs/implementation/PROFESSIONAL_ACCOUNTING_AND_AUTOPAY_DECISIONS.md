@@ -34,6 +34,35 @@ The connected Chromium fixture used application revision `18212ec18867fad0c25012
 
 The follow-up connected run rebuilt that revision with the two targeted product fixes. The Documents form accepted the existing owner remittance evidence type only with a selected property. The private upload produced its exact SHA-256, stayed outside the settlement picker during quarantine, and became selectable after the local scan completed. Staff scoped to a different property could not create an upload grant, and another owner received the same 404 as a missing statement. The same run rechecked MFA, exact replay, the balanced journal, and the unchanged finalized statement. [Connected scenario](../../e2e-local/owner-settlement.spec.ts)
 
+## Scaled first-cycle qualification
+
+The 150-unit connected scenario passed on application revision
+`4aed410640254d2f463832ecdfff003b14b69e12` with PostgreSQL 17.12, 197 expand and seven contract
+migrations, and ordered SHA-256 `982334afdf64196e68d16c08c9ae510b9fca917ede798ee0d734fb3287fa05f4`.
+It reused the native Pro fixture, uploaded the synthetic CSV to private local Storage, and
+imported five properties, 150 active tenancies, and $2,500.00 in opening receivables. The recurring
+worker generated 150 charges. The five finalized owner statements totaled $150,113.25 in rent.
+Readback returned one exact imported tenancy for the linked resident's balance and one, two and two
+statements for the three scoped owners. [Native fixture](../../scripts/validate-professional-portfolio-postgres.mjs)
+· [Connected scenario](../../e2e-local/professional-first-cycle.spec.ts)
+
+The browser showed one matched synthetic payout, recorded an earlier external $320.00 vendor
+payment, finalized the selected owner statement, and recorded and replayed an earlier external
+$400.00 owner payment. A vendor correction and replacement left the statement digest and
+expense unchanged. The owner and operator downloaded identical statement CSVs. The other owner
+received a 404 for that statement. The property-scoped staff CSV excluded a synthetic $20.00
+receipt in the neighboring property and an explicit foreign filter returned 403. One owner
+remittance remained, the vendor payable was zero, operating clearing was $267.51, and every
+journal balanced.
+
+The $1,000.01 rent receipt, $12.50 processing fee and $987.51 payout came from two synthetic
+provider events passed directly to the local SQL commands. The connected process used only its
+loopback services. No funds moved and no notification delivery ran. The native CLI matched its
+earlier result for the same schema after excluding generated IDs and elapsed timings. Live bank
+evidence, disbursable cash policy, management fee treatment and hosted provider certification
+remain separate approval and verification work.
+
+
 ## Approval and acceptance
 
 | Decision owner | Record this decision |

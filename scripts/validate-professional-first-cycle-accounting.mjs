@@ -7,8 +7,27 @@ const readJson = (value) => JSON.parse(value);
 const vendorCostMinor = 32000;
 const ownerRemittanceMinor = 40000;
 
-export function prepareProfessionalFirstCycle({ execute, asUser, asService, admin, manager, organizationId,
-  accountingBookId, operatingEntityId, propertyId, ownerId, ownerUser, otherOwnerUser, periodStart, periodEnd, localDay }) {
+/**
+ * @param {{
+ *   execute: (statement: string) => string,
+ *   asUser: (userId: string, statement: string) => string,
+ *   asService: (statement: string) => string,
+ *   admin: string, manager: string, organizationId: string, accountingBookId: string, operatingEntityId: string,
+ *   propertyId: string, ownerId: string, ownerUser: string, otherOwnerUser: string,
+ *   periodStart: string, periodEnd: string, localDay: string,
+ *   connected?: {
+ *     storeRepairEvidence: (scope: { manager: string, organizationId: string, workOrderId: string })
+ *       => Promise<{ documentId: string }>,
+ *     recordVendorPayment: (receipt: { requestId: string, workOrderId: string, costDate: string, amountMinor: number, reference: string })
+ *       => Promise<void>,
+ *     recordOwnerRemittance: (receipt: { organizationId: string, ownerId: string, propertyId: string,
+ *       statementSnapshotId: string, amountMinor: number, paidOn: string, externalReference: string })
+ *       => Promise<{ remittanceId: string, journalTransactionId: string, availableOwnerPayableMinor: number }>,
+ *   },
+ * }} options
+ */
+export async function prepareProfessionalFirstCycle({ execute, asUser, asService, admin, manager, organizationId,
+  accountingBookId, operatingEntityId, propertyId, ownerId, ownerUser, otherOwnerUser, periodStart, periodEnd, localDay, connected }) {
   const org = sql(organizationId);
   const property = sql(propertyId);
   const book = sql(accountingBookId);
@@ -98,14 +117,19 @@ export function prepareProfessionalFirstCycle({ execute, asUser, asService, admi
   asUser(manager, `select public.transition_work_order(${sql(order.workOrderId)},2,'schedule',null,
     now()-interval '2 hours',now()-interval '1 hour',null,null,null,'first-cycle-schedule');`);
   asUser(manager, `select public.transition_work_order(${sql(order.workOrderId)},3,'start',null,null,null,null,null,null,'first-cycle-start');`);
-  const evidence = readJson(asUser(manager, `select public.create_document_upload_grant(${org},'work_order',${sql(order.workOrderId)},
-    'work_order_evidence','Synthetic repair evidence','first-cycle-repair.jpg','image/jpeg',256,'first-cycle-repair-grant');`));
   const scanHash = createHash("sha256").update("Synthetic file content metadata for the first-cycle fixture").digest("hex");
-  const finalizedEvidence = readJson(asService(`select public.finalize_document(${sql(manager)},${sql(evidence.grantId)},
-    ${sql(scanHash)},'first-cycle-repair-evidence');`));
-  execute(`update public.document_versions set upload_status='clean' where document_id=${sql(finalizedEvidence.documentId)};`);
+  let repairEvidence;
+  if (connected) {
+    repairEvidence = await connected.storeRepairEvidence({ manager, organizationId, workOrderId: order.workOrderId });
+  } else {
+    const evidence = readJson(asUser(manager, `select public.create_document_upload_grant(${org},'work_order',${sql(order.workOrderId)},
+      'work_order_evidence','Synthetic repair evidence','first-cycle-repair.jpg','image/jpeg',256,'first-cycle-repair-grant');`));
+    repairEvidence = readJson(asService(`select public.finalize_document(${sql(manager)},${sql(evidence.grantId)},
+      ${sql(scanHash)},'first-cycle-repair-evidence');`));
+    execute(`update public.document_versions set upload_status='clean' where document_id=${sql(repairEvidence.documentId)};`);
+  }
   const complete = readJson(asUser(manager, `select public.transition_work_order(${sql(order.workOrderId)},4,'complete',null,null,null,
-    ${vendorCostMinor},'Valve replaced; owner approval requested.',array[${sql(finalizedEvidence.documentId)}::uuid],'first-cycle-complete');`));
+    ${vendorCostMinor},'Valve replaced; owner approval requested.',array[${sql(repairEvidence.documentId)}::uuid],'first-cycle-complete');`));
   assert.equal(complete.status, "awaiting_approval");
   const approval = execute(`select id from public.owner_approval_requests where organization_id=${org}
     and work_order_id=${sql(order.workOrderId)} and owner_entity_id=${owner};`);
@@ -134,9 +158,18 @@ export function prepareProfessionalFirstCycle({ execute, asUser, asService, admi
     return `select public.record_work_order_vendor_settlement(${org},${sql(order.workOrderId)},
       ${sql(operationId)},${sql(payable.costDate)},'bank_transfer',${sql(reference)});`;
   }
-  const settled = vendorRecord(randomUUID(), "SYNTHETIC-VENDOR-TRANSFER-FIRST");
-  const firstSettlementId = asUser(admin, settled);
-  assert.equal(asUser(admin, settled), firstSettlementId);
+  const vendorReference = "SYNTHETIC-VENDOR-TRANSFER-FIRST";
+  let firstSettlementId;
+  if (connected) {
+    await connected.recordVendorPayment({ requestId: request.maintenanceRequestId, workOrderId: order.workOrderId,
+      costDate: payable.costDate, amountMinor: vendorCostMinor, reference: vendorReference });
+    firstSettlementId = execute(`select id from private.vendor_payable_settlements where organization_id=${org}
+      and work_order_id=${sql(order.workOrderId)} and external_reference=${sql(vendorReference)} and reversal_transaction_id is null;`);
+  } else {
+    const settled = vendorRecord(randomUUID(), vendorReference);
+    firstSettlementId = asUser(admin, settled);
+    assert.equal(asUser(admin, settled), firstSettlementId);
+  }
   const settlement = readJson(execute(`select row_to_json(s)::text from (select settlement_transaction_id as journal,
     cost_transaction_id from private.vendor_payable_settlements where id=${sql(firstSettlementId)}) s;`));
   assert.deepEqual(ledger(settlement.journal), { 1040: -vendorCostMinor, 2000: vendorCostMinor });
@@ -144,20 +177,30 @@ export function prepareProfessionalFirstCycle({ execute, asUser, asService, admi
   sameOwnerStatement();
 
   return {
-    recordExternalRemittance(finalized) {
+    paymentId: attempt.paymentId,
+    requestId: request.maintenanceRequestId,
+    async recordExternalRemittance(finalized) {
       assert.equal(finalized.versionNumber, 1);
-      const evidenceId = sql(randomUUID());
-      execute(`insert into public.documents(id,organization_id,property_id,document_type,title,created_by)
-        values(${evidenceId},${org},${property},'owner_remittance_evidence','Synthetic external transfer receipt',${actor});
-        insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
-          size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-        values(${sql(randomUUID())},${org},${evidenceId},1,'private-documents','synthetic-owner-remittance.pdf','application/pdf',
-          128,${sql(scanHash)},'synthetic-owner-remittance.pdf',${actor},'clean');`);
       const statementId = sql(finalized.statementSnapshotId);
-      const remittanceSql = `select public.record_owner_remittance(${org},${owner},${property},${statementId},
-        ${ownerRemittanceMinor},'USD',${sql(localDay)},'SYNTHETIC-OWNER-TRANSFER-1',${evidenceId},'first-cycle-owner-remittance');`;
-      const remittance = readJson(asUser(admin, remittanceSql));
-      assert.equal(readJson(asUser(admin, remittanceSql)).remittanceId, remittance.remittanceId);
+      const remittanceReference = "SYNTHETIC-OWNER-TRANSFER-1";
+      let remittance;
+      if (connected) {
+        remittance = await connected.recordOwnerRemittance({ organizationId, ownerId, propertyId,
+          statementSnapshotId: finalized.statementSnapshotId, amountMinor: ownerRemittanceMinor,
+          paidOn: localDay, externalReference: remittanceReference });
+      } else {
+        const evidenceId = sql(randomUUID());
+        execute(`insert into public.documents(id,organization_id,property_id,document_type,title,created_by)
+          values(${evidenceId},${org},${property},'owner_remittance_evidence','Synthetic external transfer receipt',${actor});
+          insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+            mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+          values(${sql(randomUUID())},${org},${evidenceId},1,'private-documents','synthetic-owner-remittance.pdf','application/pdf',
+            128,${sql(scanHash)},'synthetic-owner-remittance.pdf',${actor},'clean');`);
+        const remittanceSql = `select public.record_owner_remittance(${org},${owner},${property},${statementId},
+          ${ownerRemittanceMinor},'USD',${sql(localDay)},${sql(remittanceReference)},${evidenceId},'first-cycle-owner-remittance');`;
+        remittance = readJson(asUser(admin, remittanceSql));
+        assert.equal(readJson(asUser(admin, remittanceSql)).remittanceId, remittance.remittanceId);
+      }
       assert.equal(remittance.availableOwnerPayableMinor, opening.netOwnerPositionMinor - ownerRemittanceMinor);
       assert.deepEqual(ledger(remittance.journalTransactionId), { 1040: -ownerRemittanceMinor, 2100: ownerRemittanceMinor });
       assert.equal(readJson(asUser(ownerUser, `select public.get_owner_statement_detail(${statementId});`))?.remittances?.[0]?.amountMinor, ownerRemittanceMinor);
