@@ -220,3 +220,57 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     await Promise.all(contexts.map((context) => context.close()));
   }
 });
+
+test("professional inspection appointments keep property-local time through scheduling and cancellation", async ({ browser, baseURL }) => {
+  const { admin, successor, password, org, episode, previousStaff, read } = await prepareLocalMaintenance();
+  const path = `/app/tenancies/${episode.tenancyId}/inspections`;
+  const local = read<{ first: string; next: string }>(`select jsonb_build_object(
+    'first',((now() at time zone 'America/New_York')::date+7)::text||'T14:30',
+    'next',((now() at time zone 'America/New_York')::date+8)::text||'T10:45');`);
+  const countMail = () => read<number>(`select to_json(count(*)) from private.notification_jobs where organization_id=${org};`);
+  const mailBefore = countMail();
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, timezoneId: "America/Los_Angeles" });
+  const outOfScope = await browser.newContext({ baseURL });
+  try {
+    const page = await context.newPage();
+    await signIn(page, admin.email, password, path);
+    const appointments = page.locator("#inspection-appointments");
+    await appointments.getByText("Plan an inspection", { exact: true }).click();
+    await appointments.getByLabel("Inspection purpose").selectOption("periodic");
+    await appointments.getByLabel("Appointment start (America/New_York)").fill(local.first);
+    await appointments.getByLabel("Assigned staff").selectOption(previousStaff.membershipId);
+    await appointments.getByRole("button", { name: "Schedule inspection" }).click();
+    await expect(appointments.getByRole("heading", { name: "Periodic appointment" })).toBeVisible();
+    await expect(appointments.getByText(local.first.replace("T", " "), { exact: true })).toBeVisible();
+    const scheduled = read<{ id: string; startsAt: string; version: number }>(`select jsonb_build_object('id',a.id,
+      'startsAt',a.starts_at,'version',a.version) from private.tenancy_condition_inspection_appointments a
+      where a.organization_id=${org} and a.tenancy_id=${quote(episode.tenancyId)} and a.purpose='periodic';`);
+    expect(scheduled.version).toBe(1);
+    expect(scheduled.startsAt).toBe(read<string>(`select to_jsonb(${quote(local.first)}::timestamp at time zone 'America/New_York');`));
+    await page.reload();
+    await expect(appointments.getByRole("heading", { name: "Periodic appointment" })).toBeVisible();
+
+    const other = await outOfScope.newPage();
+    await signIn(other, successor.email, password, path);
+    await expect(other.getByRole("heading", { name: "Inspection appointments" })).toHaveCount(0);
+
+    const edit = appointments.locator("details").filter({ hasText: "Edit periodic appointment" });
+    await edit.locator("summary").click();
+    await edit.getByLabel("Appointment start (America/New_York)").fill(local.next);
+    await edit.getByRole("button", { name: "Save appointment changes" }).click();
+    await expect(appointments.getByText(local.next.replace("T", " "), { exact: true })).toBeVisible();
+    await appointments.getByText("Cancel periodic appointment", { exact: true }).click();
+    const reason = "The planned inspection time was released.";
+    await appointments.getByLabel("Reason for canceling").fill(reason);
+    await appointments.getByRole("button", { name: "Cancel appointment", exact: true }).click();
+    await expect(appointments.getByText(`Canceled · ${reason}`, { exact: true })).toBeVisible();
+    expect(read(`select jsonb_build_object('status',status,'version',version,'reason',cancellation_reason)
+      from private.tenancy_condition_inspection_appointments where id=${quote(scheduled.id)};`)).toEqual({ status: "canceled", version: 3, reason });
+    expect(read<number>(`select to_json(count(*)) from private.outbox_events where organization_id=${org}
+      and aggregate_id=${quote(scheduled.id)} and not (payload ? 'cancellationReason');`)).toBe(3);
+    expect(countMail()).toBe(mailBefore);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  } finally {
+    await Promise.all([context.close(), outOfScope.close()]);
+  }
+});

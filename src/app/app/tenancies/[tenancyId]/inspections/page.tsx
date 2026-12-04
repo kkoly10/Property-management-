@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { conditionChecklistTemplates, depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
+import { inspectionAppointments } from "@/lib/tenancies/inspection-appointments";
+import { InspectionAppointmentPanel } from "./appointment-panel";
 import { InspectionDepositNoticeForm } from "./deposit-notice-form";
 import { InspectionDeliveryForm } from "./delivery-form";
 import { InspectionEvidenceForm } from "./evidence-form";
@@ -17,7 +19,8 @@ import { ChecklistTemplateDraftForm, SaveChecklistTemplateForm } from "./templat
 
 export default async function ConditionInspectionsPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;
-  searchParams: Promise<{ beforeAt?: string; beforeId?: string; inspection?: string; new?: string; evidence?: string }>;
+  searchParams: Promise<{ beforeAt?: string; beforeId?: string; inspection?: string; new?: string; evidence?: string;
+    appointmentBeforeAt?: string; appointmentBeforeId?: string }>;
 }) {
   const tenancyId = z.uuid().safeParse((await params).tenancyId);
   if (!tenancyId.success) notFound();
@@ -31,16 +34,21 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   if (context.state !== "active") return <div className="space-y-4">{header}<p>Open the workspace for this tenancy.</p></div>;
   const organizationId = context.active.organizationId;
   const cursor = inspectionCursor.safeParse({ createdAt: query.beforeAt, id: query.beforeId });
+  const appointmentCursor = inspectionCursor.safeParse({ createdAt: query.appointmentBeforeAt, id: query.appointmentBeforeId });
   const selectedId = query.inspection ? z.uuid().safeParse(query.inspection) : null;
   if (selectedId && !selectedId.success) notFound();
 
   const scope = { p_organization_id: organizationId, p_tenancy_id: tenancyId.data };
   const client = await createClient();
-  const [{ data, error }, selected] = await Promise.all([
+  const [{ data, error }, selected, appointmentResult] = await Promise.all([
     client.rpc("list_tenancy_condition_inspections", {
       ...scope, p_before_at: cursor.success ? cursor.data.createdAt : null, p_before_id: cursor.success ? cursor.data.id : null,
     }),
     selectedId?.success ? client.rpc("get_tenancy_condition_inspection", { ...scope, p_inspection_id: selectedId.data }) : null,
+    context.active.customerPath === "property_manager" ? client.rpc("list_tenancy_inspection_appointments", {
+      ...scope, p_before_at: appointmentCursor.success ? appointmentCursor.data.createdAt : null,
+      p_before_id: appointmentCursor.success ? appointmentCursor.data.id : null,
+    }) : null,
   ]);
   if (error?.code === "P0002" || error?.code === "42501" || selected?.error?.code === "P0002" || selected?.error?.code === "42501") notFound();
   const workspace = inspectionWorkspace.safeParse(data);
@@ -69,6 +77,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const previous = inspectionDetail.safeParse(previousRecord?.data);
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
+  const appointments = inspectionAppointments.safeParse(appointmentResult?.data);
   const repairs = z.array(z.object({ itemIndex: z.number().int(), requestId: z.uuid(), reference: z.string() })).safeParse(repairOptions?.data);
   const findings = record && repairs.success ? record.checklist.flatMap((item, index) =>
     item.condition === "needs_attention" && !repairs.data.some((repair) => repair.itemIndex === index)
@@ -169,6 +178,10 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
         <InspectionDepositNoticeForm organizationId={organizationId} tenancyId={tenancyId.data} inspectionId={record.id} options={notices.data} />
       </section>
     ) : null}
+    {appointments.success ? <InspectionAppointmentPanel organizationId={organizationId} tenancyId={tenancyId.data}
+      record={record} appointments={appointments.data} pageIsOlder={appointmentCursor.success} />
+      : appointmentResult && appointmentResult.error?.code !== "PGRST202"
+        ? <p role="alert">Inspection appointments could not be loaded.</p> : null}
     <section className="space-y-3 rounded-xl border p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Inspection history</h2>
       {items.length ? <ul className="divide-y">

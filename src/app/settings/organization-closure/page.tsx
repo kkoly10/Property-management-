@@ -38,6 +38,7 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
   ] },
   { title: "Open operations", items: [
     ["openMaintenanceRequests", "Maintenance requests awaiting closure"],
+    ["openInspectionAppointments", "Inspection appointments awaiting disposition"],
     ["openWorkOrders", "Work orders awaiting closure"],
     ["pendingOwnerApprovals", "Pending owner approvals"],
     ["unfinishedImportJobs", "Unfinished import jobs"],

@@ -18,6 +18,7 @@ const readinessSchema = z.object({
     scheduledRenewals: count.optional(),
     unappliedResidentPayments: count.optional(), openVendorPayables: count.optional(),
     openMaintenanceRequests: count.optional(), unfinishedImportJobs: count.optional(), publishedListings: count.optional(),
+    openInspectionAppointments: count.optional(),
     openRentalInquiries: count.optional(), openRentalTours: count.optional(), openRentalApplications: count.optional(),
     queuedOrClaimedNotifications: count.optional(), notificationsRequiringReview: count.optional(),
     queuedOrClaimedScans: count.optional(), scansRequiringReview: count.optional(), providerEventsRequiringReview: count.optional(),

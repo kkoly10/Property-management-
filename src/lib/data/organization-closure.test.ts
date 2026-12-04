@@ -41,7 +41,7 @@ it("shows current operations counts while preserving an older immutable owner re
     state: "active", active: { organizationId, displayName: "Selected company", roleCode: "org_owner" },
   });
   const current = { ...receipt, counts: { ...counts,
-    openMaintenanceRequests: 4, unfinishedImportJobs: 2, publishedListings: 1,
+    openMaintenanceRequests: 4, openInspectionAppointments: 2, unfinishedImportJobs: 2, publishedListings: 1,
     openRentalInquiries: 2, openRentalTours: 0, openRentalApplications: 1,
     scheduledRenewals: 1, queuedOrClaimedNotifications: 3, notificationsRequiringReview: 2,
     queuedOrClaimedScans: 1, scansRequiringReview: 0, providerEventsRequiringReview: 1,
@@ -56,6 +56,7 @@ it("shows current operations counts while preserving an older immutable owner re
   expect(read).toMatchObject({ state: "ready", readiness: current, review });
   if (read.state === "ready") {
     expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("unfinishedImportJobs");
+    expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("openInspectionAppointments");
     expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("queuedOrClaimedScans");
     expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("queuedOrClaimedRentalEvidenceScans");
   }
