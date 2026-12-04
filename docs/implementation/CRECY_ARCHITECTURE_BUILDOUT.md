@@ -45,3 +45,10 @@ PostgreSQL 17.12 replayed 178 expand and seven contract migrations from `6736f8a
 | 1,000 | 1,980 ms | 169 / 239 ms | 59 / 96 ms |
 
 Each percentile uses 24 PostgreSQL RPC samples for the named read, half during the controlled lock wait and half after release. `EXPLAIN (ANALYZE, BUFFERS)` recorded top-level function execution and buffer use for each read. Both runs observed zero temporary blocks written by those plans. API latency, process memory, representative workload limits and provider cost remain to be measured for hosted qualification. [Native portfolio fixture](../../scripts/validate-professional-portfolio-postgres.mjs)
+
+The exact `4aed410` replay passed again on PostgreSQL 17.12 with 197 expand and seven contract migrations. Both large fixtures ran in parallel under shared Cloud load and used their own disposable entitlement override. Each completed a second rent cycle with zero unbalanced journals. Both RPC plans wrote zero temporary blocks.
+
+| Units | Observed worker wait, lower bound | Scoped repair page p50 / p95 | Owner statement draft p50 / p95 |
+|---:|---:|---:|---:|
+| 500 | 2,775 ms | 215 / 315 ms | 50 / 129 ms |
+| 1,000 | 4,760 ms | 283 / 606 ms | 95 / 209 ms |
