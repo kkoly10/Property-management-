@@ -51,3 +51,10 @@ The independent catalog SHA-256 was `9a3eb7169027b5ebaf3dd7784f3b8544f1bd1cc0ebe
 The catalog captured 610 functions, 75 policies and 596 indexes. The privacy cancellation and
 closure readiness RPCs kept their authenticated-only grants. The restricted evidence readiness
 index was valid and the effective grant, function and Storage drift regression passed again.
+
+The `4aed410` replay used 197 expand and seven contract migrations. The ordered migration SHA-256
+was `982334afdf64196e68d16c08c9ae510b9fca917ede798ee0d734fb3287fa05f4`. The observed catalog SHA-256
+was `fb985b473aa8b38e95db16936fbf2856e0773cf379f3146cdeeb0cec79187e97` with 611 functions, 75 policies
+and 597 indexes. Compared with the 195-expand inventory, the replay found no missing catalog entries.
+It verified the service-role-only archive receipt RPC, its valid unique index, and the separately
+tracked final-closure admission marker.
