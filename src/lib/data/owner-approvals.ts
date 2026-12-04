@@ -3,6 +3,7 @@ import "server-only";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import type { DataMode } from "@/lib/data/maintenance";
+import { queueRecordId } from "@/lib/data/queue-cursor";
 
 export type OwnerApprovalItem = {
   approvalRequestId: string;
@@ -74,37 +75,65 @@ function normalizeItems(data: unknown): OwnerApprovalItem[] {
   });
 }
 
-type ApprovalWorkspace = { mode: DataMode; items: OwnerApprovalItem[]; requestId?: string };
+type ApprovalPage = { mode: DataMode; items: OwnerApprovalItem[]; nextId: string | null; requestId?: string };
+type OwnerApprovalView = "pending" | "history";
+type OwnerApprovalWorkspace = ApprovalPage & { summary: { pending: number; history: number } };
+const emptyPage = { items: [], nextId: null };
 
-async function getWorkspace(
-  rpc: "get_owner_approval_workspace" | "get_operator_owner_approval_workspace",
-  organizationId: string | null = null,
-): Promise<ApprovalWorkspace> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewApproval] };
-  // The operator variant is organization-scoped; the owner variant is scoped by the caller's own
-  // owner entity and has no operator organization to name.
-  if (rpc === "get_operator_owner_approval_workspace" && !organizationId) return { mode: "error", items: [] };
+export async function getOwnerApprovalWorkspace(
+  view: OwnerApprovalView = "pending", afterId: string | null = null, limit = 25,
+): Promise<OwnerApprovalWorkspace> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", items: view === "pending" && !afterId ? [previewApproval] : [], nextId: null,
+    summary: { pending: 1, history: 0 },
+  };
   try {
     const supabase = await createClient();
-    const { data, error } = organizationId
-      ? await supabase.rpc(rpc, { p_organization_id: organizationId })
-      : await supabase.rpc(rpc);
+    const { data, error } = await supabase.rpc("get_owner_approval_page", {
+      p_view: view, p_after_id: afterId, p_limit: limit,
+    });
     if (error || !data) throw error ?? new Error("Owner approvals are unavailable.");
-    return { mode: "ready", items: normalizeItems(data) };
+    return {
+      mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId),
+      summary: { pending: Number(data.summary.pending), history: Number(data.summary.history) },
+    };
   } catch {
-    return { mode: "error", items: [], requestId: crypto.randomUUID() };
+    return { mode: "error", ...emptyPage, summary: { pending: 0, history: 0 }, requestId: crypto.randomUUID() };
   }
 }
 
-export function getOwnerApprovalWorkspace() {
-  return getWorkspace("get_owner_approval_workspace");
+export async function getOwnerApprovalDetail(
+  approvalRequestId: string,
+): Promise<{ mode: DataMode; item?: OwnerApprovalItem; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewApproval : undefined,
+  };
+  if (!queueRecordId(approvalRequestId)) return { mode: "ready" };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_owner_approval_detail", { p_approval_id: approvalRequestId });
+    if (error || !data) throw error ?? new Error("Owner approval is unavailable.");
+    return { mode: "ready", item: normalizeItems(data)[0] };
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() };
+  }
 }
 
-export async function getOwnerApprovalDetail(approvalRequestId: string) {
-  const workspace = await getOwnerApprovalWorkspace();
-  return { mode: workspace.mode, item: workspace.items.find((item) => item.approvalRequestId === approvalRequestId), requestId: workspace.requestId };
-}
-
-export function getOperatorOwnerApprovalWorkspace(organizationId: string | null) {
-  return getWorkspace("get_operator_owner_approval_workspace", organizationId);
+export async function getOperatorOwnerApprovalWorkspace(
+  organizationId: string | null, workOrderId: string, afterId: string | null = null,
+): Promise<ApprovalPage> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", items: workOrderId === previewApproval.workOrderId && !afterId ? [previewApproval] : [], nextId: null,
+  };
+  if (!organizationId) return { mode: "error", ...emptyPage };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_work_order_approvals", {
+      p_organization_id: organizationId, p_work_order_id: workOrderId, p_after_id: afterId, p_limit: 25,
+    });
+    if (error || !data) throw error ?? new Error("Work-order approvals are unavailable.");
+    return { mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId) };
+  } catch {
+    return { mode: "error", ...emptyPage, requestId: crypto.randomUUID() };
+  }
 }

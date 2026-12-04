@@ -32,6 +32,19 @@ describe("host routing", () => {
     expect(routeForHost("crecyos.com", "/legal/operator-terms")).toEqual({ type: "continue" });
   });
 
+  it("keeps enterprise assessment submission on marketing and review on the operator host", () => {
+    const submit = "/api/v1/enterprise-assessments";
+    const review = "/platform/assessments";
+    expect(routeForHost("crecyos.com", submit)).toEqual({ type: "continue" });
+    expect(routeForHost("app.crecyos.com", submit)).toEqual({ type: "reject" });
+    expect(routeForHost("rent.crecyos.com", submit)).toEqual({ type: "reject" });
+    expect(routeForHost("app.crecyos.com", "/enterprise")).toEqual({
+      type: "redirect", location: "https://crecyos.com/enterprise", permanent: false,
+    });
+    expect(routeForHost("owner.crecyos.com", review)).toEqual({ type: "reject" });
+    expect(routeForHost("app.crecyos.com", review)).toEqual({ type: "continue" });
+  });
+
   it("308s www to the bare marketing apex, once", () => {
     const decision = routeForHost("www.crecyos.com", "/pricing");
     expect(decision).toEqual({ type: "redirect", location: "https://crecyos.com/pricing", permanent: true });

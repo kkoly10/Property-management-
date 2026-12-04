@@ -31,7 +31,7 @@ export default async function OwnerApprovalDetailPage({ params }: { params: Prom
     <OwnerShell chromeTitle="Owner decisions" chromeDescription="Work-order scope, evidence, and approvals">
       <div className="space-y-7">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
-          <Link href="/owner#approvals"><ArrowLeft aria-hidden="true" className="h-4 w-4" />Approvals</Link>
+          <Link href="/owner/approvals"><ArrowLeft aria-hidden="true" className="h-4 w-4" />Approvals</Link>
         </Button>
 
         {detail.mode === "setup" ? (

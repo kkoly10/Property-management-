@@ -1,32 +1,9 @@
-// B4 positive lifecycle replay on *full* PostgreSQL migrations, not a reduced mock.
-// Only the explicitly identified local test cluster and per-run disposable DB are used.
+// Replay the full migration set, then run application and tenancy races under caller roles.
 import { randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 import { validateRentalTour } from "./validate-rental-tour.mjs";
 import { validateRentalApplicationLifecycle } from "./validate-rental-application-lifecycle.mjs";
 import { validateRentalApplicationFullRaces, validateApplicationActivationVersusClose } from "./validate-rental-application-full-races-postgres.mjs";
-
-const root = resolve(import.meta.dirname, "..");
-const host = "127.0.0.1";
-const port = "55439";
-const name = `crecy_b4_lifecycle_${randomBytes(6).toString("hex")}`;
-const clusterIdentity = "/tmp/crecy-b4-local-pg-guard";
-
-function psql(db, sql, { file = false } = {}) {
-  const args = ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
-    "-h", host, "-p", port, "-d", db, file ? "-f" : "-c", sql];
-  try {
-    return execFileSync("psql", args, {
-      encoding: "utf8", timeout: 45000,
-      maxBuffer: 6 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-  } catch (error) {
-    throw new Error(`Isolated PG statement failed: ${String(error.stderr || error.message).slice(0, 2500)}`);
-  }
-}
 
 function sqlLiteral(value) {
   if (value === null || value === undefined) return "null";
@@ -58,7 +35,7 @@ async function expectDatabaseError(action, fragment) {
 
 // Each call uses a fresh psql connection while retaining the PGlite fixture's
 // effective role and JWT GUCs; no ambient role is silently escalated.
-function fixtureAdapter(database) {
+function fixtureAdapter(psql, database) {
   const state = { role: null, user: null, aal: null };
   const context = () => [
     "set statement_timeout='20000ms';",
@@ -100,41 +77,11 @@ function fixtureAdapter(database) {
   };
 }
 
-const rolesCreated = [];
-let created = false;
-try {
-  assert(psql("postgres", "select current_setting('data_directory')") === clusterIdentity,
-    "Refusing non-test PostgreSQL cluster.");
-  const roles = psql("postgres",
-    "select rolname from pg_roles where rolname in ('anon','authenticated','service_role')").split("\n");
-  for (const role of ["anon", "authenticated", "service_role"]) {
-    if (!roles.includes(role)) {
-      psql("postgres", `create role ${role} nologin`);
-      rolesCreated.push(role);
-    }
-  }
-  psql("postgres", `create database ${name}`);
-  created = true;
-  psql(name, "create extension if not exists citext; create extension if not exists pgcrypto");
-  const source = readFileSync(resolve(root, "scripts/validate-schema.mjs"), "utf8");
-  const prelude = source.match(
-    /async function prepareSupabasePrelude\(db\) \{\s*await db\.exec\(`([\s\S]*?)`\);\s*\}/,
-  )?.[1];
-  assert(prelude, "Canonical Supabase test prelude not found.");
-  psql(name, prelude.replace(/create role (anon|authenticated|service_role) nologin;/g, ""));
-  const names = new Map([...source.matchAll(
-    /const (\w+Sql) = await readFile\(resolve\(root, "([^"]+)"\), "utf8"\);/g,
-  )].map((match) => [match[1], match[2]]));
-  const beginning = source.indexOf("async function validateRecurringCharges()");
-  const end = source.indexOf("\n  const admin =", beginning);
-  assert(beginning > 0 && end > beginning, "Canonical ordered migration replay unavailable.");
-  const order = [...source.slice(beginning, end).matchAll(
-    /await db\.exec\((\w+Sql)\);/g,
-  )].map((match) => match[1]);
-  assert(order.length >= 75 && order.every((key) => names.has(key)),
-    "Full migration sequence not recovered.");
-  for (const key of order) psql(name, resolve(root, names.get(key)), { file: true });
-  const db = fixtureAdapter(name);
+await withLocalPostgres(async ({ psql, connect, postgres }) => {
+  const database = `crecy_b4_lifecycle_${randomBytes(6).toString("hex")}`;
+  psql("postgres", `create database ${database}`);
+  const migrations = replayCurrentSchema(psql, database);
+  const db = fixtureAdapter(psql, database);
   const createOrganizationAsServer = async (_db, actorId, argsSql, { aal } = {}) => {
     await db.exec("reset role; set role service_role");
     const result = await db.query(
@@ -145,14 +92,14 @@ try {
     return result;
   };
   const tour = await validateRentalTour(db, {
-    assert, expectDatabaseError, createOrganizationAsServer,
+    assert, expectDatabaseError, createOrganizationAsServer, useCurrentSchema: true,
   });
   const lifecycle = await validateRentalApplicationLifecycle(db, {
-    assert, expectDatabaseError,
+    assert, expectDatabaseError, useCurrentSchema: true,
     runFullPostgresRaces: ({ db, listing, day }) =>
-      validateRentalApplicationFullRaces(db, { database: name, listing, day }),
-    runFullPostgresActivationRace: ({ db, application, setupRevision }) =>
-      validateApplicationActivationVersusClose(db, { database: name, application, setupRevision }),
+      validateRentalApplicationFullRaces(db, { database, connect, listing, day }),
+    runFullPostgresActivationRace: ({ db, application, setupId, setupRevision }) =>
+      validateApplicationActivationVersusClose(db, { database, connect, application, setupId, setupRevision }),
   });
   assert(lifecycle.fullLeaseConversion && lifecycle.samePropertyActorDraftIsolation
     && lifecycle.realPostgresPreparationAndClosureRaces
@@ -162,7 +109,7 @@ try {
     "Full-schema PostgreSQL B4 lifecycle or multi-session races missing assertions.");
   console.log(JSON.stringify({
     isolatedFullPostgresApplicationLifecycle: true,
-    migrationsApplied: order.length, fixtureTour: Boolean(tour),
+    postgres, migrations, fixtureTour: Boolean(tour),
     signedTenancyConversion: lifecycle.fullLeaseConversion,
     crossActorLeaseSetupDenied: lifecycle.samePropertyActorDraftIsolation,
     fullSchemaPreparationAndClosureRaces: lifecycle.realPostgresPreparationAndClosureRaces,
@@ -173,7 +120,4 @@ try {
     // HTTP routing and production-domain attachment are verified by separate gates.
     concurrencyCertified: true,
   }));
-} finally {
-  if (created) psql("postgres", `drop database ${name} with (force)`);
-  for (const role of rolesCreated.reverse()) psql("postgres", `drop role if exists ${role}`);
-}
+});

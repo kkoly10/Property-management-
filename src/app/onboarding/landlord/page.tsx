@@ -5,13 +5,18 @@ import { selectOrganization } from "@/lib/organization/actions";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { getSignupPricingIntent } from "@/lib/organization/setup";
 
 export const dynamic = "force-dynamic";
 
-export default async function LandlordEntryPage() {
-  const context = await getOrganizationContext();
+export default async function LandlordEntryPage({ searchParams }: { searchParams: Promise<{ intent?: string }> }) {
+  const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
+  const intent = await getSignupPricingIntent(params.intent);
+  const createPath = intent && intent.customerPath === "self_managing"
+    ? `/onboarding/organization?path=self_managing&intent=${encodeURIComponent(intent.id)}`
+    : "/onboarding/organization?path=self_managing";
 
-  if (context.state === "none") redirect("/onboarding/organization?path=self_managing");
+  if (context.state === "none") redirect(createPath);
   if (context.state === "active" && context.active.customerPath === "self_managing") {
     redirect("/app/rentals");
   }
@@ -97,7 +102,7 @@ export default async function LandlordEntryPage() {
             management business you operate for someone else.
           </p>
           <Button asChild className="mt-4">
-            <Link href="/onboarding/organization?path=self_managing">
+            <Link href={createPath}>
               <Plus aria-hidden="true" className="h-4 w-4" />
               Create self-managing workspace
             </Link>

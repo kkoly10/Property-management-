@@ -157,7 +157,7 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
             <div className="space-y-2">
               <Label htmlFor="resident-payment-tenancy">Home</Label>
               <NativeSelect id="resident-payment-tenancy" value={tenancyId} disabled={disabled || pending} onChange={(event) => selectTenancy(event.target.value)}>
-                {options.map((option) => <option key={option.tenancyId} value={option.tenancyId}>{option.propertyName} · Unit {option.unitCode}</option>)}
+                {options.map((option) => <option key={option.tenancyId} value={option.tenancyId}>{option.propertyName} · Unit {option.unitCode}{option.tenancyStatus === "closed" ? " · Former tenancy" : ""}</option>)}
               </NativeSelect>
             </div>
             <div className="space-y-2">

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { signupPath } from "@/lib/marketing/acquisition";
 import {
   CUSTOM_AGREEMENT_UNITS,
   ENTITLEMENTS,
@@ -120,7 +121,7 @@ export function PricingExplorer() {
               <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{PLAN_SUMMARY[plan]}</p>
 
               <Button asChild className="mt-6 w-full" variant={featured ? "default" : "outline"}>
-                <Link href="/signup">{plan === "free" ? "Start free" : `Start with ${PLAN_LABELS[plan]}`}</Link>
+                <Link href={signupPath(null, { plan, country: book, period })}>{plan === "free" ? "Start free" : `Start with ${PLAN_LABELS[plan]}`}</Link>
               </Button>
             </div>
           );
@@ -136,7 +137,10 @@ export function PricingExplorer() {
         </div>
         <div className="border-b py-4 sm:border-b-0 sm:px-6">
           <dt className="font-medium">{CUSTOM_AGREEMENT_UNITS}+ units</dt>
-          <dd className="mt-1 text-muted-foreground">Custom agreement rather than a listed plan.</dd>
+          <dd className="mt-1 text-muted-foreground">
+            Request a custom agreement and guided setup.{" "}
+            <Link href="/enterprise" className="font-semibold text-primary underline underline-offset-2">Request an assessment</Link>
+          </dd>
         </div>
         <div className="border-b py-4 sm:border-b-0 sm:pl-6">
           <dt className="font-medium">Trial</dt>

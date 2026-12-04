@@ -15,10 +15,7 @@ export async function POST(request: Request) {
   }
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.organizationId !== parsed.data.organizationId) {
-    return reply({ error: "Your selected workspace changed. Return to My rentals before continuing." }, 409);
-  }
-  if (context.active.customerPath !== "self_managing") {
-    return reply({ error: "Shareable listings are available only in a self-managing workspace." }, 403);
+    return reply({ error: "Your selected workspace changed. Reopen the unit in its own workspace." }, 409);
   }
   const supabase = await createClient();
   const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -32,6 +29,7 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const message = error?.message ?? "";
+    if (message.includes("RENTAL_APPLICATIONS_UNAVAILABLE")) return reply({ error: "This workspace accepts questions and tour requests through its listings." }, 422);
     if (error?.code === "42501") return reply({ error: "This rental is unavailable to your workspace." }, 403);
     if (message.includes("LISTING_VERSION_CONFLICT")) return reply({ error: "This listing changed elsewhere. Reload before saving again." }, 409);
     if (message.includes("IDEMPOTENCY_CONFLICT")) return reply({ error: "This save key was already used for different listing details." }, 409);

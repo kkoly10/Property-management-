@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { queueRecordId } from "@/lib/data/queue-cursor";
 
 export type DataMode = "setup" | "ready" | "error";
 export type MaintenanceTenancy = { tenancyId: string; organizationId: string; propertyName: string; unitCode: string };
@@ -115,36 +116,115 @@ function normalizeVendors(data: unknown): Vendor[] {
   }; }) : [];
 }
 
-export async function getResidentMaintenanceWorkspace(): Promise<{ mode: DataMode; tenancies: MaintenanceTenancy[]; items: ResidentMaintenanceItem[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", tenancies: [previewTenancy], items: [previewResidentItem] };
+type ResidentMaintenanceView = "open" | "history";
+export type OperatorMaintenanceView = ResidentMaintenanceView | "untriaged" | "assigned" | "overdue";
+type ResidentMaintenanceWorkspace = {
+  mode: DataMode;
+  tenancies: MaintenanceTenancy[];
+  items: ResidentMaintenanceItem[];
+  summary: { open: number; history: number };
+  nextId: string | null;
+  requestId?: string;
+};
+type OperatorMaintenanceWorkspace = {
+  mode: DataMode;
+  items: OperatorMaintenanceItem[];
+  summary: ResidentMaintenanceWorkspace["summary"] & { overdue: number; untriaged: number; assigned: number };
+  nextId: string | null;
+  requestId?: string;
+};
+const residentSummary = { open: 0, history: 0 };
+const operatorSummary = { ...residentSummary, overdue: 0, untriaged: 0, assigned: 0 };
+const previewOperatorItem: OperatorMaintenanceItem = {
+  ...previewResidentItem, organizationId: previewTenancy.organizationId, officialPriority: "medium", status: "new",
+  targetAt: null, workOrder: null,
+};
+
+export async function getResidentMaintenanceWorkspace(
+  view: ResidentMaintenanceView = "open", afterId: string | null = null,
+): Promise<ResidentMaintenanceWorkspace> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", tenancies: [previewTenancy], items: view === "open" && !afterId ? [previewResidentItem] : [],
+    summary: { ...residentSummary, open: 1 }, nextId: null,
+  };
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_resident_maintenance_workspace");
+    const { data, error } = await supabase.rpc("get_resident_maintenance_page", {
+      p_view: view, p_after_id: afterId, p_limit: 25,
+    });
     if (error || !data) throw error ?? new Error("Maintenance is unavailable.");
-    return { mode: "ready", tenancies: normalizeTenancies(data), items: normalizeResidentItems(data) };
-  } catch { return { mode: "error", tenancies: [], items: [], requestId: crypto.randomUUID() }; }
+    return {
+      mode: "ready", tenancies: normalizeTenancies(data), items: normalizeResidentItems(data),
+      summary: { open: Number(data.summary.open), history: Number(data.summary.history) },
+      nextId: queueRecordId(data.nextId),
+    };
+  } catch {
+    return { mode: "error", tenancies: [], items: [], summary: residentSummary, nextId: null, requestId: crypto.randomUUID() };
+  }
 }
 
-export async function getResidentMaintenanceDetail(requestId: string) {
-  const workspace = await getResidentMaintenanceWorkspace();
-  return { mode: workspace.mode, item: workspace.items.find((item) => item.maintenanceRequestId === requestId), requestId: workspace.requestId };
-}
+type MaintenanceDetail<Item> = { mode: DataMode; item?: Item; requestId?: string };
 
-export async function getOperatorMaintenanceWorkspace(organizationId: string | null): Promise<{ mode: DataMode; summary: { open: number; overdue: number; untriaged: number }; items: OperatorMaintenanceItem[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", summary: { open: 1, overdue: 0, untriaged: 1 }, items: [{ ...previewResidentItem, organizationId: "10000000-0000-4000-8000-000000000001", officialPriority: "medium", status: "new", targetAt: null, workOrder: null }] };
+export async function getResidentMaintenanceDetail(requestId: string): Promise<MaintenanceDetail<ResidentMaintenanceItem>> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", item: requestId === previewResidentItem.maintenanceRequestId ? previewResidentItem : undefined,
+  };
+  if (!queueRecordId(requestId)) return { mode: "ready" };
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_operator_maintenance_workspace", { p_organization_id: organizationId });
+    const { data, error } = await supabase.rpc("get_resident_maintenance_detail", { p_request_id: requestId });
     if (error || !data) throw error ?? new Error("Maintenance is unavailable.");
-    const raw = data as Record<string, unknown>;
-    const summary = raw.summary as Record<string, unknown> | undefined;
-    return { mode: "ready", summary: { open: Number(summary?.open ?? 0), overdue: Number(summary?.overdue ?? 0), untriaged: Number(summary?.untriaged ?? 0) }, items: normalizeOperatorItems(data) };
-  } catch { return { mode: "error", summary: { open: 0, overdue: 0, untriaged: 0 }, items: [], requestId: crypto.randomUUID() }; }
+    return { mode: "ready", item: normalizeResidentItems(data)[0] };
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() };
+  }
 }
 
-export async function getOperatorWorkOrderDetail(organizationId: string | null, maintenanceRequestId: string) {
-  const workspace = await getOperatorMaintenanceWorkspace(organizationId);
-  return { mode: workspace.mode, item: workspace.items.find((item) => item.maintenanceRequestId === maintenanceRequestId), requestId: workspace.requestId };
+export async function getOperatorMaintenanceWorkspace(
+  organizationId: string | null, view: OperatorMaintenanceView = "open", afterId: string | null = null,
+): Promise<OperatorMaintenanceWorkspace> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", summary: { ...operatorSummary, open: 1, untriaged: 1 },
+    items: (view === "open" || view === "untriaged") && !afterId ? [previewOperatorItem] : [], nextId: null,
+  };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_maintenance_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
+    if (error || !data) throw error ?? new Error("Maintenance is unavailable.");
+    const summary = data.summary;
+    return {
+      mode: "ready",
+      summary: {
+        open: Number(summary.open), overdue: Number(summary.overdue), untriaged: Number(summary.untriaged),
+        assigned: Number(summary.assigned), history: Number(summary.history),
+      },
+      items: normalizeOperatorItems(data),
+      nextId: queueRecordId(data.nextId),
+    };
+  } catch {
+    return { mode: "error", summary: operatorSummary, items: [], nextId: null, requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOperatorWorkOrderDetail(
+  organizationId: string | null, requestId: string,
+): Promise<MaintenanceDetail<OperatorMaintenanceItem>> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", item: requestId === previewOperatorItem.maintenanceRequestId ? previewOperatorItem : undefined,
+  };
+  if (!queueRecordId(requestId)) return { mode: "ready" };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_maintenance_detail", {
+      p_organization_id: organizationId, p_request_id: requestId,
+    });
+    if (error || !data) throw error ?? new Error("Maintenance is unavailable.");
+    return { mode: "ready", item: normalizeOperatorItems(data)[0] };
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() };
+  }
 }
 
 function normalizeManagedVendors(data: unknown): ManagedVendor[] {

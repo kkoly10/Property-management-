@@ -37,6 +37,7 @@ export function OperatorRentalConversation({
       {loading ? <p role="status" className="text-sm text-muted-foreground">Loading conversation…</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {thread ? <RentalConversationThread state={thread}
+        loadEarlier={(before) => conversationRequest(`${endpoint}?${new URLSearchParams({ organizationId, kind, id, before })}`)}
         onReply={async (body, operation) => { receive(await conversationRequest(endpoint, { organizationId, kind, id, body, operation })); }} /> : null}
     </details>
   );

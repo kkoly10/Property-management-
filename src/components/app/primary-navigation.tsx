@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  Bell,
   Building2,
   CircleGauge,
   CreditCard,
@@ -40,6 +41,7 @@ export const groups: NavigationGroup[] = [
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
       { label: "Vendors", href: "/app/vendors", icon: HardHat },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
+      { label: "Follow-ups", href: "/app/follow-ups", icon: Bell },
       { label: "Announcements", href: "/app/announcements", icon: Megaphone },
     ],
   },
@@ -71,6 +73,7 @@ export function navigationFor(experience: WorkspaceExperience) {
       { label: "Payments", href: "/app/payments", icon: CreditCard },
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
+      { label: "Follow-ups", href: "/app/follow-ups", icon: Bell },
       { label: "Documents", href: "/app/documents", icon: FileText },
     ] }],
   };

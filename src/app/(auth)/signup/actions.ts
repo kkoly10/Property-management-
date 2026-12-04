@@ -8,18 +8,36 @@ import type { ActionState } from "@/lib/actions/state";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
-
-const SIGNUP_SUCCESS_PATH = "/signup?check_email=1";
+import { pricingIntentFrom, signupPath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 function onboardingDestination(customerPath: "property_manager" | "self_managing", existingAccount = false) {
   if (customerPath === "self_managing") return "/onboarding/landlord";
   return existingAccount ? "/app" : "/onboarding/organization";
 }
 
-function signupSuccessPath(customerPath: "property_manager" | "self_managing") {
-  return customerPath === "self_managing"
-    ? "/signup?check_email=1&path=self_managing"
-    : SIGNUP_SUCCESS_PATH;
+async function signupDestination(
+  admin: ReturnType<typeof createAdminClient>,
+  actorId: string,
+  customerPath: CustomerPath,
+  pricing: PricingIntent | null,
+  existingAccount = false,
+) {
+  const destination = onboardingDestination(customerPath, existingAccount);
+  if (!pricing) return destination;
+
+  try {
+    const { data, error } = await admin.rpc("create_signup_pricing_intent", {
+      p_actor_user_id: actorId,
+      p_customer_path: customerPath,
+      p_plan: pricing.plan,
+      p_price_book: pricing.country,
+      p_billing_period: pricing.period,
+    });
+    if (!error && typeof data === "string") return `${destination}?intent=${encodeURIComponent(data)}`;
+  } catch {
+    // Account confirmation remains available when a pricing preference cannot be saved.
+  }
+  return destination;
 }
 
 function authErrorCode(error: unknown): string {
@@ -73,6 +91,7 @@ async function claimSignupAttempt(
 }
 
 export async function signupAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
+  const pricing = pricingIntentFrom(formData.get("plan"), formData.get("country"), formData.get("period"));
   const result = signupSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -117,7 +136,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
           email: result.data.email,
           actionType: "magiclink",
           tokenHash,
-          next: onboardingDestination(result.data.customerPath, true),
+          next: await signupDestination(admin, userId, result.data.customerPath, pricing, true),
           audience: "operator",
         });
       }
@@ -130,7 +149,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
           email: result.data.email,
           actionType: "signup",
           tokenHash,
-          next: onboardingDestination(result.data.customerPath),
+          next: await signupDestination(admin, data.user.id, result.data.customerPath, pricing),
           audience: "operator",
         });
       }
@@ -140,5 +159,6 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     // link can work and a later request can recover. Keep the result neutral for every email address.
   }
 
-  redirect(signupSuccessPath(result.data.customerPath));
+  const visiblePath = pricing || result.data.customerPath === "self_managing" ? result.data.customerPath : null;
+  redirect(signupPath(visiblePath, pricing, true));
 }

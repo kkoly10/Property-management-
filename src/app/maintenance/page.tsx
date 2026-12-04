@@ -2,11 +2,13 @@ import Link from "next/link";
 import { ArrowRight, Camera, CircleAlert, Clock3, Plus, ShieldCheck, Wrench } from "lucide-react";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { PageHeader } from "@/components/crecy/page-header";
+import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
+import { queueCursorId } from "@/lib/data/queue-cursor";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +22,14 @@ const statusLabel: Record<string, string> = {
   canceled: "Canceled",
 };
 
-export default async function ResidentMaintenancePage() {
-  const workspace = await getResidentMaintenanceWorkspace();
-  const open = workspace.items.filter((item) => !["completed", "canceled"].includes(item.residentVisibleStatus)).length;
+const filters = [{ value: "open", label: "Open" }, { value: "history", label: "History" }];
+
+export default async function ResidentMaintenancePage({ searchParams }: { searchParams: Promise<{ view?: string; after?: string }> }) {
+  const params = await searchParams;
+  const view = params.view === "history" ? "history" : "open";
+  const afterId = queueCursorId(params.after, view);
+  const workspace = await getResidentMaintenanceWorkspace(view, afterId);
+  const open = workspace.summary.open;
 
   return (
     <LivingShell maxWidth="max-w-5xl">
@@ -53,9 +60,11 @@ export default async function ResidentMaintenancePage() {
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
             <AlertTitle>Requests unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+            <AlertDescription>Try again from the <Link className="font-semibold underline" href={{ pathname: "/maintenance", query: { view } }}>first page</Link>. Request {workspace.requestId}.</AlertDescription>
           </Alert>
         ) : null}
+
+        <QueueFilters path="/maintenance" view={view} filters={filters} />
 
         {workspace.items.length ? (
           <section aria-label="Your maintenance requests" className="overflow-hidden rounded-[1.05rem] border bg-card">
@@ -89,12 +98,12 @@ export default async function ResidentMaintenancePage() {
           <div className="overflow-hidden rounded-[1.05rem] border bg-card">
             <EmptyState
               icon={Wrench}
-              title="No maintenance requests"
-              description="When something in your home needs attention, start a request here."
+              title={view === "history" ? "No completed or canceled requests" : "No open maintenance requests"}
               action={<Button asChild><Link href="/maintenance/new">Report an issue</Link></Button>}
             />
           </div>
         ) : null}
+        <QueuePagination path="/maintenance" view={view} afterId={afterId} nextId={workspace.nextId} />
       </div>
     </LivingShell>
   );

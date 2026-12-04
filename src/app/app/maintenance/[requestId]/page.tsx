@@ -10,6 +10,8 @@ import {
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
+import { QueuePagination } from "@/components/crecy/queue-navigation";
+import { queueCursorId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, workOrderAssignee } from "@/lib/data/maintenance";
@@ -17,6 +19,7 @@ import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { AssignVendorForm } from "./assign-vendor-form";
 import { RecordCostForm } from "./record-cost-form";
+import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { WorkOrderActions } from "./work-order-actions";
 
 export const dynamic = "force-dynamic";
@@ -34,23 +37,20 @@ function priorityEmphasis(priority: string): MetricStripItem["emphasis"] {
 }
 
 export default async function OperatorMaintenanceDetailPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ requestId: string }>;
+  searchParams: Promise<{ after?: string }>;
 }) {
   const organizationId = await getActiveOrganizationId();
-  const { requestId } = await params;
-  const [detail, directory, approvalWorkspace] = await Promise.all([
+  const [{ requestId }, query] = await Promise.all([params, searchParams]);
+  const [detail, directory] = await Promise.all([
     getOperatorWorkOrderDetail(organizationId, requestId),
     getOperatorVendorDirectory(organizationId),
-    getOperatorOwnerApprovalWorkspace(organizationId),
   ]);
 
   if (detail.mode === "ready" && !detail.item) notFound();
   const item = detail.item;
-  const approvals = item?.workOrder
-    ? approvalWorkspace.items.filter((approval) => approval.workOrderId === item.workOrder?.workOrderId)
-    : [];
 
   if (detail.mode === "error" || !item) {
     return (
@@ -69,6 +69,11 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  const afterApprovalId = queueCursorId(query.after, "approvals");
+  const approvalWorkspace = workOrder
+    ? await getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId)
+    : undefined;
+  const approvals = approvalWorkspace?.items ?? [];
   const assignment = workOrderAssignee(workOrder);
   const costAmount = workOrder?.cost?.amountMinor
     ?? workOrder?.actualCostMinor
@@ -219,12 +224,18 @@ export default async function OperatorMaintenanceDetailPage({
             </WorkspacePanel>
           ) : null}
 
-          {approvals.length ? (
+          {approvals.length || afterApprovalId || approvalWorkspace?.mode === "error" ? (
             <WorkspacePanel
               title="Owner approvals"
               description="Review the requested amounts and each owner's decision."
               bodyClassName="p-0"
             >
+              {approvalWorkspace?.mode === "error" ? (
+                <Alert variant="destructive" className="m-5">
+                  <AlertTitle>Approvals unavailable</AlertTitle>
+                  <AlertDescription>Try again from the first page. Request {approvalWorkspace.requestId}.</AlertDescription>
+                </Alert>
+              ) : null}
               <div className="divide-y">
                 {approvals.map((approval) => (
                   <div key={approval.approvalRequestId} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-6">
@@ -246,6 +257,7 @@ export default async function OperatorMaintenanceDetailPage({
                   </div>
                 ))}
               </div>
+              <QueuePagination path={`/app/maintenance/${requestId}`} view="approvals" afterId={afterApprovalId} nextId={approvalWorkspace?.nextId ?? null} />
             </WorkspacePanel>
           ) : null}
         </div>
@@ -261,6 +273,10 @@ export default async function OperatorMaintenanceDetailPage({
                 version={workOrder.version}
                 disabled={detail.mode !== "ready"}
               />
+              {detail.mode === "ready" && organizationId ? (
+                <FollowUpPanel organizationId={organizationId} kind="work_order" resourceId={workOrder.workOrderId}
+                  requestId={item.maintenanceRequestId} />
+              ) : null}
               {["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost ? (
                 <RecordCostForm
                   workOrderId={workOrder.workOrderId}

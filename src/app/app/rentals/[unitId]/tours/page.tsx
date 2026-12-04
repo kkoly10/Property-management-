@@ -4,7 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
+import { LegacyRentalQueueLink } from "@/components/rentals/legacy-queue-link";
+import { rentalQueueInput } from "@/lib/data/queue-cursor";
 import { getRentalTourWorkspace } from "@/lib/data/rental-tours";
+import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { OperatorRentalConversation } from "@/components/rentals/operator-rental-conversation";
 import { TourActions } from "./tour-actions";
 
@@ -18,10 +22,15 @@ function localTime(value: string, timeZone: string) {
   }).format(new Date(value));
 }
 
-export default async function RentalToursPage({ params }: { params: Promise<{ unitId: string }> }) {
-  const { unitId } = await params;
+export default async function RentalToursPage({ params, searchParams }: {
+  params: Promise<{ unitId: string }>;
+  searchParams?: Promise<{ view?: string; after?: string; ref?: string }>;
+}) {
+  const [{ unitId }, query] = await Promise.all([params, searchParams]);
+  const input = rentalQueueInput(query, "TOUR");
+  const path = `/app/rentals/${unitId}/tours`;
   if (!z.uuid().safeParse(unitId).success) notFound();
-  const workspace = await getRentalTourWorkspace(unitId);
+  const workspace = await getRentalTourWorkspace(unitId, input);
   if (workspace.mode === "unavailable") redirect("/app");
   if (workspace.mode === "not_found") notFound();
   if (workspace.mode === "error") {
@@ -40,6 +49,16 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
           it does not approve, rank, or qualify a prospective renter.
         </p>
       </header>
+      <LegacyRentalQueueLink prefix="tour" />
+      {input.reference ? (
+        <Link href={path} className="text-sm font-semibold text-primary hover:underline">View the full queue</Link>
+      ) : (
+        <div className="flex flex-wrap items-center gap-4">
+          <QueueFilters path={path} view={input.view} filters={[{ value: "open", label: "Current" }, { value: "history", label: "History" }]} />
+          {workspace.mode === "ready" ? <p className="text-sm text-muted-foreground">{workspace.total} in this view</p> : null}
+        </div>
+      )}
+
 
       {preview ? (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
@@ -60,7 +79,9 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                       {item.status === "cancelled" ? "Canceled" : item.status}
                     </Badge>
                     {item.renterChangePending ? <Badge variant="warning">New times proposed</Badge> : null}
-                    <span className="font-mono text-xs text-muted-foreground">{item.publicReference}</span>
+                    <Link className="font-mono text-xs text-primary hover:underline" href={{ pathname: path, query: { ref: item.publicReference } }}>
+                    {item.publicReference}
+                  </Link>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                     <span className="inline-flex items-center gap-1.5">
@@ -102,7 +123,10 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                     </p>
                   ) : null}
                   {workspace.organizationId && !preview ? (
+                    <>
                     <OperatorRentalConversation organizationId={workspace.organizationId} kind="tour" id={item.id} />
+                    {input.reference ? <FollowUpPanel organizationId={workspace.organizationId} kind="tour" resourceId={item.id} /> : null}
+                  </>
                   ) : null}
                 </div>
 
@@ -132,12 +156,13 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center">
-          <h2 className="font-semibold">No verified tour requests yet</h2>
+          <h2 className="font-semibold">{input.view === "history" ? "No canceled tours" : "No current tour requests"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             A request appears here only after the visitor verifies their email.
           </p>
         </div>
       )}
+      <QueuePagination path={path} view={input.view} afterId={input.afterId} nextId={workspace.nextId ?? null} />
     </div>
   );
 }

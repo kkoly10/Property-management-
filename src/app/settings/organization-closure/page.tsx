@@ -31,9 +31,17 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
     ["unresolvedDepositTenancies", "Tenancies with unresolved recorded deposits"],
     ["ownerLedgerPositions", "Nonzero owner ledger positions"],
   ] },
-  { title: "Maintenance and privacy", items: [
+  { title: "Open operations", items: [
+    ["openMaintenanceRequests", "Maintenance requests awaiting closure"],
     ["openWorkOrders", "Work orders awaiting closure"],
     ["pendingOwnerApprovals", "Pending owner approvals"],
+    ["unfinishedImportJobs", "Unfinished import jobs"],
+    ["publishedListings", "Listings marked published"],
+    ["openRentalInquiries", "Open verified inquiries"],
+    ["openRentalTours", "Requested tours and confirmed tours awaiting action"],
+    ["openRentalApplications", "Open verified applications"],
+  ] },
+  { title: "Privacy", items: [
     ["openPrivacyRequests", "Active privacy requests"],
     ["privacyCasesWithHolds", "Privacy cases with a recorded hold"],
   ] },
@@ -68,7 +76,7 @@ function WorkspaceClosureReviewCard({
   const receipt = record?.reviewedReadiness;
   const snapshotCounts = receipt?.readiness.counts;
   const trackedFindings = snapshotCounts
-    ? sections.flatMap(({ items }) => items.filter(([key]) => snapshotCounts[key] > 0))
+    ? sections.flatMap(({ items }) => items.filter(([key]) => (snapshotCounts[key] ?? 0) > 0))
     : [];
 
   return <Card>
@@ -86,11 +94,14 @@ function WorkspaceClosureReviewCard({
           Checked <ClosureTime date={receipt.readiness.checkedAt} /> · Version {receipt.caseVersion}
         </p>
         <p className="mt-1 break-all text-xs text-muted-foreground">Reference {record.caseId}</p>
+        {sections.some(({ items }) => items.some(([key]) => snapshotCounts[key] === undefined)) ? (
+          <p className="mt-2 text-muted-foreground">This receipt predates some current checks. Record a fresh review to include them.</p>
+        ) : null}
         {trackedFindings.length === 0
           ? <p className="mt-2">No blockers found in tracked records at the time of review.</p>
           : <dl className="mt-2 divide-y">
             {trackedFindings.map(([key, label]) => <div key={key} className="flex justify-between gap-3 py-1">
-              <dt>{label}</dt><dd className="font-medium tabular-nums">{snapshotCounts[key].toLocaleString("en-US")}</dd>
+              <dt>{label}</dt><dd className="font-medium tabular-nums">{snapshotCounts[key]?.toLocaleString("en-US")}</dd>
             </div>)}
           </dl>}
       </details>}
@@ -161,7 +172,9 @@ export default async function OrganizationClosurePage({
             <CardContent>
               <dl className="divide-y">
                 {items.map(([key, label]) => <div key={key} className="flex items-start justify-between gap-4 py-2 text-sm">
-                  <dt>{label}</dt><dd className="font-semibold tabular-nums">{workspace.readiness.counts[key].toLocaleString("en-US")}</dd>
+                  <dt>{label}</dt><dd className="text-right font-semibold tabular-nums">
+                    {workspace.readiness.counts[key]?.toLocaleString("en-US") ?? "Awaiting current check"}
+                  </dd>
                 </div>)}
               </dl>
             </CardContent>

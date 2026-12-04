@@ -8,9 +8,10 @@ import { createServer } from "node:net";
 import { basename, join, normalize, resolve } from "node:path";
 import { promisify } from "node:util";
 
-const [binArgument, dependencyArgument, scratchArgument] = process.argv.slice(2);
+const [binArgument, dependencyArgument, scratchArgument, mode] = process.argv.slice(2);
 assert(binArgument && dependencyArgument && scratchArgument,
-  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent>");
+  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent> [--upgrade]");
+assert(mode === undefined || mode === "--upgrade", `Unexpected restore mode: ${mode}`);
 const bins = await realpath(binArgument);
 const dependencies = await realpath(dependencyArgument);
 const scratch = await realpath(scratchArgument);
@@ -85,7 +86,7 @@ async function connected(name, directory, inspect) {
   }
 }
 
-async function applyMigrations(db, revision) {
+async function applyMigrations(db, revision, beforeUpgrade) {
   const testSuite = await readFile(join(repository, "scripts", "validate-schema.mjs"), "utf8");
   const prelude = testSuite.match(/async function prepareSupabasePrelude\(db\) \{\s*await db\.exec\(`([\s\S]*?)`\);/)?.[1];
   assert(prelude, "The embedded Supabase fixture prelude changed");
@@ -93,19 +94,36 @@ async function applyMigrations(db, revision) {
   await db.query(prelude);
   const fingerprint = createHash("sha256");
   const counts = {};
+  const manifest = [];
   for (const directory of ["migrations", "migrations-contract"]) {
     const path = join(repository, "supabase", directory);
     const files = (await readdir(path)).filter((file) => file.endsWith(".sql")).sort();
     for (const name of files) {
       const sql = (await readFile(join(path, name), "utf8")).replaceAll("\r\n", "\n");
       fingerprint.update(directory + "/" + name + "\n" + sql + "\n");
-      await db.query(sql).catch((error) => { throw new Error(directory + "/" + name + ": " + error.message, { cause: error }); });
+      manifest.push({ directory, name, sql });
     }
     counts[directory] = files.length;
   }
   const identity = { revision, counts, sha256: fingerprint.digest("hex") };
-  await db.query("create table private.local_restore_fixture_identity (manifest jsonb not null, recorded_at timestamptz not null default now())");
+  const upgradeFrom = "20261122072808_enforce_staff_and_property_ownership_invariants.sql";
+  if (beforeUpgrade) {
+    assert(manifest.some((item) => item.directory === "migrations" && item.name === upgradeFrom),
+      `Missing populated upgrade boundary: ${upgradeFrom}`);
+  }
+  for (const { directory, name, sql } of manifest) {
+    if (beforeUpgrade && directory === "migrations" && name === upgradeFrom) {
+      await createFixtureManifest(db);
+      await beforeUpgrade(identity, upgradeFrom);
+    }
+    await db.query(sql).catch((error) => { throw new Error(directory + "/" + name + ": " + error.message, { cause: error }); });
+  }
+  if (!beforeUpgrade) await createFixtureManifest(db);
   return identity;
+}
+
+async function createFixtureManifest(db) {
+  await db.query("create table private.local_restore_fixture_identity (manifest jsonb not null, recorded_at timestamptz not null default now())");
 }
 
 const objectFixtures = ["signed_lease", "payment_evidence"].map((type) => {
@@ -228,13 +246,20 @@ try {
   await writeFile(passwordFile, password + "\n", { flag: "wx", mode: 0o600 });
   await pg("initdb", ["-D", source, "--encoding=UTF8", "--locale=C", "--auth=scram-sha-256", "--username=postgres", "--pwfile=" + passwordFile]);
   await rm(passwordFile);
-  await writeFile(join(source, "postgresql.auto.conf"), `listen_addresses = '${host}'\nport = ${port}\nshared_buffers = '32MB'\nmax_connections = 10\nlog_min_messages = 'warning'\n`);
+  await writeFile(join(source, "postgresql.auto.conf"), `listen_addresses = '${host}'\nunix_socket_directories = ''\nport = ${port}\nshared_buffers = '32MB'\nmax_connections = 10\nlog_min_messages = 'warning'\n`);
   await start(source);
   await connected("postgres", source, (db) => db.query("create database " + database));
   const before = await connected(database, source, async (db, server) => {
-    const identity = await applyMigrations(db, revision.trim());
-    const fixture = await seed(db, identity);
-    return { identity, fixture, server, checks: await inspectFixture(db, fixture, identity) };
+    let fixture, preUpgrade, upgradeFrom;
+    const identity = await applyMigrations(db, revision.trim(), mode === "--upgrade" ? async (suiteIdentity, boundary) => {
+      fixture = await seed(db, suiteIdentity);
+      preUpgrade = await inspectFixture(db, fixture, suiteIdentity);
+      upgradeFrom = boundary;
+    } : undefined);
+    fixture ??= await seed(db, identity);
+    const checks = await inspectFixture(db, fixture, identity);
+    if (preUpgrade) assert.deepEqual(checks, preUpgrade, "Populated migration changed the existing fixture records");
+    return { identity, fixture, server, checks, upgradeFrom };
   });
   await stop();
   const snapshotCutoff = new Date().toISOString();
@@ -271,6 +296,7 @@ try {
   const report = { snapshot: basename(rehearsal), engine: before.server.version.split(" on ")[0], host, port,
     systemIdentifier: before.server.system_identifier, checkout: before.identity, controlDigest,
     startedAt, snapshotCutoff, restoreStartedAt, restoreVerifiedAt, endedAt,
+    ...(before.upgradeFrom && { populatedUpgradeFrom: before.upgradeFrom, fixturePreservedAcrossUpgrade: true }),
     lastFixtureWriteAt: before.fixture.recordedAt, recoveryTimeMs: Date.parse(restoreVerifiedAt) - Date.parse(restoreStartedAt),
     fixtureWritesLost: 0, checks: after, sameSizeCorruptionDetected: true, missingObjectDetected: true };
   await writeFile(join(rehearsal, "result.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });

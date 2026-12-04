@@ -26,7 +26,11 @@ export function formatBalance(amountMinor: string, currency: string) {
     .join("");
 }
 
-export function TenancyCloseoutView({ closeout, organizationId }: { closeout: TenancyCloseout; organizationId: string }) {
+export function TenancyCloseoutView({ closeout, organizationId, reservationReleased = false }: {
+  closeout: TenancyCloseout;
+  organizationId: string;
+  reservationReleased?: boolean;
+}) {
   const router = useRouter();
   const inFlight = useRef(false);
   const [receipt, setReceipt] = useState(closeoutReceipt.parse(closeout));
@@ -98,17 +102,17 @@ export function TenancyCloseoutView({ closeout, organizationId }: { closeout: Te
     <Card>
       <CardHeader className="space-y-2">
         <CardTitle>Possession and lease dates</CardTitle>
-        <div><Badge variant={current.state === "returned" ? "success" : "neutral"}>{stateLabel[current.state]}</Badge></div>
+        <div><Badge variant={current.state === "returned" ? "success" : "neutral"}>{reservationReleased ? "Reservation released" : stateLabel[current.state]}</Badge></div>
       </CardHeader>
       <CardContent>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div><dt className="text-muted-foreground">Recorded lease term</dt><dd>{closeout.leaseStart} to {closeout.leaseEnd ?? "open-ended"}</dd></div>
-          <div><dt className="text-muted-foreground">Recorded possession start</dt><dd>{closeout.possessionStart}</dd></div>
+          <div><dt className="text-muted-foreground">Reserved start date</dt><dd>{closeout.possessionStart}</dd></div>
           <div><dt className="text-muted-foreground">Planned handback</dt><dd>{current.plannedReturnOn ?? "—"}</dd></div>
           <div><dt className="text-muted-foreground">Possession returned</dt><dd>{current.returnedOn ?? "—"}</dd></div>
         </dl>
         {closeout.tenancyStatus === "scheduled" && <p className="mt-4 text-sm text-muted-foreground">Closeout becomes available after this tenancy starts.</p>}
-        {closeout.tenancyStatus === "closed" && current.state !== "returned"
+        {closeout.tenancyStatus === "closed" && current.state !== "returned" && !reservationReleased
           && <p className="mt-4 text-sm text-muted-foreground">This historical tenancy is closed. Its handback date wasn’t recorded.</p>}
       </CardContent>
     </Card>

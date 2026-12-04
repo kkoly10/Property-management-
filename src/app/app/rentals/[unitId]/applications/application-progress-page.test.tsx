@@ -21,7 +21,7 @@ const item = {
   leaseTermText: "", applicantNote: "", rentAmountMinor: 150000, currencyCode: "USD",
   status: "submitted", createdAt: "2026-11-23T14:30:00Z", version: 2,
 };
-const workspace = { mode: "ready", unitId, organizationId, unitName: "Example rental", items: [item] };
+const workspace = { mode: "ready", unitId, organizationId, unitName: "Example rental", items: [item], total: 1, nextId: null };
 const renderPage = async () => render(await RentalApplicationsPage({ params: Promise.resolve({ unitId }) }));
 
 beforeEach(() => {

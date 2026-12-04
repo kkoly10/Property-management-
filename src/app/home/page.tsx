@@ -47,11 +47,12 @@ export default async function ResidentHomePage() {
     getResidentMoveInChecklist(),
   ]);
 
-  const home = summary.items[0];
+  const home = summary.items.find((item) => item.tenancyStatus !== "closed");
+  const pastTenancies = summary.items.filter((item) => item.tenancyStatus === "closed");
   const community = home
     ? communities.items.find((item) => item.tenancyId === home.tenancyId)
     : undefined;
-  const openMaintenance = maintenance.items.filter((item) => !["completed", "canceled"].includes(item.residentVisibleStatus)).length;
+  const openMaintenance = maintenance.summary.open;
   const openConversations = conversations.items.filter((item) => item.status === "open").length;
 
   return (
@@ -147,13 +148,30 @@ export default async function ResidentHomePage() {
               </div>
             </section>
           </>
-        ) : moveIns.length ? null : (
+        ) : moveIns.length || pastTenancies.length ? null : (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
             <AlertTitle>No active home found</AlertTitle>
             <AlertDescription>Your property manager can confirm your invitation and tenancy status.</AlertDescription>
           </Alert>
         )}
+
+        {pastTenancies.length ? (
+          <section aria-labelledby="past-tenancy-balances" className="rounded-xl border bg-card px-5 py-4">
+            <h2 id="past-tenancy-balances" className="font-semibold">Past tenancy balances</h2>
+            <ul className="mt-2 divide-y">
+              {pastTenancies.map((item) => (
+                <li key={item.tenancyId} className="flex items-center justify-between gap-4 py-2 text-sm">
+                  <span>{item.propertyName} · Unit {item.unitCode}</span>
+                  <span data-financial-value>{money(item.balanceMinor, item.currencyCode)}</span>
+                </li>
+              ))}
+            </ul>
+            {pastTenancies.some((item) => item.nextDueAmountMinor && item.nextDueAmountMinor > 0) ? (
+              <Link href="/payments/new" className="text-sm font-semibold text-primary hover:underline">View payment options</Link>
+            ) : null}
+          </section>
+        ) : null}
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(300px,.95fr)]">
           <section aria-labelledby="resident-needs-title" className="overflow-hidden rounded-xl border bg-card">

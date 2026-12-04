@@ -1,6 +1,5 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
-import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
+import { getRentalQueue, type RentalQueueInput } from "@/lib/data/rental-queues";
 import { isRentalInquiryTopic, type RentalInquiryTopic } from "@/lib/rental-inquiry-topics";
 
 export type RentalInquiryItem = {
@@ -25,6 +24,7 @@ export type RentalInquiryWorkspace = {
   unitId: string;
   unitName: string;
   items: RentalInquiryItem[];
+  total: number; nextId: string | null;
 };
 
 const PREVIEW_UNIT = "80000000-0000-4000-8000-000000000008";
@@ -47,56 +47,34 @@ function previewItem(): RentalInquiryItem {
   };
 }
 
-export async function getRentalInquiryWorkspace(unitId: string): Promise<RentalInquiryWorkspace> {
-  const rental = await getRentalWorkspace();
+export async function getRentalInquiryWorkspace(
+  unitId: string, input: RentalQueueInput = { view: "open", afterId: null, reference: null },
+): Promise<RentalInquiryWorkspace> {
+  const queue = await getRentalQueue(unitId, "rental_inquiries",
+    "id,public_reference,listing_id,unit_id,first_name,last_name,email,question,topic,status,verified_at,created_at,version", input);
   const base = {
-    organizationId: rental.organization?.organizationId ?? null,
-    unitId,
-    unitName: "Rental",
-    items: [] as RentalInquiryItem[],
+    mode: queue.mode, organizationId: queue.organizationId, unitId, unitName: queue.unitName,
+    total: queue.total, nextId: queue.nextId,
   };
-  if (rental.mode === "setup") {
-    return { ...base, mode: "setup", unitName: "Sample basement apartment", items: unitId === PREVIEW_UNIT ? [previewItem()] : [] };
+  if (queue.mode === "setup") {
+    const visible = unitId === PREVIEW_UNIT && input.view === "open"
+      && (!input.reference || input.reference === previewItem().publicReference);
+    return { ...base, unitName: "Sample basement apartment", items: visible ? [previewItem()] : [] };
   }
-  if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
-  if (rental.mode === "error") return { ...base, mode: "error" };
-  const unit = rental.units.find((item) => item.id === unitId);
-  if (!unit || !rental.organization) return { ...base, mode: "not_found" };
-
-  try {
-    const supabase = await createClient();
-    const organizationId = rental.organization.organizationId;
-    const { data, error } = await supabase.from("rental_inquiries")
-      .select("id,public_reference,listing_id,unit_id,first_name,last_name,email,question,topic,status,verified_at,created_at,version")
-      .eq("organization_id", organizationId)
-      .eq("unit_id", unitId)
-      .in("status", ["open", "closed"])
-      .order("created_at", { ascending: false })
-      .limit(100);
-    if (error) return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
-
-    return {
-      mode: "ready",
-      organizationId,
-      unitId,
-      unitName: unit.unit_code,
-      items: (data ?? []).map((row) => ({
-        id: String(row.id),
-        publicReference: String(row.public_reference),
-        listingId: String(row.listing_id),
-        unitId: String(row.unit_id),
-        firstName: String(row.first_name),
-        lastName: String(row.last_name),
-        email: String(row.email),
-        question: String(row.question),
-        topic: isRentalInquiryTopic(row.topic) ? row.topic : null,
-        status: row.status === "closed" ? "closed" : "open",
-        verifiedAt: String(row.verified_at),
-        createdAt: String(row.created_at),
-        version: Number(row.version),
-      })),
-    };
-  } catch {
-    return { ...base, organizationId: rental.organization.organizationId, unitName: unit.unit_code, mode: "error" };
-  }
+  return { ...base, items: queue.rows.map((row) => ({
+    id: String(row.id),
+    publicReference: String(row.public_reference),
+    listingId: String(row.listing_id),
+    unitId: String(row.unit_id),
+    firstName: String(row.first_name),
+    lastName: String(row.last_name),
+    email: String(row.email),
+    question: String(row.question),
+    topic: isRentalInquiryTopic(row.topic) ? row.topic : null,
+    status: row.status === "closed" ? "closed" : "open",
+    verifiedAt: String(row.verified_at),
+    createdAt: String(row.created_at),
+    version: Number(row.version),
+  })),
+  };
 }

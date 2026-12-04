@@ -23,15 +23,15 @@ export default async function RentalListingManagementPage({
     return <p role="alert">This listing workspace could not be loaded. Refresh to try again.</p>;
   }
   const preview = workspace.mode === "setup";
-  const intake = workspace.organizationId ? await getRentalEvidenceIntakeStatus(workspace.organizationId, unitId) : null;
+  const intake = workspace.canApply && workspace.organizationId ? await getRentalEvidenceIntakeStatus(workspace.organizationId, unitId) : null;
   const shareOrigin = `https://${hostConfig().rentals}`;
   return (
     <div className="mx-auto max-w-5xl space-y-8">
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-primary">
-        <Link href={`/app/rentals/${unitId}`}>Back to my rental</Link>
+        <Link href={`/app/rentals/${unitId}`}>{workspace.canApply ? "Back to my rental" : "Back to unit leasing"}</Link>
         <Link href={`/app/rentals/${unitId}/inquiries`}>View verified questions</Link>
         <Link href={`/app/rentals/${unitId}/tours`}>View tour requests</Link>
-        <Link href={`/app/rentals/${unitId}/applications`}>View verified applications</Link>
+        {workspace.canApply ? <Link href={`/app/rentals/${unitId}/applications`}>View verified applications</Link> : null}
       </div>
       <header className="max-w-3xl">
         <p className="text-sm font-semibold text-primary">Shareable rental listing</p>
@@ -50,6 +50,7 @@ export default async function RentalListingManagementPage({
         initialListing={workspace.listing}
         initialPhotos={workspace.photos}
         shareOrigin={shareOrigin}
+        canApply={workspace.canApply}
         disabled={preview}
       />
     </div>

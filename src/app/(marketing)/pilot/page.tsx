@@ -103,25 +103,24 @@ export default function PilotPage() {
             </h2>
             <p className="mt-7 text-lg leading-8 text-muted-foreground">
               A single unit can use Free to understand the whole system. A working portfolio can use the
-              Growth trial. Above {CUSTOM_AGREEMENT_UNITS} active units, Crecy uses a custom agreement rather than pretending a listed plan fits.
+              Growth trial. At {CUSTOM_AGREEMENT_UNITS} or more active units, request an implementation assessment and a custom agreement.
             </p>
           </div>
 
           <div className="border-y">
             <div className="grid gap-4 border-b py-6 sm:grid-cols-[170px_1fr_auto] sm:items-center">
-              <p className="font-semibold">1–{CUSTOM_AGREEMENT_UNITS} units</p>
+              <p className="font-semibold">1–{CUSTOM_AGREEMENT_UNITS - 1} units</p>
               <p className="text-sm leading-6 text-muted-foreground">
                 Create the account, choose the plan, and bring the real portfolio into onboarding.
               </p>
               <Button asChild><Link href="/signup">Start free</Link></Button>
             </div>
             <div className="grid gap-4 py-6 sm:grid-cols-[170px_1fr_auto] sm:items-center">
-              <p className="font-semibold">{CUSTOM_AGREEMENT_UNITS + 1}+ units</p>
+              <p className="font-semibold">{CUSTOM_AGREEMENT_UNITS}+ units</p>
               <p className="text-sm leading-6 text-muted-foreground">
-                Start with the same account flow and surface the portfolio size during onboarding so the
-                agreement starts from real operating scope.
+                Share your operating scope, migration needs, and business contact for an implementation review.
               </p>
-              <Button asChild variant="outline"><Link href="/pricing">See pricing</Link></Button>
+              <Button asChild variant="outline"><Link href="/enterprise">Request assessment</Link></Button>
             </div>
           </div>
         </div>

@@ -11,6 +11,7 @@ export const MARKETING_ROUTES: MarketingRoute[] = [
   { href: "/crecy-living", label: "Crecy Living", description: "The resident experience: balance, payments, receipts, maintenance and documents." },
   { href: "/security", label: "Security", description: "How Crecy isolates tenants, scopes access and records what happened." },
   { href: "/pilot", label: "Pilot", description: "Join the Crecy early program." },
+  { href: "/enterprise", label: "Implementation assessment", description: "Request a review for a larger portfolio or a planned migration." },
 ];
 
 export const RENTAL_SEARCH_LINK = { href: "/search", label: "Find rentals" };

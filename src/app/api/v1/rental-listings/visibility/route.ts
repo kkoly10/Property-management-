@@ -26,8 +26,7 @@ export async function POST(request: Request) {
   }
 
   const context = await getOrganizationContext();
-  if (context.state !== "active" || context.active.organizationId !== parsed.data.organizationId
-    || context.active.customerPath !== "self_managing") {
+  if (context.state !== "active" || context.active.organizationId !== parsed.data.organizationId) {
     return reply({ error: "This rental workspace is unavailable." }, 403);
   }
 
@@ -50,6 +49,10 @@ export async function POST(request: Request) {
     }
     if (message.includes("LISTING_MUST_BE_PUBLISHED_FOR_DISCOVERY")) {
       return reply({ error: "Publish the shareable listing before adding it to Crecy discovery." }, 422);
+    }
+    if (message.includes("RENTAL_LISTING_PUBLIC_UNAVAILABLE")) return reply({ error: "This workspace is unavailable for public listings." }, 422);
+    if (message.includes("LISTING_AVAILABILITY_CONFLICT")) {
+      return reply({ error: "The advertised date overlaps a tenancy. Choose an available date before enabling discovery." }, 422);
     }
     if (message.includes("LISTING_PHOTO_REQUIRED") || message.includes("LISTING_SUMMARY_REQUIRED")) {
       return reply({ error: "Complete the listing description and scanner-clean photo before discovery." }, 422);

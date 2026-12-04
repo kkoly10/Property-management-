@@ -144,7 +144,7 @@ function inquiryWorkspaceLink(p: Record<string, unknown>): string | undefined {
   const origin = originForAudience("operator");
   if (!unit.success || !origin) return undefined;
   const reference = inquiryReference(p);
-  return `${origin}/app/rentals/${unit.data}/inquiries${reference ? `#inquiry-${reference}` : ""}`;
+  return `${origin}/app/rentals/${unit.data}/inquiries${reference ? `?ref=${reference}` : ""}`;
 }
 
 function inquiryReference(p: Record<string, unknown>): string | null {
@@ -873,8 +873,9 @@ function renderRentalLifecycle(
     case "applicationOperator":
       if (unitId) {
         const section = copy.destination === "tourOperator" ? "tours" : "applications";
-        const fragment = reference ? `#${section === "tours" ? "tour" : "application"}-${reference}` : "";
-        target = { label: labels.dashboard, url: link(`/app/rentals/${unitId}/${section}${fragment}`, "operator") };
+        const exactReference = section === "tours" ? reference?.startsWith("TOUR-") : reference?.startsWith("APP-");
+        const query = exactReference ? `?ref=${reference}` : "";
+        target = { label: labels.dashboard, url: link(`/app/rentals/${unitId}/${section}${query}`, "operator") };
       }
       break;
     case "applicationRenter":

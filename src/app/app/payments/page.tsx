@@ -374,6 +374,25 @@ export default async function PaymentsPage() {
         </WorkspacePanel>
       </section>
 
+      {workspace.paymentAllocationConflicts.length > 0 ? (
+        <WorkspacePanel
+          title="Confirmed payments awaiting allocation review"
+          description="Stripe confirmed these payments after the requested charges changed. Review the payment and charges against your connected account."
+          bodyClassName="p-0"
+        >
+          <ul className="divide-y">
+            {workspace.paymentAllocationConflicts.map((conflict) => (
+              <li key={conflict.paymentId} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
+                <Link className="font-medium text-primary hover:underline" href={`/app/payments/${conflict.paymentId}`}>
+                  {conflict.paymentReference}
+                </Link>
+                <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}</span>
+              </li>
+            ))}
+          </ul>
+        </WorkspacePanel>
+      ) : null}
+
       <WorkspacePanel
         title="Resident balances"
         description="Remaining amounts reflect allocations posted to accounts receivable."
@@ -385,7 +404,7 @@ export default async function PaymentsPage() {
               <div key={item.tenancyId} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1.1fr)_minmax(150px,.7fr)_minmax(180px,.8fr)] sm:items-center sm:px-6">
                 <div>
                   <p className="font-semibold tracking-[-0.01em]">{item.propertyName}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}{item.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
                 </div>
                 <p data-financial-value className="font-semibold">{money(item.balanceMinor, item.currencyCode)}</p>
                 <div className="sm:text-right">

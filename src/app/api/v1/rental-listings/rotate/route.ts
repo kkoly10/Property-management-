@@ -14,8 +14,7 @@ export async function POST(request: Request) {
     return reply({ error: "Check the share-link request." }, 400);
   }
   const context = await getOrganizationContext();
-  if (context.state !== "active" || context.active.organizationId !== parsed.data.organizationId
-    || context.active.customerPath !== "self_managing") {
+  if (context.state !== "active" || context.active.organizationId !== parsed.data.organizationId) {
     return reply({ error: "This rental workspace is unavailable." }, 403);
   }
   const supabase = await createClient();

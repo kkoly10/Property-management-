@@ -18,7 +18,7 @@ function activityDateFormat(timeZone: string) {
 export default async function RentalPage({ params }: { params: Promise<{ unitId: string }> }) {
   const { unitId } = await params;
   if (!z.uuid().safeParse(unitId).success) notFound();
-  const workspace = await getRentalWorkspace();
+  const workspace = await getRentalWorkspace(unitId);
   if (workspace.mode === "unavailable") redirect("/app");
   if (workspace.mode === "error") return <p role="alert">This rental could not be loaded. Refresh to try again.</p>;
   // Only the unconnected setup harness gets this explicit sample. A configured database never
@@ -31,6 +31,20 @@ export default async function RentalPage({ params }: { params: Promise<{ unitId:
   const property = preview ? { id: "preview-property", address_line1: "123 Example Street", locality: "Example City", time_zone: "America/New_York" }
     : workspace.properties.find((item) => item.id === unit?.property_id);
   if (!unit || !property) notFound();
+  if (workspace.organization?.customerPath === "property_manager") {
+    return <div className="mx-auto max-w-4xl space-y-6">
+      <Link href={`/app/properties/${property.id}#units`} className="text-sm font-medium text-primary">Back to property units</Link>
+      <header className="space-y-2">
+        <h1 className="break-words text-3xl font-semibold tracking-tight">Leasing · {unit.unit_code}</h1>
+        <p className="break-words text-muted-foreground">{property.address_line1} · {property.locality}</p>
+      </header>
+      <div className="flex flex-wrap gap-3">
+        {workspace.canManageListing ? <Button asChild><Link href={`/app/rentals/${unit.id}/listing`}>Manage listing</Link></Button> : null}
+        <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/inquiries`}>Verified questions</Link></Button>
+        <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/tours`}>Tour requests</Link></Button>
+      </div>
+    </div>;
+  }
   const tenancies = workspace.tenancies.filter((tenancy) => tenancy.unit_id === unit.id);
   const occupied = tenancies.some((tenancy) => tenancy.status !== "scheduled");
   const scheduled = tenancies.filter((tenancy) => tenancy.status === "scheduled");

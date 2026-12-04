@@ -1,11 +1,8 @@
 // Isolated full-schema PostgreSQL B4 transaction contention assertions.
 // Called only by the identity-checked disposable database lifecycle harness.
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const host = "127.0.0.1";
-const port = "55439";
 const owner = "fb000000-0000-4000-8000-000000000001";
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -13,13 +10,10 @@ function assert(condition, message) {
 function literal(value) {
   return "'" + String(value).replaceAll("'", "''") + "'";
 }
-function connection(database) {
+function connection(connect, database) {
   assert(/^crecy_b4_lifecycle_[a-f0-9]{12}$/.test(database),
     "Refusing concurrency test outside disposable B4 database");
-  const proc = spawn("psql", [
-    "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
-    "-h", host, "-p", port, "-d", database,
-  ], { stdio: ["pipe", "pipe", "pipe"] });
+  const proc = connect(database);
   let out = "", err = "", ended = false;
   proc.stdout.on("data", (chunk) => { out += chunk.toString(); });
   proc.stderr.on("data", (chunk) => { err += chunk.toString(); });
@@ -60,7 +54,7 @@ function command(kind, candidate) {
   if (kind === "activate") {
     return {
       role: "authenticated",
-      sql: `select public.activate_homeowner_lease_setup(${literal(application.organization_id)}::uuid,${literal(application.unit_id)}::uuid,${candidate.setupRevision},true,true);`,
+      sql: `select public.activate_homeowner_lease_episode(${literal(application.organization_id)}::uuid,${literal(application.unit_id)}::uuid,${literal(candidate.setupId)}::uuid,${candidate.setupRevision},true,true);`,
     };
   }
   return {
@@ -70,13 +64,31 @@ function command(kind, candidate) {
 }
 function beginCommand(call, expectedError) {
   const roleSql = `BEGIN; SET LOCAL statement_timeout='8s'; SET ROLE ${call.role};
-SET request.jwt.claim.sub=${literal(owner)};`;
+SET request.jwt.claim.sub=${literal(owner)};
+SELECT 'B4_BACKEND:' || pg_backend_pid();`;
   if (!expectedError) return `${roleSql}\n${call.sql}\n\\echo B4_STEP_READY`;
   const body = call.sql.replace(/^select /, "perform ").replace(/;$/, "");
   return `${roleSql}\nDO $b4$ BEGIN ${body}; RAISE NOTICE 'B4_UNEXPECTED_SUCCESS';
 EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'B4_CAUGHT:%',SQLERRM; END $b4$;
 \\echo B4_STEP_READY`;
 }
+async function confirmBlocking(db, blocked, blocker, message) {
+  const sessionPid = async (connection) => {
+    await connection.until("B4_BACKEND:");
+    const match = connection.out.match(/B4_BACKEND:(\d+)/);
+    assert(match, "PostgreSQL session did not report its PID");
+    return Number(match[1]);
+  };
+  const [blockedPid, blockerPid] = await Promise.all([sessionPid(blocked), sessionPid(blocker)]);
+  for (let poll = 0; poll < 40; poll += 1) {
+    const state = await db.query("select $2::int=any(pg_blocking_pids($1::int)) waiting", [blockedPid, blockerPid]);
+    if (state.rows[0].waiting) return;
+    if (blocked.out.includes("B4_STEP_READY")) break;
+    await sleep(25);
+  }
+  throw new Error(message);
+}
+
 async function seed(db, listing, day) {
   const email = `b4-race-${randomUUID()}@example.test`;
   await db.exec("reset role; set role service_role");
@@ -109,14 +121,13 @@ async function seed(db, listing, day) {
   assert(current.status === "submitted", "Race applicant not submitted after verification");
   return { application: current, accessToken: verified.accessToken };
 }
-async function race(database, db, candidate, firstKind, secondKind, expectedStatus, expectedError) {
-  const first = connection(database), second = connection(database);
+async function race(connect, database, db, candidate, firstKind, secondKind, expectedStatus, expectedError) {
+  const first = connection(connect, database), second = connection(connect, database);
   try {
     first.send(beginCommand(command(firstKind, candidate), null));
     await first.until("B4_STEP_READY");
     second.send(beginCommand(command(secondKind, candidate), expectedError));
-    await sleep(300);
-    assert(!second.out.includes("B4_STEP_READY"),
+    await confirmBlocking(db, second, first,
       `${firstKind} vs ${secondKind} did not wait on an active transaction`);
     first.send("COMMIT;\n\\echo B4_FIRST_COMMITTED");
     await first.until("B4_FIRST_COMMITTED");
@@ -173,19 +184,18 @@ async function race(database, db, candidate, firstKind, secondKind, expectedStat
 }
 // Two distinct verified applicants targeting one unit must not both advance to
 // lease preparation, even when the losing manager's transaction began earlier.
-async function competingPreparations(db, { database, listing, day }) {
+async function competingPreparations(db, { database, connect, listing, day }) {
   const firstApplicant = await seed(db, listing, day);
   const secondApplicant = await seed(db, listing, day);
   assert(firstApplicant.application.unit_id === secondApplicant.application.unit_id,
     "Competing preparation fixture must address the same unit");
-  const winner = connection(database), loser = connection(database);
+  const winner = connection(connect, database), loser = connection(connect, database);
   try {
     winner.send(beginCommand(command("prepare", firstApplicant), null));
     await winner.until("B4_STEP_READY");
     loser.send(beginCommand(command("prepare", secondApplicant),
       "ANOTHER_APPLICATION_IN_LEASE_PREPARATION"));
-    await sleep(300);
-    assert(!loser.out.includes("B4_STEP_READY"),
+    await confirmBlocking(db, loser, winner,
       "Second applicant preparation did not wait on the first unit lock");
     winner.send("COMMIT;\n\\echo B4_PREP_WINNER_COMMITTED");
     await winner.until("B4_PREP_WINNER_COMMITTED");
@@ -237,7 +247,7 @@ async function competingPreparations(db, { database, listing, day }) {
   return true;
 }
 
-export async function validateRentalApplicationFullRaces(db, { database, listing, day }) {
+export async function validateRentalApplicationFullRaces(db, { database, connect, listing, day }) {
   const cases = [
     ["prepare", "withdraw", "withdrawn", null],
     ["withdraw", "prepare", "withdrawn", "APPLICATION_VERSION_CONFLICT"],
@@ -246,10 +256,10 @@ export async function validateRentalApplicationFullRaces(db, { database, listing
   ];
   for (const [first, second, status, error] of cases) {
     const candidate = await seed(db, listing, day);
-    await race(database, db, candidate, first, second, status, error);
+    await race(connect, database, db, candidate, first, second, status, error);
   }
   const distinctApplicantPreparationSerialized = await competingPreparations(
-    db, { database, listing, day });
+    db, { database, connect, listing, day });
   // Inverse of activation-first: closure commits while lease activation waits
   // on the unit lock. A closed application must never create a signed tenancy.
   const closeFirst = await seed(db, listing, day);
@@ -266,9 +276,9 @@ export async function validateRentalApplicationFullRaces(db, { database, listing
   await db.exec("reset role");
   assert(draft.setupRevision && draft.applicationVersion,
     "Close-first fixture did not prepare the operator-owned lease draft");
-  await race(database, db, {
+  await race(connect, database, db, {
     ...closeFirst, application: { ...closeFirst.application, version: draft.applicationVersion },
-    setupRevision: draft.setupRevision, preparedBeforeRace: true,
+    setupId: draft.setupId, setupRevision: draft.setupRevision, preparedBeforeRace: true,
   }, "close", "activate", "closed", "SETUP_NOT_FOUND");
   const afterClose = (await db.query(`
     select
@@ -282,7 +292,7 @@ export async function validateRentalApplicationFullRaces(db, { database, listing
     && afterClose.conversions === 0 && afterClose.conversion_outbox === 0,
   "Close-first race leaked a signed tenancy or conversion event: " + JSON.stringify(afterClose));
   const crossListingNetworkSerialized = await crossListingNetworkBudget(
-    db, { database, listing, day });
+    db, { database, connect, listing, day });
   return { isolatedPostgresTransactionRaces: cases.length + 2,
     prepareWithdraw: true, closeWithdraw: true, oppositeOrdering: true,
     distinctApplicantPreparationSerialized,
@@ -290,10 +300,10 @@ export async function validateRentalApplicationFullRaces(db, { database, listing
 }
 
 export async function validateApplicationActivationVersusClose(db, {
-  database, application, setupRevision,
+  database, connect, application, setupId, setupRevision,
 }) {
-  const candidate = { application, setupRevision };
-  const activating = connection(database), closing = connection(database);
+  const candidate = { application, setupId, setupRevision };
+  const activating = connection(connect, database), closing = connection(connect, database);
   let activated;
   try {
     activating.send(beginCommand(command("activate", candidate), null));
@@ -305,8 +315,7 @@ export async function validateApplicationActivationVersusClose(db, {
       "Activation returned no signed tenancy/household receipt");
 
     closing.send(beginCommand(command("close", candidate), "APPLICATION_VERSION_CONFLICT"));
-    await sleep(300);
-    assert(!closing.out.includes("B4_STEP_READY"),
+    await confirmBlocking(db, closing, activating,
       "Close did not wait for the still-uncommitted lease activation");
     activating.send("COMMIT;\n\\echo B4_ACTIVATION_COMMITTED");
     await activating.until("B4_ACTIVATION_COMMITTED");
@@ -345,7 +354,7 @@ export async function validateApplicationActivationVersusClose(db, {
   return activated;
 }
 
-async function crossListingNetworkBudget(db, { database, listing, day }) {
+async function crossListingNetworkBudget(db, { database, connect, listing, day }) {
   await db.exec("reset role");
   // A separate synthetic published listing in the same organization isolates
   // the cross-listing network lock. Only this disposable fixture bypasses
@@ -380,15 +389,14 @@ async function crossListingNetworkBudget(db, { database, listing, day }) {
     `select public.submit_public_rental_application(
        ${literal(publicId)}::uuid,'Network','Budget',${literal(email)},
        ${literal(day)}::date,'','',${literal(network)},'en-US',${literal(randomUUID())});`;
-  const first = connection(database), secondSession = connection(database);
+  const first = connection(connect, database), secondSession = connection(connect, database);
   try {
     first.send(beginCommand({ role: "service_role",
       sql: submitSql(listing.public_id, firstEmail) }, null));
     await first.until("B4_STEP_READY");
     secondSession.send(beginCommand({ role: "service_role",
       sql: submitSql(second.public_id, secondEmail) }, null));
-    await sleep(300);
-    assert(!secondSession.out.includes("B4_STEP_READY"),
+    await confirmBlocking(db, secondSession, first,
       "Network budget did not serialize two independent listing submissions");
     first.send("COMMIT;\n\\echo B4_NETWORK_FIRST_COMMITTED");
     await first.until("B4_NETWORK_FIRST_COMMITTED");

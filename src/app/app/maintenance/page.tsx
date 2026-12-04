@@ -10,10 +10,13 @@ import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { OperatorAttentionRail, type OperatorAttentionItem } from "@/components/crecy/operator-attention-rail";
 import { PageHeader } from "@/components/crecy/page-header";
+import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { getOperatorMaintenanceWorkspace, workOrderAssignee, type OperatorMaintenanceItem } from "@/lib/data/maintenance";
+import { Button } from "@/components/ui/button";
+import { queueCursorId } from "@/lib/data/queue-cursor";
+import { getOperatorMaintenanceWorkspace, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 
 export const dynamic = "force-dynamic";
@@ -53,12 +56,29 @@ function queueItem(item: OperatorMaintenanceItem): OperatorAttentionItem {
   };
 }
 
-export default async function OperatorMaintenancePage() {
-  const organizationId = await getActiveOrganizationId();
-  const workspace = await getOperatorMaintenanceWorkspace(organizationId);
-  const unassigned = workspace.items.filter((item) => !item.workOrder);
-  const activeWork = workspace.items.filter((item) => Boolean(item.workOrder));
-  const assigned = activeWork.length;
+const filters = [
+  { value: "open", label: "Open" },
+  { value: "untriaged", label: "Needs triage" },
+  { value: "assigned", label: "Assigned" },
+  { value: "overdue", label: "Overdue" },
+  { value: "history", label: "History" },
+] as const satisfies ReadonlyArray<{ value: OperatorMaintenanceView; label: string }>;
+
+export default async function OperatorMaintenancePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string; after?: string }>;
+}) {
+  const [organizationId, params] = await Promise.all([getActiveOrganizationId(), searchParams]);
+  const view = filters.find((filter) => filter.value === params.view)?.value ?? "open";
+  const afterId = queueCursorId(params.after, view);
+  const workspace = await getOperatorMaintenanceWorkspace(organizationId, view, afterId);
+  const showOverview = view === "open" && !afterId && workspace.mode !== "error";
+  const unassigned = workspace.items.filter((item) => item.status === "new").slice(0, 5);
+  const activeWork = workspace.items.filter((item) => (
+    item.workOrder && !["completed", "closed", "canceled"].includes(item.workOrder.status)
+  )).slice(0, 5);
+  const path = "/app/maintenance";
 
   const metrics: MetricStripItem[] = [
     {
@@ -81,7 +101,7 @@ export default async function OperatorMaintenancePage() {
     },
     {
       label: "Assigned work",
-      value: assigned,
+      value: workspace.summary.assigned,
       detail: "Requests with an active work order",
     },
   ];
@@ -92,7 +112,7 @@ export default async function OperatorMaintenancePage() {
         context="Operations"
         title="Maintenance"
         description="Triage resident reports, open work orders, coordinate vendors, and keep completion evidence tied to the official record."
-        meta={workspace.mode === "ready" ? `${workspace.items.length} request${workspace.items.length === 1 ? "" : "s"} in the current organization` : undefined}
+        meta={workspace.mode === "ready" ? `${workspace.summary.open + workspace.summary.history} requests in this workspace scope` : undefined}
       />
 
       {workspace.mode === "setup" ? (
@@ -107,17 +127,17 @@ export default async function OperatorMaintenancePage() {
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>Maintenance unavailable</AlertTitle>
-          <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+          <AlertDescription>Try again from the <Link className="font-semibold underline" href={{ pathname: path, query: { view } }}>first page</Link>. Request {workspace.requestId}.</AlertDescription>
         </Alert>
       ) : null}
 
-      <MetricStrip items={metrics} />
+      {workspace.mode !== "error" ? <MetricStrip items={metrics} /> : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,.75fr)]">
+      {showOverview ? <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,.75fr)]">
         <WorkspacePanel
           title="Intake & triage"
-          description="Resident reports that still need an official work order and vendor decision."
-          actions={<Badge variant={unassigned.length ? "warning" : "success"}>{unassigned.length} waiting</Badge>}
+          description={`${workspace.summary.untriaged} waiting for an official work order.`}
+          actions={<Button asChild variant="outline" size="sm"><Link href={path + "?view=untriaged"}>View triage</Link></Button>}
           bodyClassName="px-4 sm:px-5"
         >
           {unassigned.length ? (
@@ -125,8 +145,7 @@ export default async function OperatorMaintenancePage() {
           ) : (
             <EmptyState
               icon={CircleCheckBig}
-              title="Triage queue is clear"
-              description="Every open request currently has a work order."
+              title={workspace.summary.untriaged ? "No triage items on this page" : "Triage queue is clear"}
               className="py-10"
             />
           )}
@@ -134,8 +153,8 @@ export default async function OperatorMaintenancePage() {
 
         <WorkspacePanel
           title="Work in motion"
-          description="Assigned work orders and their current operating state."
-          actions={<Badge variant="neutral">{activeWork.length} active</Badge>}
+          description={`${workspace.summary.assigned} requests have active work orders.`}
+          actions={<Button asChild variant="outline" size="sm"><Link href={path + "?view=assigned"}>View assigned</Link></Button>}
           bodyClassName="p-0"
         >
           {activeWork.length ? (
@@ -167,19 +186,19 @@ export default async function OperatorMaintenancePage() {
             </div>
           ) : (
             <EmptyState
-              title="No assigned work yet"
-              description="Triage a resident request and assign the work to a vendor or your team."
+              title={workspace.summary.assigned ? "No assigned items on this page" : "No assigned work yet"}
               className="py-10"
             />
           )}
         </WorkspacePanel>
-      </div>
+      </div> : null}
 
       <WorkspacePanel
         title="Request register"
-        description="The full unresolved maintenance register, with resident-requested urgency kept separate from official operator priority."
+        description="Resident-requested urgency and official operator priority."
         bodyClassName="p-0"
       >
+        <div className="border-b px-5 py-4"><QueueFilters path={path} view={view} filters={filters} /></div>
         {workspace.items.length ? (
           /* Six columns at 860px left a phone showing only the request title, with the property,
              the official priority and the work-order state all past the right edge. Narrow
@@ -213,7 +232,7 @@ export default async function OperatorMaintenancePage() {
                     <div>
                       <p className="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">Work order</p>
                       <div className="mt-1">
-                        {item.workOrder ? <Badge variant="info">{label(item.workOrder.status)}</Badge> : <Badge variant="warning">Needs triage</Badge>}
+                        {item.workOrder ? <Badge variant="info">{label(item.workOrder.status)}</Badge> : <Badge variant={item.status === "new" ? "warning" : "neutral"}>{item.status === "new" ? "Needs triage" : label(item.status)}</Badge>}
                       </div>
                     </div>
                   </div>
@@ -265,7 +284,7 @@ export default async function OperatorMaintenancePage() {
                           <p className="mt-1 text-xs text-muted-foreground">{workOrderAssignee(item.workOrder)}</p>
                         </div>
                       ) : (
-                        <Badge variant="warning">Needs triage</Badge>
+                        <Badge variant={item.status === "new" ? "warning" : "neutral"}>{item.status === "new" ? "Needs triage" : label(item.status)}</Badge>
                       )}
                     </td>
                     <td className="px-4 py-4 text-right">
@@ -282,13 +301,10 @@ export default async function OperatorMaintenancePage() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <EmptyState
-            icon={CircleCheckBig}
-            title="No maintenance requests are waiting"
-            description="New resident reports will enter the triage lane here."
-          />
-        )}
+        ) : workspace.mode !== "error" ? (
+          <EmptyState icon={CircleCheckBig} title="No maintenance requests in this view" />
+        ) : null}
+        <QueuePagination path={path} view={view} afterId={afterId} nextId={workspace.nextId} />
       </WorkspacePanel>
     </div>
   );

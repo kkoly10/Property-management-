@@ -32,7 +32,7 @@ const period = (item: OwnerStatementSummary) => {
 
 export default async function OwnerHomePage() {
   const [approvals, statements, announcements] = await Promise.all([
-    getOwnerApprovalWorkspace(),
+    getOwnerApprovalWorkspace("pending", null, 5),
     getOwnerStatementWorkspace(),
     getRecipientAnnouncementWorkspace(),
   ]);
@@ -41,7 +41,8 @@ export default async function OwnerHomePage() {
     (a, b) => new Date(b.finalizedAt).getTime() - new Date(a.finalizedAt).getTime(),
   )[0];
 
-  const pendingApprovals = approvals.items.filter((item) => item.status === "pending");
+  const pendingApprovals = approvals.items;
+  const pendingApprovalCount = approvals.summary.pending;
   const ownerName = latestStatement?.ownerName ?? approvals.items[0]?.ownerName ?? "Owner portal";
   const recentStatements = [...statements.items]
     .sort((a, b) => new Date(b.finalizedAt).getTime() - new Date(a.finalizedAt).getTime())
@@ -224,16 +225,16 @@ export default async function OwnerHomePage() {
 
           <WorkspacePanel
             title="Needs your decision"
-            description={pendingApprovals.length
-              ? `${pendingApprovals.length} pending approval${pendingApprovals.length === 1 ? "" : "s"}`
-              : "No pending owner decisions"}
+            description={approvals.mode === "error" ? "Owner decisions are unavailable" : pendingApprovalCount
+              ? `${pendingApprovalCount} pending approval${pendingApprovalCount === 1 ? "" : "s"}` : "No pending owner decisions"}
+            actions={<Link href="/owner/approvals" className="text-sm font-semibold text-primary hover:underline">View approvals</Link>}
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
             <div id="approvals" className="scroll-mt-28">
               {pendingApprovals.length ? (
                 <div className="divide-y">
-                  {pendingApprovals.slice(0, 5).map((item) => (
+                  {pendingApprovals.map((item) => (
                     <Link
                       key={item.approvalRequestId}
                       href={`/owner/approvals/${item.approvalRequestId}`}
@@ -262,14 +263,14 @@ export default async function OwnerHomePage() {
                     </Link>
                   ))}
                 </div>
-              ) : (
+              ) : approvals.mode !== "error" ? (
                 <EmptyState
                   icon={CircleCheckBig}
                   title="Nothing needs approval"
                   description="New work-order approval requests assigned to your owner entity will appear here."
                   className="py-10"
                 />
-              )}
+              ) : null}
             </div>
           </WorkspacePanel>
         </div>

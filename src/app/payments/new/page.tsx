@@ -45,8 +45,8 @@ export default async function NewResidentPaymentPage({
         {payment === "canceled" ? (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Checkout canceled</AlertTitle>
-            <AlertDescription>No payment was confirmed. You can review the amount and try again.</AlertDescription>
+            <AlertTitle>Returned from Checkout</AlertTitle>
+            <AlertDescription>Check your payment history for the latest status. Charges with a pending payment become available once Stripe confirms the outcome.</AlertDescription>
           </Alert>
         ) : null}
         {retryResult.retry ? (

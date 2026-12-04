@@ -23,6 +23,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
+import { getWorkspaceSetup } from "@/lib/organization/setup";
+import { PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +73,12 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   }
   const parsed = parseDashboardFilters(await searchParams);
   const organizationId = await getActiveOrganizationId();
-  const dashboard = await getDashboardState(organizationId, parsed.filters);
+  const [dashboard, setup] = await Promise.all([
+    getDashboardState(organizationId, parsed.filters),
+    context.state === "active" && ["org_owner", "org_admin"].includes(context.active.roleCode)
+      ? getWorkspaceSetup(context.active.organizationId, false)
+      : null,
+  ]);
   const filters = {
     ...parsed.filters,
     propertyId: dashboard.scope.propertyId ?? parsed.filters.propertyId,
@@ -129,6 +136,24 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           </span>
         }
       />
+
+      {setup && !setup.hasInventory ? (
+        <Alert variant="info">
+          <Building2 aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>Continue workspace setup</AlertTitle>
+          <AlertDescription>
+            {setup.hasBook ? "Add properties manually or start with an import." : "Set up an entity and accounting book before adding properties."}
+            {setup.pricing ? (
+              <p className="mt-1">
+                Plan preference {PLAN_LABELS[setup.pricing.plan]} · {PRICE_BOOKS[setup.pricing.country].label} · {setup.pricing.period}.
+              </p>
+            ) : null}
+            <Link href={setup.hasBook ? "/onboarding/property" : "/onboarding/entity"} className="mt-2 inline-block font-semibold underline underline-offset-4">
+              {setup.hasBook ? "Set up portfolio" : "Set up accounting book"}
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {dashboard.mode === "setup" ? (
         <Alert variant="warning">

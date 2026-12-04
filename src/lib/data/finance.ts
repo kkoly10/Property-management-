@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 export type CurrencyCode = "USD" | "CAD" | "MXN";
 export type ReceivableSummaryItem = {
   tenancyId: string; propertyName: string; unitCode: string; currencyCode: CurrencyCode;
+  tenancyStatus?: string;
   balanceMinor: number; nextDueDate: string | null; nextDueAmountMinor: number | null; nextDueStatus: string | null;
 };
 export type PaymentSummaryItem = {
@@ -23,13 +24,18 @@ export type ReconciliationExceptionItem = {
   paymentReference: string | null; exceptionType: string; status: string; expectedMinor: number | null;
   actualMinor: number | null; currencyCode: CurrencyCode; detail: string; detectedAt: string;
 };
+type PaymentAllocationConflict = {
+  paymentId: string; paymentReference: string; amountMinor: number; currencyCode: CurrencyCode;
+};
 export type ManualPaymentCharge = { chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedMinor: number; remainingMinor: number };
 export type ManualPaymentOption = {
   organizationId: string; tenancyId: string; propertyName: string; unitCode: string; householdName: string; currencyCode: CurrencyCode;
+  tenancyStatus?: string;
   evidenceThresholdMinor: number; charges: ManualPaymentCharge[]; evidenceDocuments: { documentId: string; title: string }[];
 };
 export type ResidentPaymentSessionOption = {
   tenancyId: string; organizationId: string; organizationName: string; propertyName: string; unitCode: string; currencyCode: CurrencyCode;
+  tenancyStatus?: string;
   connectionStatus: string; availableMethods: ("card" | "bank")[];
   charges: { chargeId: string; description: string; dueDate: string; amountMinor: number; remainingMinor: number }[];
 };
@@ -71,6 +77,7 @@ function normalizeReceivables(data: unknown): ReceivableSummaryItem[] {
     const item = raw as Record<string, unknown>;
     if (!isCurrency(item.currencyCode)) return [];
     return [{ tenancyId: String(item.tenancyId), propertyName: String(item.propertyName), unitCode: String(item.unitCode), currencyCode: item.currencyCode,
+      tenancyStatus: typeof item.tenancyStatus === "string" ? item.tenancyStatus : undefined,
       balanceMinor: Number(item.balanceMinor), nextDueDate: item.nextDueDate ? String(item.nextDueDate) : null,
       nextDueAmountMinor: item.nextDueAmountMinor == null ? null : Number(item.nextDueAmountMinor), nextDueStatus: item.nextDueStatus ? String(item.nextDueStatus) : null }];
   });
@@ -97,6 +104,7 @@ function normalizeResidentPaymentOptions(data: unknown): ResidentPaymentSessionO
       : [];
     return [{
       tenancyId: String(item.tenancyId), organizationId: String(item.organizationId), organizationName: String(item.organizationName),
+      tenancyStatus: typeof item.tenancyStatus === "string" ? item.tenancyStatus : undefined,
       propertyName: String(item.propertyName), unitCode: String(item.unitCode), currencyCode: item.currencyCode,
       connectionStatus: String(item.connectionStatus), availableMethods: methods,
       charges: objects(item, "charges").map((rawCharge) => { const charge = rawCharge as Record<string, unknown>; return {
@@ -125,6 +133,7 @@ function normalizeOptions(data: unknown): ManualPaymentOption[] {
     const item = raw as Record<string, unknown>;
     if (!isCurrency(item.currencyCode)) return [];
     return [{ organizationId: String(item.organizationId), tenancyId: String(item.tenancyId), propertyName: String(item.propertyName), unitCode: String(item.unitCode),
+      tenancyStatus: typeof item.tenancyStatus === "string" ? item.tenancyStatus : undefined,
       householdName: String(item.householdName), currencyCode: item.currencyCode, evidenceThresholdMinor: Number(item.evidenceThresholdMinor),
       charges: objects(item, "charges").map((charge) => { const value = charge as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor), allocatedMinor: Number(value.allocatedMinor), remainingMinor: Number(value.remainingMinor) }; }),
       evidenceDocuments: objects(item, "evidenceDocuments").map((document) => { const value = document as Record<string, unknown>; return { documentId: String(value.documentId), title: String(value.title) }; }) }];
@@ -187,7 +196,15 @@ function normalizeSettlementWorkspace(data: unknown) {
       detail: String(item.detail), detectedAt: String(item.detectedAt),
     } satisfies ReconciliationExceptionItem];
   });
-  return { batches, exceptions };
+  const paymentAllocationConflicts = objects(data, "paymentAllocationConflicts").flatMap((raw) => {
+    const item = raw as Record<string, unknown>;
+    if (!isCurrency(item.currencyCode)) return [];
+    return [{
+      paymentId: String(item.paymentId), paymentReference: String(item.paymentReference),
+      amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode,
+    } satisfies PaymentAllocationConflict];
+  });
+  return { batches, exceptions, paymentAllocationConflicts };
 }
 
 const previewReceivable: ReceivableSummaryItem = { tenancyId: "20000000-0000-4000-8000-000000000002", propertyName: "Maple Court", unitCode: "101", currencyCode: "USD", balanceMinor: 142500, nextDueDate: "2026-08-01", nextDueAmountMinor: 100000, nextDueStatus: "partially_paid" };
@@ -203,17 +220,17 @@ const previewRetryContext: ResidentPaymentRetryContext = { paymentId: previewFai
 const previewSettlement: SettlementSummaryItem = { settlementId: "90000000-0000-4000-8000-000000000009", publicReference: "SET-3F7A91C224BE", providerStatus: "paid", reconciliationStatus: "reconciled", grossMinor: 185000, feeMinor: 5665, netMinor: 179335, currencyCode: "USD", expectedArrivalDate: "2026-07-23", receivedAt: "2026-07-23T14:00:00Z", itemCount: 1, matchedCount: 1 };
 const previewException: ReconciliationExceptionItem = { exceptionId: "91000000-0000-4000-8000-000000000010", organizationId: "10000000-0000-4000-8000-000000000001", settlementId: "92000000-0000-4000-8000-000000000011", settlementReference: "SET-5DB42C991F10", paymentId: null, paymentReference: null, exceptionType: "amount_mismatch", status: "open", expectedMinor: 179335, actualMinor: 178835, currencyCode: "USD", detail: "The payout amount does not equal the net of its imported provider balance transactions.", detectedAt: "2026-07-24T14:00:00Z" };
 
-export async function getOperatorPaymentWorkspace(organizationId: string | null): Promise<{ mode: DataMode; items: ReceivableSummaryItem[]; payments: PaymentSummaryItem[]; options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewReceivable], payments: [previewPayment, previewFailedPayment], options: [previewOption], settlements: [previewSettlement], exceptions: [previewException] };
-  if (!organizationId) return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [] };
+export async function getOperatorPaymentWorkspace(organizationId: string | null): Promise<{ mode: DataMode; items: ReceivableSummaryItem[]; payments: PaymentSummaryItem[]; options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[]; paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewReceivable], payments: [previewPayment, previewFailedPayment], options: [previewOption], settlements: [previewSettlement], exceptions: [previewException], paymentAllocationConflicts: [] };
+  if (!organizationId) return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [] };
   try {
     const supabase = await createClient();
     const scope = { p_organization_id: organizationId };
     const [balances, payments, options, reconciliation] = await Promise.all([supabase.rpc("get_operator_receivables_summary", scope), supabase.rpc("get_operator_payment_summary", scope), supabase.rpc("get_manual_payment_options", scope), supabase.rpc("get_settlement_reconciliation_workspace", scope)]);
     if (balances.error || payments.error || options.error || reconciliation.error) throw balances.error ?? payments.error ?? options.error ?? reconciliation.error;
     const settlementWorkspace = normalizeSettlementWorkspace(reconciliation.data);
-    return { mode: "ready", items: normalizeReceivables(balances.data), payments: normalizePayments(payments.data), options: normalizeOptions(options.data), settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions };
-  } catch { return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [], requestId: crypto.randomUUID() }; }
+    return { mode: "ready", items: normalizeReceivables(balances.data), payments: normalizePayments(payments.data), options: normalizeOptions(options.data), settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
+  } catch { return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [], requestId: crypto.randomUUID() }; }
 }
 
 export async function getOperatorReceivables(organizationId: string | null) {

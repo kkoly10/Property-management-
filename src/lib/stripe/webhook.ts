@@ -14,6 +14,7 @@ export type StripeWebhookEventData = {
   amountMinor?: number;
   currencyCode?: string;
   providerStatus?: string;
+  checkoutPaymentStatus?: Stripe.Checkout.Session.PaymentStatus;
   reasonCode?: string;
   evidenceDueAt?: string;
   failureCode?: string;
@@ -65,6 +66,7 @@ export function sanitizeStripeWebhookEvent(event: Stripe.Event): StripeWebhookEv
       amountMinor: session.amount_total ?? undefined,
       currencyCode: session.currency?.toUpperCase(),
       providerStatus: session.status ?? undefined,
+      checkoutPaymentStatus: session.payment_status,
     };
   }
 

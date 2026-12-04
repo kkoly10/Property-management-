@@ -14,6 +14,9 @@ const readinessSchema = z.object({
     openDisputes: count, pendingSettlements: count, reconciliationExceptions: count, unresolvedDepositTenancies: count,
     openWorkOrders: count, pendingOwnerApprovals: count, ownerLedgerPositions: count,
     openPrivacyRequests: count, privacyCasesWithHolds: count,
+    // Historical saved review receipts and an older release during rollout lack these measurements.
+    openMaintenanceRequests: count.optional(), unfinishedImportJobs: count.optional(), publishedListings: count.optional(),
+    openRentalInquiries: count.optional(), openRentalTours: count.optional(), openRentalApplications: count.optional(),
   }),
 });
 

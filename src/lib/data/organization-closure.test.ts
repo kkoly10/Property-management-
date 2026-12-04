@@ -36,6 +36,29 @@ it("uses the selected workspace and returns the same sanitized counts in a closi
   expect(bindings.rpc).toHaveBeenCalledWith("get_organization_closure_readiness", { p_organization_id: organizationId });
 });
 
+it("shows current operations counts while preserving an older immutable owner receipt", async () => {
+  bindings.context.mockResolvedValue({
+    state: "active", active: { organizationId, displayName: "Selected company", roleCode: "org_owner" },
+  });
+  const current = { ...receipt, counts: { ...counts,
+    openMaintenanceRequests: 4, unfinishedImportJobs: 2, publishedListings: 1,
+    openRentalInquiries: 2, openRentalTours: 0, openRentalApplications: 1,
+  } };
+  const review = { organizationId, case: {
+    caseId, caseVersion: 2, status: "reviewed", recordedAt: receipt.checkedAt,
+    reviewedReadiness: { caseVersion: 2, readiness: receipt },
+  } };
+  bindings.rpc.mockResolvedValueOnce({ data: current, error: null }).mockResolvedValueOnce({ data: review, error: null });
+  const read = await getOrganizationClosureReadiness();
+  expect(read).toMatchObject({ state: "ready", readiness: current, review });
+  if (read.state === "ready") {
+    expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("unfinishedImportJobs");
+  }
+
+  bindings.rpc.mockResolvedValueOnce({ data: { ...current, counts: { ...current.counts, unfinishedImportJobs: -1 } }, error: null });
+  expect((await getOrganizationClosureReadiness()).state).toBe("unavailable");
+});
+
 it("does not request counts without a selected workspace or real session", async () => {
   bindings.context.mockResolvedValueOnce({ state: "revoked" });
   expect((await getOrganizationClosureReadiness()).state).toBe("workspace_required");

@@ -23,7 +23,7 @@ const items: Item[] = [
   { label: "Overview", href: "/owner", icon: Gauge },
   { label: "Statements", href: "/owner#statements", icon: FileText },
   { label: "Distributions", href: "/owner#remittances", icon: CircleDollarSign },
-  { label: "Approvals", href: "/owner#approvals", icon: FileCheck2 },
+  { label: "Approvals", href: "/owner/approvals", icon: FileCheck2 },
   { label: "Documents", href: "/owner/documents", icon: ShieldCheck },
   { label: "Messages", href: "/owner/messages", icon: MessageSquareText },
   { label: "Preferences", href: "/owner/preferences", icon: Bell },
@@ -33,7 +33,6 @@ function active(pathname: string, href: string) {
   if (href === "/owner") return pathname === "/owner";
   if (href === "/owner#statements") return pathname.startsWith("/owner/statements");
   if (href === "/owner#remittances") return false;
-  if (href === "/owner#approvals") return pathname.startsWith("/owner/approvals");
   return pathname.startsWith(href);
 }
 

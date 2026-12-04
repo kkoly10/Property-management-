@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { scheduleCriticalRentalMail } from "@/lib/notifications/rental-fast-mail";
-import { conversationMessageInput, conversationReference, conversationState, conversationToken,
+import { conversationHistoryPage, conversationMessageInput, conversationReference, conversationState, conversationToken,
   prospectTourReference, prospectTourState } from "@/lib/rental-conversation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rentalTourLocalTimeSchema } from "@/lib/validation/rental-tour";
@@ -32,6 +32,16 @@ export async function GET(request: NextRequest) {
   if (reference && !reference.success) return unavailable();
   try {
     const client = createAdminClient();
+    const before = request.nextUrl.searchParams.get("before");
+    if (before !== null) {
+      if (!reference?.success || !z.uuid().safeParse(before).success) return unavailable();
+      const { data, error } = await client.rpc("get_rental_prospect_conversation_history", {
+        p_session: session.data, p_expected_reference: reference.data, p_before_id: before,
+      });
+      const page = conversationHistoryPage.safeParse(data);
+      if (error) return response({ error: "Older replies are temporarily unavailable." }, 503);
+      return page.success ? response(page.data) : unavailable();
+    }
     const { data } = await client.rpc("access_rental_conversation", {
       p_session: session.data, ...(reference?.success ? { p_expected_reference: reference.data } : {}),
     });

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false, assertResidentChecklist = false }) {
+export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false,
+  assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) await db.exec(await readFile(new URL("../supabase/migrations/20261122152304_record_tenancy_move_in_handover.sql", import.meta.url), "utf8"));
 
@@ -29,6 +30,25 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
   await db.query("insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,source,status,operator_supplied_unverified,created_by) values($1,$2,$3,$4,'signed_lease','Move-in fixture lease','operator_supplied','active',true,$5)", [documentId, organizationId, rental.propertyId, rental.unitId, owner]);
   await db.query("insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status) values($1,$2,$3,1,'private-documents',$4,'application/pdf',100,$5,'fixture.pdf',$6,'clean')", [versionId,organizationId,documentId,"organizations/" + organizationId + "/unit/" + rental.unitId + "/" + versionId + "/fixture.pdf","c".repeat(64),owner]);
 
+  let published;
+  let listingDetails;
+  const publish = (listingId, version) => rpc("set_rental_listing_status($1,$2,$3,'published',$4)", [organizationId,listingId,version,randomUUID()]);
+  const saveListing = (details, version) => rpc("save_rental_listing($1,$2,$3,$4::jsonb,$5)", [organizationId,rental.unitId,version,JSON.stringify(details),randomUUID()]);
+  if (assertListingAvailability) {
+    // Seed clean photo metadata for the listing availability test.
+    const [photo, photoVersion] = [randomUUID(),randomUUID()];
+    await db.query("insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,source,status,operator_supplied_unverified,created_by) values($1,$2,$3,$4,'rental_listing_photo','Fixture listing photo','operator_supplied','active',true,$5)", [photo,organizationId,rental.propertyId,rental.unitId,owner]);
+    await db.query("insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status) values($1,$2,$3,1,'private-documents',$4,'image/jpeg',100,$5,'fixture.jpg',$6,'clean')", [photoVersion,organizationId,photo,`organizations/${organizationId}/unit/${rental.unitId}/${photoVersion}/fixture.jpg`,"d".repeat(64),owner]);
+    listingDetails = { title:"Direct occupancy fixture", summary:"Synthetic private rental listing for testing", rentAmountMinor:10000,
+      availableOn:today, visibility:"unlisted", photos:[{ documentVersionId:photoVersion, altText:"Fixture photograph" }] };
+    await act();
+    const draft = await saveListing(listingDetails, 0);
+    published = await publish(draft.listingId, draft.version);
+    await service();
+    assert((await rpc("get_public_rental_listing($1)", [published.publicId]))?.publicId === published.publicId,
+      "Vacant listing was not readable before activation.");
+  }
+
   await act();
   const tenure = await rpc("activate_existing_lease($1,$2,$3,$4::jsonb,$5::jsonb,0,$6,$7)", [
     organizationId,rental.propertyId,rental.unitId,JSON.stringify({ displayName:"Move-in household", members:[
@@ -36,6 +56,22 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     ] }),JSON.stringify({ source:"operator_supplied",startDate:today,endDate:end,rentAmountMinor:10000,
       currencyCode:"USD",rentFrequency:"monthly",signedDocumentId:documentId }),today,randomUUID(),
   ]);
+  if (assertListingAvailability) {
+    await service();
+    assert((await rpc("get_public_rental_listing($1)", [published.publicId])) === null,
+      "Direct signed-lease activation left the occupied listing public.");
+    await db.exec("reset role");
+    const paused = (await db.query("select status,version from public.rental_listings where id=$1", [published.listingId])).rows[0];
+    assert(paused.status === "paused" && paused.version === published.version+1, "Occupancy did not durably pause the listing once.");
+    await act();
+    await expectDatabaseError(() => publish(published.listingId, paused.version), "LISTING_AVAILABILITY_CONFLICT");
+    const future = (await db.query("select ($1::date+1)::text as day", [end])).rows[0].day;
+    const edited = await saveListing({ ...listingDetails, availableOn:future }, paused.version);
+    await publish(edited.listingId, edited.version);
+    await service();
+    assert((await rpc("get_public_rental_listing($1)", [published.publicId]))?.availableOn === future,
+      "A nonoverlapping future availability date could not be advertised.");
+  }
   // Model a preexisting due reservation before the clock worker picks it up.
   await db.exec("reset role");
   await db.query("update public.tenancies set status='scheduled' where id=$1", [tenure.tenancyId]);
@@ -108,6 +144,41 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
   await db.exec("reset role");
   const retained = (await db.query("select l.start_date::text as starts,l.end_date::text as ends,s.starts_on::text as first_due from public.leases l join public.charge_schedules s on s.tenancy_id=$2 where l.id=$1", [tenure.leaseId, tenure.tenancyId])).rows[0];
   assert(retained.starts === today && retained.ends === end && retained.first_due === today, "Move-in changed the signed term or previously confirmed rent dates.");
+  if (assertConditionInspection) {
+    const inspection = randomUUID();
+    const items = JSON.stringify([{ label:"  Entry door  ", condition:"worn", notes:"Small scuff" }]);
+    const write = (version, operation, finalize = false, when = today) => rpc("save_tenancy_condition_inspection($1,$2,$3,$4,$5,'move_in',$6,$7::jsonb,'Recorded at handover',$8)",
+      [organizationId,tenure.tenancyId,inspection,version,operation,when,items,finalize]);
+    const detail = () => rpc("get_tenancy_condition_inspection($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
+    const list = () => rpc("list_tenancy_condition_inspections($1,$2)", [organizationId,tenure.tenancyId]);
+    await act(outsider);
+    await expectDatabaseError(() => list(), "ORGANIZATION_SCOPE_DENIED");
+    await expectDatabaseError(() => write(0, randomUUID()), "ORGANIZATION_SCOPE_DENIED");
+    await act();
+    await expectDatabaseError(() => write(0, randomUUID(), false, tomorrow), "INSPECTION_INPUT_INVALID");
+    await expectDatabaseError(() => write(0, randomUUID(), true), "INSPECTION_DRAFT_REQUIRED");
+    const draftOp = randomUUID();
+    const draft = await write(0, draftOp);
+    assert(draft.id === inspection && draft.version === 1 && draft.finalizedAt === null && (await write(0, draftOp)).version === 1,
+      "Inspection draft did not save and replay exactly.");
+    await expectDatabaseError(() => write(0, randomUUID()), "INSPECTION_VERSION_CONFLICT");
+    const finalOp = randomUUID();
+    const finalReceipt = await write(1, finalOp, true);
+    assert(finalReceipt.version === 2 && finalReceipt.finalizedAt && (await write(1, finalOp, true)).finalizedAt === finalReceipt.finalizedAt,
+      "Inspection finalization did not retain a stable receipt.");
+    await expectDatabaseError(() => write(2, randomUUID()), "INSPECTION_FINALIZED");
+    await expectDatabaseError(() => rpc("get_tenancy_condition_inspection($1,$2,$3)", [organizationId,randomUUID(),inspection]), "INSPECTION_NOT_FOUND");
+    const saved = await detail();
+    const history = await list();
+    assert(saved.checklist[0].label === "Entry door" && saved.checklist[0].notes === "Small scuff"
+      && saved.finalizedAt === finalReceipt.finalizedAt && history.canManage && history.items.length === 1
+      && history.items[0].id === inspection, "Inspection read models did not retain the exact finalized checklist and tenancy scope.");
+    await db.exec("reset role");
+    await expectDatabaseError(() => db.query("update private.tenancy_condition_inspections set notes='Changed' where id=$1", [inspection]), "INSPECTION_FINALIZED");
+    const events = (await db.query("select count(*)::int as n from private.outbox_events where aggregate_id=$1 and event_type='tenancy.condition_inspection_finalized'", [inspection])).rows[0].n;
+    assert(events === 1, "Finalization emitted multiple events.");
+  }
   return { planHold:true, noShowHold:true, rescheduled:true, idempotent:true, scoped:true, exactCleanSource:true, keysAndCondition:true, preservedFinancialDates:true,
-    ...(assertResidentChecklist && { residentChecklist: true }) };
+    ...(assertResidentChecklist && { residentChecklist: true }), ...(assertListingAvailability && { listingAvailability: true }),
+    ...(assertConditionInspection && { conditionInspection: true }) };
 }

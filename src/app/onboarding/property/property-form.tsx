@@ -18,7 +18,7 @@ const countryDefaults = {
   MX: { subdivision: "CMX", timeZone: "America/Mexico_City" },
 } as const;
 
-export function PropertyForm({ books }: { books: AccountingBookOption[] }) {
+export function PropertyForm({ books, organizationId }: { books: AccountingBookOption[]; organizationId?: string }) {
   const [state, action] = useActionState(createPropertyAction, initialActionState);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [countryCode, setCountryCode] = useState<keyof typeof countryDefaults>((books[0]?.countryCode as keyof typeof countryDefaults) ?? "US");
@@ -26,6 +26,7 @@ export function PropertyForm({ books }: { books: AccountingBookOption[] }) {
   return (
     <form action={action} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      {organizationId ? <input type="hidden" name="organizationId" value={organizationId} /> : null}
       {state.status === "error" ? <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>Property not created</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="sm:col-span-2"><Label htmlFor="accountingBookId">Operating entity and accounting book</Label><NativeSelect id="accountingBookId" name="accountingBookId" className="mt-2" required>{books.map((book) => <option key={book.id} value={book.id}>{book.label} · {book.currencyCode}</option>)}</NativeSelect><FieldError messages={state.fieldErrors?.accountingBookId} /></div>

@@ -52,6 +52,7 @@ const SEGMENT_FIXTURES: Record<string, string> = {
   "[documentId]": "preview-document",
   "[publicId]": "81000000-0000-4000-8000-000000000081",
   "[tenancyId]": "62000000-0000-4000-8000-000000000001",
+  "[assessmentId]": "9f000000-0000-4000-8000-000000000001",
 };
 
 function collectPageFiles(dir: string, found: string[] = []): string[] {

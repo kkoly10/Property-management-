@@ -23,14 +23,25 @@ export const organizationSchema = z.object({
       error: "The accepted Terms and Privacy Notice version is malformed. Reload and try again.",
     }),
   idempotencyKey: z.uuid(),
+  signupIntentId: z.uuid().optional(),
 });
+
+const entityType = z.enum(["individual", "sole_proprietor", "company", "partnership", "trust", "other"]);
+
+export const entityBookDraftSchema = z.object({
+  legalName: z.string().trim().max(200),
+  displayName: z.string().trim().max(160),
+  countryCode,
+  entityType,
+  bookName: z.string().trim().max(120),
+}).partial();
 
 export const entityBookSchema = z
   .object({
     legalName: z.string().trim().min(1).max(200),
     displayName: z.string().trim().min(1).max(160),
     countryCode,
-    entityType: z.enum(["individual", "sole_proprietor", "company", "partnership", "trust", "other"]),
+    entityType,
     currencyCode: z.enum(["USD", "CAD", "MXN"]),
     bookName: z.string().trim().min(1).max(120),
     idempotencyKey: z.uuid(),

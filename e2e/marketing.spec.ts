@@ -90,6 +90,24 @@ test.describe("public marketing surface", () => {
     );
   });
 
+  test("pricing carries country and interval into an accessible signup form", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/pricing");
+    await page.getByRole("button", { name: "Canada", exact: true }).click();
+    await page.getByRole("button", { name: "Annual", exact: true }).click();
+    await page.getByRole("link", { name: "Start with Pro", exact: true }).click();
+    await expect(page.getByText("Pro · Canada", { exact: true })).toBeVisible();
+    await expect(page.getByText(/CAD \/ year.*plan preference/)).toBeVisible();
+    await page.getByLabel("What would you like to manage?").selectOption("property_manager");
+    await page.getByLabel("Work email").fill("invalid-email");
+    await page.getByLabel("Password", { exact: true }).fill("short");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+    await expect(page.getByLabel("Work email")).toHaveValue("invalid-email");
+    await expect(page.getByLabel("Work email")).toHaveAttribute("aria-describedby", "signup-email-error");
+    await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-describedby", /signup-password-error/);
+  });
+
   test("desktop navigation reaches the marketing pages and rental search", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     for (const [label, path] of [

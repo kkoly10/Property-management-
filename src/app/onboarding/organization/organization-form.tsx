@@ -11,6 +11,18 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { InfoHint } from "@/components/ui/tooltip";
 import { initialActionState } from "@/lib/actions/state";
+import type { PriceBook } from "@/lib/marketing/pricing";
+
+const defaults = {
+  US: { locale: "en-US", timeZone: "America/New_York" },
+  CA: { locale: "en-CA", timeZone: "America/Toronto" },
+  MX: { locale: "es-MX", timeZone: "America/Mexico_City" },
+} as const;
+
+function suggestIdentifier(name: string) {
+  return name.normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").slice(0, 72).replace(/^-|-$/g, "");
+}
 
 export type ConsentDocumentSummary = {
   code: string;
@@ -26,18 +38,31 @@ export function OrganizationForm({
   consentVersion,
   consentBlockedReason,
   initialCustomerPath = "property_manager",
+  initialCountry = "US",
+  signupIntentId,
+  idempotencyKey,
 }: {
   consentDocuments: ConsentDocumentSummary[];
   consentVersion: string | null;
   consentBlockedReason: string | null;
   initialCustomerPath?: "self_managing" | "property_manager";
+  initialCountry?: PriceBook;
+  signupIntentId?: string;
+  idempotencyKey: string;
 }) {
   const [state, action] = useActionState(createOrganizationAction, initialActionState);
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [name, setName] = useState("");
+  const [editedIdentifier, setEditedIdentifier] = useState<string | null>(null);
+  const [path, setPath] = useState(initialCustomerPath);
+  const [country, setCountry] = useState(initialCountry);
+  const [locale, setLocale] = useState<string>(defaults[initialCountry].locale);
+  const [timeZone, setTimeZone] = useState<string>(defaults[initialCountry].timeZone);
   const draftDocuments = consentDocuments.filter((document) => document.state !== "published");
+  const suggestedIdentifier = name.trim() ? `${suggestIdentifier(name) || "workspace"}-${idempotencyKey.slice(0, 8)}` : "";
   return (
     <form action={action} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      {signupIntentId ? <input type="hidden" name="signupIntentId" value={signupIntentId} /> : null}
       {consentVersion ? <input type="hidden" name="consentVersion" value={consentVersion} /> : null}
       {consentBlockedReason ? (
         <Alert variant="destructive" data-testid="consent-blocked">
@@ -51,14 +76,41 @@ export function OrganizationForm({
       ) : null}
       {state.status === "error" ? <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>Workspace not created</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
       <div className="grid gap-5 sm:grid-cols-2">
-        <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><Label htmlFor="displayName">Workspace name</Label><InfoHint label="The name residents, owners, and staff see across Crecy. Use your operating or brand name — you can change it later." /></div><Input id="displayName" name="displayName" className="mt-2" placeholder="Northstar Property Group" required /><FieldError messages={state.fieldErrors?.displayName} /></div>
-        <div className="sm:col-span-2"><Label htmlFor="slug">Workspace identifier</Label>{/* The shared primitive, not a hand-rolled copy of it: its `text-base sm:text-sm` is what keeps
-        the control at 16px on a phone, and iOS zooms the whole page in on focus below that. This one
-        field was the last input in the product still carrying a flat `text-sm`. */}<Input id="slug" name="slug" className="mt-2" placeholder="northstar" required /><p className="mt-2 text-sm text-muted-foreground">Identifies this Crecy workspace. It is not a public web address.</p><FieldError messages={state.fieldErrors?.slug} /></div>
-        <div><div className="flex items-center gap-1.5"><Label htmlFor="customerPath">How you operate</Label><InfoHint label="Property manager: you manage units on behalf of other owners, so owner statements and management fees apply. Self-managing owner: you own the units you operate." /></div><NativeSelect id="customerPath" name="customerPath" className="mt-2" defaultValue={initialCustomerPath}><option value="property_manager">Property manager</option><option value="self_managing">Self-managing owner</option></NativeSelect><FieldError messages={state.fieldErrors?.customerPath} /></div>
-        <div><div className="flex items-center gap-1.5"><Label htmlFor="headquartersCountryCode">Headquarters country</Label><InfoHint label="Sets your workspace default currency and address formatting. You can still add properties in other countries." /></div><NativeSelect id="headquartersCountryCode" name="headquartersCountryCode" className="mt-2" defaultValue="US"><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option></NativeSelect><FieldError messages={state.fieldErrors?.headquartersCountryCode} /></div>
-        <div><Label htmlFor="defaultLocale">Default language</Label><NativeSelect id="defaultLocale" name="defaultLocale" className="mt-2" defaultValue="en-US"><option value="en-US">English (United States)</option><option value="es-MX">EspaÃ±ol (MÃ©xico)</option><option value="en-CA">English (Canada)</option><option value="fr-CA">FranÃ§ais (Canada)</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultLocale} /></div>
-        <div><Label htmlFor="defaultTimeZone">Time zone</Label><NativeSelect id="defaultTimeZone" name="defaultTimeZone" className="mt-2" defaultValue="America/New_York"><option value="America/New_York">Eastern Time</option><option value="America/Chicago">Central Time</option><option value="America/Denver">Mountain Time</option><option value="America/Los_Angeles">Pacific Time</option><option value="America/Toronto">Toronto</option><option value="America/Mexico_City">Mexico City</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultTimeZone} /></div>
+        <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><Label htmlFor="displayName">Workspace name</Label><InfoHint label="The name residents, owners, and staff see across Crecy." /></div>
+          <Input id="displayName" name="displayName" className="mt-2" placeholder={path === "self_managing" ? "My rentals" : "Northstar Property Group"} required value={name}
+            onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(state.fieldErrors?.displayName)}
+            aria-describedby={state.fieldErrors?.displayName ? "workspace-name-error" : undefined} />
+          <FieldError id="workspace-name-error" messages={state.fieldErrors?.displayName} />
+        </div>
+        <div className="sm:col-span-2"><Label htmlFor="slug">Workspace identifier</Label>
+          <Input id="slug" name="slug" className="mt-2" placeholder="northstar" required
+            value={editedIdentifier ?? suggestedIdentifier} onChange={(event) => setEditedIdentifier(event.target.value)}
+            aria-invalid={Boolean(state.fieldErrors?.slug)} aria-describedby={state.fieldErrors?.slug ? "workspace-slug-error" : undefined} />
+          <FieldError id="workspace-slug-error" messages={state.fieldErrors?.slug} />
+        </div>
+        <div>
+          <Label htmlFor="customerPath">How you operate</Label>
+          <NativeSelect id="customerPath" name="customerPath" className="mt-2" value={path} onChange={(event) => {
+            const value = event.target.value;
+            if (value === "self_managing" || value === "property_manager") setPath(value);
+          }}><option value="property_manager">Property manager</option><option value="self_managing">Self-managing owner</option></NativeSelect>
+          <FieldError messages={state.fieldErrors?.customerPath} />
+        </div>
+        <div>
+          <div className="flex items-center gap-1.5"><Label htmlFor="headquartersCountryCode">{path === "self_managing" ? "Country" : "Headquarters country"}</Label>
+            <InfoHint label="Sets the workspace’s starting billing country and suggests a language and time zone." /></div>
+          <NativeSelect id="headquartersCountryCode" name="headquartersCountryCode" className="mt-2" value={country} onChange={(event) => {
+            const value = event.target.value;
+            if (value !== "US" && value !== "CA" && value !== "MX") return;
+            setCountry(value);
+            setLocale(defaults[value].locale);
+            setTimeZone(defaults[value].timeZone);
+          }}><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option></NativeSelect>
+          <FieldError messages={state.fieldErrors?.headquartersCountryCode} />
+          {initialCountry !== country && signupIntentId ? <p className="mt-2 text-sm text-muted-foreground">Your selected price book was {initialCountry}. Confirm the billing country when you choose a subscription.</p> : null}
+        </div>
+        <div><Label htmlFor="defaultLocale">Default language</Label><NativeSelect id="defaultLocale" name="defaultLocale" className="mt-2" value={locale} onChange={(event) => setLocale(event.target.value)}><option value="en-US">English (United States)</option><option value="es-MX">Español (México)</option><option value="en-CA">English (Canada)</option><option value="fr-CA">Français (Canada)</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultLocale} /></div>
+        <div><Label htmlFor="defaultTimeZone">Time zone</Label><NativeSelect id="defaultTimeZone" name="defaultTimeZone" className="mt-2" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}><option value="America/New_York">Eastern Time</option><option value="America/Chicago">Central Time</option><option value="America/Denver">Mountain Time</option><option value="America/Los_Angeles">Pacific Time</option><option value="America/Toronto">Toronto</option><option value="America/Vancouver">Vancouver</option><option value="America/Mexico_City">Mexico City</option><option value="America/Tijuana">Tijuana</option></NativeSelect><FieldError messages={state.fieldErrors?.defaultTimeZone} /></div>
       </div>
       {/* The checkbox names the exact artifacts and versions being accepted, and links to each one.
           It previously said "the Terms" and "the Privacy Notice" while linking to nothing at all. */}
@@ -76,7 +128,7 @@ export function OrganizationForm({
                 <span className="text-muted-foreground">(v{document.version}, effective {document.effectiveDate})</span>
               </span>
             ))}
-            {consentDocuments.length ? " for this workspace." : "Crecy legal documents â none are available on this deployment."}
+            {consentDocuments.length ? " for this workspace." : "Crecy legal documents. No documents are available on this deployment."}
           </span>
         </label>
         {draftDocuments.length ? (

@@ -42,7 +42,7 @@ type PropertyTenancy = {
   currencyCode: string;
 };
 
-export async function getPropertySetupOptions(): Promise<{ mode: "setup" | "ready"; books: AccountingBookOption[] }> {
+export async function getPropertySetupOptions(organizationId: string | null): Promise<{ mode: "setup" | "ready" | "error"; books: AccountingBookOption[] }> {
   if (!getPublicSupabaseConfig()) {
     return {
       mode: "setup",
@@ -57,11 +57,13 @@ export async function getPropertySetupOptions(): Promise<{ mode: "setup" | "read
     };
   }
 
+  if (!organizationId) return { mode: "error", books: [] };
   const supabase = await createClient();
-  const [{ data: books }, { data: entities }] = await Promise.all([
-    supabase.from("accounting_books").select("id,organization_id,operating_entity_id,name,functional_currency_code").eq("status", "open"),
-    supabase.from("operating_entities").select("id,display_name,country_code"),
+  const [{ data: books, error: booksError }, { data: entities, error: entitiesError }] = await Promise.all([
+    supabase.from("accounting_books").select("id,organization_id,operating_entity_id,name,functional_currency_code").eq("organization_id", organizationId).eq("status", "open").order("name").order("id"),
+    supabase.from("operating_entities").select("id,display_name,country_code").eq("organization_id", organizationId),
   ]);
+  if (booksError || entitiesError) return { mode: "error", books: [] };
   const entityById = new Map((entities ?? []).map((entity) => [entity.id, entity]));
 
   return {

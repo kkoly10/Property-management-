@@ -78,11 +78,11 @@ function currentRequirements(form: FormState): ApplicationRequirementsInput | nu
 }
 
 export function RentalListingForm({
-  organizationId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled,
+  organizationId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true,
 }: {
   organizationId: string; unitId: string; unitName: string; currencyCode: string;
   initialListing: RentalListingRow | null; initialPhotos: ListingPhotoOption[];
-  shareOrigin: string; disabled: boolean;
+  shareOrigin: string; disabled: boolean; canApply?: boolean;
 }) {
   const [form, setForm] = useState(() => initialForm(initialListing, unitName));
   const [listing, setListing] = useState(initialListing);
@@ -162,7 +162,7 @@ export function RentalListingForm({
         title: form.title.trim(), summary: form.summary, rentAmountMinor, availableOn: form.availableOn,
         leaseTermText: form.leaseTermText, petsText: form.petsText,
         utilitiesText: form.utilitiesText, parkingText: form.parkingText, visibility: "unlisted",
-        ...((applicationRequirements || listing?.application_requirements)
+        ...((canApply && (applicationRequirements || listing?.application_requirements))
           ? { applicationRequirements } : {}),
         photos: cleanSelectedPhotos().map((photo) => ({
           documentVersionId: photo.versionId, altText: altText[photo.versionId] ?? "",
@@ -514,7 +514,7 @@ export function RentalListingForm({
         </div>
       </section>
 
-      <section className="space-y-5 border-t pt-7" aria-labelledby="listing-requirements-heading">
+      {canApply ? <section className="space-y-5 border-t pt-7" aria-labelledby="listing-requirements-heading">
         <div>
           <h2 id="listing-requirements-heading" className="text-xl font-semibold">Application requirements</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
@@ -552,7 +552,7 @@ export function RentalListingForm({
             <div className="mt-3"><ApplicationRequirements requirements={applicationRequirements} /></div>
           </details>
         ) : null}
-      </section>
+      </section> : null}
 
       <section className="space-y-5 border-t pt-7">
         <div>

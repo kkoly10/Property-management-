@@ -1,3 +1,4 @@
+import { getOrganizationContext } from "@/lib/organization/context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -36,9 +37,10 @@ export default async function PropertyWorkspacePage({
   searchParams: Promise<{ unit_created?: string }>;
 }) {
   const [{ propertyId }, query] = await Promise.all([params, searchParams]);
-  const [workspace, livingCommunity] = await Promise.all([
+  const [workspace, livingCommunity, context] = await Promise.all([
     getPropertyWorkspace(propertyId),
     getOperatorLivingCommunityProfile(propertyId),
+    getOrganizationContext(),
   ]);
 
   if (workspace.mode === "ready" && !workspace.property) notFound();
@@ -53,6 +55,11 @@ export default async function PropertyWorkspacePage({
   }
 
   const property = workspace.property;
+  const showLeasing = context.state === "active" && context.active.organizationId === property.organizationId
+    && context.active.customerPath === "property_manager" && ["org_owner", "org_admin", "property_manager", "leasing_agent"].includes(context.active.roleCode);
+  const unitLeasingLink = (unit: (typeof workspace.units)[number]) => showLeasing && unit.status === "active"
+    ? <Link href={`/app/rentals/${unit.id}`} className="mt-1 inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">Leasing</Link>
+    : null;
   const occupancyByUnit = new Map<string, (typeof workspace.occupancies)[number]>();
   for (const occupancy of workspace.occupancies) {
     const displayed = occupancyByUnit.get(occupancy.unitId);
@@ -258,6 +265,7 @@ export default async function PropertyWorkspacePage({
                             <p className="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">Household</p>
                             <p className="mt-1 text-sm font-medium">{occupancy?.householdName ?? "Vacant"}</p>
                           </div>
+                          {unitLeasingLink(unit)}
                         </article>
                       );
                     })}
@@ -285,7 +293,8 @@ export default async function PropertyWorkspacePage({
                         return (
                           <tr key={unit.id} className="transition-colors hover:bg-[var(--brand-subtle)]">
                             <td className="px-5 py-4 font-semibold sm:px-6">
-                              Unit {unit.unitCode}
+                              <p>Unit {unit.unitCode}</p>
+                              {unitLeasingLink(unit)}
                               <p className="mt-1 text-xs font-normal text-muted-foreground @xl:hidden">{details}</p>
                               <p className="mt-1 text-xs font-normal @xl:hidden">{occupancy?.householdName ?? <span className="text-muted-foreground">Vacant</span>}</p>
                             </td>

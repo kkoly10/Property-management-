@@ -47,7 +47,7 @@ describe("verified rental inquiry landlord email", () => {
   const unitId = "b4b58943-a1cf-412f-a949-a89a375ddd9a";
   const reference = "INQ-1234ABCDEF90";
   const workspace = `https://app.crecyos.com/app/rentals/${unitId}/inquiries`;
-  const inquiryLink = `${workspace}#inquiry-${reference}`;
+  const inquiryLink = `${workspace}?ref=${reference}`;
   const preferences = "https://app.crecyos.com/settings/notifications";
 
   it.each([

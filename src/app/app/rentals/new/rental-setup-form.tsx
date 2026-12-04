@@ -9,18 +9,23 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { homeownerRentalSchema, rentalOperationKeySchema, spaceTypes, type HomeownerRentalInput } from "@/lib/validation/homeowner-rental";
 import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
 
-type Attempt = { key: string; payload: HomeownerRentalInput };
+type FirstAction = "existing_renter" | "find_renter";
+type Attempt = { key: string; payload: HomeownerRentalInput; firstAction?: FirstAction };
+
+function firstActionFrom(value: unknown): FirstAction | undefined {
+  return value === "existing_renter" || value === "find_renter" ? value : undefined;
+}
 function Field({ name, label, required = false, defaultValue, maxLength = 200 }: { name: string; label: string; required?: boolean; defaultValue?: string; maxLength?: number }) {
   return <div className="space-y-2"><Label htmlFor={name}>{label}</Label><Input id={name} name={name} required={required} defaultValue={defaultValue} maxLength={maxLength} /></div>;
 }
 function readAttempt(storageKey: string, organizationId: string): Attempt | null {
   const raw = sessionStorage.getItem(storageKey);
   if (!raw) return null;
-  const envelope = JSON.parse(raw) as { key?: unknown; payload?: unknown };
+  const envelope = JSON.parse(raw) as { key?: unknown; payload?: unknown; firstAction?: unknown };
   const payload = homeownerRentalSchema.safeParse(envelope?.payload);
   const key = rentalOperationKeySchema.safeParse(envelope?.key);
   if (!payload.success || !key.success || payload.data.organizationId !== organizationId) throw new Error("The saved request is invalid. Check My rentals before starting again.");
-  return { key: key.data, payload: payload.data };
+  return { key: key.data, payload: payload.data, firstAction: firstActionFrom(envelope.firstAction) };
 }
 export function RentalSetupForm({ workspace }: { workspace: RentalWorkspace }) {
   const router = useRouter();
@@ -68,7 +73,7 @@ export function RentalSetupForm({ workspace }: { workspace: RentalWorkspace }) {
         utilitiesNotes: text(form, "utilitiesNotes"), parkingNotes: text(form, "parkingNotes"),
       } });
       if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check your details."); return; }
-      setReview({ key: crypto.randomUUID(), payload: parsed.data });
+      setReview({ key: crypto.randomUUID(), payload: parsed.data, firstAction: firstActionFrom(form.get("firstAction")) });
     } catch (caught) { setError(caught instanceof Error ? caught.message : "This browser cannot retain a safe retry. Enable session storage before submitting."); }
   }
   async function submit() {
@@ -89,7 +94,10 @@ export function RentalSetupForm({ workspace }: { workspace: RentalWorkspace }) {
       }
       if (!rentalOperationKeySchema.safeParse(result.unitId).success) throw new Error("The rental response is incomplete. Retry this same request.");
       sessionStorage.removeItem(storageKey);
-      router.replace(`/app/rentals/${result.unitId}`); router.refresh();
+      const rentalPath = `/app/rentals/${result.unitId}`;
+      const destination = review.firstAction === "existing_renter" ? `${rentalPath}/setup`
+        : review.firstAction === "find_renter" ? `${rentalPath}/listing` : rentalPath;
+      router.replace(destination); router.refresh();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The connection was interrupted. Retry this same request."); }
     finally { inFlight.current = false; setPending(false); }
   }
@@ -99,6 +107,16 @@ export function RentalSetupForm({ workspace }: { workspace: RentalWorkspace }) {
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">No listing, messages, or charges are created here.</p>
       <Button type="button" variant="ghost" size="sm" disabled={disabled || pending} onClick={restore}>Resume pending setup</Button></div>
     <fieldset disabled={pending || !!review} className="min-w-0 space-y-7">
+      {!workspace.units.length ? (
+        <section className="space-y-2 rounded-xl border bg-card p-5 sm:p-6">
+          <Label htmlFor="first-action">What would you like to do after adding this rental?</Label>
+          <NativeSelect id="first-action" name="firstAction" defaultValue="">
+            <option value="">Prepare it for later</option>
+            <option value="existing_renter">Add a renter I already have</option>
+            <option value="find_renter">Prepare a listing to find a renter</option>
+          </NativeSelect>
+        </section>
+      ) : null}
       <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6"><h2 className="text-xl font-semibold">Where is the space?</h2>
         {workspace.properties.length > 0 && <div className="space-y-2"><Label htmlFor="propertyId">Property</Label><NativeSelect id="propertyId" value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Add a different property</option>{workspace.properties.map((property) => <option key={property.id} value={property.id}>{property.name} — {property.address_line1}</option>)}</NativeSelect><p className="text-sm text-muted-foreground">Choose an existing home when adding another room or basement there.</p></div>}
         {!propertyId && <div className="grid gap-4 sm:grid-cols-2">

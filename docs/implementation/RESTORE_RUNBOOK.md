@@ -79,6 +79,18 @@ the stopped database snapshot, and the separate Storage copies. It uses the repo
 Auth and Storage tables. The hosted gate requires current backup evidence, a supervised restore into
 an isolated Supabase target, and verification of hosted Auth, Storage, and recovery timing.
 
+Pass `--upgrade` as the final argument to seed the fixture before the November 22, 2026 ownership
+and signing expansion. This mode verifies the tenancy, ownership, allocation, journals, authorization,
+and object metadata against the records before the upgrade and after restoring the upgraded database.
+Rehearse the hosted cutover separately with a reconciled migration history and a representative data volume.
+
+On Linux or macOS, `pnpm run test:db:postgres:b4` runs the native rental application lifecycle and
+contention tests after applying every expand and contract migration. PostgreSQL 17 tools can be on
+`PATH` or selected with `CRECY_TEST_POSTGRES_BIN`. The tests create and remove disposable clusters
+with private Unix sockets. Run `node scripts/validate-rental-application-postgres-schema.mjs` with
+the same tools to check role grants and tenancy constraints after the full replay. Both full replay
+commands record the PostgreSQL version and migration fingerprint.
+
 ## Incident rule (from §7.5, do not regress)
 
 Crecy uses forward-only migrations. Do **not** reverse a production migration as a generic rollback.

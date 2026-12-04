@@ -20,7 +20,7 @@ const FAQ: { question: string; answer: string }[] = [
   { question: "Does the trial need a card?", answer: "No. The Growth trial runs for 30 days without a card. It does not bypass connected-account verification or the production payment gates, so online payment collection still requires that verification to complete." },
   { question: "Does Crecy take a percentage of rent?", answer: "No. Crecy charges no transaction or application fee on resident rent, and there is no mandatory resident convenience fee. You pay for the software; rent moves separately." },
   { question: "Which currency am I billed in?", answer: "The currency of your country's price book — USD, CAD or MXN. Crecy publishes localized price books rather than converting a single currency at checkout." },
-  { question: `What if I run more than ${CUSTOM_AGREEMENT_UNITS} units?`, answer: "That is a custom agreement rather than a listed plan. Join the pilot and tell us the shape of the portfolio." },
+  { question: `What if I run ${CUSTOM_AGREEMENT_UNITS} or more units?`, answer: "Request an implementation assessment to discuss a custom agreement for your portfolio." },
 ];
 
 export default function PricingPage() {

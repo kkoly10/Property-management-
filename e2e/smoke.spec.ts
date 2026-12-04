@@ -17,6 +17,7 @@ const staticRoutes: Array<{ path: string; expect?: RegExp }> = [
   { path: "/payments/new" },
   // Crecy Owner
   { path: "/owner" },
+  { path: "/owner/approvals", expect: /Pending/i },
   { path: "/owner/documents", expect: /Delivered to you/i },
   { path: "/owner/messages" },
   { path: "/owner/preferences", expect: /Notifications and accessibility/i },

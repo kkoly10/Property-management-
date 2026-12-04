@@ -137,6 +137,34 @@ describe("signup activation", () => {
     expect(String(message.text)).toContain("next=%2Fonboarding%2Flandlord");
   });
 
+  it("stores only the pricing preference and sends an opaque receipt across browsers", async () => {
+    const intentId = "20000000-0000-4000-8000-000000000001";
+    rpc.mockResolvedValueOnce({ data: { allowed: true }, error: null })
+      .mockResolvedValueOnce({ data: intentId, error: null });
+    generateLink.mockResolvedValue({
+      data: { user: { id: "pricing-actor" }, properties: { hashed_token: GOOD_HASH } },
+      error: null,
+    });
+    const data = form("pricing@example.com", "a-secure-password-123", "property_manager");
+    data.set("plan", "pro");
+    data.set("country", "CA");
+    data.set("period", "annual");
+
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(
+      "REDIRECT:/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual",
+    );
+    expect(rpc).toHaveBeenNthCalledWith(2, "create_signup_pricing_intent", {
+      p_actor_user_id: "pricing-actor",
+      p_customer_path: "property_manager",
+      p_plan: "pro",
+      p_price_book: "CA",
+      p_billing_period: "annual",
+    });
+    const body = String(sendViaResend.mock.calls[0][0].text);
+    expect(body).toContain(`next=%2Fonboarding%2Forganization%3Fintent%3D${intentId}`);
+    expect(body).not.toContain("period=annual");
+  });
+
   it("gives an existing account the same neutral completion state and sends a one-time sign-in link", async () => {
     generateLink
       .mockResolvedValueOnce({

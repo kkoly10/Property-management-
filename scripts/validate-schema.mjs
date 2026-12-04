@@ -1,3 +1,8 @@
+import { validateOnboardingSetup } from "./validate-onboarding-setup.mjs";
+import { validateOperationalQueues } from "./validate-operational-queues.mjs";
+import { validateEnterpriseAssessment } from "./validate-enterprise-assessment.mjs";
+import { validateOperationalFollowUps } from "./validate-operational-follow-ups.mjs";
+import { validateFinanceContinuity } from "./validate-finance-continuity.mjs";
 import { validateHomeownerLease } from "./validate-homeowner-lease.mjs";
 import { validateHomeownerRental } from "./validate-homeowner-rental.mjs";
 import { validateSharedListing } from "./validate-shared-listing.mjs";
@@ -6436,9 +6441,21 @@ async function validateRecurringCharges() {
       assert, expectDatabaseError, assertListingPaused: true,
     }),
   }) });
-  const tenancyMoveIn = await validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true });
+  for (const filename of [
+    "20261204010300_enforce_listing_availability.sql",
+    "20261204010310_release_unstarted_reservation.sql",
+    "20261204010320_enable_professional_listing_inboxes.sql",
+    "20261204010510_record_tenancy_condition_inspections.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  const tenancyMoveIn = await validateTenancyMoveIn(db, {
+    assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true, assertListingAvailability: true, assertConditionInspection: true,
+  });
   const tenancyRenewal = await validateTenancyRenewal(db, { assert, expectDatabaseError, createOrganizationAsServer });
-  const signedImport = await validateImportedTenancyAgreement(db, { assert, expectDatabaseError });
+  const signedImport = await validateImportedTenancyAgreement(db, {
+    assert, expectDatabaseError, assertReservationRelease: true, assertProfessionalListing: true,
+  });
   const maintenanceCostApproval = await validateMaintenanceCostApproval(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId,
     propertyId: property.propertyId, tenancyId: activation.tenancyId, admin,
@@ -6447,6 +6464,7 @@ async function validateRecurringCharges() {
   await validatePlatformBilling(db);
   await db.exec(organizationClosureDepositsSql);
   await db.exec(workspaceClosureReviewSql);
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204010610_include_open_operations_in_closure_readiness.sql"), "utf8"));
   await validateOrganizationClosure(db);
   // Exercise the legacy fixture paths before retiring the unfenced worker commands.
   await validateRuntimeReliability(db, {
@@ -6459,8 +6477,29 @@ async function validateRecurringCharges() {
   const privacyFulfillment = await validatePrivacyFulfillment(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
   });
+  const financeContinuity = await validateFinanceContinuity(db, { assert, expectDatabaseError });
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204010500_record_operational_follow_ups.sql"), "utf8"));
+  const operationalFollowUps = await validateOperationalFollowUps(db, {
+    assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
+    propertyId: property.propertyId, admin, resident, workOrderId: costGuardWorkOrder.workOrderId,
+    conversationId: residentConversation.conversationId,
+  });
+  for (const filename of [
+    "20261204010100_scope_operational_queues.sql",
+    "20261204010101_index_rental_case_queues.sql",
+    "20261204010102_page_rental_conversation_history.sql",
+    "20260918163000_signup_activation_throttle.sql",
+    "20261204010400_signup_pricing_intent.sql",
+    "20261204010410_resume_workspace_book_setup.sql",
+    "20261204010600_enterprise_assessment_intake.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  const operationalQueues = await validateOperationalQueues(db);
+  const enterpriseAssessment = await validateEnterpriseAssessment(db);
+  const onboardingSetup = await validateOnboardingSetup(db);
   await db.close();
-  return { resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
+  return { enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
 }
 
 try {

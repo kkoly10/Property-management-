@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { reservationReleaseState } from "@/lib/tenancies/move-in-state";
 import { tenancyCloseout } from "@/lib/validation/tenancy-closeout";
 import { tenancyDeposit } from "@/lib/validation/tenancy-deposit";
 import { DepositRegister } from "./deposit-register";
@@ -31,9 +32,10 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
     p_organization_id: context.active.organizationId,
     p_tenancy_id: tenancyId.data,
   };
-  const [{ data, error }, deposit] = await Promise.all([
+  const [{ data, error }, deposit, release] = await Promise.all([
     supabase.rpc("get_tenancy_closeout", rpcScope),
     supabase.rpc("get_tenancy_deposit", rpcScope),
+    supabase.rpc("get_tenancy_reservation_release", rpcScope),
   ]);
   if (error?.code === "P0002" || error?.code === "42501") notFound();
 
@@ -47,10 +49,14 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
   }
 
   const register = tenancyDeposit.safeParse(deposit.data);
+  const releaseReceipt = reservationReleaseState.safeParse(release.data);
   return <div className="max-w-3xl space-y-6">
-    <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/move-in`}>Move-in handover</Link></Button>
+    <div className="flex flex-wrap gap-2">
+      <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/move-in`}>Move-in handover</Link></Button>
+      <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
+    </div>
     <TenancyCloseoutView key={closeout.data.tenancyId} closeout={closeout.data}
-      organizationId={context.active.organizationId} />
+      organizationId={context.active.organizationId} reservationReleased={releaseReceipt.success && Boolean(releaseReceipt.data.releasedAt)} />
     {!deposit.error && register.success && register.data.tenancyId === closeout.data.tenancyId
       ? <DepositRegister key={register.data.tenancyId} register={register.data} organizationId={context.active.organizationId}
         property={{ id: closeout.data.propertyId, name: closeout.data.propertyName }} />

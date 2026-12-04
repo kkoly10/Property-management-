@@ -21,7 +21,7 @@ export function rentalActivityHref(unitId: string, target: RentalActivityTarget)
   if (target.kind === "agreement") return target.targetId ? `/app/agreements/${target.targetId}` : "/app/agreements";
   const sections = { inquiry: "inquiries", tour: "tours", application: "applications" };
   const section = `/app/rentals/${unitId}/${sections[target.kind]}`;
-  return target.reference ? `${section}#${target.kind}-${target.reference}` : section;
+  return target.reference ? `${section}?${new URLSearchParams({ ref: target.reference })}` : section;
 }
 
 export async function getRentalUnitActivity(organizationId: string, unitId: string) {

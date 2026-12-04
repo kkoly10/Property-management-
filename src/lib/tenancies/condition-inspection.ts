@@ -1,0 +1,41 @@
+import { z } from "zod";
+
+export const inspectionPurpose = z.enum(["move_in", "periodic", "move_out"]);
+export const inspectionPurposeLabel = { move_in: "Move-in", periodic: "Periodic", move_out: "Move-out" } as const;
+export const inspectionCondition = z.enum(["good", "worn", "needs_attention", "not_assessed"]);
+export const inspectionConditionLabel = { good: "Good", worn: "Worn", needs_attention: "Needs attention", not_assessed: "Not assessed" } as const;
+
+const checklistItem = z.object({
+  label: z.string().trim().min(1).max(120),
+  condition: inspectionCondition,
+  notes: z.string().trim().max(500),
+});
+
+const inspectionSummary = z.object({
+  id: z.uuid(),
+  purpose: inspectionPurpose,
+  observedOn: z.iso.date(),
+  finalizedAt: z.string().nullable(),
+});
+
+export const inspectionCursor = z.object({ createdAt: z.iso.datetime({ offset: true }), id: z.uuid() });
+export const inspectionWorkspace = z.object({
+  canManage: z.boolean(),
+  items: z.array(inspectionSummary),
+  nextCursor: inspectionCursor.nullable(),
+});
+
+export const inspectionDetail = inspectionSummary.extend({
+  checklist: z.array(checklistItem).min(1).max(30),
+  notes: z.string().max(2000),
+  version: z.number().int().positive(),
+});
+export type InspectionDetail = z.infer<typeof inspectionDetail>;
+
+export const inspectionWrite = inspectionDetail.pick({ id: true, purpose: true, observedOn: true, checklist: true, notes: true }).extend({
+  organizationId: z.uuid(),
+  tenancyId: z.uuid(),
+  operationId: z.uuid(),
+  expectedVersion: z.string().regex(/^\d{1,9}$/).transform(Number),
+  command: z.enum(["draft", "finalize"]),
+});

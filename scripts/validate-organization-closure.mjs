@@ -118,6 +118,38 @@ export async function validateOrganizationClosure(db) {
   await db.query("insert into private.privacy_request_jobs(privacy_request_id,job_type,status) "
     + "values($1,'delete','blocked_by_hold'),($1,'anonymize','blocked_by_hold')", [request]);
 
+  const listingUnit = randomUUID();
+  const listing = randomUUID();
+  await db.query("insert into public.units(id,organization_id,property_id,unit_code) values($1,$2,$3,'Available unit')", [listingUnit, org, property]);
+  await db.query(`insert into public.rental_listings(id,organization_id,property_id,unit_id,title,rent_amount_minor,currency_code,available_on,country_code,status)
+    values($1,$2,$3,$4,'Open listing',10000,'USD',current_date,'US','published'),
+      (gen_random_uuid(),$2,$3,$4,'Former listing',9000,'USD',current_date,'US','closed')`, [listing, org, property, listingUnit]);
+  await db.query(`insert into public.import_jobs(organization_id,import_type,status,source_document_id,source_document_version_id)
+    select $1,'combined',st::public.import_status,$2,$3
+    from (values ('ready'),('mapping'),('completed'),('canceled')) jobs(st)`, [org, document, version]);
+  await db.query(`insert into public.rental_inquiries(organization_id,listing_id,property_id,unit_id,public_reference,first_name,last_name,email,question,status,verified_at,closed_at)
+    select $1,$2,$3,$4,'Closure inquiry '||st,'Synthetic','Prospect','prospect@example.invalid','Synthetic inquiry text.',st,
+      case when st<>'pending_verification' then now() end, case when st='closed' then now() end
+    from (values ('open'),('closed'),('pending_verification')) inquiries(st)`, [org, listing, property, listingUnit]);
+  await db.query(`insert into public.rental_tour_requests(organization_id,listing_id,property_id,unit_id,public_reference,first_name,last_name,email,property_time_zone,status,
+      verified_at, cancelled_at, confirmed_at, confirmed_preference_position, confirmed_start_at, confirmed_end_at, confirmed_meeting_location)
+    select $1,$2,$3,$4,'Closure tour '||code,'Synthetic','Prospect','prospect@example.invalid','UTC',st,
+      case when st<>'pending_verification' then now()-interval '3 days' end,
+      case when code='canceled' then now() end,
+      case when st='confirmed' then now()-interval '2 days' end,
+      case when st='confirmed' then 0 end,
+      now()+day_offset*interval '1 day', now()+day_offset*interval '1 day'+interval '30 minutes',
+      case when st='confirmed' then 'Synthetic meeting point' end
+    from (values ('requested','requested',null::int),('canceled','requested',null),
+      ('pending','pending_verification',null),('upcoming','confirmed',1),('elapsed','confirmed',-1)) tours(code,st,day_offset)`,
+    [org, listing, property, listingUnit]);
+  await db.query(`insert into public.rental_applications(organization_id,listing_id,property_id,unit_id,public_reference,first_name,last_name,email,
+      desired_move_in_on,listing_title_snapshot,listing_rent_amount_minor,currency_code,listing_available_on,status,verified_at,closed_at)
+    select $1,$2,$3,$4,'Closure application '||st,'Synthetic','Prospect','prospect@example.invalid',
+      current_date+interval '1 day','Open listing',10000,'USD',current_date,st,
+      case when st<>'pending_verification' then now() end, case when st='closed' then now() end
+    from (values ('submitted'),('closed'),('pending_verification')) applications(st)`, [org, listing, property, listingUnit]);
+
   try {
     await setActor(operator);
     const populated = await read();
@@ -126,6 +158,8 @@ export async function validateOrganizationClosure(db) {
       ...clean.counts, occupiedTenancies: 1, scheduledTenancies: 1, pendingAgreements: 1, pendingDocumentSignatures: 1,
       residentLedgerPositions: 2, ownerLedgerPositions: 2, openCharges: 1, pendingPayments: 1, pendingRefunds: 1,
       openWorkOrders: 1, openPrivacyRequests: 1, privacyCasesWithHolds: 1,
+      openMaintenanceRequests: 1, unfinishedImportJobs: 2, publishedListings: 1,
+      openRentalInquiries: 1, openRentalTours: 2, openRentalApplications: 1,
     });
     const today = await result("select ((now() at time zone 'UTC')::date)::text as result", []);
     const recordDeposit = (episode, expectedVersion, entry) => result(
@@ -172,6 +206,13 @@ export async function validateOrganizationClosure(db) {
     assert.equal(firstSnapshot.caseVersion, reviewed.caseVersion);
     assert.equal(firstSnapshot.readiness.counts.unresolvedDepositTenancies, 0);
     assert.equal(firstSnapshot.readiness.counts.privacyCasesWithHolds, 1);
+    assert.equal(firstSnapshot.readiness.counts.openRentalInquiries, 1);
+    assert.equal(firstSnapshot.readiness.counts.unfinishedImportJobs, 2);
+    await db.exec("reset role");
+    await db.query("update public.rental_inquiries set status='closed',closed_at=now() where organization_id=$1 and status='open'", [org]);
+    await setActor(operator);
+    assert.equal((await read()).counts.openRentalInquiries, 0);
+    assert.equal((await readReview()).case.reviewedReadiness.readiness.counts.openRentalInquiries, 1);
     await assert.rejects(() => recordReview("cancel", started), /CLOSURE_VERSION_CONFLICT/);
 
     await recordDeposit(episodes[0], 3, { kind: "correction", targetId: openTenancyRefund.entryId, detail: "Custodian corrected the refund record." });
@@ -205,7 +246,7 @@ export async function validateOrganizationClosure(db) {
     await setActor(operator);
     const historical = await read();
     assert.equal(historical.organizationStatus, "closed");
-    assert.deepEqual(historical.counts, { ...populated.counts, unresolvedDepositTenancies: 1 });
+    assert.deepEqual(historical.counts, { ...populated.counts, unresolvedDepositTenancies: 1, openRentalInquiries: 0 });
     assert.equal((await readReview()).case.caseId, restarted.caseId);
   } finally {
     await db.exec("reset role; reset request.jwt.claim.sub; reset request.jwt.claim.aal; reset crecy.active_organization_id");

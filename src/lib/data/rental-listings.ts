@@ -28,14 +28,17 @@ export type ListingPhotoOption = {
 export type RentalListingWorkspace = {
   mode: "setup" | "ready" | "error" | "unavailable" | "not_found";
   organizationId: string | null; unitId: string; unitName: string; currencyCode: string;
+  canApply: boolean;
   listing: RentalListingRow | null; photos: ListingPhotoOption[];
 };
 export async function getRentalListingWorkspace(unitId: string): Promise<RentalListingWorkspace> {
-  const rental = await getRentalWorkspace();
-  const base = { organizationId: rental.organization?.organizationId ?? null, unitId, unitName: "Rental", currencyCode: "USD", listing: null, photos: [] };
+  const rental = await getRentalWorkspace(unitId);
+  const canApply = rental.organization?.customerPath !== "property_manager";
+  const base = { organizationId: rental.organization?.organizationId ?? null, unitId, unitName: "Rental", currencyCode: "USD", canApply, listing: null, photos: [] };
   if (rental.mode === "setup") return { ...base, mode: "setup" };
   if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
   if (rental.mode === "error") return { ...base, mode: "error" };
+  if (!canApply && !rental.canManageListing) return { ...base, mode: "unavailable" };
   const unit = rental.units.find((item) => item.id === unitId);
   if (!unit || !rental.organization) return { ...base, mode: "not_found" };
   const property = rental.properties.find((item) => item.id === unit.property_id);
@@ -95,7 +98,7 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
     return {
       mode: "ready", organizationId, unitId, unitName: unit.unit_code,
       currencyCode: listing?.currency_code ?? book?.functional_currency_code ?? rental.books[0]?.functional_currency_code ?? "USD",
-      listing, photos,
+      listing, photos, canApply,
     };
   } catch {
     return { ...base, organizationId: rental.organization.organizationId, unitName: unit.unit_code, mode: "error" };
@@ -109,12 +112,14 @@ export type PublicRentalListing = {
   location: { locality: string | null; subdivisionCode: string | null; countryCode: string };
   leaseTermText: string; petsText: string; utilitiesText: string; parkingText: string;
   applicationRequirements: ApplicationRequirementsSnapshot | null;
+  canApply: boolean;
   visibility: "unlisted" | "discoverable"; publishedAt: string | null; discoveredAt: string | null; preview: boolean;
   photos: { url: string | null; altText: string; mimeType: string }[];
 };
-type PublicListingRpc = Omit<PublicRentalListing, "photos" | "preview" | "applicationRequirements"> & {
+type PublicListingRpc = Omit<PublicRentalListing, "photos" | "preview" | "applicationRequirements" | "canApply"> & {
   photos: unknown[];
   applicationRequirements?: unknown;
+  canApply?: boolean;
 };
 
 const publicPhotoPresentation = z.object({
@@ -139,6 +144,7 @@ export async function getPublicRentalListing(publicId: string): Promise<PublicRe
       location: { locality: "Example City", subdivisionCode: "VA", countryCode: "US" },
       leaseTermText: "12-month lease preferred", petsText: "Ask about pets",
       utilitiesText: "Water included; other utilities follow the rental agreement.", parkingText: "One driveway space.",
+      canApply: true,
       applicationRequirements: discoverable ? {
         requirementsVersion: "83000000-0000-4e00-8000-000000000084",
         criteriaText: "The landlord reviews income and applicant-provided credit information.",
@@ -169,7 +175,8 @@ export async function getPublicRentalListing(publicId: string): Promise<PublicRe
       timeZone: raw.timeZone,
       location: raw.location,
       leaseTermText: raw.leaseTermText, petsText: raw.petsText, utilitiesText: raw.utilitiesText,
-      applicationRequirements: applicationRequirementsSnapshotSchema.nullable().parse(raw.applicationRequirements ?? null),
+      canApply: raw.canApply !== false,
+      applicationRequirements: raw.canApply === false ? null : applicationRequirementsSnapshotSchema.nullable().parse(raw.applicationRequirements ?? null),
       parkingText: raw.parkingText, visibility: raw.visibility, publishedAt: raw.publishedAt,
       discoveredAt: raw.discoveredAt, preview: false, photos,
     };

@@ -52,6 +52,10 @@ test("login + onboarding provisions a live tenant and the dashboard reads it bac
 
   await test.step("create the operating entity + accounting book", async () => {
     await page.locator("#legalName").fill(`Crecy E2E Management LLC ${RUN}`);
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
+    await page.reload();
+    await expect(page.locator("#legalName")).toHaveValue(`Crecy E2E Management LLC ${RUN}`);
     await page.locator("#displayName").fill(`Crecy E2E PM ${RUN}`);
     await page.locator("#bookName").fill(`E2E operating book ${RUN}`);
     // entityType=company, countryCode=US, currencyCode=USD defaults satisfy the schema.
@@ -60,6 +64,7 @@ test("login + onboarding provisions a live tenant and the dashboard reads it bac
   });
 
   await test.step("create the first property", async () => {
+    await expect(page.getByRole("link", { name: "Import portfolio" })).toHaveAttribute("href", "/app/imports/new");
     // The accounting-book select is server-populated with the just-created book.
     await expect(page.locator("#accountingBookId option")).not.toHaveCount(0);
     await page.locator("#name").fill(PROPERTY_NAME);
@@ -76,9 +81,7 @@ test("login + onboarding provisions a live tenant and the dashboard reads it bac
     await expect(page.getByText(ORG_NAME).first()).toBeVisible();
     // The setup banner only shows when Supabase is NOT connected — it must be absent.
     await expect(page.getByText(/Connect Supabase to activate this workspace/i)).toHaveCount(0);
-    // Scope line reflects a real accessible property (unique to the card description;
-    // the "All accessible properties" filter option lacks "in the current result").
-    await expect(page.getByText(/accessible propert(y|ies) in the current result/i)).toBeVisible();
+    await expect(page.getByRole("option", { name: `${PROPERTY_NAME} · USD`, exact: true })).toHaveCount(1);
   });
 
   await test.step("the property appears in the operator properties workspace", async () => {

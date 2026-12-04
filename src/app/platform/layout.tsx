@@ -21,9 +21,10 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           </Link>
           {/* /platform/support is a static segment, so Next resolves it ahead of the sibling
               [organizationId] route; organization ids are uuids and can never collide with it. */}
-          <nav className="flex items-center gap-1 text-sm">
+          <nav className="flex flex-wrap items-center gap-1 text-sm">
             <Link href="/platform" className="rounded-md px-3 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Overview</Link>
             <Link href="/platform/support" className="rounded-md px-3 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Support</Link>
+            <Link href="/platform/assessments" className="rounded-md px-3 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Assessments</Link>
           </nav>
         </div>
       </header>

@@ -29,7 +29,7 @@ describe("Crecy Owner home design contract", () => {
       "/owner",
       "/owner#statements",
       "/owner#remittances",
-      "/owner#approvals",
+      "/owner/approvals",
       "/owner/documents",
       "/owner/messages",
       "/owner/preferences",

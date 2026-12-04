@@ -9,15 +9,27 @@ const steps = [
   { label: "First property", path: "/onboarding/property" },
 ] as const;
 
-export function OnboardingSteps() {
+export function OnboardingSteps({
+  hasOrganization,
+  hasBook,
+  hasInventory,
+  selfManaging,
+}: {
+  hasOrganization: boolean;
+  hasBook: boolean;
+  hasInventory: boolean;
+  selfManaging: boolean;
+}) {
   const pathname = usePathname();
   const matchedIndex = steps.findIndex(({ path }) => pathname.startsWith(path));
   const activeIndex = matchedIndex < 0 ? 0 : matchedIndex;
+  const completed = activeIndex === 0 ? [] : [hasOrganization, hasBook, hasInventory];
+  const visibleSteps = selfManaging ? [{ ...steps[0], label: "Rental workspace" }] : steps;
 
   return (
     <ol className="mt-5 grid grid-cols-3 gap-2 lg:flex lg:flex-col lg:gap-3">
-      {steps.map((step, index) => {
-        const complete = index < activeIndex;
+      {visibleSteps.map((step, index) => {
+        const complete = completed[index];
         const active = index === activeIndex;
 
         return (

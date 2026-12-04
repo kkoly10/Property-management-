@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { validateProfessionalListing } from "./validate-professional-listing.mjs";
 
-export async function validateImportedTenancyAgreement(db, { assert, expectDatabaseError, migrationsApplied = false }) {
+export async function validateImportedTenancyAgreement(db, { assert, expectDatabaseError, migrationsApplied = false, assertReservationRelease = false, assertProfessionalListing = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) {
     await db.exec(await readFile(new URL("../supabase/migrations/20261122153644_attach_imported_tenancy_agreement.sql", import.meta.url), "utf8"));
@@ -9,9 +10,9 @@ export async function validateImportedTenancyAgreement(db, { assert, expectDatab
 
   const [actor, outsider, csvDocument, csvVersion, leaseDocument, oldVersion, cleanVersion, otherDocument, otherVersion] = Array.from({ length: 9 }, () => randomUUID());
   const rpc = async (sql, args = []) => (await db.query("select public." + sql + " as result", args)).rows[0].result;
-  const act = async (user = actor) => {
+  const act = async (user = actor, level = "aal2") => {
     await db.exec("reset role; set role authenticated");
-    await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.aal','aal2',false),set_config('request.jwt.claims','',false)",[user]);
+    await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.aal',$2,false),set_config('request.jwt.claims','',false)",[user,level]);
   };
   const service = () => db.exec("reset role; set role service_role");
   await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'import-agreement-owner@example.com',now()),($2,'import-agreement-other@example.com',now())",[actor,outsider]);
@@ -82,5 +83,55 @@ export async function validateImportedTenancyAgreement(db, { assert, expectDatab
   assert(await evaluate() === "active", "Filing the clean scoped agreement did not unblock the scheduled import.");
   const audit = (await db.query("select (select count(*)::int from audit.audit_events where resource_id=$1 and action_code='lease.imported_agreement_attached') as entries,(select count(*)::int from public.tenancies where unit_id=$2) as tenants", [tenancy.lease_id,tenancy.unit_id])).rows[0];
   assert(audit.entries === 1 && audit.tenants === 1,"Attachment duplicated evidence or created an additional tenancy.");
-  return { exactImportedEpisode:true, blockedBeforeFiling:true, activationEligibleAfterFiling:true, deniedStaleAndUnrelated:true, idempotent:true };
+  if (assertReservationRelease) {
+    await act();
+    const { unitId } = await rpc("create_unit($1,$2,null,'Release fixture','Apartment',1,1,700,$3)", [organizationId,tenancy.property_id,randomUUID()]);
+    const upcoming = async (label, openingBalance) => {
+      const [documentId, versionId] = [randomUUID(),randomUUID()];
+      await db.exec("reset role");
+      await db.query("insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by) values($1,$2,$3,$4,'signed_lease',$5,$6)",
+        [documentId,organizationId,tenancy.property_id,unitId,`${label} agreement`,actor]);
+      await version(versionId,documentId,1,"unit",unitId,`${label}.pdf`,"application/pdf");
+      await act();
+      const booked = await rpc("activate_existing_lease($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8)", [organizationId,tenancy.property_id,unitId,
+        JSON.stringify({ displayName:`${label} household`, members:[{ firstName:"Fixture", lastName:label, email:`${label.toLowerCase()}@example.com`, primaryContact:true, financiallyResponsible:true }] }),
+        JSON.stringify({ source:"operator_supplied", startDate:due, endDate:"", rentAmountMinor:135000, currencyCode:"USD", rentFrequency:"monthly", signedDocumentId:documentId }),
+        openingBalance,due,randomUUID()]);
+      assert(booked.possessionStatus === "scheduled", "The reservation fixture did not schedule the tenancy.");
+      return { ...booked, versionId };
+    };
+    const scheduled = await upcoming("Release", 0);
+    const operation = randomUUID();
+    const release = (id = scheduled.tenancyId, moveInVersion = 1, key = operation) => rpc("release_unstarted_tenancy_reservation($1,$2,$3,$4,'Approved cancellation fixture',true)", [organizationId,id,moveInVersion,key]);
+    const plan = await rpc("record_tenancy_move_in($1,$2,0,$3,'plan',$4,null,null,false)", [organizationId,scheduled.tenancyId,randomUUID(),due]);
+    assert(plan.version === 1, "Handover plan did not establish the expected revision.");
+    await expectDatabaseError(() => release(scheduled.tenancyId, 0), "MOVE_IN_VERSION_CONFLICT");
+    await act(actor, "aal1");
+    await expectDatabaseError(() => release(), "MFA_REQUIRED");
+    await act(outsider);
+    await expectDatabaseError(() => release(), "ORGANIZATION_SCOPE_DENIED");
+    await act();
+    assert((await rpc("get_tenancy_reservation_release($1,$2)", [organizationId,scheduled.tenancyId])).canRelease, "Owner could not see the pending release action.");
+    const receipt = await release();
+    assert(!receipt.replayed && (await release()).replayed, "Reservation release did not support exact replay.");
+    await expectDatabaseError(() => release(scheduled.tenancyId, 1, randomUUID()), "RESERVATION_RELEASE_ALREADY_RECORDED");
+    await db.exec("reset role");
+    const retained = (await db.query(`select t.status as tenancy_status,l.status as lease_status,
+      s.status as schedule_status,s.next_run_on,
+      exists(select 1 from public.documents d join public.document_versions v on v.document_id=d.id
+        where d.tenancy_id=t.id and d.organization_id=t.organization_id and v.id=$2) as signed_document_retained,
+      (select count(*)::int from audit.audit_events where resource_id=t.id and action_code='tenancy.reservation_released') as audit_count,
+      (select count(*)::int from private.outbox_events where aggregate_id=t.id and event_type='tenancy.reservation_released') as event_count
+      from public.tenancies t join public.leases l on l.id=t.lease_id join public.charge_schedules s on s.tenancy_id=t.id where t.id=$1`, [scheduled.tenancyId,scheduled.versionId])).rows[0];
+    assert(retained.tenancy_status === "closed" && retained.lease_status === "terminated"
+      && retained.signed_document_retained && retained.schedule_status === "ended" && retained.next_run_on === null
+      && retained.audit_count === 1 && retained.event_count === 1, "The release lost signed evidence or duplicated side effects.");
+    const funded = await upcoming("Replacement", 115);
+    await expectDatabaseError(() => release(funded.tenancyId, 0, randomUUID()), "RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED");
+  }
+  const professionalListing = assertProfessionalListing
+    ? await validateProfessionalListing(db, { assert, expectDatabaseError, organizationId, propertyId:tenancy.property_id, actor, outsider })
+    : null;
+  return { exactImportedEpisode:true, blockedBeforeFiling:true, activationEligibleAfterFiling:true, deniedStaleAndUnrelated:true, idempotent:true,
+    ...(assertReservationRelease && { reservationRelease: true }), ...(professionalListing && { professionalListing }) };
 }

@@ -149,8 +149,9 @@ function normalizeDetail(value: unknown): ConversationDetail {
  * The old shared form answered both questions at once, and its operator half was organization-wide —
  * so an operator could union organizations just by calling it directly.
  */
-export async function getConversationWorkspace(organizationId: string | null = null): Promise<ConversationWorkspace> {
+export async function getConversationWorkspace(organizationId?: string | null): Promise<ConversationWorkspace> {
   if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewSummary] };
+  if (organizationId === null) return { mode: "error", items: [], requestId: crypto.randomUUID() };
   try {
     const supabase = await createClient();
     const { data, error } = organizationId
@@ -164,15 +165,19 @@ export async function getConversationWorkspace(organizationId: string | null = n
   }
 }
 
-export async function getConversationDetail(conversationId: string): Promise<{ mode: DataMode; item?: ConversationDetail; requestId?: string }> {
+export async function getConversationDetail(conversationId: string, organizationId?: string | null): Promise<{ mode: DataMode; item?: ConversationDetail; requestId?: string }> {
   if (!getPublicSupabaseConfig()) {
     return conversationId === previewConversationId
       ? { mode: "setup", item: previewDetail }
       : { mode: "setup" };
   }
+  if (organizationId === null) return { mode: "error", requestId: crypto.randomUUID() };
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_conversation_detail", { p_conversation_id: conversationId });
+    const { data, error } = await supabase.rpc("get_conversation_detail", {
+      p_conversation_id: conversationId,
+      ...(organizationId ? { p_organization_id: organizationId } : {}),
+    });
     if (error || !data) throw error ?? new Error("Conversation unavailable.");
     return { mode: "ready", item: normalizeDetail(data) };
   } catch {

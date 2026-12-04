@@ -57,3 +57,45 @@ export async function recordMoveInAction(_state: ActionState, form: FormData): P
   revalidatePath("/app/tenancies/" + data.tenancyId + "/move-in");
   return { status: "success", message: "Move-in record saved." };
 }
+
+const releaseRequest = request.pick({ organizationId: true, tenancyId: true, operationId: true, expectedVersion: true }).extend({
+  evidenceReference: z.string().trim().min(1).max(240),
+  confirmed: z.literal("on"),
+});
+
+const releaseErrors: Record<string, string> = {
+  MFA_REQUIRED: "Verify with multi-factor authentication before releasing this reservation.",
+  MOVE_IN_VERSION_CONFLICT: "The move-in record changed. Reload this page before trying again.",
+  RESERVATION_RELEASE_UNAVAILABLE: "This tenancy has started or has a recorded handover. Review its latest status.",
+  RESERVATION_RELEASE_ALREADY_RECORDED: "This reservation was already released. Reload to see the recorded decision.",
+  RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED: "This tenancy has financial or deposit records. Review them before releasing the reservation.",
+};
+
+export async function releaseReservationAction(_state: ActionState, form: FormData): Promise<ActionState> {
+  const result = releaseRequest.safeParse({
+    organizationId: form.get("organizationId"),
+    tenancyId: form.get("tenancyId"),
+    operationId: form.get("operationId"),
+    expectedVersion: form.get("expectedVersion"),
+    evidenceReference: form.get("evidenceReference"),
+    confirmed: form.get("confirmed"),
+  });
+  if (!result.success) return { status: "error", message: "Enter the record reference and confirm the cancellation decision." };
+  const data = result.data;
+  const organizationId = await getActiveOrganizationId();
+  if (organizationId !== data.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("release_unstarted_tenancy_reservation", {
+    p_organization_id: organizationId,
+    p_tenancy_id: data.tenancyId,
+    p_expected_move_in_version: data.expectedVersion,
+    p_operation_id: data.operationId,
+    p_evidence_reference: data.evidenceReference,
+    p_confirmed: true,
+  });
+  if (error) return { status: "error", message: releaseErrors[error.message] ?? "The reservation release could not be saved. Check access and retry the same form." };
+  revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
+  revalidatePath(`/app/tenancies/${data.tenancyId}/closeout`);
+  return { status: "success", message: "Reservation released. The recorded agreement remains on file." };
+}

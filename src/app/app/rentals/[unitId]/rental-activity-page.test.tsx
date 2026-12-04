@@ -40,7 +40,7 @@ it("renders one next action with anchored scoped activity links and an accessibl
   expect(services.activity).toHaveBeenCalledWith(organizationId, unitId);
   const panel = screen.getByRole("region", { name: "Rental activity" });
   expect(within(panel).getByRole("link", { name: "Review tour request" }))
-    .toHaveAttribute("href", `/app/rentals/${unitId}/tours#tour-TOUR-38D398F569A0`);
+    .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
   expect(within(panel).getByRole("link", { name: "All parties signed" }))
     .toHaveAttribute("href", `/app/agreements/${agreementId}`);
   expect(within(panel).getByText("APP-A712C3DE9901")).toBeVisible();

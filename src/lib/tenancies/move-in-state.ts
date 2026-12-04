@@ -21,3 +21,9 @@ export const moveInState = z.object({
 });
 
 export type MoveInState = z.infer<typeof moveInState>;
+
+export const reservationReleaseState = z.object({
+  canRelease: z.boolean(),
+  releasedAt: z.string().nullable(),
+  evidenceReference: z.string().nullable(),
+});

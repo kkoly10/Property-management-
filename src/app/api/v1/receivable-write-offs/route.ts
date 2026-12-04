@@ -26,6 +26,7 @@ export async function POST(request: Request) {
     if (code.includes("PROPERTY_SCOPE_DENIED")) return errorResponse("You do not have finance access for this property.", 403);
     if (code.includes("TENANCY_NOT_FOUND")) return errorResponse("That tenancy was not found.", 404);
     if (code.includes("WRITE_OFF_CHARGE_NOT_AVAILABLE")) return errorResponse("One or more charges are already settled or written off. Refresh and try again.", 409);
+    if (code.includes("PAYMENT_RESERVATION_CONFLICT")) return errorResponse("An online payment is pending against a selected charge. Wait for its confirmed outcome before writing off the charge.", 409);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original write-off.", 409);
     if (code.includes("COMMAND_IN_PROGRESS")) return errorResponse("This write-off is already being posted. Try again in a moment.", 409);
     if (code.includes("ACCOUNTING_BOOK_NOT_OPEN")) return errorResponse("This property's accounting book is not open for posting.", 422);

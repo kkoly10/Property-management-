@@ -73,7 +73,7 @@ export async function createOrganizationAction(_previousState: ActionState, form
     if (userError || !userData.user) return { status: "error", message: "Your session expired. Sign in and try again." };
 
     const admin = createAdminClient();
-    const { data, error } = await admin.rpc("create_organization_as_actor", {
+    const command = {
       p_actor_user_id: userData.user.id,
       p_display_name: result.data.displayName,
       p_slug: result.data.slug,
@@ -83,12 +83,16 @@ export async function createOrganizationAction(_previousState: ActionState, form
       p_default_time_zone: result.data.defaultTimeZone,
       p_terms_version: consent.binding.version,
       p_idempotency_key: result.data.idempotencyKey,
-    });
+    };
+    const { data, error } = result.data.signupIntentId
+      ? await admin.rpc("create_organization_from_signup_intent", { ...command, p_intent_id: result.data.signupIntentId })
+      : await admin.rpc("create_organization_as_actor", command);
 
     if (error || !data) {
       const code = error?.message ?? "";
       if (code.includes("IDEMPOTENCY_CONFLICT")) return { status: "error", message: "That request was already used with different details. Reload and try again." };
       if (code.includes("COMMAND_IN_PROGRESS")) return { status: "error", message: "This workspace is already being created." };
+      if (code.includes("SIGNUP_INTENT_UNAVAILABLE")) return { status: "error", message: "This setup link expired or belongs to another account. Open the workspace setup page and try again." };
       if (code.includes("CONSENT_VERSION_REQUIRED")) return { status: "error", message: "The accepted Terms and Privacy Notice version is missing. Reload and try again." };
       if (code.includes("duplicate key") || code.includes("organizations_slug")) return { status: "error", message: "That workspace URL is taken. Choose another.", fieldErrors: { slug: ["That workspace URL is taken."] } };
       return { status: "error", message: error?.message ?? "Unable to create the workspace.", requestId: crypto.randomUUID() };
@@ -104,7 +108,10 @@ export async function createOrganizationAction(_previousState: ActionState, form
   // returned. Inferring it from membership ordering would be exactly the implicit-organization bug
   // A3 removed — and for an operator who already belongs to another organization it would silently
   // continue onboarding inside the WRONG tenant, putting the entity, book and first property there.
-  await setActiveOrganization(organizationId);
+  const selected = await setActiveOrganization(organizationId);
+  if (selected === false) {
+    return { status: "error", message: "Your workspace was created. Open the workspace selector to continue setup." };
+  }
 
   redirect(result.data.customerPath === "self_managing" ? "/app/rentals/new" : "/onboarding/entity");
 }

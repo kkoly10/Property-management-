@@ -24,3 +24,13 @@ it("preserves a question draft while the renter looks at the tour and applicatio
   expect(question).toHaveAttribute("aria-selected", "true");
   expect(screen.getByLabelText("Question about this rental")).toHaveValue(draft);
 });
+
+it("offers questions and tours when a listing only accepts contact", () => {
+  render(<RentalListingActions publicId="81000000-0000-4000-8000-000000000081"
+    timeZone="America/New_York" availableOn="2026-12-01" latestMoveInOn="2027-11-22" canApply={false} />);
+
+  expect(screen.getByRole("heading", { name: "Contact the leasing team" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Question" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Tour" })).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Apply" })).not.toBeInTheDocument();
+});
