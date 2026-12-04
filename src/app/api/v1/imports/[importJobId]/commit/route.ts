@@ -25,6 +25,9 @@ export async function POST(request: Request, context: { params: Promise<{ import
     return NextResponse.json({ error: changed ? "The validation changed. Validate the file again." : "The import could not be committed." }, { status: changed ? 409 : 422 });
   }
   const response = result.data as { status: string; error?: string };
+  if (response.status === "failed" && response.error === "OPENING_BALANCE_RESERVATION_RELEASED") {
+    return NextResponse.json({ error: "A reservation in this file was released after validation. Update the file and validate again." }, { status: 409 });
+  }
   if (response.status === "failed") return NextResponse.json({ error: response.error ?? "The atomic import failed without committing rows." }, { status: 409 });
   return NextResponse.json(response);
 }

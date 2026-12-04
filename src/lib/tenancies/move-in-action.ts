@@ -95,6 +95,10 @@ export async function releaseReservationAction(_state: ActionState, form: FormDa
     p_confirmed: true,
   });
   if (error) {
+    if (error.code === "40001") {
+      revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
+      return { status: "error", message: "The reservation changed. Review the latest move-in record before trying again." };
+    }
     if (error.message === "RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED") {
       revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
     }

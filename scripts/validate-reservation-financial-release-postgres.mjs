@@ -36,6 +36,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     (${quote(reviewer)},'reviewer@reservation-fixture.example.invalid',now());`);
   const { today, tomorrow } = JSON.parse(sql(`select jsonb_build_object('today',local_day,'tomorrow',local_day+1)
     from (select (now() at time zone 'America/New_York')::date local_day) fixture;`));
+  const tenancyRevision = (tenancy) => sql(`select xmin::text from public.tenancies where id=${tenancy};`);
 
   function reservation(label, openingBalanceMinor = 0) {
     const resident = randomUUID();
@@ -82,12 +83,16 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     sql(`update public.tenancies set possession_start=${quote(today)} where id=${tenancy} and status='scheduled';`);
     const moveIn = (version, action, operation = randomUUID()) => rpc(operator, `record_tenancy_move_in(${org},${tenancy},${version},
       ${quote(operation)},${quote(action)},${quote(today)},null,null,false)`);
+    const beforePlan = tenancyRevision(tenancy);
     assert.equal(moveIn(0, "plan").state, "planned");
+    assert.notEqual(tenancyRevision(tenancy), beforePlan);
     const noShowKey = randomUUID();
     const noShow = moveIn(1, "no_show", noShowKey);
     assert.equal(noShow.version, 2);
     assert.equal(noShow.state, "no_show");
+    const afterNoShow = tenancyRevision(tenancy);
     assert.deepEqual(moveIn(1, "no_show", noShowKey), noShow);
+    assert.equal(tenancyRevision(tenancy), afterNoShow);
     const evidence = `Written cancellation record ${label}`;
     const releaseKey = randomUUID();
     const release = (run = operator, version = 2, operation = releaseKey) => rpc(run,
@@ -139,6 +144,15 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(rpc(service, `generate_recurring_charges(${quote(tomorrow)},array[${quote(unfunded.chargeScheduleId)}]::uuid[],
     'reservation-fixture-after-release')`).generatedCount, 0);
 
+  const handedOver = reservation("handed-over");
+  const beforeHandover = tenancyRevision(handedOver.tenancy);
+  const handover = rpc(operator, `record_tenancy_move_in(${handedOver.org},${handedOver.tenancy},2,
+    ${quote(randomUUID())},'handover',${quote(today)},1,'Synthetic key transfer',true)`);
+  assert.equal(handover.state, "handed_over");
+  assert.notEqual(tenancyRevision(handedOver.tenancy), beforeHandover);
+  assert.equal(handedOver.review().canRelease, false);
+  assert.throws(() => handedOver.release(operator, handover.version), /RESERVATION_RELEASE_UNAVAILABLE/);
+
   function assertBlocked(item, financialBlockers) {
     const original = item.snapshot();
     const evidence = item.artifacts().evidenceSha256;
@@ -163,6 +177,46 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(() => scopedReviewer(`select private.reservation_release_financial_blockers(${accountsReceivable.org},${accountsReceivable.tenancy});`),
     /permission denied/);
 
+  function prepareOpeningBalance(reservation) {
+    const source = randomUUID();
+    const version = randomUUID();
+    const row = JSON.parse(sql(`select jsonb_build_object('Property',p.name,'Address',p.address_line1,'Country',p.country_code,
+      'City',p.locality,'Unit',u.unit_code,'Balance','3500','Effective',${quote(today)})
+      from public.tenancies t join public.properties p on p.id=t.property_id join public.units u on u.id=t.unit_id
+      where t.id=${reservation.tenancy};`));
+    const digest = createHash("sha256").update(JSON.stringify(row)).digest("hex");
+    sql(`insert into public.documents(id,organization_id,document_type,title,created_by)
+      values(${quote(source)},${reservation.org},'portfolio_import','Synthetic opening balance',${quote(owner)});
+      insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+        mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+      values(${quote(version)},${reservation.org},${quote(source)},1,'private-documents',${quote(`${version}/opening-balance.csv`)},
+        'text/csv',128,${quote(digest)},'opening-balance.csv',${quote(owner)},'clean');`);
+    const { importJobId } = rpc(operator, `create_import_job(${reservation.org},'opening_balances',${quote(source)},
+      ${quote(version)},${json(Object.keys(row))},${json([row])},${quote(randomUUID())})`);
+    const mapping = { propertyName: "Property", addressLine1: "Address", locality: "City", countryCode: "Country",
+      unitCode: "Unit", openingBalanceMinor: "Balance", effectiveDate: "Effective" };
+    const prepared = rpc(operator, `validate_opening_balance_import(${quote(importJobId)},${json(mapping)},
+      '{"dedupeMode":"strict","dateLocale":"en-US"}'::jsonb)`);
+    assert.equal(prepared.status, "ready", JSON.stringify(prepared.errors));
+    return () => rpc(operator, `commit_opening_balance_import(${quote(importJobId)},${quote(prepared.validationHash)})`);
+  }
+
+  const importedBalance = reservation("imported-balance");
+  const beforeBalance = tenancyRevision(importedBalance.tenancy);
+  const importBalance = prepareOpeningBalance(importedBalance);
+  const imported = importBalance();
+  assert.equal(imported.status, "completed");
+  assert.deepEqual(importBalance(), imported);
+  assert.notEqual(tenancyRevision(importedBalance.tenancy), beforeBalance);
+  assert.equal(importedBalance.snapshot().ar, 3500);
+  assertBlocked(importedBalance, ["ledger_entries"]);
+
+  const releasedBeforeImport = reservation("released-before-import");
+  const commitAfterRelease = prepareOpeningBalance(releasedBeforeImport);
+  assert.equal(releasedBeforeImport.release().replayed, false);
+  assert.deepEqual(commitAfterRelease(), { status: "failed", error: "OPENING_BALANCE_RESERVATION_RELEASED" });
+  assert.equal(releasedBeforeImport.snapshot().entries, 0);
+
   const posted = reservation("posted-activity");
   assert.equal(posted.review().canRelease, true);
   // Exercise charge generation, then restore the scheduled episode state to
@@ -185,7 +239,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     ${quote(randomUUID())},${json({ ...entry, effectiveOn: today })})`);
   const deposit = () => rpc(operator, `get_tenancy_deposit(${external.org},${external.tenancy})`);
   const amountMinor = 25000;
+  const beforeObligation = tenancyRevision(external.tenancy);
   writeDeposit(0, { kind: "obligation", amountMinor });
+  assert.notEqual(tenancyRevision(external.tenancy), beforeObligation);
   const received = writeDeposit(1, { kind: "receipt", amountMinor, custodian: "Fixture external custodian",
     reference: "Fixture deposit receipt", confirmed: true });
   assert.equal(deposit().heldMinor, String(amountMinor));
@@ -204,5 +260,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({ postgres, migrations, signedNoShowUnfundedRelease: true, exactReplay: true,
     zeroFutureRent: true, historicalSignatureEvidence: true, accountsReceivableReleaseDenied: true,
     heldAndExternallyResolvedDepositReleaseDenied: true, noMoneyMoved: true,
-    scopedBlockerCategories: true, foreignAndLeaseOnlyAccessDenied: true, newlyPostedActivityBlocksRelease: true }));
+    scopedBlockerCategories: true, foreignAndLeaseOnlyAccessDenied: true, newlyPostedActivityBlocksRelease: true,
+    handoverBlocksRelease: true, moveInAndDepositRefreshTenancyRevision: true,
+    importedBalanceBlocksRelease: true, releaseBlocksPreparedOpeningBalance: true }));
 });

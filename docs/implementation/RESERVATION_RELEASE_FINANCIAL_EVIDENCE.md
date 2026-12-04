@@ -2,6 +2,8 @@
 
 The release command closes a scheduled reservation without handover, ends future rent schedules, and retains the signed agreement and cancellation evidence. It requires the authorized organization owner, MFA, the exact move-in revision, and a new or exactly replayed operation. Any tenancy-scoped charge, payment, journal entry, or external deposit entry produces `RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED`. The funded portion of acceptance case T10 remains open. [Reservation release command](../../supabase/migrations/20261204010310_release_unstarted_reservation.sql)
 
+Move-in revisions, new deposit entries, and new opening balances on a scheduled reservation refresh the same parent tenancy row held by release. A release evaluated against an older transaction snapshot must reload when that revision has changed. An opening-balance import validated before release fails atomically if it reaches a released reservation. This keeps the imported balance and the release decision on one consistent ordering. [Reservation serialization](../../supabase/migrations/20261204021780_serialize_scheduled_reservation_updates.sql)
+
 ## Evidence needed to release a funded reservation
 
 1. Record an authorized financial clearance against the exact organization, tenancy, signed agreement version, move-in revision, and cancellation evidence. Preserve the operator and finance authorities, approval timestamps, and the precise source records each determination relies on. Capture resolution in the existing commands for each financial leg before evaluating clearance. Release itself should only change possession and future scheduling state.
