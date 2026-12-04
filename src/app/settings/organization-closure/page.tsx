@@ -63,9 +63,16 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
 ];
 
 const statusLabels = { trial: "Trial", active: "Active", suspended: "Suspended", closing: "Closing", closed: "Closed" };
+const workspacePrivacyPath = "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure";
 const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
+  pendingAgreements: "/app/agreements?view=open",
   unfinishedImportJobs: "/app/imports",
   openMaintenanceRequests: "/app/maintenance?view=open",
+  unappliedResidentPayments: "/app/payments#allocation-review",
+  pendingSettlements: "/app/payments#settlement-reconciliation",
+  reconciliationExceptions: "/app/payments#settlement-reconciliation",
+  openPrivacyRequests: workspacePrivacyPath,
+  privacyCasesWithHolds: workspacePrivacyPath,
 };
 const reviewStates = { requested: "Review requested", reviewed: "Readiness reviewed", canceled: "Review canceled" };
 const reviewActions = { request: "Request closure review", review: "Record current readiness", cancel: "Cancel closure review" };

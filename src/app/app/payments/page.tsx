@@ -280,7 +280,7 @@ export default async function PaymentsPage() {
         )}
       </WorkspacePanel>
 
-      <section aria-label="Settlement reconciliation" className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)]">
+      <section id="settlement-reconciliation" aria-label="Settlement reconciliation" className="grid scroll-mt-24 gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)]">
         <WorkspacePanel
           title="Provider settlements"
           description="Paid provider batches post only when imported items and gross, fee, and net totals reconcile."
@@ -375,22 +375,24 @@ export default async function PaymentsPage() {
       </section>
 
       {workspace.paymentAllocationConflicts.length > 0 ? (
-        <WorkspacePanel
-          title="Confirmed payments awaiting allocation review"
-          description="Review the received payments and their charges. Amounts marked unapplied are recorded in the ledger."
-          bodyClassName="p-0"
-        >
-          <ul className="divide-y">
-            {workspace.paymentAllocationConflicts.map((conflict) => (
-              <li key={conflict.paymentId} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
-                <Link className="font-medium text-primary hover:underline" href={`/app/payments/${conflict.paymentId}`}>
-                  {conflict.paymentReference}
-                </Link>
-                <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}{conflict.isBookedCash ? " unapplied" : " confirmed at Stripe"}</span>
-              </li>
-            ))}
-          </ul>
-        </WorkspacePanel>
+        <div id="allocation-review" className="scroll-mt-24">
+          <WorkspacePanel
+            title="Confirmed payments awaiting allocation review"
+            description="Review the received payments and their charges. Amounts marked unapplied are recorded in the ledger."
+            bodyClassName="p-0"
+          >
+            <ul className="divide-y">
+              {workspace.paymentAllocationConflicts.map((conflict) => (
+                <li key={conflict.paymentId} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
+                  <Link className="font-medium text-primary hover:underline" href={`/app/payments/${conflict.paymentId}`}>
+                    {conflict.paymentReference}
+                  </Link>
+                  <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}{conflict.isBookedCash ? " unapplied" : " confirmed at Stripe"}</span>
+                </li>
+              ))}
+            </ul>
+          </WorkspacePanel>
+        </div>
       ) : null}
 
       <WorkspacePanel
