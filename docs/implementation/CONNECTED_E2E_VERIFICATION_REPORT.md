@@ -94,6 +94,33 @@ A separate fresh fixture supplied only the document ID and passed by resolving t
 through the scoped PDF choices. Both database readbacks confirmed the exact version on the lease,
 the document attachment, the activation audit and receipt, one active tenancy, and one rent schedule.
 
+## Synthetic Stripe webhook HTTP qualification — December 4, 2026
+
+The focused HTTP test passed on application revision `9de47f4fb94da48911e3b09d68ad57775f0a7393`
+with the separate local harness. Native Supabase ran on PostgreSQL 17.12 with 178 expand and
+seven contract migrations. Its ordered migration SHA-256 was
+`a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`.
+
+The running app refused seven unsigned, altered, stale, or wrong-audience requests before inbox
+admission. A Connect event in the wrong mode was ignored. Two concurrent deliveries of the same
+signed processing event yielded one processed result and one duplicate. Readback showed one inbox
+row, one payment audit event, and one outbox event. The synthetic payment remained pending with no
+allocation, journal, or receipt. A replay with a differently signed raw body was refused. The
+inbox recorded the conflict as a dead letter and retained the original digest. The billing-only
+route separately expired its scoped synthetic checkout attempt and acknowledged the exact replay.
+
+To reproduce, use an isolated checkout with dependencies installed and a fresh Supabase stack with
+the current expand and contract migrations. Save the local status as described below and run:
+
+```bash
+node scripts/validate-stripe-webhook-local.mjs "$scratch/status.json" 3233
+```
+
+The harness reuses the synthetic finance fixture, generates disposable signing secrets and key-mode
+markers, and restricts the running app's outbound connections to loopback. It uses a local font
+fallback for the build. Provider delivery, credentials, charges, refunds, payouts, and subscription
+settlement require separate certification.
+
 ## Reproduce the strict suite locally
 
 Start a fresh local Supabase project with the repository configuration and all expand migrations.
