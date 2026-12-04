@@ -70,7 +70,7 @@ The scheduler captures the runtime values of `VERCEL_GIT_COMMIT_SHA` and `VERCEL
 
 After cutover, compare the recorded identifiers for all four jobs to the expected deployment from the release record and verify every tick started after the alias switch. Confirm caller drain, queue progress and provider outcomes independently. A fresh heartbeat records invocation completion, including when no work was due. [Schema inventory preflight](./SCHEMA_INVENTORY_PREFLIGHT.md)
 
-With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts)
+With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. The offline checker compares the four observations with the expected release revision, deployment ID and cutover time. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Reconciliation runbook](./RUNTIME_HEARTBEAT_RECONCILIATION.md)
 
 ## Deployment order
 

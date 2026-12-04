@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 4, 2026
 
-The latest disposable PostgreSQL 17.12 run used `6aeceb8898bf385fb50e476ca3c1e230b7a02717` with 190 expand and seven contract migrations. The ordered migration SHA-256 was `71df5a06c7de050f5712f7f29498425c904e9ba8dd9e7ccb07785a94c845d056`.
+The latest disposable PostgreSQL 17.12 run used `2ab0f8167f72c7ea953d66406a0a26fa7dd9dba6` with 191 expand and seven contract migrations. The ordered migration SHA-256 was `aad4395391706ff7192dbc5bc2f541bd0cf6543b797861e749d8f343021f3102`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `03:40:39.081Z` through verification at `03:40:41.288Z`.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `03:45:17.006Z` through verification at `03:45:18.647Z`.
 
-Earlier checkpoints including `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff` and `ccb2558` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints including `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 
