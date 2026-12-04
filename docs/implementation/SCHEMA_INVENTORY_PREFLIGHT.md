@@ -58,3 +58,11 @@ was `fb985b473aa8b38e95db16936fbf2856e0773cf379f3146cdeeb0cec79187e97` with 611 
 and 597 indexes. Compared with the 195-expand inventory, the replay found no missing catalog entries.
 It verified the service-role-only archive receipt RPC, its valid unique index, and the separately
 tracked final-closure admission marker.
+
+The native local Supabase bootstrap at `4aed410` produced catalog SHA-256
+`810474be7664220de111621b085ed5dcf28cdcc4c82d9910e01727ab2d112752`. Its comparison against the
+193-expand native Supabase checkpoint found no removals and the expected closure, archive and
+restricted-evidence changes. The clean PostgreSQL fixture and native Supabase install use different
+managed-role defaults. Their table and function definitions, policy and constraint identities
+matched, and their effective role grants differed. Capture and compare the expected and observed
+catalogs with equivalent bootstraps and migration phases before interpreting grant drift.
