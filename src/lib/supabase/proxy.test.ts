@@ -81,6 +81,18 @@ describe("the session proxy, with Supabase configured", () => {
       const open = await gated(request(path));
       expect(open.status, `${path} redirected an anonymous visitor`).toBe(200);
     }
+    const living = "https://crecyliving.com";
+    const agreement = "/documents/agreements/85000000-0000-4000-8000-000000000085";
+    for (const path of ["/documents/agreements/claim", agreement + "/claim"]) {
+      const open = await gated(request(path, living));
+      expect(open.status).toBe(200);
+      expect(open.headers.get("cache-control")).toBe("private, no-store");
+    }
+    for (const path of [agreement, agreement + "/claim/receipt", "/documents/agreements/not-an-id/claim"]) {
+      const protectedPage = await gated(request(path, living));
+      expect(protectedPage.status).toBe(307);
+      expect(new URL(protectedPage.headers.get("location")!).pathname).toBe("/login");
+    }
     vi.doUnmock("@supabase/ssr");
     vi.resetModules();
   });

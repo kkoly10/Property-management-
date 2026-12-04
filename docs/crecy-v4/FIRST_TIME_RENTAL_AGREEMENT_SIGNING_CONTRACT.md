@@ -60,3 +60,20 @@ primary invitation tokens and recovery receipts when converting them to
 individual slots. After the updated operator application serves
 the new issue command, apply the contract migration
 `20261123060522_retire_unapproved_application_agreement_issue.sql`.
+
+## Local browser verification
+
+Use a disposable native Supabase stack with both migration sets applied. Build
+the app with `NEXT_PUBLIC_SITE_URL=http://localhost:3237` and the stack's public
+configuration. Set `CRECY_E2E_SUPABASE_ORIGIN` to the matching loopback API,
+`CRECY_JOINT_AGREEMENT_DB_URL` to the disposable database, and
+`CRECY_JOINT_AGREEMENT_MAILBOX` to a file in a private scratch directory.
+The fixture uses the local `SUPABASE_SECRET_KEY`.
+
+Run `pnpm exec playwright test --config=playwright.joint-agreement-local.config.ts`.
+The fixture records the landlord signature and supplies the queued invitations.
+Each renter then uses a separate browser session, a distinct captured sign-in
+email, and real local Auth verification. The app captures mail locally and blocks
+non-loopback sockets. The browser verifies the two exact claims, rejects the
+wrong-account link, records both renter signatures, and opens the executed PDF
+and signature record. [Browser spec](../../e2e-local/joint-agreement.spec.ts)

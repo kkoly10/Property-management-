@@ -3,12 +3,17 @@ import { createHash, randomUUID } from "node:crypto";
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
+  jointBrowserSourceSha256,
 }) {
   await db.exec("reset role");
   const owner = randomUUID();
   const renter = randomUUID();
   const outsider = randomUUID();
-  const prefix = jointFirstTime ? "joint-first-time-" : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+  const prefix = jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
+    : jointFirstTime ? "joint-first-time-" : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+  if (jointBrowserSourceSha256 && (!jointFirstTime || !/^[a-f0-9]{64}$/.test(jointBrowserSourceSha256))) {
+    throw new Error("The joint browser seed requires a synthetic PDF digest and two first-time renters.");
+  }
   const coLessee = namedCoLessee || jointFirstTime ? randomUUID() : null;
   const coLesseeEmail = `${prefix}additional-renter@example.test`;
   const email = `${prefix}first-time-renter@example.test`;
@@ -85,7 +90,7 @@ export async function validateFirstTimeAgreementSigning(db, {
   }
   await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
     values($1,$2,$3,$4,'rental_agreement_source','Signing fixture PDF',$5)`, [doc, organizationId, propertyId, unitId, owner]);
-  const sha = "c".repeat(64);
+  const sha = jointBrowserSourceSha256 ?? "c".repeat(64);
   const addVersion = (id, number) => db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,
     storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
     values($1,$2,$3,$4,'private-documents',$5,'application/pdf',100,$6,'agreement.pdf',$7,'clean')`,
@@ -198,6 +203,14 @@ export async function validateFirstTimeAgreementSigning(db, {
       && invite.references_application && !coInvite.references_application,
     "The second renter did not get a different credential scoped to their own address.");
     await service();
+    if (jointBrowserSourceSha256) {
+      const signed = await rpc("sign_rental_agreement($1,$2,$3,$4,'Fixture landlord','esign_consent@1.0.0#260463bcf84a7827',true,true)",
+        [owner,agreement,version,sha]);
+      assert(signed.status==="open" && signed.capacity==="landlord", "The browser fixture must start after only the landlord has signed.");
+      return { agreementId:agreement, organizationId, sourceVersionId:version, sha,
+        sourcePath:`organizations/${organizationId}/unit/${unitId}/${version}/agreement.pdf`,
+        invitations:[{ email, token:invite.token },{ email:coLesseeEmail, token:coInvite.token }] };
+    }
     assert(await rpc("locate_rental_fast_mail('agreement',$1,null,null)", [agreement])===invite.job_id,
       "The primary fast path selected a different renter's invitation.");
     assert((await rpc("begin_rental_application_signer_access($1,true)", [invite.digest])).expectedEmail===email

@@ -72,6 +72,7 @@ export const AUTHENTICATED_PREFIXES = [
  * `/login` would break the delivery mechanism for exactly the recipients who have no account.
  */
 export const ANONYMOUS_EXCEPTIONS = ["/documents/secure", "/documents/agreements/claim"];
+const AGREEMENT_SIGN_IN_CLAIM = /^\/documents\/agreements\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/claim\/?$/i;
 
 /**
  * True when a path is a public, session-independent page whose HTML is identical for every visitor.
@@ -89,6 +90,7 @@ export function isCacheablePublicPage(pathname: string): boolean {
 
 /** True when a request path needs an authenticated session. */
 export function requiresSession(pathname: string): boolean {
+  if (AGREEMENT_SIGN_IN_CLAIM.test(pathname)) return false;
   if (ANONYMOUS_EXCEPTIONS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return false;
   return AUTHENTICATED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
