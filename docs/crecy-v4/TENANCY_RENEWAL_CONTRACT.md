@@ -56,3 +56,22 @@ existing tenancy filing constraints.
 Apply the forward-only migration before serving the updated renewal routes.
 Each accepted transition emits an audit and outbox event. Existing same-rate
 requests and receipts retain their established contract. [Rent-only migration](../../supabase/migrations/20261204020900_record_signed_rent_only_renewal.sql) [Native finance fixture](../../scripts/validate-effective-term-finance-postgres.mjs)
+
+## Local browser qualification
+
+On a disposable Supabase stack with TOTP enabled, apply the expand and contract
+migrations, then build the connected application with `pnpm build`. Point
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and
+`SUPABASE_SECRET_KEY` at that stack. Set `CRECY_E2E_SUPABASE_ORIGIN` to the
+loopback API origin and `CRECY_SIGNED_RENEWAL_E2E_DB_URL` to the loopback PostgreSQL
+connection. Use `NEXT_PUBLIC_SITE_URL=http://localhost:3238` for the build and
+run `pnpm exec playwright test --config=playwright.signed-rent-renewal-local.config.ts`.
+
+The test signs a synthetic owner into a real local Auth session, enrolls an
+authenticator, and verifies that the renewal opens after MFA. It uploads
+fixture PDFs to local Storage and records a synthetic clean scan result before
+the owner reviews the exact renewal version. Changing only the fixture property's
+time zone advances its local calendar to the signed effective date. The test
+verifies both transition receipts, an earlier charge and a catch-up charge at
+$1,250 each, and the first $1,375 charge on the original receivable. It records a small JSON
+result in the Playwright output directory. [Browser fixture](../../e2e-local/signed-rent-renewal.spec.ts)

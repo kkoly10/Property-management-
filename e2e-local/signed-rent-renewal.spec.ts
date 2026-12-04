@@ -1,0 +1,258 @@
+import { spawnSync } from "node:child_process";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { signIn } from "./maintenance-fixture";
+
+const priorZone = "Etc/GMT+12";
+const effectiveZone = "Pacific/Kiritimati";
+const originalRent = 125000;
+const signedRent = 137500;
+
+function localSql(statement: string) {
+  const database = new URL(process.env.CRECY_SIGNED_RENEWAL_E2E_DB_URL ?? "postgresql://invalid.local/test");
+  const api = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://invalid.local");
+  if (database.hostname !== "127.0.0.1" || database.protocol !== "postgresql:" || database.pathname !== "/postgres"
+    || api.hostname !== "127.0.0.1" || api.origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) {
+    throw new Error("Signed renewal qualification requires its disposable loopback stack.");
+  }
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
+  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database.href, "-f", "-"], {
+    env, input: statement, encoding: "utf8", timeout: 15_000,
+  });
+  if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || "no response"}`);
+  return result.stdout.trim();
+}
+
+const read = <T>(sql: string) => JSON.parse(localSql(sql)) as T;
+const service = <T>(call: string) => read<T>(`set role service_role; select public.${call};`);
+const asOwner = <T>(actor: string, call: string) => read<T>(
+  `set role authenticated; set request.jwt.claim.sub=${quote(actor)}; select public.${call};`,
+);
+const idempotencyKey = () => quote(randomUUID());
+
+function syntheticPdf(title: string) {
+  let content = `%PDF-1.4\n% Synthetic ${title}\n`;
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"];
+  const offsets = objects.map((object, index) => {
+    const offset = String(Buffer.byteLength(content)).padStart(10, "0");
+    content += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset + " 00000 n ";
+  });
+  return Buffer.from(`${content}xref\n0 4\n0000000000 65535 f \n${offsets.join("\n")}\ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(content)}\n%%EOF\n`);
+}
+
+function authenticatorCode(secret: string) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const normalized = secret.toUpperCase().trim().replace(/=+$/, "");
+  if (!/^[A-Z2-7]{16,}$/.test(normalized)) throw new Error("Invalid synthetic authenticator secret.");
+  const bits = [...normalized].map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const digest = createHmac("sha1", key).update(counter).digest();
+  return String((digest.readUInt32BE(digest[digest.length - 1] & 15) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
+}
+
+test("an MFA-verified owner applies the exact externally signed rent on the property effective date", async ({ page }, testInfo) => {
+  const postgres = localSql("show server_version;");
+  expect(postgres).toMatch(/^17\./);
+  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const nonce = randomUUID().slice(0, 12);
+  const email = `renewal-fixture-${nonce}@example.invalid`;
+  const password = `fixture-${randomUUID()}`;
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (!created.data.user?.email_confirmed_at || created.error) throw new Error("The disposable owner identity was unavailable.");
+  const owner = created.data.user.id;
+  const command = <T>(call: string) => asOwner<T>(owner, call);
+
+  const { organizationId } = service<{ organizationId: string }>(`create_organization_as_actor(
+    ${quote(owner)},${quote("Signed renewal " + nonce)},${quote("renewal-" + nonce)},'property_manager','US','en-US',${quote(priorZone)},
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${idempotencyKey()})`);
+  const org = quote(organizationId);
+  const book = command<{ operatingEntityId: string; accountingBookId: string }>(`create_operating_entity_and_book(
+    ${org},'Synthetic renewal LLC','Synthetic renewal','US','company','USD','Renewal book',${idempotencyKey()})`);
+  const { propertyId } = command<{ propertyId: string }>(`create_property(${org},${quote(book.operatingEntityId)},${quote(book.accountingBookId)},
+    'US_NATIONAL','Synthetic renewal property','multifamily','90 Fixture Lane',null,'Richmond','VA','23220','US',${quote(priorZone)},${idempotencyKey()})`);
+  const property = quote(propertyId);
+  const { unitId } = command<{ unitId: string }>(`create_unit(${org},${property},null,'Renewal Suite','Apartment',1,1,750,${idempotencyKey()})`);
+  const unit = quote(unitId);
+  const [startsOn, oldEnd, effectiveOn, renewedEnd, oldCatchUp, beforeDay] = localSql(`select cutoff-14,cutoff-1,cutoff,cutoff+100,
+    cutoff-7,(now() at time zone ${quote(priorZone)})::date from (select (now() at time zone ${quote(effectiveZone)})::date cutoff) d;`).split("|");
+  expect(beforeDay < effectiveOn).toBe(true);
+
+  async function storeSigned(title: string) {
+    const bytes = syntheticPdf(title);
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const grant = command<{ grantId: string; storageBucket: string; storagePath: string }>(`create_document_upload_grant(
+      ${org},'unit',${unit},'signed_lease',${quote(title)},'signed-fixture.pdf','application/pdf',${bytes.length},${idempotencyKey()})`);
+    const upload = await admin.storage.from(grant.storageBucket).upload(grant.storagePath, bytes, { contentType: "application/pdf" });
+    expect(upload.error).toBeNull();
+    const file = service<{ versionId: string; documentId: string }>(`finalize_document(
+      ${quote(owner)},${quote(grant.grantId)},${quote(hash)},${idempotencyKey()})`);
+    const run = `renewal-scan-${randomUUID()}`;
+    const { jobs } = service<{ jobs: { documentScanJobId: string; documentVersionId: string }[] }>(
+      `claim_document_scan_jobs(10,${quote(run)})`,
+    );
+    const job = jobs.find(({ documentVersionId }) => documentVersionId === file.versionId);
+    if (!job) throw new Error("Missing synthetic signed-PDF scan job.");
+    service(`complete_document_scan_attempt(${quote(job.documentScanJobId)},${quote(run)},'clean',
+      ${quote(hash)},'connected_fixture',${idempotencyKey()})`);
+    return { ...file, bytes, hash };
+  }
+  const prior = await storeSigned("Original signed term");
+  const renewal = await storeSigned("Externally signed rent change");
+
+  const household = { displayName: "Synthetic renewal household", members: [
+    { firstName: "Synthetic", lastName: "Resident", email: `rent-renewal-resident-${nonce}@example.invalid`,
+      primaryContact: true, financiallyResponsible: true },
+  ] };
+  const lease = { source: "operator_supplied", startDate: startsOn, endDate: oldEnd,
+    rentAmountMinor: originalRent, currencyCode: "USD", rentFrequency: "weekly",
+    signedDocumentId: prior.documentId, signedDocumentVersionId: prior.versionId };
+  const active = command<{ tenancyId: string; leaseId: string; householdId: string; receivableAccountId: string; chargeScheduleId: string; possessionStatus: string }>(
+    `activate_existing_lease(${org},${property},${unit},${quote(JSON.stringify(household))}::jsonb,
+      ${quote(JSON.stringify(lease))}::jsonb,0,${quote(startsOn)},${idempotencyKey()})`,
+  );
+  expect(active.possessionStatus).toBe("active");
+  const tenancy = quote(active.tenancyId);
+  const closeout = `/app/tenancies/${active.tenancyId}/closeout`;
+  const path = `/app/tenancies/${active.tenancyId}/renewal`;
+  const apiPath = `/api/v1/tenancies/${active.tenancyId}/renewal`;
+  const download = `/api/v1/documents/${renewal.documentId}/download?versionId=${renewal.versionId}`;
+  const capture = () => page.waitForResponse((response) => new URL(response.url()).pathname === apiPath && response.request().method() === "POST");
+  const generate = (date: string, schedules: string[]) => service<{ generatedCount: number; chargeIds: string[] }>(
+    `generate_recurring_charges(${quote(date)},array[${schedules.map(quote).join(",")}]::uuid[],${idempotencyKey()})`,
+  );
+  expect(generate(startsOn, [active.chargeScheduleId]).generatedCount).toBe(1);
+
+  type Charge = { id: string; due_date: string; amount_minor: number; receivable_account_id: string; status: string };
+  const chargeRows = () => read<Charge[]>(`select jsonb_agg(to_jsonb(c) order by c.due_date,c.id)
+    from public.charges c where c.organization_id=${org} and c.tenancy_id=${tenancy};`);
+  const oldTerms = () => read(`select jsonb_build_object('start',start_date,'end',end_date,'rent',rent_amount_minor,'cadence',rent_frequency,
+    'proof',signed_document_version_id,'household',household_id) from public.leases where organization_id=${org} and id=${quote(active.leaseId)};`);
+  const oldSchedule = () => read(`select to_jsonb(s) from public.charge_schedules s where organization_id=${org} and id=${quote(active.chargeScheduleId)};`);
+  const baseline = { charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() };
+  expect(baseline.charges).toHaveLength(1);
+  expect(baseline.charges[0]).toMatchObject({ amount_minor: originalRent, receivable_account_id: active.receivableAccountId, status: "open" });
+
+  await test.step("verify the exact owner and MFA return through normal tenancy navigation", async () => {
+    await signIn(page, email, password, closeout);
+    await page.getByRole("link", { name: "Tenancy renewal" }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByText("$1,250.00 · weekly", { exact: true })).toBeVisible();
+    await expect(page.getByText("First recurring charge in the renewed term")).toBeVisible();
+    await expect(page.getByText(effectiveOn, { exact: true })).toHaveCount(2);
+    await expect(page.getByLabel("Record a different rent from the signed renewal")).toHaveCount(0);
+    await page.getByRole("link", { name: "Verify with MFA" }).click();
+    await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === path);
+    await page.getByRole("button", { name: "Set up authenticator" }).click();
+    await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
+    const secret = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
+    if (!secret) throw new Error("The synthetic authenticator enrollment secret was unavailable.");
+    const remaining = 30_000 - Date.now() % 30_000;
+    if (remaining < 1500) await sleep(remaining + 150);
+    await page.getByLabel("Six-digit code").fill(authenticatorCode(secret));
+    await page.getByRole("button", { name: "Verify and continue" }).click();
+    await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(path);
+  });
+
+  type Receipt = { tenancyId: string; renewalId: string; leaseId: string | null; state: string;
+    amendedRent: { amountMinor: string; approvalRevision: string }; startOn: string; endOn: string };
+  const scheduled = await test.step("review the exact signed version and record the future terms", async (): Promise<Receipt> => {
+    await page.getByLabel("Record a different rent from the signed renewal").check();
+    await page.getByLabel("New signed rent (USD)").fill("1375.00");
+    await page.getByLabel("Renewed term ends").fill(renewedEnd);
+    await page.getByLabel("Signed renewal PDF").selectOption(renewal.versionId);
+    await expect(page.getByRole("link", { name: "Download selected renewal PDF" })).toHaveAttribute("href", download);
+    const reviewed = await page.request.get(download);
+    expect(reviewed.ok()).toBe(true);
+    expect(createHash("sha256").update(await reviewed.body()).digest("hex")).toBe(renewal.hash);
+    await page.getByLabel(/I reviewed the externally signed renewal/).check();
+    const pending = capture();
+    await page.getByRole("button", { name: "Schedule renewal" }).click();
+    const response = await pending;
+    expect(response.status(), await response.text()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      priorLeaseId: active.leaseId, documentVersionId: renewal.versionId, firstChargeOn: effectiveOn,
+      amendedRent: { amountMinor: signedRent, expectedRevision: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    });
+    const receipt: Receipt = await response.json();
+    expect(receipt).toMatchObject({ tenancyId: active.tenancyId, state: "scheduled", leaseId: null,
+      startOn: effectiveOn, endOn: renewedEnd, amendedRent: { amountMinor: String(signedRent) } });
+    await expect(page.getByRole("link", { name: "Download reviewed renewal PDF" })).toHaveAttribute("href", download);
+    await expect(page.getByText(`Apply the recorded rent change on ${effectiveOn} in the property's local time.`)).toBeVisible();
+    expect(await page.getByRole("button", { name: "Apply dated renewal" }).count()).toBe(0);
+    expect({ charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() }).toEqual(baseline);
+    return receipt;
+  });
+
+  const applied = await test.step("apply the same approval on its effective property date", async (): Promise<Receipt> => {
+    // Advance only this disposable fixture's property-local date to the
+    // signed start, using the same calendar boundary as the native finance proof.
+    localSql(`update public.properties set time_zone=${quote(effectiveZone)} where organization_id=${org} and id=${property};`);
+    await page.reload();
+    await expect(page.getByText(/Signed rent \$1,375\.00/)).toBeVisible();
+    const pending = capture();
+    await page.getByRole("button", { name: "Apply dated renewal" }).click();
+    const response = await pending;
+    expect(response.status(), await response.text()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      action: "apply", renewalId: scheduled.renewalId, approvalRevision: scheduled.amendedRent.approvalRevision,
+    });
+    const receipt: Receipt = await response.json();
+    expect(receipt).toMatchObject({ state: "effective", tenancyId: active.tenancyId,
+      renewalId: scheduled.renewalId, amendedRent: scheduled.amendedRent });
+    expect(receipt.leaseId).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.getByText("$1,375.00 · weekly", { exact: true })).toBeVisible();
+    await expect(page.getByText("Renewal effective.", { exact: true })).toBeVisible();
+    expect({ charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() }).toEqual(baseline);
+    return receipt;
+  });
+
+  await test.step("verify original-term arrears and the first new charge on the same receivable", async () => {
+    const updated = read<{ scheduleId: string; amount: number; cadence: string; versionId: string; proofHash: string;
+      priorLeaseId: string; householdId: string; receivable: string }>(`select jsonb_build_object(
+        'scheduleId',s.id,'amount',s.amount_minor,'cadence',s.cadence,'versionId',l.signed_document_version_id,'proofHash',dv.sha256_hex,
+        'priorLeaseId',l.supersedes_lease_id,'householdId',l.household_id,'receivable',s.receivable_account_id
+      ) from public.tenancies t join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+      join public.charge_schedules s on s.organization_id=t.organization_id and s.tenancy_id=t.id and s.starts_on=${quote(effectiveOn)}
+      join public.document_versions dv on dv.organization_id=l.organization_id and dv.id=l.signed_document_version_id
+      where t.organization_id=${org} and t.id=${tenancy} and l.id=${quote(applied.leaseId)};`);
+    expect(updated).toMatchObject({ amount: signedRent, cadence: "weekly", versionId: renewal.versionId, proofHash: renewal.hash,
+      priorLeaseId: active.leaseId, householdId: active.householdId, receivable: active.receivableAccountId });
+    expect(generate(effectiveOn, [active.chargeScheduleId, updated.scheduleId]).generatedCount).toBe(2);
+    const charges = chargeRows();
+    expect(charges[0]).toEqual(baseline.charges[0]);
+    expect(charges.map((charge) => [charge.due_date, charge.amount_minor, charge.receivable_account_id, charge.status])).toEqual([
+      [startsOn, originalRent, active.receivableAccountId, "open"], [oldCatchUp, originalRent, active.receivableAccountId, "open"],
+      [effectiveOn, signedRent, active.receivableAccountId, "open"],
+    ]);
+    await page.goto(closeout);
+    await expect(page.getByText("$3,875.00 owed", { exact: true })).toBeVisible();
+    const readback = read<Record<string, string | number>>(`select jsonb_build_object(
+      'originalLeaseStatus',(select status from public.leases where organization_id=${org} and id=${quote(active.leaseId)}),
+      'payments',(select count(*) from public.payments where organization_id=${org}),
+      'attempts',(select count(*) from public.payment_attempts where organization_id=${org}),
+      'imbalanced',(select count(*) from (select journal_transaction_id from public.journal_entries where organization_id=${org}
+        group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) as j),
+      'scheduledEvents',(select count(*) from private.outbox_events where organization_id=${org} and event_type='tenancy.renewal_scheduled'),
+      'effectiveEvents',(select count(*) from private.outbox_events where organization_id=${org} and event_type='tenancy.renewal_effective')
+    );`);
+    expect(readback).toEqual({ originalLeaseStatus: "superseded", payments: 0, attempts: 0, imbalanced: 0, scheduledEvents: 1, effectiveEvents: 1 });
+    const evidence = testInfo.outputPath("signed-rent-renewal-evidence.json");
+    await writeFile(evidence, JSON.stringify({ postgres, beforeDay, effectiveOn, priorRentMinor: originalRent,
+      futureRentMinor: signedRent, openChargeMinor: charges.map((charge) => charge.amount_minor),
+      exactPdfReviewed: true, originalReceivableRetained: true, chargesCheckedByBrowser: true, ...readback }, null, 2) + "\n");
+    await testInfo.attach("native signed renewal evidence", { path: evidence, contentType: "application/json" });
+  });
+});
