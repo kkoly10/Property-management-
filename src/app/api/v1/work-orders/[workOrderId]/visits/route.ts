@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { recordVisitSchema } from "@/lib/operations/work-order-visits";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { originForRequestHost } from "@/lib/runtime/host";
 import { createClient } from "@/lib/supabase/server";
 
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
 export async function POST(request: Request, { params }: { params: Promise<{ workOrderId: string }> }) {
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return reply({ error: "Return to this workspace to update the visit." }, 403);
+  const url = new URL(request.url);
+  const requestOrigin = originForRequestHost(request.headers.get("host"), url.protocol) ?? url.origin;
+  if (origin && origin !== requestOrigin) return reply({ error: "Return to this workspace to update the visit." }, 403);
   const workOrderId = queueRecordId((await params).workOrderId);
   const parsed = recordVisitSchema.safeParse(await request.json().catch(() => null));
   if (!workOrderId || !parsed.success) return reply({ error: "Check the visit details and try again." }, 400);

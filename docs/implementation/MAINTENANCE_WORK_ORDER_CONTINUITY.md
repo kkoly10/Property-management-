@@ -1,0 +1,15 @@
+# Vendor visit recovery and staff handoff
+
+An operator's first connected no-show request failed because Next reconstructed the request URL with `localhost` while Chromium sent the loopback workspace's actual origin. The visit route now compares the browser origin with the recognized incoming request host. Cross-origin requests are rejected before loading workspace authority. [Visit endpoint](../../src/app/api/v1/work-orders/[workOrderId]/visits/route.ts) · [Origin regression tests](../../src/app/api/v1/work-orders/[workOrderId]/visits/route.test.ts)
+
+## Connected local proof
+
+The passing run used the `67181980fa41aa382dde41b4668eeac3e3d7ab2d` product snapshot with the visit origin fix. Its disposable PostgreSQL 17 and Supabase stack replayed 186 expand and seven contract migrations with ordered SHA-256 `bffea332d7e4cda9798c49b7885a44781596c921da47be2e507606eb6669e621`. The app used local Auth and PostgREST with confirmed synthetic identities. [Browser scenario](../../e2e-local/work-order-continuity.spec.ts)
+
+- A property-scoped operator recorded a missed vendor visit, rescheduled it, marked work started, and recorded a parts delay. The recorded visit history retained the original and replacement windows. A resident saw the corresponding updates without staff reasons or vendor identity.
+- The successor initially had scope for a different property. Their visit mutation was denied and the exact work order was absent from their queue. The fixture owner used the existing MFA-gated scope and revocation commands. The former operator's open browser session could no longer replay the previous visit update or read the work order.
+- The successor found the exact overdue queue item after its former assignee lost access, retained its original due date, reassigned it, and recorded resumption. The resident saw the resumption at 390 px with no horizontal overflow. The two pending owner approval rows stayed intact, and the workflow created no ledger journal.
+
+The scheduled appointment and staff authority changes are set up with existing authenticated RPCs. The browser exercises visit and follow-up operations, exact scope enforcement, and resident views. Staff administration screens, legal ownership changes, cross-workspace transfers, provider mail, and vendor-provider delivery are outside this run. The native work-order fixture covers competing estimate revisions. The native handoff fixture verifies a preserved journal and finalized owner statement. [Native work-order recovery](../../scripts/validate-work-order-recovery-postgres.mjs) · [Native staff handoff](../../scripts/validate-staff-handoff-postgres.mjs)
+
+Run `pnpm exec playwright test --config=playwright.work-order-continuity-local.config.ts` with a connected application build and the disposable loopback Supabase and PostgreSQL variables used for the estimate qualification. The continuity test uses port 3128 and creates its own synthetic actors. [Test configuration](../../playwright.work-order-continuity-local.config.ts) · [Local environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
