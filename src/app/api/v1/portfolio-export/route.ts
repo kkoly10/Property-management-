@@ -3,6 +3,7 @@ import { strToU8, zipSync } from "fflate";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { createAdminClient, hasServerSupabaseCredential } from "@/lib/supabase/admin";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,9 +11,11 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_RECORDS_BYTES = 5 * 1024 * 1024;
+const MAX_RECORD_COUNT = 10_000;
 const MAX_ORIGINALS_BYTES = 32 * 1024 * 1024;
 const DOCUMENT_BUCKET = "private-documents";
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+const changedExport = "The export is unavailable because access or the document inventory changed. Start a fresh export.";
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const requestSchema = z.object({ organizationId: z.uuid(), includeOriginals: z.boolean() }).strict();
 const originalSchema = z.object({
@@ -136,9 +139,12 @@ export async function POST(request: Request) {
     const preparation = preparationSchema.parse(result.data);
     const snapshot = snapshotSchema.parse(JSON.parse(preparation.snapshotText));
     const records = strToU8(preparation.snapshotText);
+    const datasetCounts = Object.fromEntries(Object.entries(snapshot.datasets).map(([name, rows]) => [name, rows.length]));
+    const recordCount = Object.values(datasetCounts).reduce((total, count) => total + count, 0);
     if (snapshot.organizationId !== requested.organizationId || snapshot.exportId !== preparation.exportId
       || snapshot.originalsRequested !== requested.includeOriginals
       || records.byteLength > MAX_RECORDS_BYTES || sha256(records) !== preparation.snapshotSha256
+      || recordCount > MAX_RECORD_COUNT
       || (!requested.includeOriginals && preparation.files.length > 0)
       || preparation.files.reduce((total, file) => total + file.sizeBytes, 0) > MAX_ORIGINALS_BYTES
       || new Set(preparation.files.map((file) => file.versionId)).size !== preparation.files.length) {
@@ -168,12 +174,13 @@ export async function POST(request: Request) {
       formatVersion: 1, exportId: snapshot.exportId, organizationId: snapshot.organizationId,
       snapshotAt: snapshot.snapshotAt, originalsRequested: snapshot.originalsRequested,
       records: { file: "records.json", sizeBytes: records.byteLength, sha256: preparation.snapshotSha256,
-        datasets: Object.fromEntries(Object.entries(snapshot.datasets).map(([name, rows]) => [name, rows.length])) },
+        datasets: datasetCounts },
       originals,
     }, null, 2));
+    const manifestSha256 = sha256(manifest);
     files["manifest.json"] = manifest;
     files["SHA256SUMS.txt"] = strToU8([
-      `${sha256(manifest)}  manifest.json`, `${preparation.snapshotSha256}  records.json`,
+      `${manifestSha256}  manifest.json`, `${preparation.snapshotSha256}  records.json`,
       ...originals.map((original) => `${original.sha256}  ${original.file}`),
     ].join("\n") + "\n");
     const bundle = zipSync(files, { level: 0 });
@@ -184,7 +191,19 @@ export async function POST(request: Request) {
     });
     if (authorization.error) return databaseFailure(authorization.error.message);
     if (authorization.data !== true) {
-      return failure(409, "The export is unavailable because access or the document inventory changed. Start a fresh export.");
+      return failure(409, changedExport);
+    }
+    if (hasServerSupabaseCredential(config.url)) {
+      const receipt = await createAdminClient().rpc("record_portfolio_archive_generation", {
+        p_organization_id: requested.organizationId, p_actor_user_id: session.user.id, p_export_id: preparation.exportId,
+        p_snapshot_sha256: preparation.snapshotSha256, p_manifest_sha256: manifestSha256,
+        p_record_count: recordCount, p_original_count: originals.length,
+      });
+      // Allow already-authorized exports while the additive RPC is rolling out.
+      if (receipt.error?.code !== "PGRST202") {
+        if (receipt.error) return databaseFailure(receipt.error.message);
+        if (receipt.data !== true) return failure(409, changedExport);
+      }
     }
     let offset = 0;
     const contents = new ReadableStream<Uint8Array>({

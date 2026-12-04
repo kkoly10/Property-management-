@@ -55,12 +55,19 @@ function integrationMatchesConfiguredProject(configuredUrl: string): boolean {
   }
 }
 
-export function requireServerSupabaseCredential(url: string) {
+function configuredServerCredential(url: string) {
   const names = integrationMatchesConfiguredProject(url)
     ? ADMIN_CREDENTIALS
     : ADMIN_CREDENTIALS.filter((name) => name !== "SUPABASE_SERVICE_ROLE_KEY");
-  const secretKey = names.map(usableCredential).find(Boolean);
+  return names.map(usableCredential).find(Boolean);
+}
 
+export function hasServerSupabaseCredential(url: string) {
+  return Boolean(configuredServerCredential(url));
+}
+
+export function requireServerSupabaseCredential(url: string) {
+  const secretKey = configuredServerCredential(url);
   if (!secretKey) {
     throw new Error(
       `No server Supabase credential is configured for ${new URL(url).host}. Set SUPABASE_SECRET_KEY `

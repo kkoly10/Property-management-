@@ -888,7 +888,7 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 ## Governed portfolio export
 
-An unscoped workspace owner at AAL2 can prepare an allowlisted cross-domain snapshot in the selected workspace and download its checksum archive. Scoped audit receipt, file pinning, authenticated Storage reads, verified file bytes, and final reauthorization apply. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
+An unscoped workspace owner at AAL2 can prepare an allowlisted cross-domain snapshot in the selected workspace and download its checksum archive. The request uses exact-version Storage reads and final user-session reauthorization. When the recorder is available, the application server records `portfolio_export.archive_generated` with the exact prepared snapshot audit ID, manifest digest, record count and original count before streaming. The event confirms archive generation. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
 
 ## Assisted implementation assessment
 

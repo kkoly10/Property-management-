@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase/config", () => ({
   requirePublicSupabaseConfig: () => ({ url: "https://project.supabase.co", publishableKey: "sb_publishable_test" }),
 }));
 
-const { createAdminClient } = await import("./admin");
+const { createAdminClient, hasServerSupabaseCredential } = await import("./admin");
 
 afterEach(() => {
   captured.key = null;
@@ -29,6 +29,7 @@ describe("the server Supabase credential", () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_replace_me");
     vi.stubEnv("SUPABASE_URL", "https://project.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "eyJ-real-service-role");
+    expect(hasServerSupabaseCredential("https://project.supabase.co")).toBe(true);
     createAdminClient();
     expect(captured.key).toBe("eyJ-real-service-role");
   });
@@ -70,6 +71,7 @@ describe("the integration credential is refused when it belongs to another proje
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_replace_me");
     vi.stubEnv("SUPABASE_URL", "https://some-other-project.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "eyJ-key-for-the-wrong-project");
+    expect(hasServerSupabaseCredential("https://project.supabase.co")).toBe(false);
     expect(() => createAdminClient()).toThrow(/project\.supabase\.co/);
     expect(captured.key).toBeNull();
   });
