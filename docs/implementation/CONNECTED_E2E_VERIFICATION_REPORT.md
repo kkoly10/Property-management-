@@ -3,24 +3,32 @@
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
-or skips, using application and test revision `67181980fa41aa382dde41b4668eeac3e3d7ab2d`.
-The native local Supabase stack ran on PostgreSQL 17.12 with 186 expand and seven contract
-migrations. The latest expand migration was `20261204021840_page_operator_owner_directory.sql`.
-Its ordered migration SHA-256 was `bffea332d7e4cda9798c49b7885a44781596c921da47be2e507606eb6669e621`.
+or skips, using application and test revision `dc5d48a5a259637ea494e4ec6fa6c49f4a6726ab`.
+All 1,285 archived source files matched that revision byte for byte. The disposable Supabase
+stack ran on PostgreSQL 17.12 with 191 expand and seven contract migrations. The latest expand
+migration was `20261204022000_timestamp_runtime_observations_after_read.sql` and the ordered
+migration SHA-256 was `aad4395391706ff7192dbc5bc2f541bd0cf6543b797861e749d8f343021f3102`.
 
-The fresh synthetic fixture included the optional move-out deposit and TOTP enrollment journeys.
-Database readback confirmed one completed import, four active tenancies, one acknowledged document,
-one finalized owner statement, one finalized inspection disagreement, a repair cost of 25,000 minor
-units, and balanced journals. It also confirmed the exact signed lease version on the new lease,
-activation receipt, and audit event. Both deposit notices went to the selected resident, and the
-correction referenced the original entry. The synthetic support session was opened and ended with
-matching audit events, and zero active support sessions remained.
+The synthetic fixture enabled deposit notices and TOTP enrollment. PostgreSQL readback confirmed
+one completed import, four active tenancies, one acknowledged document, one finalized owner
+statement, one finalized inspection disagreement, a 25,000-minor-unit repair cost, and nine balanced
+journal transactions. The reviewed clean lease version matched the lease, attachment, activation
+receipt and audit event. Two deposit notices reached the selected resident, the co-resident received
+zero, and the correction linked to the original deduction. The platform actor verified one factor,
+opened and ended one read-only support session with matching audit events, and left zero sessions active.
 
-Separate release qualifications cover hosted Stripe payments, refunds, payouts and payout
-reconciliation, staff invitation mail delivery, hosted support MFA, scanner provider behavior,
-hosted restore, and production cutover.
+The local build used a font fallback and loopback-only Node network access. PostgreSQL showed zero
+Stripe connections and payment webhook records, platform billing webhook records, Resend events and
+notification deliveries. Hosted providers, production authority and hosted cutover require separate
+qualification.
 
 ## Earlier strict connected checkpoints — December 4, 2026
+
+Application and test revision `67181980fa41aa382dde41b4668eeac3e3d7ab2d` passed **25 of 25 tests**
+across 15 spec files with 186 expand and seven contract migrations. Its ordered migration SHA-256
+was `bffea332d7e4cda9798c49b7885a44781596c921da47be2e507606eb6669e621`. The database readback
+verified the same import, tenancy, document, statement, inspection, maintenance, lease version,
+deposit and support-session checks.
 
 Application and test revision `7d62b9d0359f362e3705073fe140580b5fe858a7` passed **25 of 25 tests**
 with 184 expand and seven contract migrations. Its ordered migration SHA-256 was
