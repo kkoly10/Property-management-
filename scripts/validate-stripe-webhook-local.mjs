@@ -62,8 +62,8 @@ function execute(executable, args, options = {}) {
 
 const query = (statement) => execute(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", db.href, "-f", "-"], { input: statement });
 const service = (expression) => JSON.parse(query(`set role service_role; select to_jsonb(public.${expression});`));
-const residentCommand = (resident, expression) => JSON.parse(query(`set role authenticated;
-  set request.jwt.claim.sub=${sqlValue(resident)}; select public.${expression};`));
+const userCommand = (actor, expression) => JSON.parse(query(`set role authenticated;
+  set request.jwt.claim.sub=${sqlValue(actor)}; select public.${expression};`));
 
 // Apply this in the Next process and its Node workers. It intercepts both HTTP and HTTPS at the
 // socket layer so a route change cannot reach a provider through the real SDK. No proxy or provider
@@ -81,38 +81,48 @@ net.Socket.prototype.connect = function (...args) {
 };
 `;
 
-function paymentFixture(fixture) {
-  const org = fixture.E2E_ORG_ID;
-  const tenancyId = fixture.E2E_PAYMENT_TENANCY_ID;
-  const owner = query(`select id from auth.users where email=${sqlValue(fixture.E2E_EMAIL)};`);
-  const resident = query(`select id from auth.users where email=${sqlValue(fixture.E2E_RESIDENT_EMAIL)};`);
-  const entity = query(`select b.operating_entity_id from public.tenancies t
-    join public.receivable_accounts a on a.id=t.receivable_account_id
-    join public.accounting_books b on b.id=a.accounting_book_id
-    where t.organization_id=${sqlValue(org)} and t.id=${sqlValue(tenancyId)};`);
-  const charge = query(`select id from public.charges where organization_id=${sqlValue(org)}
-    and tenancy_id=${sqlValue(tenancyId)} and status='open' order by due_date desc,id limit 1;`);
-  assert.ok(owner && resident && entity && charge, "The synthetic finance seed is incomplete.");
-
-  const provider = randomUUID();
-  query(`insert into public.provider_connections(id,organization_id,operating_entity_id,provider_code,provider_account_id,
-    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled,payouts_enabled)
-    values(${sqlArgs([provider, org, entity, "stripe", connectedAccount])},'standard','full','connected_account','stripe','enabled',
-      '{"us_bank_account_ach_payments":"active","card_payments":"active"}',true,true);`);
-  const amount = 2500;
-  const allocations = JSON.stringify([{ chargeId: charge, amountMinor: amount }]);
+function openBankAttempt({ resident, org, tenancyId, provider, amount, allocation }) {
+  const allocations = JSON.stringify(allocation);
   const intentId = `pi_Local${token()}`;
   const sessionId = `cs_test_Local${token()}`;
   const key = randomUUID();
   const returnUrl = "https://crecyliving.com/payments/new?payment=returned";
-  const prepared = residentCommand(resident, `prepare_resident_payment_session(${sqlArgs([
+  const prepared = userCommand(resident, `prepare_resident_payment_session(${sqlArgs([
     tenancyId, amount, "USD", allocations, "bank", returnUrl, key,
   ])})`);
   service(`complete_resident_payment_session(${sqlArgs([
     resident, org, prepared.paymentId, prepared.paymentAttemptId, tenancyId, amount, "USD", allocations, "bank", returnUrl,
     provider, connectedAccount, sessionId, intentId, "open", `https://checkout.stripe.com/c/pay/${sessionId}`,
   ])},now()+interval '30 minutes',${sqlValue(key)})`);
-  return { org, owner, provider, intentId, amount, ...prepared };
+  return { intentId, sessionId, ...prepared };
+}
+
+function paymentFixture(fixture) {
+  const org = fixture.E2E_ORG_ID;
+  const tenancyId = fixture.E2E_PAYMENT_TENANCY_ID;
+  const owner = query(`select id from auth.users where email=${sqlValue(fixture.E2E_EMAIL)};`);
+  const resident = query(`select id from auth.users where email=${sqlValue(fixture.E2E_RESIDENT_EMAIL)};`);
+  const unrelated = query(`select id from auth.users where email=${sqlValue(fixture.E2E_OWNER_EMAIL)};`);
+  const entity = query(`select b.operating_entity_id from public.tenancies t
+    join public.receivable_accounts a on a.id=t.receivable_account_id
+    join public.accounting_books b on b.id=a.accounting_book_id
+    where t.organization_id=${sqlValue(org)} and t.id=${sqlValue(tenancyId)};`);
+  const charge = query(`select id from public.charges where organization_id=${sqlValue(org)}
+    and tenancy_id=${sqlValue(tenancyId)} and status='open' order by due_date desc,id limit 1;`);
+  assert.ok(owner && resident && unrelated && entity && charge, "The synthetic finance seed is incomplete.");
+
+  const provider = randomUUID();
+  query(`insert into public.provider_connections(id,organization_id,operating_entity_id,provider_code,provider_account_id,
+    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled,payouts_enabled)
+    values(${sqlArgs([provider, org, entity, "stripe", connectedAccount])},'standard','full','connected_account','stripe','enabled',
+      '{"us_bank_account_ach_payments":"active","card_payments":"active"}',true,true);`);
+  const matchingTenancy = userCommand(resident, "get_resident_payment_session_options()").tenancies
+    .find((item) => item.tenancyId === tenancyId);
+  assert.ok(matchingTenancy?.availableMethods.includes("bank"));
+  const amount = matchingTenancy.charges.find((item) => item.chargeId === charge)?.remainingMinor;
+  assert.ok(Number.isSafeInteger(amount) && amount > 0);
+  const context = { org, owner, resident, unrelated, tenancyId, provider, charge, amount, allocation: [{ chargeId: charge, amountMinor: amount }] };
+  return { ...context, ...openBankAttempt(context) };
 }
 
 function billingFixture({ org, owner }) {
@@ -144,11 +154,15 @@ async function post(route, payload, secret, options = {}) {
   return { status: response.status, body };
 }
 
-async function verify({ payment, billing }) {
+function rentMetadata(org, attempt) {
+  return { crecy_organization_id: org, crecy_payment_id: attempt.paymentId, crecy_payment_attempt_id: attempt.paymentAttemptId };
+}
+
+async function verifyAdmission({ payment, billing }) {
   const { org, provider, intentId, amount, paymentId, paymentAttemptId } = payment;
   const connect = event("payment_intent.processing", {
     id: intentId, object: "payment_intent", amount, amount_received: 0, currency: "usd", status: "processing",
-    metadata: { crecy_organization_id: org, crecy_payment_id: paymentId, crecy_payment_attempt_id: paymentAttemptId },
+    metadata: rentMetadata(org, payment),
   }, { account: connectedAccount });
   const expired = event("checkout.session.expired", {
     id: billing.sessionId, object: "checkout.session", mode: "subscription", status: "expired", livemode: false,
@@ -209,6 +223,130 @@ async function verify({ payment, billing }) {
   return evidence;
 }
 
+async function verifyRecovery(original) {
+  const { org, owner, resident, unrelated, tenancyId, provider, charge, amount, allocation, intentId, sessionId, paymentId, paymentAttemptId } = original;
+  const send = (stripeEvent) => post(connectRoute, JSON.stringify(stripeEvent), connectSecret);
+  const connectEvent = (type, object) => event(type, object, { account: connectedAccount });
+  async function expectEvent(stripeEvent, expected) {
+    const response = await send(stripeEvent);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(response.body.eventId, stripeEvent.id);
+    for (const [key, value] of Object.entries(expected)) assert.deepEqual(response.body[key], value, key);
+    return response.body;
+  }
+  const available = () => userCommand(resident, "get_resident_payment_session_options()").tenancies
+    .find((item) => item.tenancyId === tenancyId)?.charges.find((item) => item.chargeId === charge)?.remainingMinor ?? 0;
+  const paymentState = (id) => JSON.parse(query(`select jsonb_build_object(
+    'status',status,'receipt',receipt_document_id,'journal',journal_transaction_id,
+    'allocations',(select count(*) from public.payment_allocations where payment_id=p.id)
+    ) from public.payments p where p.id=${sqlValue(id)} and p.organization_id=${sqlValue(org)};`));
+  const postings = (journal) => JSON.parse(query(`select jsonb_object_agg(a.account_code,e.debit_minor-e.credit_minor)
+    from public.journal_entries e join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
+    where e.journal_transaction_id=${sqlValue(journal)} and e.organization_id=${sqlValue(org)};`));
+  const snapshotJournal = (id) => query(`select jsonb_build_object('journal',to_jsonb(j),'entries',
+    (select jsonb_agg(to_jsonb(e) order by e.id) from public.journal_entries e where e.journal_transaction_id=j.id))
+    from public.journal_transactions j where j.id=${sqlValue(id)} and j.organization_id=${sqlValue(org)};`);
+  const retryDetails = (actor) => userCommand(actor, `get_resident_payment_retry_context(${sqlValue(paymentId)})`);
+  const reviewQueue = (actor) => userCommand(actor, `get_settlement_reconciliation_workspace(${sqlValue(org)})`).paymentAllocationConflicts;
+
+  const softFailure = connectEvent("payment_intent.payment_failed", {
+    id: intentId, object: "payment_intent", amount, amount_received: 0, currency: "usd", status: "requires_payment_method",
+    last_payment_error: { code: "payment_method_insufficient_funds" }, metadata: rentMetadata(org, original),
+  });
+  await expectEvent(softFailure, { outcome: "processed", paymentId, paymentStatus: "pending", attemptStatus: "processing" });
+  assert.equal(available(), 0);
+  assert.throws(() => retryDetails(resident), /PAYMENT_NOT_RETRYABLE/);
+  assert.deepEqual(paymentState(paymentId), { status: "pending", receipt: null, journal: null, allocations: 0 });
+
+  const terminalFailure = connectEvent("checkout.session.async_payment_failed", {
+    id: sessionId, object: "checkout.session", mode: "payment", status: "complete", payment_status: "unpaid",
+    payment_intent: intentId, amount_total: amount, currency: "usd", metadata: rentMetadata(org, original),
+  });
+  await expectEvent(terminalFailure, { outcome: "processed", paymentId, paymentStatus: "failed", attemptStatus: "failed" });
+  await expectEvent(terminalFailure, { outcome: "duplicate" });
+  await expectEvent({ ...terminalFailure, id: `evt_Local${token()}` }, { outcome: "ignored", paymentId, paymentStatus: "failed" });
+  assert.equal(available(), amount);
+  assert.deepEqual(paymentState(paymentId), { status: "failed", receipt: null, journal: null, allocations: 0 });
+  const details = retryDetails(resident);
+  assert.deepEqual(details.allocations, allocation);
+  assert.equal(details.paymentId, paymentId);
+  assert.equal(details.tenancyId, tenancyId);
+  assert.equal(details.amountMinor, amount);
+  assert.equal(details.method, "bank");
+  assert.equal(details.failureCode, "payment_method_insufficient_funds");
+  assert.ok(Number.isFinite(Date.parse(details.failedAt)));
+  assert.throws(() => retryDetails(unrelated), /PAYMENT_NOT_RETRYABLE/);
+  const { attempts } = userCommand(owner, `get_payment_attempt_history(${sqlArgs([org, paymentId])})`);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].attemptId, paymentAttemptId);
+  assert.equal(attempts[0].providerStatus, "failed");
+  assert.equal(attempts[0].failureCode, details.failureCode);
+  assert.ok(!JSON.stringify(attempts).includes(intentId) && !JSON.stringify(attempts).includes(sessionId));
+  assert.equal(query(`select count(*) from audit.audit_events where resource_id=${sqlValue(paymentId)} and action_code='payment.failed';`), "1");
+  assert.equal(query(`select count(*) from private.outbox_events where aggregate_id=${sqlValue(paymentId)} and event_type='payment.failed';`), "1");
+
+  const retry = openBankAttempt(original);
+  assert.notEqual(retry.paymentId, paymentId);
+  assert.notEqual(retry.paymentAttemptId, paymentAttemptId);
+  assert.equal(available(), 0);
+  const successEvent = (attempt, providerCharge) => connectEvent("payment_intent.succeeded", {
+    id: attempt.intentId, object: "payment_intent", amount, amount_received: amount, currency: "usd", status: "succeeded",
+    latest_charge: providerCharge, metadata: rentMetadata(org, attempt),
+  });
+  const originalProviderCharge = `ch_Local${token()}`;
+  const lateSuccess = successEvent(original, originalProviderCharge);
+  const confirmed = await expectEvent(lateSuccess, { outcome: "processed", paymentId, paymentStatus: "succeeded", appliedMinor: 0, unappliedMinor: amount });
+  await expectEvent(lateSuccess, { outcome: "duplicate" });
+  const originalBeforeReturn = paymentState(paymentId);
+  assert.deepEqual(originalBeforeReturn, { status: "succeeded", receipt: confirmed.receiptDocumentId, journal: confirmed.journalTransactionId, allocations: 0 });
+  assert.deepEqual(postings(confirmed.journalTransactionId), { 1030: amount, 2010: -amount });
+  const residentReceipt = userCommand(resident, `get_payment_receipt(${sqlValue(confirmed.receiptDocumentId)})`);
+  assert.equal(residentReceipt.unappliedMinor, amount);
+  assert.deepEqual(residentReceipt.allocations, []);
+  assert.throws(() => userCommand(unrelated, `get_payment_receipt(${sqlValue(confirmed.receiptDocumentId)})`), /RECEIPT_NOT_FOUND/);
+  assert.deepEqual(reviewQueue(owner).map(({ paymentId: id, amountMinor, isBookedCash }) => [id, amountMinor, isBookedCash]),
+    [[paymentId, amount, true]]);
+  assert.throws(() => reviewQueue(unrelated), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => retryDetails(resident), /PAYMENT_NOT_RETRYABLE/);
+
+  const retrySuccess = await expectEvent(successEvent(retry, `ch_Local${token()}`), {
+    outcome: "processed", paymentId: retry.paymentId, paymentStatus: "succeeded", appliedMinor: amount, unappliedMinor: 0,
+  });
+  assert.deepEqual(postings(retrySuccess.journalTransactionId), { 1030: amount, 1100: -amount });
+  const originalJournal = snapshotJournal(confirmed.journalTransactionId);
+  const retryJournal = snapshotJournal(retrySuccess.journalTransactionId);
+  const bankReturn = connectEvent("charge.dispute.closed", {
+    id: `du_Local${token()}`, object: "dispute", payment_intent: intentId, charge: originalProviderCharge,
+    amount, currency: "usd", status: "lost", reason: "insufficient_funds",
+  });
+  const returned = await expectEvent(bankReturn, { outcome: "processed", paymentId, paymentStatus: "returned", disputeKind: "return", disputeStatus: "lost" });
+  await expectEvent(bankReturn, { outcome: "duplicate" });
+  const stale = await send({ ...lateSuccess, id: `evt_Local${token()}` });
+  assert.equal(stale.status, 400);
+  assert.equal(stale.body.code, "PAYMENT_TERMINAL_STATE");
+  assert.deepEqual(paymentState(paymentId), { ...originalBeforeReturn, status: "returned" });
+  assert.deepEqual(paymentState(retry.paymentId), {
+    status: "succeeded", receipt: retrySuccess.receiptDocumentId, journal: retrySuccess.journalTransactionId, allocations: 1,
+  });
+  assert.deepEqual(postings(returned.reversalJournalTransactionId), { 1030: -amount, 2010: amount });
+  const returnedReceipt = userCommand(resident, `get_payment_receipt(${sqlValue(confirmed.receiptDocumentId)})`);
+  assert.equal(returnedReceipt.status, "returned");
+  assert.equal(returnedReceipt.unappliedMinor, 0);
+  assert.deepEqual(returnedReceipt.allocations, []);
+  assert.equal(snapshotJournal(confirmed.journalTransactionId), originalJournal);
+  assert.equal(snapshotJournal(retrySuccess.journalTransactionId), retryJournal);
+  assert.equal(available(), 0);
+  assert.deepEqual(reviewQueue(owner), []);
+  assert.equal(query(`select count(*) from public.charges c join public.payment_allocations a on a.charge_id=c.id
+    where c.id=${sqlValue(charge)} and c.status='paid' and a.payment_id=${sqlValue(retry.paymentId)}
+      and a.reversed_at is null and a.amount_minor=${amount};`), "1");
+  assert.equal(query(`select count(*) from public.payment_attempts where id=${sqlValue(paymentAttemptId)}
+    and provider_connection_id=${sqlValue(provider)} and provider_event_account_id=${sqlValue(connectedAccount)}
+    and provider_payment_intent_id=${sqlValue(intentId)} and provider_charge_id=${sqlValue(originalProviderCharge)};`), "1");
+  return { fullReservationReleasedMinor: amount, exactRetryChargePaidMinor: amount, lateSuccessBookedUnappliedMinor: amount,
+    returnedUnappliedMinor: amount, scopesVerified: true, preConfirmationReceipts: 0, unchangedOriginalJournals: 2 };
+}
+
 let app;
 const appRunning = () => app?.exitCode === null && app.signalCode === null;
 try {
@@ -251,8 +389,9 @@ try {
     await sleep(100);
   }
   assert.ok(ready && appRunning(), "The loopback Next server did not start.");
-  const evidence = await verify({ payment, billing });
-  console.log(JSON.stringify({ scope: "synthetic-loopback-http", ...evidence, invalidRequestsBeforeAdmission: 7,
+  const evidence = await verifyAdmission({ payment, billing });
+  const recovery = await verifyRecovery(payment);
+  console.log(JSON.stringify({ scope: "synthetic-loopback-http", ...evidence, recovery, invalidRequestsBeforeAdmission: 7,
     wrongModeIgnored: true, concurrentExactReplay: true, billingExpirationReplayed: true }, null, 2));
 } catch (error) {
   const startupLog = app && readFileSync(appLogPath, "utf8").trim();

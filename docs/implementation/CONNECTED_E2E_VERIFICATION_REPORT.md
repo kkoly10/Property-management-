@@ -125,6 +125,18 @@ allocation, journal, or receipt. A replay with a differently signed raw body was
 inbox recorded the conflict as a dead letter and retained the original digest. The billing-only
 route separately expired its scoped synthetic checkout attempt and acknowledged the exact replay.
 
+The expanded harness passed against application revision `40eb760dccb72e29bdb1a76893db47e8bdc26044`
+on PostgreSQL 17.12 with the same 191 expand and seven contract migrations as the integrated checkpoint.
+A submitted bank failure retained the $1,500 reservation until the matching terminal Checkout event
+released it. Resident retry details were limited to the authorized payer, and a new attempt reserved
+and paid that exact charge. Before confirmation the original attempt generated zero receipts and no
+journal. A late signed success for the original attempt posted confirmed cash to 1030 and 2010,
+made it visible to authorized reconciliation staff, and left the new allocation intact. The exact
+bank return reversed those entries, kept the original receipt as returned, and cleared the
+unapplied-cash review item. Exact replays produced one terminal failure audit and one return journal,
+and a distinct stale success after return was rejected. Readback confirmed two immutable original
+provider journals, two provider receipts, zero refunds, and zero unbalanced journals.
+
 To reproduce, use an isolated checkout with dependencies installed and a fresh Supabase stack with
 the current expand and contract migrations. Save the local status as described below and run:
 
