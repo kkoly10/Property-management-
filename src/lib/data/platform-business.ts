@@ -64,9 +64,10 @@ function normalizeRuntime(raw: unknown): RuntimeHealthSnapshot | null {
   const source = (dto.heartbeats ?? {}) as Record<string, unknown>;
   const heartbeats: RuntimeHealthSnapshot["heartbeats"] = {};
   for (const name of Object.keys(RUNTIME_JOB_FRESHNESS_MINUTES) as RuntimeJob[]) {
-    const heartbeat = source[name] as { finishedAt?: unknown; status?: unknown; deploymentRevision?: unknown; deploymentId?: unknown } | undefined;
+    const heartbeat = source[name] as Record<string, unknown> | undefined;
     if (heartbeat && typeof heartbeat.finishedAt === "string" && typeof heartbeat.status === "number") {
       heartbeats[name] = {
+        startedAt: typeof heartbeat.startedAt === "string" ? heartbeat.startedAt : undefined,
         finishedAt: heartbeat.finishedAt,
         status: heartbeat.status,
         deploymentRevision: typeof heartbeat.deploymentRevision === "string" ? heartbeat.deploymentRevision : undefined,

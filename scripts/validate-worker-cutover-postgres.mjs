@@ -248,7 +248,12 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const admin = actor("runtime-platform-admin");
   run(`insert into private.platform_actors(user_id,platform_role,status,display_name)
     values(${quote(admin.id)},'platform_admin','active','Fixture platform administrator');`);
-  const readHeartbeat = () => asActor(admin.id, "platform_business_overview_with_runtime()").operations.runtime.heartbeats["document-scans"];
+  const readHeartbeat = () => {
+    const snapshot = asActor(admin.id, "platform_business_overview_with_runtime()");
+    const heartbeat = snapshot.operations.runtime.heartbeats["document-scans"];
+    assert.ok(Date.parse(snapshot.generatedAt) >= Date.parse(heartbeat.finishedAt));
+    return heartbeat;
+  };
   assert.equal(readHeartbeat().deploymentRevision, revision);
   assert.equal(readHeartbeat().deploymentId, deployment);
   assert.throws(() => asActor(first.owner, "platform_business_overview_with_runtime()"), /NOT_PLATFORM_ADMIN/);

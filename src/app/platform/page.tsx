@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CircleAlert, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowRight, CircleAlert, Download, KeyRound, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -196,7 +196,12 @@ export default async function PlatformOverviewPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em]">Operations</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em]">Operations</h2>
+          {state.mode === "ready" && runtime ? <Button asChild variant="outline" size="sm">
+            <a href="/api/v1/platform/runtime-observations"><Download className="h-4 w-4" />Download runtime observations</a>
+          </Button> : null}
+        </div>
         <MetricStrip items={health} />
       </div>
 
