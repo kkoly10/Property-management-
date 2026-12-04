@@ -44,8 +44,10 @@ test("owner sees the finalized statement in Crecy Owner", async ({ page }) => {
   test.skip(!(OWNER_EMAIL && OWNER_PASSWORD), "Set E2E_OWNER_EMAIL + E2E_OWNER_PASSWORD for the owner portal leg.");
   await signIn(page, OWNER_EMAIL!, OWNER_PASSWORD!, "/owner");
   await page.goto("/owner");
-  await expect(page.getByRole("heading", { name: /Property performance/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Owner overview" })).toBeVisible();
   await expect(page.getByText(/Owner portal preview/i)).toHaveCount(0);
-  await expect(page.getByText(/Finalized ·/i).first()).toBeVisible();
   await expect(page.getByText(/Net owner position/i).first()).toBeVisible();
+  await page.getByRole("region", { name: "Recent statements" }).getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/owner\/statements\/[0-9a-f-]{36}/);
+  await expect(page.getByText(/Finalized · v\d+/i)).toBeVisible();
 });

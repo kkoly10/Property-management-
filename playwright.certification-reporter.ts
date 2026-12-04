@@ -1,4 +1,4 @@
-import type { Reporter, TestCase, TestResult } from "@playwright/test/reporter";
+import type { FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 
 // Certification reporter for `npm run test:e2e:connected:full`. Unlike the partial connected run
 // (which tolerates self-skipped legs when their fixtures are absent), certification treats a skipped
@@ -44,12 +44,12 @@ class CertificationReporter implements Reporter {
     }
   }
 
-  async onEnd() {
+  async onEnd(result: FullResult) {
     const executed = this.passed + this.failed;
-    const certFailed = this.failed > 0 || this.requiredSkipped.length > 0;
+    const certFailed = result.status !== "passed" || executed === 0 || this.requiredSkipped.length > 0;
     const lines = [
       "",
-      "── Connected pilot certification ─────────────────────────────────────",
+      "── Connected browser qualification ─────────────────────────────────",
       `specs (files):        ${this.specFiles.size}`,
       `executed:             ${executed}`,
       `  passed:             ${this.passed}`,
@@ -68,11 +68,12 @@ class CertificationReporter implements Reporter {
       for (const spec of this.requiredSkipped) lines.push(`    ✗ ${spec}`);
       lines.push("  Provide every required fixture (see .env.e2e.example) so no required leg self-skips.");
     }
+    if (!executed) lines.push("", `No required browser tests executed. Runner status ${result.status}.`);
     lines.push(
       "",
       certFailed
-        ? "RESULT: FAILED — this is NOT a certified pilot pass."
-        : "RESULT: PASSED — every required P0 leg executed and passed.",
+        ? "RESULT: FAILED — connected browser qualification is incomplete."
+        : "RESULT: PASSED — every required connected test executed and passed.",
       "──────────────────────────────────────────────────────────────────────",
       "",
     );

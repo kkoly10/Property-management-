@@ -5,7 +5,8 @@ import { customerPathFrom, pricingIntentFrom, type PricingIntent } from "@/lib/m
 import { getOrganizationContext } from "@/lib/organization/context";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { entityBookDraftSchema } from "@/lib/validation/onboarding";
+import { entityBookDraftSchema, organizationDraftSchema } from "@/lib/validation/onboarding";
+import { propertyDraftSchema, rentalDraftSchema } from "@/lib/validation/inventory-setup";
 
 export const getSetupOrganization = cache(getOrganizationContext);
 
@@ -54,4 +55,38 @@ export async function getWorkspaceBookDraft(organizationId: string) {
     fields: entityBookDraftSchema,
   }).safeParse(data);
   return !error && parsed.success ? parsed.data : null;
+}
+
+export async function getOrganizationSetupDraft(startPath: "property_manager" | "self_managing", intentId?: string) {
+  if (!getPublicSupabaseConfig()) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_organization_setup_draft", {
+    p_start_path: startPath,
+    p_signup_intent: intentId ?? null,
+  });
+  const parsed = z.object({
+    revision: z.number().int().nonnegative(),
+    fields: organizationDraftSchema,
+    operationKey: z.uuid().nullable(),
+  }).safeParse(data);
+  return !error && parsed.success ? parsed.data : null;
+}
+
+export async function getInventorySetupDraft(organizationId: string, kind: "property" | "rental") {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_inventory_setup_draft", { p_organization_id: organizationId, p_kind: kind });
+  const fields = kind === "property" ? propertyDraftSchema : rentalDraftSchema;
+  const parsed = z.object({
+    revision: z.number().int().nonnegative(),
+    fields,
+    operationKey: z.uuid().nullable(),
+  }).safeParse(data);
+  return !error && parsed.success ? parsed.data : null;
+}
+
+export async function getRentalSetupFirstAction(organizationId: string, unitId: string) {
+  if (!getPublicSupabaseConfig()) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_rental_setup_first_action", { p_organization_id: organizationId, p_unit_id: unitId });
+  return !error && (data === "existing_renter" || data === "find_renter") ? data : null;
 }

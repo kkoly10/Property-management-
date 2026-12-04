@@ -7,10 +7,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { initialActionState } from "@/lib/actions/state";
 import { attachImportedAgreementAction } from "@/lib/tenancies/imported-agreement-action";
 
-export function FileImportedAgreementForm({ organizationId, tenancyId, choices }: {
+export function FileImportedAgreementForm({ organizationId, tenancyId, choices, selectedVersionId }: {
   organizationId: string;
   tenancyId: string;
   choices: { versionId: string; title: string; filename: string; version: number }[];
+  selectedVersionId?: string;
 }) {
   const [result, action, pending] = useActionState(attachImportedAgreementAction, initialActionState);
   return <form action={action} className="space-y-4">
@@ -18,7 +19,7 @@ export function FileImportedAgreementForm({ organizationId, tenancyId, choices }
     <input type="hidden" name="tenancyId" value={tenancyId} />
     <div className="space-y-2">
       <Label htmlFor="imported-agreement-version">Scanned signed agreement</Label>
-      <NativeSelect id="imported-agreement-version" name="versionId" defaultValue="" required>
+      <NativeSelect id="imported-agreement-version" name="versionId" defaultValue={selectedVersionId ?? ""} required>
         <option value="">Choose the exact PDF version</option>
         {choices.map((choice) => <option key={choice.versionId} value={choice.versionId}>{choice.title} · v{choice.version} · {choice.filename}</option>)}
       </NativeSelect>

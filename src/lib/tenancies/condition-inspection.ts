@@ -39,3 +39,40 @@ export const inspectionWrite = inspectionDetail.pick({ id: true, purpose: true, 
   expectedVersion: z.string().regex(/^\d{1,9}$/).transform(Number),
   command: z.enum(["draft", "finalize"]),
 });
+
+const inspectionResponse = z.object({
+  decision: z.enum(["acknowledged", "disagreed"]).nullable(),
+  comment: z.string().nullable(),
+  respondedAt: z.string().nullable(),
+});
+
+export const inspectionDeliveryOptions = z.array(inspectionResponse.extend({
+  relationshipId: z.uuid(),
+  label: z.string(),
+  deliveredAt: z.string().nullable(),
+}));
+
+export const inspectionDeliverySummary = z.object({
+  deliveryId: z.uuid(),
+  purpose: inspectionPurpose,
+  observedOn: z.iso.date(),
+  deliveredAt: z.iso.datetime({ offset: true }),
+});
+
+export const residentInspection = inspectionDeliverySummary.extend({
+  ...inspectionResponse.shape,
+  checklist: z.array(checklistItem).min(1).max(30),
+  notes: z.string().max(2000),
+});
+
+const inspectionEvidenceVersion = z.object({
+  versionId: z.uuid(),
+  title: z.string(),
+  version: z.number().int().positive(),
+});
+
+export const inspectionEvidence = z.object({
+  canAttach: z.boolean(),
+  attached: z.array(inspectionEvidenceVersion.extend({ documentId: z.uuid(), available: z.boolean() })),
+  choices: z.array(inspectionEvidenceVersion),
+});

@@ -8,8 +8,7 @@ export async function leaseRequestClient(organizationId: string) {
   if (error || !data.user) return { error: leaseReply({ error: "Sign in to continue this rental." }, 401) };
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.organizationId !== organizationId)
-    return { error: leaseReply({ error: "Your workspace changed. Return to My rentals and select it again." }, 409) };
-  if (context.active.customerPath !== "self_managing") return { error: leaseReply({ error: "Open your self-managing workspace." }, 403) };
+    return { error: leaseReply({ error: "Your workspace changed. Reopen this lease in its own workspace." }, 409) };
   return { supabase };
 }
 export function leaseDatabaseError(error: { code?: string; message?: string }) {

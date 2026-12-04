@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Badge } from "@/components/ui/badge";
 import { getAssessmentDetails } from "@/lib/data/enterprise-assessments";
+import { getAssistedWorkspaceProgress } from "@/lib/data/assisted-implementation";
 import {
   assessmentNeeds, assessmentPropertyRanges, assessmentRegions, assessmentStatuses, assessmentSystems, assessmentUnitRanges,
 } from "@/lib/validation/enterprise-assessment";
@@ -20,6 +21,7 @@ export default async function EnterpriseAssessment({
   if (state.mode !== "ready") return <AssessmentAccessState mode={state.mode} returnTo={`/platform/assessments/${assessmentId}`} />;
 
   const item = state.assessment;
+  const progress = item.validationHandoffAt ? await getAssistedWorkspaceProgress(assessmentId) : null;
   const open = item.status !== "closed" && item.status !== "expired";
   const owner = item.assignees.find((actor) => actor.actorId === item.assignedActorId);
   const fields = [
@@ -65,9 +67,15 @@ export default async function EnterpriseAssessment({
               {item.validationHandoffAt ? (
                 <p>Handoff recorded {new Date(item.validationHandoffAt).toLocaleDateString()}</p>
               ) : null}
-              <Link prefetch={false} href="/app/imports" className="font-medium text-primary underline underline-offset-4">
-                Open import center in your selected workspace
-              </Link>
+              <p>Ask the verified workspace owner to link the assessment in Assisted implementation settings.</p>
+              {progress?.claimedAt ? <p>Workspace linked {new Date(progress.claimedAt).toLocaleDateString()}</p> : null}
+              {progress?.validationRecordedAt ? (
+                <p>
+                  {progress.validationCurrent ? "Current validation recorded" : "Recorded validation has changed"}
+                  {" · "}{new Date(progress.validationRecordedAt).toLocaleDateString()}
+                </p>
+              ) : null}
+              {progress?.cutoverReviewedAt ? <p>Owner cutover review recorded {new Date(progress.cutoverReviewedAt).toLocaleDateString()}</p> : null}
             </div>
           ) : null}
           {open ? (

@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
+import { prepareProfessionalFirstCycle } from "./validate-professional-first-cycle-accounting.mjs";
 
 const sql = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const json = (value) => sql(JSON.stringify(value)) + "::jsonb";
 const database = "crecy_professional_fixture";
-const fixtureDate = "2026-08-01";
-const periodEnd = "2026-08-31";
 const publishedProUnitLimit = 150;
 const propertyCount = 5;
 const chargeBatchLimit = 500;
@@ -27,6 +26,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", "create database " + database);
   const migrationManifest = replayCurrentSchema(psql, database);
   const execute = (statement) => psql(database, statement, { script: true });
+  // Use the property's local month so the work order's authoritative posting
+  // date falls in the same period as the first imported rent cycle.
+  const [fixtureDate, periodEnd, localDay] = execute(`select date_trunc('month',local_now)::date,
+    (date_trunc('month',local_now)+interval '1 month - 1 day')::date,local_now::date
+    from (select now() at time zone 'America/New_York' as local_now) fixture;`).split("|");
   const asUser = (userId, statement) => execute(
     `set role authenticated; set request.jwt.claim.sub=${sql(userId)}; set request.jwt.claim.aal='aal2'; ${statement}`,
   );
@@ -54,8 +58,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       where plan_code='pro' and feature_code='core.unit' returning limit_value;`));
     assert.equal(limit, unitCount);
   }
-  const book = sql(JSON.parse(asUser(admin, `select public.create_operating_entity_and_book(
-    ${org},'Benchmark LLC','Benchmark','US','company','USD','Operating book','benchmark-create-book');`)).accountingBookId);
+  const entity = JSON.parse(asUser(admin, `select public.create_operating_entity_and_book(
+    ${org},'Benchmark LLC','Benchmark','US','company','USD','Operating book','benchmark-create-book');`));
+  const book = sql(entity.accountingBookId);
   const unitsPerProperty = unitCount / propertyCount;
   const rows = Array.from({ length: unitCount }, (_, index) => {
     const property = Math.floor(index / unitsPerProperty) + 1;
@@ -134,17 +139,17 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   for (const batch of chargeBatches) assert.equal(JSON.parse(asService(batch.command)).replayed, true);
   const rentMinor = Number(execute(`select sum(amount_minor) from public.charges where organization_id=${org} and charge_type='rent';`));
   assert.equal(rentMinor, expectedRentMinor);
-  const unbalanced = Number(execute(`select count(*) from (
-    select journal_transaction_id from public.journal_entries where organization_id=${org}
-    group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatch;`));
-  assert.equal(unbalanced, 0);
   const openingMinor = Number(execute(`select sum(je.debit_minor) from public.journal_entries je
     join public.journal_transactions jt on jt.id=je.journal_transaction_id join public.ledger_accounts la on la.id=je.ledger_account_id
     where jt.organization_id=${org} and jt.transaction_type='opening_balance' and la.account_code='1100';`));
   assert.equal(openingMinor, expectedOpeningMinor);
 
+  const firstCycle = prepareProfessionalFirstCycle({ execute, asUser, asService, admin, manager, organizationId,
+    accountingBookId: entity.accountingBookId, operatingEntityId: entity.operatingEntityId, propertyId: properties[0],
+    ownerId: owners[0], ownerUser: ownerUsers[0], otherOwnerUser: ownerUsers[1], periodStart: fixtureDate, periodEnd, localDay });
   const statementsStarted = performance.now();
   let statementRent = 0;
+  let firstStatement;
   for (const [index, propertyId] of properties.entries()) {
     const ownerIndex = index % owners.length;
     const parameters = [org, book, sql(owners[ownerIndex]), sql(propertyId), sql(fixtureDate), sql(periodEnd)].join(",");
@@ -153,9 +158,15 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const finalized = JSON.parse(asUser(admin, `select public.finalize_owner_statement(${parameters},
       ${sql(draft.sha256Hex)},${sql("benchmark-finalize-" + index)});`));
     assert.equal(finalized.versionNumber, 1);
+    if (index === 0) firstStatement = finalized;
   }
   const statementsMs = Math.round(performance.now() - statementsStarted);
   assert.equal(statementRent, rentMinor);
+  const firstCycleAccounting = firstCycle.recordExternalRemittance(firstStatement);
+  const unbalanced = Number(execute(`select count(*) from (
+    select journal_transaction_id from public.journal_entries where organization_id=${org}
+    group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatch;`));
+  assert.equal(unbalanced, 0);
   const ownerVisible = Number(asUser(ownerUsers[0], "select count(*) from reporting.owner_statement_snapshots;"));
   assert.equal(ownerVisible, 2, "Owner statement projection crossed an ownership boundary.");
   // One overdue and one historical request per unit exercise the scoped queue with timestamp ties.
@@ -176,7 +187,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     `select public.get_operator_maintenance_page(${org},'open',null,${pageSize});`));
   const portfolioFirstPageMs = Math.round(performance.now() - startedQueue);
   assert.equal(allProperties.summary.open, unitCount);
-  assert.equal(allProperties.summary.history, unitCount);
+  assert.equal(allProperties.summary.history, unitCount + 1);
   assert.equal(allProperties.summary.overdue, unitCount);
   const scopedRequestIds = [];
   const pageTimings = [];
@@ -187,7 +198,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       `select public.get_operator_maintenance_page(${org},'open',${after ? sql(after) : 'null'},${pageSize});`));
     pageTimings.push(performance.now() - startedPage);
     assert.equal(page.summary.open, unitsPerProperty);
-    assert.equal(page.summary.history, unitsPerProperty);
+    assert.equal(page.summary.history, unitsPerProperty + 1);
     assert.equal(page.summary.overdue, unitsPerProperty);
     scopedRequestIds.push(...page.items.map((item) => item.maintenanceRequestId));
     after = page.nextId;
@@ -208,14 +219,14 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({
     postgres, migrationManifest, properties: propertyCount, owners: owners.length, units: unitCount,
     ...(entitlementOverride ? {} : { proUnits: unitCount }), publishedProUnitLimit, entitlementOverride,
-    openingMinor, rentMinor, rentBatches: chargeBatches.map((batch) => batch.count),
-    finalizedStatements: propertyCount, unbalancedJournals: unbalanced,
-    maintenance: { portfolioOpen: unitCount, portfolioHistory: unitCount, scopedOpen: scopedRequestIds.length,
+    periodStart: fixtureDate, periodEnd, openingMinor, rentMinor, rentBatches: chargeBatches.map((batch) => batch.count),
+    finalizedStatements: propertyCount, unbalancedJournals: unbalanced, firstCycleAccounting,
+    maintenance: { portfolioOpen: unitCount, portfolioHistory: allProperties.summary.history, scopedOpen: scopedRequestIds.length,
       crossPropertyDetailDenied: true, pageSamples: pageTimings.length },
     syntheticTimingMs: { import: importMs, generation: generateMs, statements: statementsMs, maintenancePortfolioFirstPage: portfolioFirstPageMs,
       maintenanceScopedPageP50: pageTiming(0.5), maintenanceScopedPageP95: pageTiming(0.95) },
     timingScope: "Local wall time including PostgreSQL client invocation",
     excluded: ["concurrent workers and staff", "browser and API timing", "lock waits and worker fairness", "provider calls and costs",
-      "scanner delivery", "provider settlement", "management fee policy", "payment or owner remittance", "commercial capacity certification"],
+      "scanner delivery", "live provider settlement and bank evidence", "management fee policy", "commercial capacity certification"],
   }));
 });

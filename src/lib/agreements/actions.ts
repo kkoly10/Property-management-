@@ -50,6 +50,7 @@ function agreementError(code: string | undefined): ActionState {
     case "APPLICATION_SIGNING_SETUP_UNAVAILABLE":
     case "APPLICATION_SIGNING_SETUP_CHANGED": return actionError("The prepared application changed. Return to the rental application to reopen the signing form.");
     case "APPLICATION_AGREEMENT_TERMS_INVALID": return actionError("Complete the future lease dates, rent, first charge, and responsible renter in lease setup before sending.");
+    case "APPLICATION_CO_SIGNERS_UNAVAILABLE": return actionError("Each additional renter needs a separate verified Crecy account. Confirm their email addresses before sending.");
     case "APPLICATION_AGREEMENT_TERM_UNAVAILABLE": return actionError("Another tenancy overlaps these lease dates. Review the unit’s reservations before sending.");
     case "APPLICATION_AGREEMENT_TERMS_LOCKED": return actionError("The approved lease terms changed. Return to the linked application before continuing.");
     case "APPLICANT_EVIDENCE_REVIEW_REQUIRED": return actionError("Complete the landlord review of the applicant’s current submission before sending an agreement.");

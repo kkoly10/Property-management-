@@ -7,6 +7,7 @@ import { classifyHost } from "@/lib/runtime/host";
 import { AUTH_SURFACE_COPY, authSurfaceFor } from "@/lib/auth/surface-copy";
 import { getPublicLivingCommunityPresentation } from "@/lib/data/living-community";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { signupResumeFrom } from "@/lib/marketing/acquisition";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; auth_error?: string; password_reset?: string; session_notice?: string }> }) {
   const params = await searchParams;
@@ -14,6 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const classification = classifyHost(requestHeaders.get("host"));
   const surface = authSurfaceFor(classification);
   const copy = AUTH_SURFACE_COPY[surface];
+  const resumeSignup = params.auth_error === "1" && Boolean(params.next && signupResumeFrom(params.next));
   const community = classification.kind === "living-community"
     ? await getPublicLivingCommunityPresentation(classification.community)
     : null;
@@ -75,7 +77,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </AlertDescription>
           </Alert>
         ) : null}
-        <LoginForm next={params.next} emailLabel={copy.emailLabel} showTrialLink={copy.showTrialLink} />
+        <LoginForm next={params.next} emailLabel={copy.emailLabel} showTrialLink={copy.showTrialLink} resumeSignup={resumeSignup} />
       </div>
 
       <p className="mt-8 border-t pt-5 text-xs leading-5 text-muted-foreground lg:hidden">

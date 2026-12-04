@@ -8,23 +8,19 @@ import type { ActionState } from "@/lib/actions/state";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
-import { pricingIntentFrom, signupPath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import { pricingIntentFrom, signupIntentIdFrom, signupPath, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 function onboardingDestination(customerPath: "property_manager" | "self_managing", existingAccount = false) {
   if (customerPath === "self_managing") return "/onboarding/landlord";
   return existingAccount ? "/app" : "/onboarding/organization";
 }
 
-async function signupDestination(
+async function savePricingIntent(
   admin: ReturnType<typeof createAdminClient>,
   actorId: string,
   customerPath: CustomerPath,
-  pricing: PricingIntent | null,
-  existingAccount = false,
+  pricing: PricingIntent,
 ) {
-  const destination = onboardingDestination(customerPath, existingAccount);
-  if (!pricing) return destination;
-
   try {
     const { data, error } = await admin.rpc("create_signup_pricing_intent", {
       p_actor_user_id: actorId,
@@ -33,11 +29,11 @@ async function signupDestination(
       p_price_book: pricing.country,
       p_billing_period: pricing.period,
     });
-    if (!error && typeof data === "string") return `${destination}?intent=${encodeURIComponent(data)}`;
+    if (!error) return signupIntentIdFrom(data);
   } catch {
     // Account confirmation remains available when a pricing preference cannot be saved.
   }
-  return destination;
+  return null;
 }
 
 function authErrorCode(error: unknown): string {
@@ -101,6 +97,12 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
   if (!result.success) {
     return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
   }
+  const customerPath = result.data.customerPath;
+  // Use the same opaque format when the preference or account link cannot be stored.
+  let recoveryIntent = pricing ? crypto.randomUUID() : null;
+  const destination = (existing = false) => recoveryIntent
+    ? signupResumePath(recoveryIntent, customerPath)
+    : onboardingDestination(customerPath, existing);
 
   try {
     const admin = createAdminClient();
@@ -129,14 +131,12 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
       const tokenHash = signIn.data?.properties?.hashed_token;
       const userId = signIn.data?.user?.id;
       if (!signIn.error && isPlausibleTokenHash(tokenHash) && userId) {
-        // Preserve the acquisition intent without creating or selecting an organization implicitly.
-        // Professional signups return to /app; a self-managing signup lands on the landlord resolver,
-        // which either enters an explicitly selected rental workspace or offers workspace creation.
+        if (pricing) recoveryIntent = await savePricingIntent(admin, userId, customerPath, pricing) ?? recoveryIntent;
         await sendAuthLink({
           email: result.data.email,
           actionType: "magiclink",
           tokenHash,
-          next: await signupDestination(admin, userId, result.data.customerPath, pricing, true),
+          next: destination(true),
           audience: "operator",
         });
       }
@@ -145,11 +145,12 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     } else if (!error) {
       const tokenHash = data?.properties?.hashed_token;
       if (isPlausibleTokenHash(tokenHash) && data?.user?.id) {
+        if (pricing) recoveryIntent = await savePricingIntent(admin, data.user.id, customerPath, pricing) ?? recoveryIntent;
         await sendAuthLink({
           email: result.data.email,
           actionType: "signup",
           tokenHash,
-          next: await signupDestination(admin, data.user.id, result.data.customerPath, pricing),
+          next: destination(),
           audience: "operator",
         });
       }
@@ -159,6 +160,6 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     // link can work and a later request can recover. Keep the result neutral for every email address.
   }
 
-  const visiblePath = pricing || result.data.customerPath === "self_managing" ? result.data.customerPath : null;
-  redirect(signupPath(visiblePath, pricing, true));
+  const visiblePath = pricing || customerPath === "self_managing" ? customerPath : null;
+  redirect(signupPath(visiblePath, pricing, true, recoveryIntent));
 }

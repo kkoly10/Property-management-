@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { OrganizationForm } from "@/app/onboarding/organization/organization-form";
 import { resolveOrganizationConsent, requiresPublishedLegalDocuments } from "@/lib/legal/registry";
 import { growthTrialLabel } from "@/lib/billing/trial";
-import { getSignupPricingIntent } from "@/lib/organization/setup";
+import { getSignupPricingIntent, getOrganizationSetupDraft } from "@/lib/organization/setup";
 import { PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,7 @@ export default async function OrganizationOnboardingPage({
   const intent = await getSignupPricingIntent(params.intent);
   const customerPath = intent?.customerPath ?? (params.path === "self_managing" ? "self_managing" : "property_manager");
   const selfManaging = customerPath === "self_managing";
+  const draft = intent?.organizationId ? null : await getOrganizationSetupDraft(customerPath, intent?.id);
 
   return (
     <Card>
@@ -50,7 +51,8 @@ export default async function OrganizationOnboardingPage({
           initialCustomerPath={customerPath}
           initialCountry={intent?.pricing.country}
           signupIntentId={intent?.id}
-          idempotencyKey={intent?.id ?? crypto.randomUUID()}
+          idempotencyKey={draft?.operationKey ?? intent?.id ?? crypto.randomUUID()}
+          savedDraft={draft ?? undefined}
           consentDocuments={consent.ok ? consent.binding.documents.map((document) => ({
             code: document.code,
             title: document.title,

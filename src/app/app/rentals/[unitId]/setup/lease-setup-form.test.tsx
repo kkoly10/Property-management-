@@ -27,6 +27,27 @@ describe("signed rental recovery", () => {
     expect(screen.getByRole("button", { name: "Confirm and activate signed rental" })).toBeDisabled();
     confirm(); expect(screen.getByRole("button", { name: "Confirm and activate signed rental" })).toBeEnabled();
   });
+  it("searches and pages signed versions while retaining the selected copy and draft edits", async () => {
+    const initial = leaseFixture();
+    const nextId = "33333333-3333-4333-8333-333333333333";
+    const older = { ...initial.documents[0], filename: "Older signed copy.pdf", documentId: nextId,
+      versionId: "44444444-4444-4444-8444-444444444444" };
+    mocks.fetch.mockResolvedValueOnce(okay({ items: [older], total: 26, nextId }))
+      .mockResolvedValueOnce(okay({ items: [], total: 26, nextId: null }));
+    mount(initial);
+    fireEvent.change(screen.getByLabelText("Rent amount (USD)"), { target: { value: "1500" } });
+    fireEvent.change(screen.getByLabelText("Find an uploaded agreement"), { target: { value: "older" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search agreements" }));
+    await screen.findByRole("option", { name: /older signed copy/i });
+    const selection = screen.getByLabelText("Select the uploaded signed copy");
+    expect(selection).toHaveValue(agreementVersion);
+    fireEvent.change(selection, { target: { value: older.versionId } });
+    fireEvent.click(screen.getByRole("button", { name: "Next agreements" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Next agreements" })).toBeNull());
+    expect(selection).toHaveValue(older.versionId);
+    expect(screen.getByLabelText("Rent amount (USD)")).toHaveValue("1500");
+    expect(JSON.parse(String(mocks.fetch.mock.calls[1][1].body))).toMatchObject({ setupId: initial.setupId, query: "older", afterId: nextId });
+  });
   it("retains the same confirmed revision after a lost activation response", async () => {
     let attempts = 0; const activations: unknown[] = [];
     mocks.fetch.mockImplementation(async (url: string, init: RequestInit) => {

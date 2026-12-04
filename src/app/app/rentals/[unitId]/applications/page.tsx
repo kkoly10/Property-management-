@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { LegacyRentalQueueLink } from "@/components/rentals/legacy-queue-link";
 import { rentalQueueInput } from "@/lib/data/queue-cursor";
-import { getRentalApplicationWorkspace } from "@/lib/data/rental-applications";
+import { getProfessionalApplicationPreparationAccess, getRentalApplicationWorkspace } from "@/lib/data/rental-applications";
 import { getRentalEvidenceIntakeStatus, rentalEvidenceEnabled, rentalEvidenceWorklist } from "@/lib/rental-evidence/http";
 import { PrivateDocumentIntake } from "@/components/rentals/private-document-intake";
 import { ApplicationActions } from "./application-actions";
@@ -44,15 +44,19 @@ export default async function RentalApplicationsPage({
   if (workspace.mode === "error") return (
     <p role="alert">Applications could not be loaded. Refresh to retry.</p>
   );
-  const [evidence, intake] = await Promise.all([
+  const [evidence, intake, preparation] = await Promise.all([
     rentalEvidenceWorklist(workspace.organizationId, unitId, workspace.items.map((item) => item.id)),
-    workspace.organizationId ? getRentalEvidenceIntakeStatus(workspace.organizationId, unitId) : null,
+    workspace.organizationId && !workspace.professional ? getRentalEvidenceIntakeStatus(workspace.organizationId, unitId) : null,
+    workspace.organizationId && workspace.professional && workspace.canPrepareApplication
+      ? getProfessionalApplicationPreparationAccess(workspace.organizationId, unitId,
+        workspace.items.filter((item) => item.status === "lease_preparation").map((item) => item.id))
+      : null,
   ]);
   if (!evidence) return <p role="alert">Application progress could not be loaded. Refresh to retry.</p>;
   return (
     <main className="mx-auto max-w-5xl space-y-7">
       <Link href={`/app/rentals/${unitId}`} className="text-sm font-medium text-primary">
-        Back to my rental
+        {workspace.professional ? "Back to unit leasing" : "Back to my rental"}
       </Link>
       <header>
         <p className="text-sm font-semibold text-primary">Verified rental applications</p>
@@ -90,6 +94,7 @@ export default async function RentalApplicationsPage({
         <div className="divide-y rounded-xl border bg-card">
           {workspace.items.map((item) => {
             const review = evidence.get(item.id);
+            const access = preparation?.get(item.id);
             const label = review?.status === "declined" || (review && item.status === "submitted")
               ? evidenceLabels[review.status] : applicationLabels[item.status];
             const readyForReview = item.status === "submitted" && (!review || review.status === "submitted");
@@ -128,7 +133,9 @@ export default async function RentalApplicationsPage({
                 {(item.status === "submitted" || item.status === "lease_preparation") && (!review || review.status === "selected") ? (
                   <ApplicationActions organizationId={workspace.organizationId ?? ""}
                     applicationId={item.id} initialVersion={item.version}
-                    status={item.status} disabled={workspace.mode === "setup"}
+                    status={item.status} disabled={workspace.mode === "setup"} canPrepare={workspace.canPrepareApplication}
+                    canContinue={!workspace.professional || access?.canContinue === true}
+                    canIssue={!workspace.professional || access?.canIssue === true} canTakeOver={access?.canTakeOver === true}
                     unitId={unitId} />
                 ) : null}
               </div>

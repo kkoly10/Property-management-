@@ -24,6 +24,23 @@ describe("homeowner creation API", () => {
   it("requires a stable operation key rather than generating one on the server", async () => {
     expect((await POST(request(null))).status).toBe(400); expect(rpc).not.toHaveBeenCalled();
   });
+  it("binds a saved setup to its revision and returns a recoverable stale-draft response", async () => {
+    const input = request();
+    input.headers.set("x-crecy-setup-revision", "4");
+    input.headers.set("x-crecy-first-action", "find_renter");
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "INVENTORY_SETUP_CHANGED" } });
+    const response = await POST(input);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "INVENTORY_SETUP_CHANGED" });
+    expect(rpc).toHaveBeenCalledWith("complete_inventory_setup", {
+      p_organization_id: rentalFixture.organizationId,
+      p_kind: "rental",
+      p_details: { property: rentalFixture.property, space: rentalFixture.space },
+      p_operation_key: key,
+      p_expected_revision: 4,
+      p_first_action: "find_renter",
+    });
+  });
   it("refuses unauthenticated creation", async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect((await POST(request())).status).toBe(401); expect(rpc).not.toHaveBeenCalled();

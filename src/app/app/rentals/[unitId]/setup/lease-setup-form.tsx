@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -9,7 +10,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { LeaseSetupComplete } from "@/components/app/lease-setup-complete";
 import { createClient } from "@/lib/supabase/client";
 import { emptyLeaseDraft, leaseDraftProblem, type HomeownerLeaseDraft, type LeaseUploadReceipt } from "@/lib/validation/homeowner-lease";
-import { leaseSetupStateSchema, leaseActivationResultSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
+import { leaseSetupStateSchema, leaseActivationResultSchema, leaseDocumentPageSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
 
 const API = "/api/v1/homeowner-lease-setups";
 const AGREEMENT_TYPES = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "image/jpeg"];
@@ -20,8 +21,9 @@ async function jsonRequest(url: string, init?: RequestInit): Promise<unknown> {
   if (!response.ok) throw new RequestFailure(typeof body === "object" && body && "error" in body ? String(body.error) : "The request could not be completed.", response.status);
   return body;
 }
-export function LeaseSetupForm({ organizationId, unitId, initial, disabled, startAnother = false }: {
+export function LeaseSetupForm({ organizationId, unitId, initial, disabled, startAnother = false, applicationBound = false, applicationAgreementHref }: {
   organizationId: string; unitId: string; initial: LeaseSetupState; disabled: boolean; startAnother?: boolean;
+  applicationBound?: boolean; applicationAgreementHref?: string;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<HomeownerLeaseDraft>(() => initial.draft ?? emptyLeaseDraft(startAnother ? "future" : "existing"));
@@ -30,6 +32,11 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [documentQuery, setDocumentQuery] = useState("");
+  const [documentPage, setDocumentPage] = useState<{ query: string; result: z.infer<typeof leaseDocumentPageSchema> } | null>(null);
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const [documentError, setDocumentError] = useState<string | null>(null);
+  const [chosenDocument, setChosenDocument] = useState<LeaseSetupState["documents"][number] | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [openingConfirmed, setOpeningConfirmed] = useState(false);
   const [agreementConfirmed, setAgreementConfirmed] = useState(false);
@@ -43,11 +50,33 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
   if (server.setupId) query.set("setupId", server.setupId);
   else if (startAnother) query.set("new", "1");
   const savedUrl = `${API}?${query}`;
-  const selected = server.documents.find(doc => doc.versionId === draft.documentVersionId);
+  const selected = server.documents.find((doc) => doc.versionId === draft.documentVersionId)
+    ?? documentPage?.result.items.find((doc) => doc.versionId === draft.documentVersionId)
+    ?? (chosenDocument?.versionId === draft.documentVersionId ? chosenDocument : undefined);
+  const selectedAvailable = Boolean(selected);
+  const shownDocuments = documentPage?.result.items ?? server.documents;
+  const choices = selected && !shownDocuments.some((doc) => doc.versionId === selected.versionId)
+    ? [selected, ...shownDocuments] : shownDocuments;
   const locked = disabled || busy || uncertain !== null;
   function edit(patch: Partial<HomeownerLeaseDraft>) {
     setDraft(current => ({ ...current, ...patch })); setDirty(true); setReviewing(false);
     setOpeningConfirmed(false); setAgreementConfirmed(false); setError(null); setMessage(null);
+  }
+  async function findDocuments(query: string, afterId: string | null = null) {
+    if (disabled || documentBusy || busyRef.current) return;
+    setDocumentBusy(true);
+    setDocumentError(null);
+    try {
+      const result = leaseDocumentPageSchema.parse(await jsonRequest(`${API}/documents`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ organizationId, unitId, setupId: setupIdRef.current, query, afterId }),
+      }));
+      setDocumentPage({ query, result });
+    } catch (caught) {
+      setDocumentError(caught instanceof Error ? caught.message : "The signed agreement choices could not be loaded.");
+    } finally {
+      setDocumentBusy(false);
+    }
   }
   async function loadSaved() {
     if (disabled || busyRef.current) return;
@@ -57,6 +86,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
       revisionRef.current = next.revision;
       setupIdRef.current = next.setupId;
       setServer(next); setDraft(next.draft ?? emptyLeaseDraft(startAnother ? "future" : "existing")); setDirty(false); setUncertain(null);
+      setDocumentPage(null); setDocumentError(null); setChosenDocument(null);
       saveOperation.current = null; setReviewing(false); setOpeningConfirmed(false); setAgreementConfirmed(false);
       setMessage("Loaded the saved setup. Unsaved local edits were replaced.");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The saved setup is unavailable."); }
@@ -165,7 +195,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
     } catch { setMessage("Scan status is temporarily unavailable. Your saved draft is unchanged; check again shortly."); }
   }
   useEffect(() => {
-    if (disabled || !draft.documentVersionId || selected?.status === "clean" || selected?.status === "rejected" || selected?.scanState === "dead_letter") return;
+    if (disabled || !draft.documentVersionId || !selectedAvailable || selected?.status === "clean" || selected?.status === "rejected" || selected?.scanState === "dead_letter") return;
     let stopped = false; let attempts = 0;
     const timer = setInterval(async () => {
       if (++attempts > 60) { clearInterval(timer); return; }
@@ -175,7 +205,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
       } catch { /* The manual status button stays available; never replace edited fields. */ }
     }, 5000);
     return () => { stopped = true; clearInterval(timer); };
-  }, [disabled, draft.documentVersionId, selected?.status, selected?.scanState, savedUrl]);
+  }, [disabled, draft.documentVersionId, selectedAvailable, selected?.status, selected?.scanState, savedUrl]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -187,7 +217,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
       value={draft[key]} inputMode={key === "rentAmount" || key === "openingBalance" ? "decimal" : undefined}
       onChange={event => edit({ [key]: event.target.value })} /></div>;
   }
-  if (server.result) return <LeaseSetupComplete result={server.result} possessionStatus={server.possessionStatus} organizationId={organizationId} unitId={unitId} />;
+  if (server.result) return <LeaseSetupComplete result={server.result} possessionStatus={server.possessionStatus} organizationId={organizationId} unitId={unitId} applicationBound={applicationBound} />;
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
       <p className="flex-1 text-sm">{dirty ? "You have unsaved changes." : server.revision ? "Your last saved draft is available on your account." : "Save a draft to resume later."}</p>
@@ -223,6 +253,13 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
             { firstName: "", lastName: "", email: "", phoneE164: "", primaryContact: false, financiallyResponsible: false }] })}>Add another renter</Button>
         </section>
         <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6"><h2 className="text-xl font-semibold">The signed agreement</h2>
+          {applicationBound ? <div className="space-y-2">
+            <p className="text-sm leading-6 text-muted-foreground">{applicationAgreementHref
+              ? "Save the lease terms, send the agreement for signature, and file the completed agreement here."
+              : "Save the lease terms for a workspace owner to take over and approve."}</p>
+            {applicationAgreementHref ? (dirty || locked ? <Button type="button" variant="outline" disabled>Open agreement signing</Button>
+              : <Button asChild variant="outline"><Link href={applicationAgreementHref}>Open agreement signing</Link></Button>) : null}
+          </div> : <>
           <p className="text-sm leading-6 text-muted-foreground">Use the agreement already signed by the required parties. Crecy records your supplied agreement; it does not generate or certify its legal terms.</p>
           <div className="space-y-2"><Label htmlFor="lease-agreement-file">Upload a signed agreement</Label>
             <Input id="lease-agreement-file" type="file" ref={fileRef} accept={AGREEMENT_TYPES.join(",")} />
@@ -231,11 +268,39 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
           {draft.upload && <div className="space-y-3 rounded-lg border p-4"><p className="break-words text-sm">Upload awaiting verification: {draft.upload.filename}</p>
             <Button type="button" variant="outline" onClick={() => void resumeUpload()}>Finish upload verification</Button>
             <p className="text-xs text-muted-foreground">An interrupted transfer may need the file selected again. A completed upload will reuse its receipt.</p></div>}
-          <div className="space-y-2"><Label htmlFor="lease-selected-agreement">Or select an agreement already uploaded</Label>
-            <NativeSelect id="lease-selected-agreement" value={draft.documentVersionId} onChange={event => edit({ documentVersionId: event.target.value, upload: null })}>
-              <option value="">Choose a signed agreement</option>{server.documents.map(doc => <option key={doc.versionId} value={doc.versionId}>{doc.filename} — {doc.status}</option>)}
+          <div className="space-y-2">
+            <Label htmlFor="lease-document-search">Find an uploaded agreement</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input id="lease-document-search" className="min-w-0 flex-1" type="search" value={documentQuery} maxLength={100}
+                onChange={(event) => setDocumentQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") { event.preventDefault(); void findDocuments(documentQuery); }
+                }} />
+              <Button type="button" variant="outline" disabled={documentBusy} onClick={() => void findDocuments(documentQuery)}>
+                {documentBusy ? "Searching…" : "Search agreements"}
+              </Button>
+            </div>
+            {documentError ? <p role="alert" className="text-sm text-destructive">{documentError}</p> : null}
+            {documentPage ? <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-sm text-muted-foreground">{documentPage.result.total} matching agreements</p>
+              <Button type="button" size="sm" variant="ghost" disabled={documentBusy}
+                onClick={() => { setDocumentPage(null); setDocumentQuery(""); }}>Recent agreements</Button>
+              {documentPage.result.nextId ? (
+                <Button type="button" size="sm" variant="outline" disabled={documentBusy}
+                  onClick={() => void findDocuments(documentPage.query, documentPage.result.nextId)}>Next agreements</Button>
+              ) : null}
+            </div> : null}
+          </div></>}
+          <div className="space-y-2"><Label htmlFor="lease-selected-agreement">{applicationBound ? "Filed signed agreement" : "Select the uploaded signed copy"}</Label>
+            <NativeSelect id="lease-selected-agreement" value={selected ? draft.documentVersionId : ""}
+              onChange={(event) => {
+                const documentVersionId = event.target.value;
+                setChosenDocument(choices.find((doc) => doc.versionId === documentVersionId) ?? null);
+                edit({ documentVersionId, upload: null });
+              }}>
+              <option value="">Choose a signed agreement</option>{choices.map(doc => <option key={doc.versionId} value={doc.versionId}>{doc.filename} — {doc.status}</option>)}
             </NativeSelect></div>
-          {draft.documentVersionId && <div className="space-y-2" aria-live="polite"><p className="text-sm">{selected?.status === "clean" ? "Agreement ready: the selected version passed scanning." : selected?.status === "rejected" ? "This file was rejected. Choose a different signed copy." : selected?.scanState === "dead_letter" ? "Scanning could not finish. Upload a fresh copy or contact support." : "Agreement is awaiting scan completion. Your saved draft is retained."}</p>
+          {draft.documentVersionId && <div className="space-y-2" aria-live="polite"><p className="text-sm">{!selected ? "This saved version is unavailable. Select a current signed copy." : selected.status === "clean" ? "Agreement ready: the selected version passed scanning." : selected?.status === "rejected" ? "This file was rejected. Choose a different signed copy." : selected?.scanState === "dead_letter" ? "Scanning could not finish. Upload a fresh copy or contact support." : "Agreement is awaiting scan completion. Your saved draft is retained."}</p>
             <Button type="button" variant="ghost" onClick={() => void checkScan()}>Check scan status</Button></div>}
         </section>
         <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6"><h2 className="text-xl font-semibold">Dates and rent</h2>

@@ -37,6 +37,6 @@ test("operator publishes a property-resident announcement", async ({ page }) => 
 test("resident sees the announcement on the Crecy Living home", async ({ page }) => {
   await signIn(page, RES_EMAIL!, RES_PASSWORD!, "/home");
   await page.goto("/home");
-  await expect(page.getByRole("heading", { name: /Announcements/i })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(TITLE).first()).toBeVisible();
+  const updates = page.getByRole("region", { name: "Community updates" });
+  await expect(updates.getByRole("heading", { name: TITLE, exact: true })).toBeVisible({ timeout: 30_000 });
 });

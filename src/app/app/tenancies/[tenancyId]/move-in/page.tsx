@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { DocumentUploadForm } from "@/app/app/documents/document-upload-form";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { moveInState, reservationReleaseState } from "@/lib/tenancies/move-in-state";
@@ -12,15 +15,23 @@ import { ReservationReleaseForm } from "./reservation-release-form";
 
 const stateLabels = { unplanned: "No handover recorded", planned: "Handover planned", no_show: "No-show recorded", handed_over: "Handover confirmed" };
 const tenancyLabels = { scheduled: "Scheduled", active: "Started", notice_given: "Notice given", move_out_in_progress: "Move-out in progress", closed: "Closed" };
+const agreementChoice = z.object({ versionId: z.uuid(), title: z.string(), filename: z.string(), version: z.number().int().positive() });
 const importedAgreement = z.object({
   unitId: z.uuid(),
   versionId: z.uuid().nullable(),
-  choices: z.array(z.object({ versionId: z.uuid(), title: z.string(), filename: z.string(), version: z.number().int().positive() })),
+  choices: z.array(agreementChoice),
+  total: z.number().int().min(0),
+  nextId: z.uuid().nullable(),
+  selected: agreementChoice.nullable(),
 });
 const eventLabels = { plan: "Appointment set", no_show: "No-show recorded", handover: "Handover confirmed" };
 
-export default async function MoveInPage({ params }: { params: Promise<{ tenancyId: string }> }) {
-  const tenancyId = z.uuid().safeParse((await params).tenancyId);
+export default async function MoveInPage({ params, searchParams }: {
+  params: Promise<{ tenancyId: string }>;
+  searchParams?: Promise<{ agreementQuery?: string; agreementAfter?: string; agreementVersion?: string }>;
+}) {
+  const [route, query] = await Promise.all([params, searchParams]);
+  const tenancyId = z.uuid().safeParse(route.tenancyId);
   if (!tenancyId.success) notFound();
   const context = await getOrganizationContext();
   const back = "/app/tenancies/" + tenancyId.data + "/closeout";
@@ -31,12 +42,23 @@ export default async function MoveInPage({ params }: { params: Promise<{ tenancy
   const organizationId = context.active.organizationId;
   const supabase = await createClient();
   const scope = { p_organization_id: organizationId, p_tenancy_id: tenancyId.data };
+  const agreementSearch = typeof query?.agreementQuery === "string" ? query.agreementQuery.trim().slice(0, 100) : "";
+  const agreementAfter = queueRecordId(query?.agreementAfter);
+  const agreementVersion = queueRecordId(query?.agreementVersion);
+  const moveInPath = `/app/tenancies/${tenancyId.data}/move-in`;
   const [{ data, error }, imported, release] = await Promise.all([
     supabase.rpc("get_tenancy_move_in", scope),
-    supabase.rpc("get_imported_tenancy_agreement", scope),
+    supabase.rpc("get_imported_tenancy_agreement_page", {
+      ...scope, p_query: agreementSearch, p_after_version_id: agreementAfter,
+      p_focus_version_id: agreementVersion, p_limit: 25,
+    }),
     supabase.rpc("get_tenancy_reservation_release", scope),
   ]);
   const importedFile = importedAgreement.safeParse(imported.data);
+  const selectedAgreement = importedFile.success ? importedFile.data.selected : null;
+  const agreementChoices = importedFile.success && selectedAgreement
+    && !importedFile.data.choices.some((choice) => choice.versionId === selectedAgreement.versionId)
+    ? [selectedAgreement, ...importedFile.data.choices] : importedFile.success ? importedFile.data.choices : [];
   if (error?.code === "P0002" || error?.code === "42501") notFound();
   const parsed = moveInState.safeParse(data);
   if (error || !parsed.success || parsed.data.tenancyId !== tenancyId.data) return <div className="space-y-4">{backButton}{title}<p role="alert">The move-in record could not be loaded.</p></div>;
@@ -70,12 +92,28 @@ export default async function MoveInPage({ params }: { params: Promise<{ tenancy
         {moveIn.status === "scheduled" ? <p className="text-sm text-muted-foreground">Confirmed. The eligible tenancy will start on the next scheduler run.</p> : null}
       </> : null}
     </section>
+    {imported.error ? <p role="alert">The signed agreement choices are unavailable. Reload to try again.</p> : null}
     {importedFile.success ? <section className="rounded-xl border bg-card p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Signed agreement for this import</h2>
       {importedFile.data.versionId ? <p className="mt-2 text-sm">The exact signed PDF version is filed on this tenancy.</p>
         : <div className="mt-3 space-y-4">
           <p className="text-sm text-muted-foreground">{moveIn.status === "scheduled" ? "File the signed lease for the recorded household before this tenancy can start." : "File the signed lease for the recorded household."}</p>
-          {importedFile.data.choices.length ? <FileImportedAgreementForm organizationId={organizationId} tenancyId={tenancyId.data} choices={importedFile.data.choices} /> : null}
+          <form action={moveInPath} method="get" className="space-y-2">
+            <Label htmlFor="imported-agreement-search">Find an uploaded signed PDF</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input className="min-w-0 flex-1" id="imported-agreement-search" name="agreementQuery" type="search" maxLength={100} defaultValue={agreementSearch} />
+              <Button type="submit" variant="outline">Search agreements</Button>
+            </div>
+          </form>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted-foreground">{importedFile.data.total} matching scanned PDFs</p>
+            {agreementAfter ? <Button asChild variant="ghost" size="sm"><Link href={{ pathname: moveInPath, query: { agreementQuery: agreementSearch } }}>First agreements</Link></Button> : null}
+            {importedFile.data.nextId ? <Button asChild variant="outline" size="sm"><Link rel="next" href={{ pathname: moveInPath, query: { agreementQuery: agreementSearch, agreementAfter: importedFile.data.nextId } }}>Next agreements</Link></Button> : null}
+          </div>
+          {agreementVersion && !selectedAgreement ? <p role="status" className="text-sm">The requested version is no longer eligible to file on this tenancy.</p> : null}
+          {agreementChoices.length ? <FileImportedAgreementForm key={JSON.stringify([agreementSearch, agreementAfter, agreementVersion])}
+            organizationId={organizationId} tenancyId={tenancyId.data}
+            choices={agreementChoices} selectedVersionId={selectedAgreement?.versionId} /> : null}
           <details className="rounded-lg border p-3">
             <summary className="cursor-pointer">Upload a signed lease PDF</summary>
             <div className="mt-3"><DocumentUploadForm organizationId={organizationId} properties={[]} signedLeaseUnitId={importedFile.data.unitId} disabled={false} /></div>

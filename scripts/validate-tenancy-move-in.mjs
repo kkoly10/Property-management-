@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false,
-  assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false }) {
+  assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false,
+  assertInspectionDelivery = false, assertInspectionEvidence = false, assertInspectionRepair = false, assertInspectionComparison = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) await db.exec(await readFile(new URL("../supabase/migrations/20261122152304_record_tenancy_move_in_handover.sql", import.meta.url), "utf8"));
 
@@ -146,11 +147,15 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
   assert(retained.starts === today && retained.ends === end && retained.first_due === today, "Move-in changed the signed term or previously confirmed rent dates.");
   if (assertConditionInspection) {
     const inspection = randomUUID();
-    const items = JSON.stringify([{ label:"  Entry door  ", condition:"worn", notes:"Small scuff" }]);
+    const items = JSON.stringify([{ label:"  Entry door  ", condition:"worn", notes:"Small scuff" },
+      ...(assertInspectionRepair ? [{ label:"Window latch",condition:"needs_attention",notes:"Private checklist observation" }] : [])]);
     const write = (version, operation, finalize = false, when = today) => rpc("save_tenancy_condition_inspection($1,$2,$3,$4,$5,'move_in',$6,$7::jsonb,'Recorded at handover',$8)",
       [organizationId,tenure.tenancyId,inspection,version,operation,when,items,finalize]);
     const detail = () => rpc("get_tenancy_condition_inspection($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
     const list = () => rpc("list_tenancy_condition_inspections($1,$2)", [organizationId,tenure.tenancyId]);
+    const repairs = () => rpc("list_condition_inspection_repairs($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
+    const repair = (index = 1, title = "Repair window latch") => rpc("create_condition_inspection_repair($1,$2,$3,$4,$5,'The latch does not close.')",
+      [organizationId,tenure.tenancyId,inspection,index,title]);
     await act(outsider);
     await expectDatabaseError(() => list(), "ORGANIZATION_SCOPE_DENIED");
     await expectDatabaseError(() => write(0, randomUUID()), "ORGANIZATION_SCOPE_DENIED");
@@ -161,12 +166,43 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     const draft = await write(0, draftOp);
     assert(draft.id === inspection && draft.version === 1 && draft.finalizedAt === null && (await write(0, draftOp)).version === 1,
       "Inspection draft did not save and replay exactly.");
+    if (assertInspectionRepair) await expectDatabaseError(() => repair(), "INSPECTION_NOT_FOUND");
     await expectDatabaseError(() => write(0, randomUUID()), "INSPECTION_VERSION_CONFLICT");
+    const evidenceVersion = randomUUID();
+    const evidenceDocument = randomUUID();
+    const attachment = () => rpc("attach_condition_inspection_evidence($1,$2,$3,$4)",
+      [organizationId,tenure.tenancyId,inspection,evidenceVersion]);
+    if (assertInspectionEvidence) {
+      await db.exec("reset role");
+      await db.query("insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by) values($1,$2,$3,$4,'deposit_evidence','Condition photo',$5)",
+        [evidenceDocument,organizationId,rental.propertyId,rental.unitId,owner]);
+      await db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+        mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+        values($1,$2,$3,1,'private-documents',$4,'image/png',25,$5,'condition.png',$6,'quarantined')`,
+      [evidenceVersion,organizationId,evidenceDocument,"fixture/"+evidenceVersion,"c".repeat(64),owner]);
+      await act();
+      await expectDatabaseError(() => attachment(), "INSPECTION_EVIDENCE_UNAVAILABLE");
+      await db.exec("reset role");
+      await db.query("update public.document_versions set upload_status='clean' where id=$1",[evidenceVersion]);
+      await act(outsider);
+      await expectDatabaseError(() => attachment(), "ORGANIZATION_SCOPE_DENIED");
+      await act();
+      await attachment();
+      await attachment();
+      const attached = await rpc("get_condition_inspection_evidence($1,$2,$3,'Condition')",[organizationId,tenure.tenancyId,inspection]);
+      assert(attached.attached.length === 1 && attached.attached[0].versionId === evidenceVersion && attached.attached[0].available,
+        "The exact clean evidence version did not remain attached.");
+    }
     const finalOp = randomUUID();
     const finalReceipt = await write(1, finalOp, true);
     assert(finalReceipt.version === 2 && finalReceipt.finalizedAt && (await write(1, finalOp, true)).finalizedAt === finalReceipt.finalizedAt,
       "Inspection finalization did not retain a stable receipt.");
     await expectDatabaseError(() => write(2, randomUUID()), "INSPECTION_FINALIZED");
+    if (assertInspectionEvidence) {
+      await attachment();
+      await expectDatabaseError(() => rpc("attach_condition_inspection_evidence($1,$2,$3,$4)",
+        [organizationId,tenure.tenancyId,inspection,randomUUID()]), "INSPECTION_FINALIZED");
+    }
     await expectDatabaseError(() => rpc("get_tenancy_condition_inspection($1,$2,$3)", [organizationId,randomUUID(),inspection]), "INSPECTION_NOT_FOUND");
     const saved = await detail();
     const history = await list();
@@ -177,8 +213,89 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     await expectDatabaseError(() => db.query("update private.tenancy_condition_inspections set notes='Changed' where id=$1", [inspection]), "INSPECTION_FINALIZED");
     const events = (await db.query("select count(*)::int as n from private.outbox_events where aggregate_id=$1 and event_type='tenancy.condition_inspection_finalized'", [inspection])).rows[0].n;
     assert(events === 1, "Finalization emitted multiple events.");
+    if (assertInspectionRepair) {
+      await act(outsider);
+      await expectDatabaseError(() => repair(), "ORGANIZATION_SCOPE_DENIED");
+      await act();
+      await expectDatabaseError(() => repair(0), "INSPECTION_REPAIR_INVALID");
+      const requestId = await repair();
+      assert(await repair() === requestId, "The same finalized finding created a duplicate repair.");
+      await expectDatabaseError(() => repair(1,"Different request"), "INSPECTION_REPAIR_ALREADY_CREATED");
+      assert((await repairs())[0].requestId === requestId, "The repair is missing from the finalized inspection.");
+      await db.exec("reset role");
+      const request = (await db.query("select property_id,unit_id,tenancy_id,description from public.maintenance_requests where id=$1", [requestId])).rows[0];
+      assert(request?.property_id === rental.propertyId && request.unit_id === rental.unitId && request.tenancy_id === null
+        && request.description === "The latch does not close.", "The repair copied private notes or the former resident's tenancy.");
+    }
+    if (assertInspectionDelivery) {
+      await act();
+      const [option] = await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
+      assert(option && !option.deliveredAt, "Only an eligible named resident should be offered for delivery.");
+      const share = () => rpc("deliver_condition_inspection($1,$2,$3,$4)", [organizationId,tenure.tenancyId,inspection,option.relationshipId]);
+      const delivery = await share();
+      assert(delivery && (await share()) === delivery, "Inspection delivery must replay its original identifier.");
+      const get = () => rpc("get_my_condition_inspection($1)", [delivery]);
+      const reply = (decision, comment, operationId) => rpc("respond_to_condition_inspection($1,$2,$3,$4)", [delivery,decision,comment,operationId]);
+      await act(outsider);
+      assert(await get() === null, "An outsider read a delivered inspection.");
+      await expectDatabaseError(() => reply("acknowledged",null,randomUUID()), "INSPECTION_NOT_FOUND");
+      await act(resident);
+      assert((await rpc("list_my_condition_inspections()")).some((row) => row.deliveryId === delivery), "A resident could not find their delivered report.");
+      assert((await get()).checklist[0].label === "Entry door", "The delivered record lost its immutable checklist.");
+      await expectDatabaseError(() => reply("disagreed","",randomUUID()), "INSPECTION_RESPONSE_INVALID");
+      const responseOp = randomUUID();
+      await reply("disagreed","The door has more than a scuff.",responseOp);
+      await reply("disagreed","The door has more than a scuff.",responseOp);
+      await expectDatabaseError(() => reply("acknowledged",null,randomUUID()), "INSPECTION_ALREADY_ANSWERED");
+      await act();
+      const [response] = await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]);
+      assert(response.decision === "disagreed" && response.comment === "The door has more than a scuff.", "The operator lost the resident's response.");
+      await db.exec("reset role");
+      await db.query("update public.user_relationships set status='revoked' where id=$1", [option.relationshipId]);
+      await act(resident);
+      assert(await get() === null && (await rpc("list_my_condition_inspections()")).length === 0, "An ended relationship retained resident access.");
+      await act();
+      assert((await rpc("get_condition_inspection_delivery_options($1,$2,$3)", [organizationId,tenure.tenancyId,inspection]))[0].decision === "disagreed",
+        "The prior response disappeared from the operator record after revocation.");
+      await db.exec("reset role");
+    }
+    if (assertInspectionComparison) {
+      await act();
+      const moveOut = randomUUID();
+      const saveMoveOut = (revision, finalize) => rpc("save_tenancy_condition_inspection($1,$2,$3,$4,$5,'move_out',$6,$7::jsonb,'Observed at return',$8)",
+        [organizationId,tenure.tenancyId,moveOut,revision,randomUUID(),today,items,finalize]);
+      const compare = (id = moveOut, tenancy = tenure.tenancyId) => rpc("get_previous_finalized_condition_inspection($1,$2,$3)", [organizationId,tenancy,id]);
+      await saveMoveOut(0,false);
+      assert(await compare() === null, "A draft exposed the comparison.");
+      await rpc("attach_condition_inspection_evidence($1,$2,$3,$4)", [organizationId,tenure.tenancyId,moveOut,evidenceVersion]);
+      await saveMoveOut(1,true);
+      assert((await compare()).id === inspection && await compare(moveOut,randomUUID()) === null,
+        "The comparison left the exact tenancy or missed its previous finalized inspection.");
+      await act(outsider);
+      await expectDatabaseError(() => compare(), "ORGANIZATION_SCOPE_DENIED");
+      await act();
+
+      const recordDeposit = (revision, entry) => rpc("record_tenancy_deposit_entry($1,$2,$3,$4,$5::jsonb)",
+        [organizationId,tenure.tenancyId,revision,randomUUID(),JSON.stringify(entry)]);
+      await recordDeposit(0,{ kind:"obligation",effectiveOn:today,amountMinor:10000 });
+      const receipt = await recordDeposit(1,{ kind:"receipt",effectiveOn:today,amountMinor:10000,confirmed:true,
+        reference:"MOVE-IN EXT-1",custodian:"External custodian" });
+      const disposition = { effectiveOn:today,confirmed:true,targetId:receipt.entryId };
+      const deduction = await recordDeposit(2,{ ...disposition,kind:"deduction",amountMinor:2500,
+        reference:"MOVE-OUT EXT-2",detail:"Externally approved latch repair",evidenceVersionId:evidenceVersion,
+        noticeReference:"NOTICE-1",approvalReference:"APPROVAL-1" });
+      await recordDeposit(3,{ ...disposition,kind:"refund",amountMinor:7500,reference:"MOVE-OUT EXT-3" });
+      await recordDeposit(4,{ kind:"correction",targetId:deduction.entryId,detail:"Original deduction was recorded in error." });
+      const register = await rpc("get_tenancy_deposit($1,$2)", [organizationId,tenure.tenancyId]);
+      const original = register.entries.find((entry) => entry.id === deduction.entryId);
+      assert(register.heldMinor === "2500" && register.entries.length === 5 && original?.corrected && original.evidenceVersionId === evidenceVersion,
+        "External deposit correction did not preserve the original inspection evidence and custody balance.");
+      await db.exec("reset role");
+    }
   }
   return { planHold:true, noShowHold:true, rescheduled:true, idempotent:true, scoped:true, exactCleanSource:true, keysAndCondition:true, preservedFinancialDates:true,
     ...(assertResidentChecklist && { residentChecklist: true }), ...(assertListingAvailability && { listingAvailability: true }),
-    ...(assertConditionInspection && { conditionInspection: true }) };
+    ...(assertConditionInspection && { conditionInspection: true }), ...(assertInspectionDelivery && { inspectionDelivery: true }),
+    ...(assertInspectionEvidence && { inspectionEvidence: true }), ...(assertInspectionRepair && { repairFromFinalizedFinding: true }),
+    ...(assertInspectionComparison && { inspectionComparisonAndExternalDepositCorrection: true }) };
 }

@@ -55,7 +55,9 @@ test("operator runs the work order to completion and posts cost to the ledger", 
   await page.waitForURL(/\/app\/maintenance\/[0-9a-f-]{36}/, { timeout: 30_000 });
 
   // Create + assign the work order.
-  await page.locator("#wo-vendor").selectOption({ index: 0 });
+  const vendor = await page.locator("#wo-vendor option[value]:not([value=''])").first().getAttribute("value");
+  expect(vendor, "an active vendor is required for the vendor transition fixture").toBeTruthy();
+  await page.locator("#wo-vendor").selectOption(vendor!);
   await page.locator("#wo-scope").fill("Replace the faucet cartridge and reseal the supply line.");
   await page.locator("#wo-priority").selectOption("high");
   await page.getByRole("button", { name: /Create work order/i }).click();

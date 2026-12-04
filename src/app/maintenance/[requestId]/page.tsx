@@ -6,8 +6,12 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getResidentMaintenanceDetail } from "@/lib/data/maintenance";
+import { visitLabels, visitUpdateSchema } from "@/lib/operations/work-order-visits";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+const formatVisitTime = (value: string) => new Date(value).toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" });
 
 const statusLabel: Record<string, string> = {
   submitted: "Submitted",
@@ -28,6 +32,9 @@ export default async function ResidentMaintenanceDetailPage({
   const result = await getResidentMaintenanceDetail(requestId);
   if (!result.item && result.mode !== "error") notFound();
   const item = result.item;
+  const visitData = result.mode === "ready" && item
+    ? await (await createClient()).rpc("get_resident_work_order_visit_update", { p_request_id: requestId }) : null;
+  const visit = visitUpdateSchema.safeParse(visitData?.data);
 
   return (
     <LivingShell maxWidth="max-w-3xl">
@@ -62,6 +69,14 @@ export default async function ResidentMaintenanceDetailPage({
             </header>
 
             <LivingRequestProgress status={item.residentVisibleStatus} />
+
+            {visit.success ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Visit update">
+              <h2 className="font-semibold">Latest recorded visit update</h2>
+              <p className="text-sm">{visitLabels[visit.data.action]} · {formatVisitTime(visit.data.recordedAt)}</p>
+              {visit.data.action === "reschedule" && visit.data.scheduledStart && visit.data.scheduledEnd ? (
+                <p className="text-sm">New visit {formatVisitTime(visit.data.scheduledStart)} to {formatVisitTime(visit.data.scheduledEnd)}</p>
+              ) : null}
+            </section> : null}
 
             <section className="overflow-hidden rounded-[1.05rem] border bg-card">
               <div className="border-b px-5 py-4 sm:px-6">

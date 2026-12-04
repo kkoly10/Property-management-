@@ -3,7 +3,7 @@ import { PropertyForm } from "@/app/onboarding/property/property-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getPropertySetupOptions } from "@/lib/data/portfolio";
-import { getSetupOrganization } from "@/lib/organization/setup";
+import { getInventorySetupDraft, getSetupOrganization } from "@/lib/organization/setup";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
@@ -12,7 +12,10 @@ export const dynamic = "force-dynamic";
 export default async function PropertyOnboardingPage() {
   const context = await getSetupOrganization();
   const active = context.state === "active" ? context.active : null;
-  const setup = await getPropertySetupOptions(active?.organizationId ?? null);
+  const [setup, draft] = await Promise.all([
+    getPropertySetupOptions(active?.organizationId ?? null),
+    active ? getInventorySetupDraft(active.organizationId, "property") : null,
+  ]);
   return (
     <Card>
       <CardHeader className="border-b"><span className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"><Building2 className="h-5 w-5" /></span><CardTitle className="text-2xl">Add properties to your portfolio</CardTitle><CardDescription>Import a spreadsheet or add a property to one operating entity and one accounting book.</CardDescription></CardHeader>
@@ -26,7 +29,8 @@ export default async function PropertyOnboardingPage() {
                 <Button variant="outline" asChild><Link href="/app/imports/new">Import portfolio</Link></Button>
               </div>
             ) : null}
-            <PropertyForm books={setup.books} organizationId={active?.organizationId} />
+            <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId}
+              draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} />
           </>
         ) : (
           <Alert variant="warning">

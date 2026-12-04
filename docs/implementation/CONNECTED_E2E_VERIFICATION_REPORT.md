@@ -1,11 +1,55 @@
-# Connected-mode E2E verification (live Supabase project)
+# Connected browser verification
 
-**Status:** complete and verified. Runs the real app against the live, fully-migrated
-Supabase project (all 43 migrations applied) — the true end-to-end path, complementing the
-demo-mode smoke suite that renders every surface with preview data. The specific project is
-supplied at run time via env (`.env.e2e.local`), never hardcoded.
+## Disposable native qualification — December 4, 2026
 
-## What it proves
+The strict connected browser suite passed **21 of 21 tests across 12 spec files**, with zero failures
+or skips, using application revision `dbfc9eda81162f6e82cdf9857b9278e3f61af156`. Supabase
+ran locally with 140 expand and seven contract migrations. The ordered migration SHA-256 was
+`e614a4f8dbae6a6bc980649609cf055097d4c42988ccf10a10d43eb23c5353e6`.
+
+The browser exercised synthetic operator, resident, owner, and platform support sessions with local
+Auth, PostgREST, and Storage. Database readback verified a completed import, three active tenancies,
+an acknowledged document, an immutable owner statement, and balanced journals. The platform actor
+reached the MFA step-up screen without opening a support session.
+
+The run excluded Stripe provider payments, refunds, payouts and payout reconciliation,
+staff-invitation mail delivery, and the platform AAL2 support-session happy path. Synthetic upload
+and scanner settlement were exercised on local records. Hosted provider activation, a hosted restore,
+and production cutover require separate verification.
+
+## Reproduce the strict suite locally
+
+Start a fresh local Supabase project with the repository configuration and all expand migrations.
+Apply the separate contract migrations in timestamp order to that disposable database before
+seeding. Save its local status with `supabase status -o json > "$scratch/status.json"`. With the
+native stack backend, use `supabase stack status --env --output-format json` instead. Keep both
+status and fixture environment files private. The fixture builder requires matching loopback API
+and database addresses and needs `psql` on `PATH` or in `CRECY_TEST_POSTGRES_BIN`.
+
+```bash
+node scripts/seed-local-connected-fixtures.mjs "$scratch/status.json" "$scratch/strict-fixture.env"
+set -a
+. "$scratch/strict-fixture.env"
+set +a
+pnpm run test:e2e:connected:full
+```
+
+The fixture builder creates separate office, onboarding, organization-switching, resident, owner,
+and platform support accounts. It uploads source documents into local Storage and uses the real
+claim and settlement commands with deterministic scan verdicts for the synthetic bytes. It also creates
+payable rent, a payment for reversal, and an occupied portfolio CSV through the same data contracts
+as the application. Seed a new fixture for each run because the browser suite changes the records
+and consumes the import source. Stop the local stack after testing.
+
+Local results cover connected browser behavior. The report lists excluded provider journeys.
+Scanner, mail, and payment provider certification and the hosted cutover each require their own evidence.
+
+## Historical hosted verification — 43-migration baseline
+
+This section records the earlier browser run against a fully migrated Supabase project at the
+43-migration baseline. That run used the project supplied at runtime through `.env.e2e.local`.
+
+### What the historical run proved
 
 A single browser-driven flow exercises the entire stack with no mocks:
 
@@ -28,7 +72,7 @@ Two tests (`e2e-connected/onboarding.spec.ts`, run serially):
    organization display name is shown, the "Connect Supabase to activate this workspace"
    setup banner is **absent**, and the scope line reports the accessible property.
 
-## Empirical DB verification (post-run)
+### Empirical DB verification (post-run)
 
 The provisioned tenant was confirmed directly in the live database:
 
@@ -44,7 +88,7 @@ The `org_owner` membership auto-minted for the caller is exactly the onboarding 
 the 3+3 audit/outbox rows confirm each command's trace fired through the `security definer`
 functions and RLS.
 
-## How to run it
+### How to run it
 
 The suite **self-skips** unless the connection env is present, so it is inert by default
 (committed with no secrets). To run it against a project:
@@ -62,13 +106,13 @@ The suite **self-skips** unless the connection env is present, so it is inert by
    (`playwright.connected.config.ts` serves the production build on port 3200 with the
    Supabase env; the browser is the pre-installed Chromium.)
 
-## Cleanup / isolation
+### Cleanup / isolation
 
 Each run uses a unique org slug (`crecy-e2e-<timestamp>`) so re-runs never collide. After
 verification the live project was returned to its pristine pre-run state (0 auth users,
 0 organizations, 7 seeded role definitions) — the E2E tenant and test user were removed.
 
-## Deep coverage — financial postings + resident portal round trip
+### Deep coverage — financial postings + resident portal round trip
 
 A second, deeper pass drives the money path all the way through the double-entry ledger and
 back out to the resident portal. It is split across three env-gated specs plus out-of-band
@@ -81,7 +125,7 @@ prerequisites are seeded directly, exactly as the auth user is):
 | `lease-activation.spec.ts` | operator activates an existing lease via the wizard (`activate_existing_lease`) | an active `units` row + a scanned-clean `signed_lease` document/version + a raised `manual_payment_evidence_threshold_minor` |
 | `payment-and-portal.spec.ts` | operator records a manual payment via the wizard (`record_manual_payment`); resident signs in and sees it in Crecy Living | one OPEN rent charge from `generate_recurring_charges` (service_role worker) + an active `resident_person` `user_relationship` |
 
-### Verified in the live DB after the run
+#### Verified in the live DB after the run
 
 - **Both journals balanced with the correct account codes:**
   - `rent_charge` (from the worker): **1100 DR / 4000 CR** 150000 (AR / rental income).
@@ -93,7 +137,7 @@ prerequisites are seeded directly, exactly as the auth user is):
   `check` payment (and its `receiptDocumentId`) in `get_resident_payment_history` — the same
   payment the resident saw rendered in Crecy Living `/home`.
 
-### Out-of-band seeding used for the deep legs
+#### Out-of-band seeding used for the deep legs
 
 Done via the privileged SQL connection between browser runs (the specs are UI-only):
 direct inserts for the `units` row and the clean `signed_lease` document/version; a call to
@@ -104,13 +148,13 @@ to mint the open charge; and an `active` `resident_person` `user_relationship`
 evidence upload. Note: `document_versions.upload_status='clean'` is set directly — no RPC transitions
 a version to clean; the malware-scan worker does that in production.
 
-## Cleanup after the deep pass
+### Cleanup after the deep pass
 
 The live project was again returned to pristine (0 auth users, 0 organizations, 0 tenancies,
 0 journal transactions, 0 charges; 7 seeded roles) and the local build was rebuilt in demo mode,
 with the demo smoke suite re-confirmed at 42/42.
 
-## Extended coverage — documents, reversals, owner statements
+### Extended coverage — documents, reversals, owner statements
 
 A third pass drives four more feature areas against the live project, each on top of the base
 tenant fixture (org / entity / book / property / unit / tenancy / charges / succeeded payment):
@@ -131,7 +175,7 @@ Out-of-band seeds (no in-app command exists): a clean deliverable document/versi
 are not available in this environment. The *manual* refund path (payment correction: `reversal` /
 `return`) is covered above.
 
-### Bug found and fixed by this pass
+#### Bug found and fixed by this pass
 
 The connected run surfaced a real defect that demo/preview mode had masked: the recipient
 documents fetcher (`getRecipientDocumentDeliveries`, `src/lib/data/documents.ts`) embedded
@@ -143,7 +187,7 @@ naming the FK in the embed (`documents!document_versions_document_id_fkey(...)`)
 invisible to `test:db` (PGlite runs raw SQL, not PostgREST embeds) and to demo mode (preview data,
 no query) — only the connected E2E exercised the real PostgREST path.
 
-## Operations coverage — maintenance, announcements, messaging
+### Operations coverage — maintenance, announcements, messaging
 
 A fourth pass drives operational features on top of the base tenant:
 
@@ -168,7 +212,7 @@ requires `SUPABASE_SECRET_KEY` (admin client, 503 without it) and a working emai
 (`signInWithOtp`, 502 on send failure) — neither is configured here, same class of blocker as Stripe.
 The *acceptance* half is reachable but needs an invite seeded with a known token; deferred.
 
-## Scope boundary
+### Scope boundary
 
 Covered end-to-end against the live schema: auth, onboarding, lease activation, recurring-charge
 generation, manual payment, receivable write-off, payment reversal, owner-statement finalization,
@@ -177,7 +221,7 @@ resident↔operator messaging — with the double-entry ledger verified for ever
 resident + owner portal reads. Not exercised here: provider (Stripe) refund/payout flows and staff
 invitation invite delivery (both blocked on external config — server secret key + email transport).
 
-## Connected certification harness
+### Connected certification harness
 
 Both suites require `NEXT_PUBLIC_SUPABASE_URL` and `CRECY_E2E_SUPABASE_ORIGIN` to identify the same
 dedicated synthetic Supabase project or loopback instance. The runner rejects the known Crecy

@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const rpc = vi.fn();
 const getUser = vi.fn();
 const setActiveOrganization = vi.fn();
-const redirect = vi.fn();
+const redirect = vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); });
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
@@ -77,7 +77,7 @@ describe("createOrganizationAction consent binding", () => {
   });
 
   it("records the binding the server resolved for itself, not one supplied by the browser", async () => {
-    await createOrganizationAction({ status: "idle" }, formWith(currentBinding()));
+    await expect(createOrganizationAction({ status: "idle" }, formWith(currentBinding()))).rejects.toThrow("REDIRECT:/onboarding/entity");
 
     expect(rpc).toHaveBeenCalledTimes(1);
     const [command, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];

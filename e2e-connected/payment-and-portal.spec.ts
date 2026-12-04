@@ -12,6 +12,7 @@ const EMAIL = process.env.E2E_EMAIL;
 const PASSWORD = process.env.E2E_PASSWORD;
 const RES_EMAIL = process.env.E2E_RESIDENT_EMAIL;
 const RES_PASSWORD = process.env.E2E_RESIDENT_PASSWORD;
+const TENANCY_ID = process.env.E2E_PAYMENT_TENANCY_ID;
 const CONFIGURED = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && EMAIL && PASSWORD);
 test.skip(!CONFIGURED, "Set the connected env to run this leg.");
 
@@ -29,8 +30,8 @@ test("operator records a manual payment against the open charge", async ({ page 
   await signIn(page, EMAIL!, PASSWORD!, "/app/payments/record");
   await page.waitForURL(/\/app\/payments\/record/, { timeout: 30_000 });
 
-  // Select the (only) tenancy; index 0 is the disabled placeholder.
-  await page.locator("#payment-tenancy").selectOption({ index: 1 });
+  // Choose the tenancy seeded with an open charge even after the suite imports other units.
+  await page.locator("#payment-tenancy").selectOption(TENANCY_ID ?? { index: 1 });
 
   // Read the open charge's remaining amount from its card, then pay it in full.
   const remainingText = await page.getByText(/remaining/i).first().innerText();
@@ -61,6 +62,6 @@ test("resident sees their home and the operator-posted payment in Crecy Living",
   await expect(page.getByText(/Unit E2E-101/i)).toBeVisible();
   await expect(page.getByText(/Resident preview/i)).toHaveCount(0);
   // The payment the operator just posted shows in payment history with a receipt.
-  await expect(page.getByRole("heading", { name: /Payment history/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Receipt/i }).first()).toBeVisible();
+  const history = page.getByRole("region", { name: "Recent payments" });
+  await expect(history.getByRole("link", { name: "Receipt", exact: true }).first()).toBeVisible();
 });

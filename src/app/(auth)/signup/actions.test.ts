@@ -151,7 +151,7 @@ describe("signup activation", () => {
     data.set("period", "annual");
 
     await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(
-      "REDIRECT:/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual",
+      `REDIRECT:/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intentId}`,
     );
     expect(rpc).toHaveBeenNthCalledWith(2, "create_signup_pricing_intent", {
       p_actor_user_id: "pricing-actor",
@@ -161,8 +161,18 @@ describe("signup activation", () => {
       p_billing_period: "annual",
     });
     const body = String(sendViaResend.mock.calls[0][0].text);
-    expect(body).toContain(`next=%2Fonboarding%2Forganization%3Fintent%3D${intentId}`);
+    expect(body).toContain(`next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager`);
     expect(body).not.toContain("period=annual");
+  });
+
+  it("uses an identical check-email URL shape if the account link is unavailable", async () => {
+    const data = form("no-link@example.com", "a-secure-password-123", "property_manager");
+    data.set("plan", "pro");
+    data.set("country", "CA");
+    data.set("period", "annual");
+    generateLink.mockResolvedValue({ data: null, error: { code: "link_unavailable" } });
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(/REDIRECT:\/signup\?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=[a-f0-9-]{36}$/);
+    expect(sendViaResend).not.toHaveBeenCalled();
   });
 
   it("gives an existing account the same neutral completion state and sends a one-time sign-in link", async () => {

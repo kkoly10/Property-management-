@@ -1,0 +1,41 @@
+import { z } from "zod";
+
+export const visitAction = z.enum(["no_show", "reschedule", "parts_delay", "resume_after_parts"]);
+export type VisitAction = z.infer<typeof visitAction>;
+export const visitLabels: Record<VisitAction, string> = {
+  no_show: "Missed vendor appointment",
+  reschedule: "Rescheduled visit",
+  parts_delay: "Waiting for parts",
+  resume_after_parts: "Repair resumed",
+};
+
+const timestamp = z.iso.datetime({ offset: true });
+
+export const visitUpdateSchema = z.object({
+  action: visitAction,
+  recordedAt: timestamp,
+  scheduledStart: timestamp.nullable(),
+  scheduledEnd: timestamp.nullable(),
+});
+
+export const visitHistorySchema = z.object({
+  version: z.number().int().positive(), availableActions: z.array(visitAction).max(2), latestAction: visitAction.nullable(),
+  events: z.array(visitUpdateSchema.extend({
+    id: z.uuid(), reason: z.string(), previousStart: timestamp.nullable(), previousEnd: timestamp.nullable(),
+  })).max(10),
+  nextVersion: z.number().int().min(2).nullable(),
+});
+
+export const recordVisitSchema = z.strictObject({
+  organizationId: z.uuid(), expectedVersion: z.number().int().positive(), operationId: z.uuid(),
+  action: visitAction, reason: z.string().trim().min(3).max(500),
+  scheduledStart: timestamp.nullable(), scheduledEnd: timestamp.nullable(),
+}).superRefine((input, context) => {
+  const { action, scheduledStart, scheduledEnd } = input;
+  if (action === "reschedule" && (!scheduledStart || !scheduledEnd || Date.parse(scheduledEnd) <= Date.parse(scheduledStart))) {
+    context.addIssue({ code: "custom", path: ["scheduledEnd"], message: "Choose a visit end after the start." });
+  }
+  if (action !== "reschedule" && (scheduledStart || scheduledEnd)) {
+    context.addIssue({ code: "custom", path: ["scheduledStart"], message: "Use reschedule to change the appointment." });
+  }
+});

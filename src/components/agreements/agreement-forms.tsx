@@ -67,6 +67,12 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
       <div className="grid gap-2">
         <p className="font-medium">{unit?.property} · {unit?.code}</p>
         <p className="break-words text-sm text-muted-foreground">{application.name} · {application.email}</p>
+        {(application.requiredRenterEmails?.length ?? 0) > 1 ? <div className="text-sm">
+          <p className="font-medium">Required renter signatures</p>
+          <ul className="mt-1 space-y-1 break-words text-muted-foreground">
+            {application.requiredRenterEmails?.map((email, index) => <li key={index}>{email || "Email required"}</li>)}
+          </ul>
+        </div> : null}
       </div>
       <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
         <h2 className="font-medium">Lease terms to approve</h2>
@@ -108,7 +114,7 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
     </label>
     {application && <label className="flex min-h-11 items-start gap-3 text-sm">
       <input className="mt-1 h-4 w-4 shrink-0 accent-primary" type="checkbox" name="termsConfirmed" required />
-      <span>The lease terms above match this PDF. I approve sending it to the verified applicant for signature.</span>
+      <span>The lease terms above match this PDF. I approve sending it to the named renters for signature.</span>
     </label>}
     <ActionMessage state={state} />
     <Button className="w-fit" type="submit" disabled={pending || !versions.length}>

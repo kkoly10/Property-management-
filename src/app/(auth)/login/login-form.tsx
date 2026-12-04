@@ -16,10 +16,17 @@ import { initialActionState } from "@/lib/actions/state";
  *
  * Residents and owners may start with an email link before they set a password.
  */
-export function LoginForm({ next, emailLabel, showTrialLink }: { next?: string; emailLabel: string; showTrialLink: boolean }) {
-  const [mode, setMode] = useState<"password" | "link">("password");
+export function LoginForm({ next, emailLabel, showTrialLink, resumeSignup = false }: {
+  next?: string;
+  emailLabel: string;
+  showTrialLink: boolean;
+  resumeSignup?: boolean;
+}) {
+  const [mode, setMode] = useState<"password" | "link">(resumeSignup ? "link" : "password");
   const [state, action] = useActionState(loginAction, initialActionState);
   const [linkState, linkAction] = useActionState(requestSignInLinkAction, initialActionState);
+  const [linkEmail, setLinkEmail] = useState("");
+  const linkEmailError = Boolean(linkState.fieldErrors?.email?.length);
   // No client-side default: an absent `next` is resolved on the server from the request host, so a
   // resident is never handed the operator workspace as a landing page.
   const target = next ?? "";
@@ -44,9 +51,11 @@ export function LoginForm({ next, emailLabel, showTrialLink }: { next?: string; 
         ) : null}
         <div>
           <Label htmlFor="link-email">Email</Label>
-          <Input id="link-email" name="email" type="email" autoComplete="email" className="mt-2" required />
-          <FieldError messages={linkState.fieldErrors?.email} />
-          <p className="mt-2 text-sm text-muted-foreground">Use the address your invitation was sent to.</p>
+          <Input id="link-email" name="email" type="email" autoComplete="email" className="mt-2" required
+            value={linkEmail} onChange={(event) => setLinkEmail(event.target.value)}
+            aria-invalid={linkEmailError ? true : undefined} aria-describedby={linkEmailError ? "login-link-email-error" : undefined} />
+          <FieldError id="login-link-email-error" messages={linkState.fieldErrors?.email} />
+          <p className="mt-2 text-sm text-muted-foreground">{resumeSignup ? "Use the address you entered at signup." : "Use the address tied to your Crecy account."}</p>
         </div>
         <SubmitButton className="w-full"><Mail className="h-4 w-4" />Email me a sign-in link</SubmitButton>
         <p className="text-center text-sm text-muted-foreground">

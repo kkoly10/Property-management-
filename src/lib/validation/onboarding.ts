@@ -1,14 +1,40 @@
 import { z } from "zod";
 
 const countryCode = z.enum(["US", "CA", "MX"]);
+const customerPath = z.enum(["self_managing", "property_manager"]);
+const locale = z.enum(["en-US", "es-MX", "en-CA", "fr-CA"]);
+export const onboardingTimeZone = z.string().trim().min(1).max(80).refine((value) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}, "Select a valid time zone.");
+
+export const organizationDraftSchema = z.object({
+  displayName: z.string().trim().max(160),
+  slug: z.string().trim().toLowerCase().max(81),
+  customerPath,
+  headquartersCountryCode: countryCode,
+  defaultLocale: locale,
+  defaultTimeZone: onboardingTimeZone,
+}).partial();
+
+export const organizationSetupContextSchema = z.object({
+  startPath: customerPath,
+  setupRevision: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().max(2147483646)),
+  signupIntentId: z.uuid().optional(),
+  idempotencyKey: z.uuid(),
+});
 
 export const organizationSchema = z.object({
   displayName: z.string().trim().min(1).max(160),
-  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers, and hyphens."),
-  customerPath: z.enum(["self_managing", "property_manager"]),
+  slug: z.string().trim().toLowerCase().max(81).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers, and hyphens."),
+  customerPath,
   headquartersCountryCode: countryCode,
-  defaultLocale: z.enum(["en-US", "es-MX", "en-CA", "fr-CA"]),
-  defaultTimeZone: z.string().trim().min(1),
+  defaultLocale: locale,
+  defaultTimeZone: onboardingTimeZone,
   acceptedTerms: z.literal("on", { error: "Accept the Terms and Privacy Notice to continue." }),
   // REQUIRED, not "compare if present". A submission that omits it is not a submission that happens to
   // skip a check — it is a submission that cannot say which documents were accepted, and consent

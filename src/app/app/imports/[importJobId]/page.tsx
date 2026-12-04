@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getImportJobDetail } from "@/lib/data/imports";
-import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getOrganizationContext } from "@/lib/organization/context";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +56,8 @@ function summarizeCommitted(committed: Record<string, number> | null | undefined
 }
 
 export default async function ImportDetailPage({ params }: { params: Promise<{ importJobId: string }> }) {
-  const organizationId = await getActiveOrganizationId();
+  const context = await getOrganizationContext();
+  const organizationId = context.active?.organizationId ?? null;
   const { importJobId } = await params;
   const state = await getImportJobDetail(organizationId, importJobId);
   if (!state.job) return <div className="mx-auto max-w-3xl"><Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Import not found</AlertTitle><AlertDescription>This job is unavailable or outside your organization scope. {state.requestId ? `Request ${state.requestId}.` : ""}</AlertDescription></Alert></div>;
@@ -70,6 +71,12 @@ export default async function ImportDetailPage({ params }: { params: Promise<{ i
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-primary">{heading}</p><Badge variant={badgeVariant(job.status)}>{job.status}</Badge></div><h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">{job.sourceTitle}</h1><p className="mt-2 text-sm text-muted-foreground">Original source retained · Job <span className="font-mono">{job.id.slice(0, 8)}</span></p></div><Button asChild variant="outline" className="w-full sm:w-auto"><Link href={`/api/v1/documents/${job.sourceDocumentId}/download`}><Download className="h-4 w-4" />Original CSV</Link></Button></div>
       {state.mode === "setup" ? <Alert variant="info"><CircleAlert className="h-5 w-5" /><AlertTitle>Import workflow preview</AlertTitle><AlertDescription>Connect Supabase and apply the import migration to validate and commit live rows.</AlertDescription></Alert> : null}
       {job.errorMessage ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Last commit failed safely</AlertTitle><AlertDescription>{job.errorMessage} No partial rows were retained.</AlertDescription></Alert> : null}
+      {state.mode === "ready" && job.status === "ready" && context.active?.roleCode === "org_owner"
+        && context.active.customerPath === "property_manager" ? (
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>Record validation for an assisted assessment</Link>
+        </Button>
+      ) : null}
       {job.status === "completed" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Import completed</AlertTitle><AlertDescription>{summarizeCommitted(committed)} The report document is retained with this job.</AlertDescription></Alert> : null}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4"><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold">{totals.rows}</p><p className="text-sm text-muted-foreground">Rows</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-success">{totals.valid}</p><p className="text-sm text-muted-foreground">Valid</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-primary">{totals.creates}</p><p className="text-sm text-muted-foreground">Creates</p></CardContent></Card><Card><CardContent className="p-4 sm:p-5"><p className="font-mono text-2xl font-semibold text-destructive">{totals.errors}</p><p className="text-sm text-muted-foreground">Error rows</p></CardContent></Card></div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">

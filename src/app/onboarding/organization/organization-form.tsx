@@ -10,8 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { InfoHint } from "@/components/ui/tooltip";
-import { initialActionState } from "@/lib/actions/state";
+import { Button } from "@/components/ui/button";
+import { initialActionState, type ActionState } from "@/lib/actions/state";
 import type { PriceBook } from "@/lib/marketing/pricing";
+import type { organizationDraftSchema } from "@/lib/validation/onboarding";
+import type { z } from "zod";
 
 const defaults = {
   US: { locale: "en-US", timeZone: "America/New_York" },
@@ -41,6 +44,7 @@ export function OrganizationForm({
   initialCountry = "US",
   signupIntentId,
   idempotencyKey,
+  savedDraft,
 }: {
   consentDocuments: ConsentDocumentSummary[];
   consentVersion: string | null;
@@ -49,19 +53,27 @@ export function OrganizationForm({
   initialCountry?: PriceBook;
   signupIntentId?: string;
   idempotencyKey: string;
+  savedDraft?: { revision: number; fields: z.infer<typeof organizationDraftSchema> };
 }) {
-  const [state, action] = useActionState(createOrganizationAction, initialActionState);
-  const [name, setName] = useState("");
-  const [editedIdentifier, setEditedIdentifier] = useState<string | null>(null);
-  const [path, setPath] = useState(initialCustomerPath);
-  const [country, setCountry] = useState(initialCountry);
-  const [locale, setLocale] = useState<string>(defaults[initialCountry].locale);
-  const [timeZone, setTimeZone] = useState<string>(defaults[initialCountry].timeZone);
+  const [state, action, pending] = useActionState<ActionState & { revision?: number }, FormData>(createOrganizationAction, initialActionState);
+  const [name, setName] = useState(savedDraft?.fields.displayName ?? "");
+  const [editedIdentifier, setEditedIdentifier] = useState<string | null>(savedDraft?.fields.slug || null);
+  const [path, setPath] = useState(savedDraft?.fields.customerPath ?? initialCustomerPath);
+  const restoredCountry = savedDraft?.fields.headquartersCountryCode ?? initialCountry;
+  const [country, setCountry] = useState(restoredCountry);
+  const [locale, setLocale] = useState<string>(savedDraft?.fields.defaultLocale ?? defaults[restoredCountry].locale);
+  const [timeZone, setTimeZone] = useState<string>(savedDraft?.fields.defaultTimeZone ?? defaults[restoredCountry].timeZone);
   const draftDocuments = consentDocuments.filter((document) => document.state !== "published");
   const suggestedIdentifier = name.trim() ? `${suggestIdentifier(name) || "workspace"}-${idempotencyKey.slice(0, 8)}` : "";
   return (
     <form action={action} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      {savedDraft ? (
+        <>
+          <input type="hidden" name="startPath" value={initialCustomerPath} />
+          <input type="hidden" name="setupRevision" value={state.revision ?? savedDraft.revision} />
+        </>
+      ) : null}
       {signupIntentId ? <input type="hidden" name="signupIntentId" value={signupIntentId} /> : null}
       {consentVersion ? <input type="hidden" name="consentVersion" value={consentVersion} /> : null}
       {consentBlockedReason ? (
@@ -75,6 +87,7 @@ export function OrganizationForm({
         </Alert>
       ) : null}
       {state.status === "error" ? <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>Workspace not created</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
+      {state.status === "success" ? <p role="status" className="text-sm text-muted-foreground">{state.message}</p> : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><Label htmlFor="displayName">Workspace name</Label><InfoHint label="The name residents, owners, and staff see across Crecy." /></div>
           <Input id="displayName" name="displayName" className="mt-2" placeholder={path === "self_managing" ? "My rentals" : "Northstar Property Group"} required value={name}
@@ -140,7 +153,10 @@ export function OrganizationForm({
         ) : null}
         <FieldError messages={state.fieldErrors?.acceptedTerms} />
       </div>
-      <div className="flex justify-end"><SubmitButton>Create Crecy workspace</SubmitButton></div>
+      <div className="flex flex-wrap justify-end gap-3">
+        <SubmitButton>Create Crecy workspace</SubmitButton>
+        {savedDraft ? <Button type="submit" name="saveDraft" value="yes" disabled={pending} variant="outline">Save workspace draft</Button> : null}
+      </div>
     </form>
   );
 }

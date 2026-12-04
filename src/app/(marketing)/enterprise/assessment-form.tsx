@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,6 +105,9 @@ export function AssessmentForm() {
         <h2 className="text-2xl font-semibold">Assessment received</h2>
         <p className="text-sm leading-6 text-muted-foreground">Keep this reference for correspondence about your request.</p>
         <p className="break-all rounded-md bg-muted p-3 font-mono text-sm">{receipt.reference}</p>
+        <Link className="text-sm font-medium text-primary underline underline-offset-4" href="/login?next=%2Fsettings%2Fassisted-implementation">
+          Open implementation settings after your handoff
+        </Link>
       </div>
     );
   }

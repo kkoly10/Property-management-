@@ -3,10 +3,13 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { organizationSchema } from "@/lib/validation/onboarding";
+import { organizationDraftSchema, organizationSchema, organizationSetupContextSchema } from "@/lib/validation/onboarding";
 import { resolveOrganizationConsent, requiresPublishedLegalDocuments, DeploymentEnvironmentError } from "@/lib/legal/registry";
 import { setActiveOrganization } from "@/lib/organization/actions";
 import type { ActionState } from "@/lib/actions/state";
+import { z } from "zod";
+
+type OrganizationSetupState = ActionState & { revision?: number };
 
 /**
  * Create the operator's organization.
@@ -22,10 +25,46 @@ import type { ActionState } from "@/lib/actions/state";
  * remained callable from the browser with an arbitrary `p_terms_version` — that hole is closed by the
  * contract release, which removes the browser grant.
  */
-export async function createOrganizationAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
-  const result = organizationSchema.safeParse(Object.fromEntries(formData));
+export async function createOrganizationAction(previous: OrganizationSetupState, formData: FormData): Promise<OrganizationSetupState> {
+  const state = await submitOrganizationSetup(previous, formData);
+  return { ...state, revision: state.revision ?? previous.revision };
+}
+
+async function submitOrganizationSetup(previous: OrganizationSetupState, formData: FormData): Promise<OrganizationSetupState> {
+  const fields = Object.fromEntries(formData);
+  const setup = fields.startPath !== undefined ? organizationSetupContextSchema.safeParse(fields) : null;
+  if (setup && !setup.success) {
+    return { status: "error", revision: previous.revision, message: "Reload workspace setup before continuing." };
+  }
+  if (fields.saveDraft === "yes") {
+    const draft = organizationDraftSchema.safeParse(fields);
+    if (!setup?.success || !draft.success) {
+      return { status: "error", revision: previous.revision, message: "Check the highlighted fields.", fieldErrors: draft.error?.flatten().fieldErrors };
+    }
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase.rpc("save_organization_setup_draft", {
+        p_start_path: setup.data.startPath,
+        p_signup_intent: setup.data.signupIntentId ?? null,
+        p_expected_revision: setup.data.setupRevision,
+        p_operation_key: setup.data.idempotencyKey,
+        p_fields: draft.data,
+      });
+      const saved = z.object({ revision: z.number().int().positive() }).safeParse(data);
+      if (!error && saved.success) {
+        return { status: "success", revision: saved.data.revision, message: "Draft saved. Open this setup on another device to continue." };
+      }
+      const changed = error?.message === "ORGANIZATION_SETUP_CHANGED";
+      return { status: "error", revision: previous.revision, message: changed
+        ? "This setup changed in another tab or device. Reload to see the latest draft."
+        : "The draft could not be saved. Reload to check your setup." };
+    } catch {
+      return { status: "error", revision: previous.revision, message: "The draft could not be saved. Reload to check your setup." };
+    }
+  }
+  const result = organizationSchema.safeParse(fields);
   if (!result.success) {
-    return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
+    return { status: "error", revision: previous.revision, message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
   }
 
   // The version sent to the command is DERIVED from the documents the server can actually produce,
@@ -84,14 +123,24 @@ export async function createOrganizationAction(_previousState: ActionState, form
       p_terms_version: consent.binding.version,
       p_idempotency_key: result.data.idempotencyKey,
     };
-    const { data, error } = result.data.signupIntentId
-      ? await admin.rpc("create_organization_from_signup_intent", { ...command, p_intent_id: result.data.signupIntentId })
-      : await admin.rpc("create_organization_as_actor", command);
+    const { p_idempotency_key, ...setupCommand } = command;
+    const { data, error } = setup?.success
+      ? await admin.rpc("complete_organization_setup_draft", {
+        ...setupCommand,
+        p_start_path: setup.data.startPath,
+        p_signup_intent: setup.data.signupIntentId ?? null,
+        p_expected_revision: setup.data.setupRevision,
+        p_operation_key: p_idempotency_key,
+      })
+      : result.data.signupIntentId
+        ? await admin.rpc("create_organization_from_signup_intent", { ...command, p_intent_id: result.data.signupIntentId })
+        : await admin.rpc("create_organization_as_actor", command);
 
     if (error || !data) {
       const code = error?.message ?? "";
       if (code.includes("IDEMPOTENCY_CONFLICT")) return { status: "error", message: "That request was already used with different details. Reload and try again." };
       if (code.includes("COMMAND_IN_PROGRESS")) return { status: "error", message: "This workspace is already being created." };
+      if (code.includes("ORGANIZATION_SETUP_CHANGED")) return { status: "error", revision: previous.revision, message: "This setup changed in another tab or device. Reload to see the latest draft." };
       if (code.includes("SIGNUP_INTENT_UNAVAILABLE")) return { status: "error", message: "This setup link expired or belongs to another account. Open the workspace setup page and try again." };
       if (code.includes("CONSENT_VERSION_REQUIRED")) return { status: "error", message: "The accepted Terms and Privacy Notice version is missing. Reload and try again." };
       if (code.includes("duplicate key") || code.includes("organizations_slug")) return { status: "error", message: "That workspace URL is taken. Choose another.", fieldErrors: { slug: ["That workspace URL is taken."] } };

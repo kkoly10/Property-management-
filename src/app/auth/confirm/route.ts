@@ -4,6 +4,7 @@ import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { classifyHost } from "@/lib/runtime/host";
+import { signupResumeFrom } from "@/lib/marketing/acquisition";
 
 /**
  * Token-hash confirmation for Crecy-rendered authentication email.
@@ -59,7 +60,10 @@ export async function GET(request: NextRequest) {
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
   // someone probing the endpoint. One destination for every rejection.
-  const failure = privateRedirect(new URL("/login?auth_error=1", request.url));
+  const failureUrl = new URL("/login?auth_error=1", request.url);
+  const signupResume = signupResumeFrom(next);
+  if (signupResume) failureUrl.searchParams.set("next", signupResume);
+  const failure = privateRedirect(failureUrl);
 
   if (!isEmailOtpType(type) || !isPlausibleTokenHash(tokenHash)) return failure;
   if (type === "recovery") {

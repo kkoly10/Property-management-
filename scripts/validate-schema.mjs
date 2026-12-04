@@ -1,4 +1,10 @@
+import { validateVendorSettlement } from "./validate-vendor-settlement.mjs";
+import { validatePortfolioExport } from "./validate-portfolio-export.mjs";
+import { validateAssistedImplementation } from "./validate-assisted-implementation.mjs";
+import { validateAssistedCutover } from "./validate-assisted-cutover.mjs";
+import { validateUnappliedRentCash } from "./validate-unapplied-rent-cash.mjs";
 import { validateOnboardingSetup } from "./validate-onboarding-setup.mjs";
+import { validateOnboardingInputDrafts } from "./validate-onboarding-input-drafts.mjs";
 import { validateOperationalQueues } from "./validate-operational-queues.mjs";
 import { validateEnterpriseAssessment } from "./validate-enterprise-assessment.mjs";
 import { validateOperationalFollowUps } from "./validate-operational-follow-ups.mjs";
@@ -6446,15 +6452,37 @@ async function validateRecurringCharges() {
     "20261204010310_release_unstarted_reservation.sql",
     "20261204010320_enable_professional_listing_inboxes.sql",
     "20261204010510_record_tenancy_condition_inspections.sql",
+    "20261204020600_share_finalized_condition_inspections.sql",
+    "20261204020610_link_inspection_evidence.sql",
+    "20261204020640_create_repair_from_inspection.sql",
+    "20261204020650_compare_finalized_condition_inspections.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
   const tenancyMoveIn = await validateTenancyMoveIn(db, {
-    assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true, assertListingAvailability: true, assertConditionInspection: true,
+    assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true, assertListingAvailability: true,
+    assertConditionInspection: true, assertInspectionDelivery: true, assertInspectionEvidence: true, assertInspectionRepair: true,
+    assertInspectionComparison: true,
   });
   const tenancyRenewal = await validateTenancyRenewal(db, { assert, expectDatabaseError, createOrganizationAsServer });
   const signedImport = await validateImportedTenancyAgreement(db, {
     assert, expectDatabaseError, assertReservationRelease: true, assertProfessionalListing: true,
+  });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020100_convert_professional_contact_applications.sql"), "utf8"));
+  const professionalApplication = await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020110_name_verified_application_co_lessees.sql"), "utf8"));
+  const namedCoLesseeAgreement = await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, namedCoLessee: true });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020120_delegate_professional_lease_preparation.sql"), "utf8"));
+  const delegatedAgreement = await validateFirstTimeAgreementSigning(db, {
+    assert, expectDatabaseError, professional: true, namedCoLessee: true, delegatedPreparation: true,
+  });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020500_page_signed_agreement_choices.sql"), "utf8"));
+  const signedImportChoices = await validateImportedTenancyAgreement(db, {
+    assert, expectDatabaseError, migrationsApplied: true, assertChoicePages: true, fixtureSlug: "paged-import-agreement-fixture",
   });
   const maintenanceCostApproval = await validateMaintenanceCostApproval(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId,
@@ -6478,6 +6506,19 @@ async function validateRecurringCharges() {
     assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
   });
   const financeContinuity = await validateFinanceContinuity(db, { assert, expectDatabaseError });
+  const unappliedRentCash = await validateUnappliedRentCash(db, { assert, expectDatabaseError });
+  await db.exec("reset role");
+  for (const filename of [
+    "20261204020620_record_external_vendor_settlement.sql",
+    "20261204020630_include_unapplied_and_vendor_closure_balances.sql",
+    "20261204020300_prepare_portfolio_export.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  const vendorSettlement = await validateVendorSettlement(db, {
+    assert, expectDatabaseError, organizationId: organization.organizationId, workOrderId: workOrder.workOrderId, admin, outsider: resident,
+  });
+  const portfolioExport = await validatePortfolioExport(db);
   await db.exec(await readFile(resolve(root, "supabase/migrations/20261204010500_record_operational_follow_ups.sql"), "utf8"));
   const operationalFollowUps = await validateOperationalFollowUps(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
@@ -6492,14 +6533,22 @@ async function validateRecurringCharges() {
     "20261204010400_signup_pricing_intent.sql",
     "20261204010410_resume_workspace_book_setup.sql",
     "20261204010600_enterprise_assessment_intake.sql",
+    "20261204020310_record_assisted_workspace_validation.sql",
+    "20261204020320_record_assisted_cutover_review.sql",
+    "20261204020400_resume_organization_setup.sql",
+    "20261204020410_resume_inventory_setup.sql",
+    "20261204020510_record_work_order_visit_recovery.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
-  const operationalQueues = await validateOperationalQueues(db);
+  const operationalQueues = await validateOperationalQueues(db, { assertVisitRecovery: true });
   const enterpriseAssessment = await validateEnterpriseAssessment(db);
   const onboardingSetup = await validateOnboardingSetup(db);
+  const onboardingInputDrafts = await validateOnboardingInputDrafts(db);
+  const assistedImplementation = await validateAssistedImplementation(db);
+  const assistedCutover = await validateAssistedCutover(db);
   await db.close();
-  return { enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
+  return { professionalApplication, namedCoLesseeAgreement, delegatedAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
 }
 
 try {
@@ -6523,6 +6572,7 @@ try {
       position: error?.position,
       internalQuery: error?.internalQuery,
       routine: error?.routine,
+      stack: error instanceof Error ? error.stack : undefined,
     }),
   );
   process.exitCode = 1;

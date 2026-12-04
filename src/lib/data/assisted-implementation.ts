@@ -1,0 +1,73 @@
+import "server-only";
+
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+
+const workspaceCaseSchema = z.object({
+  workspaceCase: z.object({
+    assessmentId: z.uuid(),
+    claimedAt: z.iso.datetime({ offset: true }),
+    revision: z.int().nonnegative(),
+    acceptingValidation: z.boolean(),
+    latestValidation: z.object({
+      receiptId: z.uuid(),
+      importJobId: z.uuid(),
+      validationHash: z.string().regex(/^[0-9a-f]{64}$/),
+      recordedAt: z.iso.datetime({ offset: true }),
+      current: z.boolean(),
+    }).nullable(),
+  }).nullable(),
+});
+const progressSchema = z.object({
+  claimedAt: z.iso.datetime({ offset: true }).nullable(),
+  validationRecordedAt: z.iso.datetime({ offset: true }).nullable(),
+  validationCurrent: z.boolean().nullable(),
+  cutoverReviewedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+
+export async function getAssistedWorkspaceCase(organizationId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_workspace_case", { p_organization_id: organizationId });
+    if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
+    if (error?.code === "42501") return { mode: "forbidden" } as const;
+    const result = workspaceCaseSchema.safeParse(data);
+    if (error || !result.success) return { mode: "error" } as const;
+    return { mode: "ready", workspaceCase: result.data.workspaceCase } as const;
+  } catch {
+    return { mode: "error" } as const;
+  }
+}
+
+export async function getAssistedWorkspaceProgress(assessmentId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assessment_workspace_progress", { p_assessment_id: assessmentId });
+    const result = progressSchema.safeParse(data);
+    return !error && result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+
+const cutoverCount = z.int().nonnegative();
+const cutoverDigest = z.string().regex(/^[0-9a-f]{64}$/);
+const cutoverReviewSchema = z.object({
+  proof: z.object({
+    validationReceiptId: z.uuid(), importJobId: z.uuid(), committedAt: z.iso.datetime({ offset: true }), proofHash: cutoverDigest,
+    properties: cutoverCount, units: cutoverCount, tenancies: cutoverCount, scheduledTenancies: cutoverCount,
+    cleanAgreements: cutoverCount, openingBalances: cutoverCount, reversedOpeningBalances: cutoverCount,
+  }).nullable(),
+  latestReview: z.object({
+    reviewId: z.uuid(), recordedAt: z.iso.datetime({ offset: true }), current: z.boolean(),
+  }).nullable(),
+});
+
+export async function getAssistedCutoverReview(organizationId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_cutover_review", { p_organization_id: organizationId });
+    const result = cutoverReviewSchema.safeParse(data);
+    return !error && result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}

@@ -38,6 +38,26 @@ const replacementAllocationSchema = z.object({
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
+const unappliedRentCashContext = {
+  organizationId: z.uuid(),
+  expectedVersion: z.number().int().positive(),
+  reason: z.string().trim().min(3).max(1000),
+  operationKey: z.uuid(),
+};
+
+export const transitionUnappliedRentCashSchema = z.discriminatedUnion("action", [
+  z.object({
+    ...unappliedRentCashContext,
+    action: z.literal("apply"),
+    allocations: z.array(replacementAllocationSchema).min(1).max(100),
+  }).strict(),
+  z.object({
+    ...unappliedRentCashContext,
+    action: z.literal("reverse"),
+    applicationJournalId: z.uuid(),
+  }).strict(),
+]);
+
 export const correctPaymentSchema = z.object({
   correctionType: z.enum(["return", "reversal", "allocation_correction", "metadata_correction"]),
   reason: z.string().trim().min(3).max(1000),

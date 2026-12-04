@@ -377,7 +377,7 @@ export default async function PaymentsPage() {
       {workspace.paymentAllocationConflicts.length > 0 ? (
         <WorkspacePanel
           title="Confirmed payments awaiting allocation review"
-          description="Stripe confirmed these payments after the requested charges changed. Review the payment and charges against your connected account."
+          description="Review the received payments and their charges. Amounts marked unapplied are recorded in the ledger."
           bodyClassName="p-0"
         >
           <ul className="divide-y">
@@ -386,7 +386,7 @@ export default async function PaymentsPage() {
                 <Link className="font-medium text-primary hover:underline" href={`/app/payments/${conflict.paymentId}`}>
                   {conflict.paymentReference}
                 </Link>
-                <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}</span>
+                <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}{conflict.isBookedCash ? " unapplied" : " confirmed at Stripe"}</span>
               </li>
             ))}
           </ul>

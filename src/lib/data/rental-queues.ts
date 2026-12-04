@@ -23,7 +23,6 @@ export async function getRentalQueue(
   if (context.state === "error") return { ...empty, mode: "error" as const };
   if (context.state !== "active") return { ...empty, mode: "unavailable" as const };
   const professional = context.active.customerPath === "property_manager";
-  if (professional && table === "rental_applications") return { ...empty, mode: "unavailable" as const };
 
   try {
     const supabase = await createClient();
@@ -43,7 +42,8 @@ export async function getRentalQueue(
     const verified = [...new Set([...statuses.open, ...statuses.history])];
     const scope = (selection: string, count?: { count: "exact"; head: true }) => supabase.from(table).select(selection, count)
       .eq("organization_id", organizationId).eq("unit_id", unitId);
-    const base = { organizationId, unitName: String(unit.data.unit_code), property: property.data, total: 0, nextId: null };
+    const base = { organizationId, unitName: String(unit.data.unit_code), property: property.data, professional,
+      canPrepareApplication: !professional || access?.canPrepareApplication === true, total: 0, nextId: null };
     if (input.reference) {
       const detail = await scope(columns).in("status", verified).eq("public_reference", input.reference).maybeSingle();
       if (detail.error) throw detail.error;

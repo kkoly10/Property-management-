@@ -4,14 +4,16 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getRentalUnitActivity, rentalActivityHref } from "@/lib/data/rental-activity";
+import { getRentalSetupFirstAction } from "@/lib/organization/setup";
 export const dynamic = "force-dynamic";
 
-function activityDateFormat(timeZone: string) {
+function activityDateFormat(timeZone: string, country: string) {
   const options = { dateStyle: "medium", timeStyle: "short" } as const;
+  const locale = country === "CA" ? "en-CA" : country === "MX" ? "es-MX" : "en-US";
   try {
-    return new Intl.DateTimeFormat("en-US", { ...options, timeZone });
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone });
   } catch {
-    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   }
 }
 
@@ -28,7 +30,7 @@ export default async function RentalPage({ params }: { params: Promise<{ unitId:
     rental_details: { entrance: "private", kitchen: "shared", bathroom: "private", laundry: "shared",
       utilitiesNotes: "Example: water included; electricity shared by agreement.", parkingNotes: "Example: one driveway space." } as Record<string, unknown> }
     : workspace.units.find((item) => item.id === unitId);
-  const property = preview ? { id: "preview-property", address_line1: "123 Example Street", locality: "Example City", time_zone: "America/New_York" }
+  const property = preview ? { id: "preview-property", address_line1: "123 Example Street", locality: "Example City", time_zone: "America/New_York", country_code: "US" }
     : workspace.properties.find((item) => item.id === unit?.property_id);
   if (!unit || !property) notFound();
   if (workspace.organization?.customerPath === "property_manager") {
@@ -42,6 +44,7 @@ export default async function RentalPage({ params }: { params: Promise<{ unitId:
         {workspace.canManageListing ? <Button asChild><Link href={`/app/rentals/${unit.id}/listing`}>Manage listing</Link></Button> : null}
         <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/inquiries`}>Verified questions</Link></Button>
         <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/tours`}>Tour requests</Link></Button>
+        <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/applications`}>Verified applications</Link></Button>
       </div>
     </div>;
   }
@@ -49,19 +52,24 @@ export default async function RentalPage({ params }: { params: Promise<{ unitId:
   const occupied = tenancies.some((tenancy) => tenancy.status !== "scheduled");
   const scheduled = tenancies.filter((tenancy) => tenancy.status === "scheduled");
   const details = unit.rental_details ?? {};
-  const activity = workspace.mode === "ready" && workspace.organization
-    ? await getRentalUnitActivity(workspace.organization.organizationId, unit.id) : null;
-  const formatActivityDate = activityDateFormat(property.time_zone);
+  const [activity, firstAction] = workspace.mode === "ready" && workspace.organization ? await Promise.all([
+    getRentalUnitActivity(workspace.organization.organizationId, unit.id),
+    workspace.organization.customerPath === "self_managing" ? getRentalSetupFirstAction(workspace.organization.organizationId, unit.id) : null,
+  ]) : [null, null];
+  const findRenter = firstAction === "find_renter";
+  const formatActivityDate = activityDateFormat(property.time_zone, property.country_code);
   return <div className="mx-auto max-w-4xl space-y-8">
     <Link href="/app/rentals" className="text-sm font-medium text-primary">Back to my rentals</Link>
     {preview && <p className="rounded-lg border p-4 text-sm">Sample rental preview. These are fictional details, not a saved rental. Connect your workspace to use this flow.</p>}
     <header className="border-b pb-6"><h1 className="break-words text-3xl font-semibold tracking-tight">{unit.unit_code}</h1>
       <p className="mt-3 break-words text-muted-foreground">{property.address_line1} · {property.locality}</p>
       <p className="mt-2 text-sm text-muted-foreground">Private rental record · {property.time_zone}</p></header>
-    <section className="rounded-xl border bg-card p-6"><h2 className="text-xl font-semibold">{occupied ? "Manage your rental" : "Do you already have a signed agreement?"}</h2>
-      <p className="mt-3 leading-7 text-muted-foreground">{occupied ? "Your existing renter relationship is connected to the management tools." : "Record the agreement and renter through Crecy’s existing tenancy workflow. You will review the opening balance and first rent charge before activation."}</p>
-      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild><Link href={occupied ? "/app/residents" : `/app/rentals/${unit.id}/setup`}>{occupied ? "View renters and invitations" : "Add my existing renter"}</Link></Button>
-        {!occupied ? <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Create shareable listing</Link></Button> : null}
+    <section className="rounded-xl border bg-card p-6"><h2 className="text-xl font-semibold">{occupied ? "Manage your rental" : findRenter ? "Prepare your rental listing" : "Do you already have a signed agreement?"}</h2>
+      <p className="mt-3 leading-7 text-muted-foreground">{occupied ? "Your existing renter relationship is connected to the management tools."
+        : findRenter ? "Review the listing and choose when you want to publish it."
+          : "Record the agreement and renter through Crecy’s existing tenancy workflow. You will review the opening balance and first rent charge before activation."}</p>
+      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link href={occupied ? "/app/residents" : `/app/rentals/${unit.id}/setup`}>{occupied ? "View renters and invitations" : "Add my existing renter"}</Link></Button>
+        {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link href={`/app/rentals/${unit.id}/listing`}>Create shareable listing</Link></Button> : null}
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/setup?new=1`}>Record a future lease</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/applications`}>Verified applications</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/tours`}>Tour requests</Link></Button>

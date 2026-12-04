@@ -9,6 +9,7 @@ import {
   getOrganizationClosureReadiness, type ClosureCounts, type WorkspaceClosureReview,
 } from "@/lib/data/organization-closure";
 import { saveWorkspaceClosureAction } from "./actions";
+import { PortfolioExportForm } from "./portfolio-export-form";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,8 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
   ] },
   { title: "Financial obligations", items: [
     ["residentLedgerPositions", "Nonzero resident ledger positions"],
+    ["unappliedResidentPayments", "Resident payments awaiting allocation"],
+    ["openVendorPayables", "Vendor costs awaiting settlement"],
     ["openCharges", "Open or partially paid charges"],
     ["pendingPayments", "Pending payments"],
     ["unreconciledProviderPayments", "Unreconciled provider payments"],
@@ -166,6 +169,16 @@ export default async function OrganizationClosurePage({
           review={workspace.review} workspaceName={workspace.workspaceName}
           canStart={workspace.readiness.organizationStatus !== "closing" && workspace.readiness.organizationStatus !== "closed"}
         />}
+        {workspace.review ? <Card>
+          <CardHeader><CardTitle>Portfolio export</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Download portfolio, lease, ownership, payment, and ledger records for {workspace.workspaceName} with a checksum manifest.
+              Handle this file as private because it contains business and contact data.
+            </p>
+            <PortfolioExportForm organizationId={workspace.readiness.organizationId} />
+          </CardContent>
+        </Card> : null}
         <div className="grid gap-4 md:grid-cols-2">
           {sections.map(({ title, items }) => <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>

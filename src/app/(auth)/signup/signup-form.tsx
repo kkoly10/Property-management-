@@ -28,7 +28,17 @@ function maskedEmailSnapshot() {
 export function SignupCheckEmail({ next }: { next: string }) {
   const masked = useSyncExternalStore(noSubscribe, maskedEmailSnapshot, () => null);
   const [resending, setResending] = useState(false);
+  const [email, setEmail] = useState("");
   const [state, action] = useActionState(requestSignInLinkAction, initialActionState);
+  const input = useRef<HTMLInputElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  const emailError = Boolean(state.fieldErrors?.email?.length);
+
+  useEffect(() => {
+    if (state.status === "idle" && resending) input.current?.focus();
+    if (state.status === "error") input.current?.focus();
+    if (state.status === "success") status.current?.focus();
+  }, [resending, state]);
 
   return (
     <div className="space-y-5">
@@ -40,15 +50,16 @@ export function SignupCheckEmail({ next }: { next: string }) {
         <form action={action} className="space-y-3" noValidate>
           <input type="hidden" name="next" value={next} />
           <Label htmlFor="resend-email">Email address</Label>
-          <Input id="resend-email" name="email" type="email" autoComplete="email" required
-            aria-invalid={state.fieldErrors?.email?.length ? true : undefined}
-            aria-describedby={state.fieldErrors?.email?.length ? "resend-email-error" : undefined} />
+          <Input ref={input} id="resend-email" name="email" type="email" autoComplete="email" required
+            value={email} onChange={(event) => setEmail(event.target.value)}
+            aria-invalid={emailError ? true : undefined}
+            aria-describedby={emailError ? "resend-email-error" : undefined} />
           <FieldError id="resend-email-error" messages={state.fieldErrors?.email} />
-          {state.message ? <p role="status" className="text-sm">{state.message}</p> : null}
+          {state.message ? <p ref={status} tabIndex={-1} role={state.status === "error" ? "alert" : "status"} className="text-sm">{state.message}</p> : null}
           <SubmitButton className="w-full">Request a fresh link</SubmitButton>
         </form>
       ) : (
-        <button type="button" onClick={() => setResending(true)} className="text-sm font-semibold text-primary underline underline-offset-4">
+        <button type="button" onClick={() => setResending(true)} className="min-h-10 text-sm font-semibold text-primary underline underline-offset-4">
           Request a fresh link
         </button>
       )}

@@ -92,7 +92,7 @@ export function routeForHost(rawHost: string | null | undefined, pathname: strin
   if (underPrefix(pathname, ["/app/agreements"]) && ["living-root", "living-community", "owner"].includes(classification.kind)) {
     return { type: "redirect", location: `https://${hostConfig().app}${pathname}${search}`, permanent: false };
   }
-  if (underPrefix(pathname, ["/settings/billing", "/settings/organization-closure", "/api/v1/billing", "/api/internal/providers/stripe-billing"])) {
+  if (underPrefix(pathname, ["/settings/billing", "/settings/organization-closure", "/settings/assisted-implementation", "/api/v1/billing", "/api/v1/portfolio-export", "/api/internal/providers/stripe-billing"])) {
     return classification.kind === "app" || classification.kind === "development"
       ? { type: "continue" } : { type: "reject" };
   }

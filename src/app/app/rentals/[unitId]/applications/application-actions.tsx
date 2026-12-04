@@ -7,14 +7,16 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 type Status = "submitted" | "lease_preparation" | "closed";
-type Action = "prepare" | "close";
+type Action = "prepare" | "close" | "take-over";
 class RequestFailure extends Error {
   constructor(message: string, public httpStatus: number) { super(message); }
 }
 
-export function ApplicationActions({ organizationId, applicationId, initialVersion, status: initialStatus, unitId, disabled }: {
+export function ApplicationActions({ organizationId, applicationId, initialVersion, status: initialStatus, unitId, disabled,
+  canPrepare = true, canContinue = true, canIssue = true, canTakeOver = false }: {
   organizationId: string; applicationId: string; initialVersion: number;
-  status: "submitted" | "lease_preparation"; unitId: string; disabled?: boolean;
+  status: "submitted" | "lease_preparation"; unitId: string; disabled?: boolean; canPrepare?: boolean;
+  canContinue?: boolean; canIssue?: boolean; canTakeOver?: boolean;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState<Status>(initialStatus);
@@ -28,7 +30,8 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
   // clicks must never send competing commands with the same operation receipt.
   const inFlight = useRef(false);
   async function run(action: Action) {
-    if (disabled || inFlight.current || busy || status === "closed") return;
+    if (disabled || inFlight.current || busy || status === "closed" || (action === "prepare" && !canPrepare)
+      || (action === "take-over" && !canTakeOver)) return;
     if (operation.current && operation.current.action !== action) return;
     inFlight.current = true;
     setBusy(action);
@@ -57,7 +60,7 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
       // key/body for a safe retry instead of navigating to an unproven lease.
       if (body?.applicationId !== applicationId || body?.status !== expectedStatus
         || typeof nextVersion !== "number" || !Number.isInteger(nextVersion) || nextVersion <= version
-        || (action === "prepare" && (body?.unitId !== unitId || !z.uuid().safeParse(body?.setupId).success))) {
+        || (action !== "close" && (body?.unitId !== unitId || !z.uuid().safeParse(body?.setupId).success))) {
         throw new RequestFailure("The operation receipt was incomplete. Retry the same operation.", 502);
       }
       setVersion(nextVersion);
@@ -65,7 +68,7 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
       operation.current = null;
       setUncertain(false);
       setRetryAction(null);
-      if (action === "prepare") router.push(`/app/rentals/${unitId}/setup?setupId=${body.setupId}`);
+      if (action !== "close") router.push(`/app/rentals/${unitId}/setup?setupId=${body.setupId}`);
       router.refresh();
     } catch (caught) {
       const definite = caught instanceof RequestFailure && caught.httpStatus < 500;
@@ -86,14 +89,15 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
   if (status === "closed") return <span className="text-xs text-muted-foreground">Closed</span>;
   return (
     <div className="space-y-2">
-      {status === "submitted" ? (
+      {status === "submitted" && canPrepare ? (
         <Button type="button" size="sm"
           disabled={disabled || Boolean(busy) || (uncertain && retryAction !== "prepare")}
           onClick={() => run("prepare")}>
           {busy === "prepare" ? "Preparing…" : uncertain && retryAction === "prepare"
             ? "Retry same preparation" : "Prepare lease"}
         </Button>
-      ) : disabled || Boolean(busy) || uncertain ? (
+      ) : null}
+      {status === "lease_preparation" && canContinue && (disabled || Boolean(busy) || uncertain ? (
         <Button type="button" size="sm" variant="outline" disabled>
           Continue lease setup
         </Button>
@@ -102,11 +106,17 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
           <Button asChild size="sm" variant="outline">
             <Link href={`/app/rentals/${unitId}/setup?applicationId=${applicationId}`}>Continue lease setup</Link>
           </Button>
-          <Button asChild size="sm" variant="outline">
+          {canIssue ? <Button asChild size="sm" variant="outline">
             <Link href={`/app/rentals/${unitId}/applications/${applicationId}/agreement`}>Agreement signing</Link>
-          </Button>
+          </Button> : null}
         </div>
-      )}
+      ))}
+      {status === "lease_preparation" && canTakeOver ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => run("take-over")}
+          disabled={disabled || Boolean(busy) || (uncertain && retryAction !== "take-over")}>
+          {busy === "take-over" ? "Taking over…" : uncertain && retryAction === "take-over" ? "Retry same takeover" : "Take over lease preparation"}
+        </Button>
+      ) : null}
       <Button type="button" size="sm" variant="outline"
         disabled={disabled || Boolean(busy) || uncertain && retryAction !== "close"}
         onClick={() => run("close")}>

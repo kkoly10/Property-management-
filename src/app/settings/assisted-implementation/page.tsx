@@ -1,0 +1,114 @@
+import { randomUUID } from "node:crypto";
+import Link from "next/link";
+import { z } from "zod";
+import { redirect } from "next/navigation";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/crecy/page-header";
+import { getOrganizationContext } from "@/lib/organization/context";
+import { getAssistedCutoverReview, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getImportJobDetail } from "@/lib/data/imports";
+import { ImplementationForm } from "./implementation-form";
+import { CutoverReviewForm } from "./cutover-review-form";
+
+const path = "/settings/assisted-implementation";
+
+export default async function AssistedImplementationPage({
+  searchParams,
+}: { searchParams: Promise<{ importJob?: string }> }) {
+  const context = await getOrganizationContext();
+  if (context.state !== "active") redirect("/app");
+  const workspace = context.active;
+  const query = await searchParams;
+  const importJob = z.uuid().safeParse(query.importJob);
+  const state = await getAssistedWorkspaceCase(workspace.organizationId);
+  const item = state.mode === "ready" ? state.workspaceCase : null;
+  const cutover = item?.latestValidation ? await getAssistedCutoverReview(workspace.organizationId) : null;
+  const proof = cutover?.proof;
+  const selectedImport = item?.acceptingValidation && importJob.success
+    ? await getImportJobDetail(workspace.organizationId, importJob.data) : null;
+  const readyImport = selectedImport?.mode === "ready" && selectedImport.job?.status === "ready"
+    && selectedImport.job.validationHash ? { ...selectedImport.job, validationHash: selectedImport.job.validationHash } : null;
+  return (
+    <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
+      <PageHeader title="Assisted implementation" description={workspace.displayName}
+        actions={<Button asChild variant="outline"><Link href="/app/imports">Import center</Link></Button>} />
+      {state.mode === "mfa" ? (
+        <Alert variant="info"><AlertTitle>Verify your authenticator</AlertTitle>
+          <AlertDescription>
+            <Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(path + (importJob.success ? `?importJob=${importJob.data}` : ""))}`}>
+              Continue to security check
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {state.mode === "forbidden" ? <Alert variant="destructive"><AlertTitle>Workspace ownership required</AlertTitle></Alert> : null}
+      {state.mode === "error" ? <Alert variant="destructive"><AlertTitle>Implementation settings unavailable</AlertTitle></Alert> : null}
+      {state.mode === "ready" && !item ? (
+        <Card><CardHeader><CardTitle>Link the accepted assessment</CardTitle></CardHeader><CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Use the reference from your assessment receipt after the validation handoff. Sign in with the verified work email on the request.
+          </p>
+          <ImplementationForm organizationId={workspace.organizationId} operationKey={randomUUID()}
+            requestedImport={importJob.success ? importJob.data : undefined} />
+        </CardContent></Card>
+      ) : null}
+      {item ? (
+        <Card><CardHeader><CardTitle>Import validation</CardTitle></CardHeader><CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">Assessment <span className="break-all font-mono">{item.assessmentId}</span></p>
+          {item.latestValidation ? (
+            <p className="text-sm">
+              {item.latestValidation.current ? "Current validation recorded" : "Recorded validation has changed"}
+              {" · "}<Link className="underline" href={`/app/imports/${item.latestValidation.importJobId}`}>View import</Link>
+            </p>
+          ) : null}
+          {item.acceptingValidation ? (
+            <p className="text-sm text-muted-foreground">
+              Validate your source rows in the import center and leave the job ready for review pending authorized cutover.
+            </p>
+          ) : <p className="text-sm text-muted-foreground">This assessment is available for historical review.</p>}
+          {readyImport && !(item.latestValidation?.current && item.latestValidation.importJobId === readyImport.id) ? (
+            <>
+              <p className="text-sm font-medium">{readyImport.sourceTitle}</p>
+              <p className="break-all font-mono text-xs">{readyImport.validationHash}</p>
+              <ImplementationForm organizationId={workspace.organizationId} operationKey={randomUUID()}
+                validation={{ assessmentId: item.assessmentId, importJobId: readyImport.id,
+                  validationHash: readyImport.validationHash, revision: item.revision }} />
+            </>
+          ) : null}
+          {item.acceptingValidation && importJob.success && !readyImport ? (
+            <Alert variant="destructive"><AlertTitle>Import validation unavailable</AlertTitle>
+              <AlertDescription>Open the exact ready job in this workspace to continue.</AlertDescription></Alert>
+          ) : null}
+        </CardContent></Card>
+      ) : null}
+      {item && cutover && (proof || cutover.latestReview) ? (
+        <Card><CardHeader><CardTitle>Completed import review</CardTitle></CardHeader><CardContent className="space-y-4">
+          {cutover.latestReview ? (
+            <p className="text-sm">
+              {cutover.latestReview.current ? "Current cutover review recorded" : "Historical cutover review"}
+              {" · "}<time dateTime={cutover.latestReview.recordedAt}>{new Date(cutover.latestReview.recordedAt).toLocaleDateString()}</time>
+            </p>
+          ) : null}
+          {proof ? <>
+            <p className="text-sm text-muted-foreground">
+              <Link className="underline" href={`/app/imports/${proof.importJobId}`}>Completed combined import</Link>
+              {" · "}<time dateTime={proof.committedAt}>{new Date(proof.committedAt).toLocaleDateString()}</time>
+            </p>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt>Linked properties and units</dt><dd className="font-semibold">{proof.properties} properties · {proof.units} units</dd></div>
+              <div><dt>Linked tenancies</dt><dd className="font-semibold">{proof.tenancies} total · {proof.scheduledTenancies} scheduled</dd></div>
+              <div><dt>Clean filed agreements</dt><dd className="font-semibold">{proof.cleanAgreements} of {proof.tenancies}</dd></div>
+              <div><dt>Imported opening balances</dt><dd className="font-semibold">{proof.openingBalances} verified · {proof.reversedOpeningBalances} reversed</dd></div>
+            </dl>
+            {cutover.latestReview?.current ? null : (
+              <CutoverReviewForm organizationId={workspace.organizationId} assessmentId={item.assessmentId}
+                validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} />
+            )}
+          </> : null}
+        </CardContent></Card>
+      ) : null}
+    </main>
+  );
+}

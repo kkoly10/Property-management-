@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Run on the schema fixture only. Seed the backlog as data and exercise the shipped RPCs as their callers.
-export async function validateOperationalQueues(db) {
+export async function validateOperationalQueues(db, { assertVisitRecovery = false } = {}) {
   const suffix = (number) => number.toString(16).padStart(12, "0");
   const [admin, manager, owner, coOwner, org, entity, book, property, otherProperty, unit, otherUnit, membership,
     ownerEntity, coOwnerEntity, resident, person, household, tenancy, lease, receivable, listing, inquiry, otherInquiry, listedUnit] = Array.from(
@@ -167,9 +167,75 @@ export async function validateOperationalQueues(db) {
     assert.ok(prospectHistory.nextId);
     const wrongReference = await read("select public.get_rental_prospect_conversation_history($1,$2,$3) as result", [session, "INQ-F2F2F2F2F2F2", firstVisibleMessageId]);
     assert.equal(wrongReference, null);
+
+    if (assertVisitRecovery) {
+      await db.exec("reset role");
+      const vendor = await read("insert into public.vendors(organization_id,display_name) values($1,'Fixture vendor') returning id as result", [org]);
+      const visitOrder = await read(`insert into public.work_orders(organization_id,maintenance_request_id,property_id,unit_id,
+          vendor_id,public_reference,status,scope,scheduled_start,scheduled_end,estimated_cost_minor,currency_code,
+          owner_approval_required,owner_approval_status,created_by)
+        values($1,$2,$3,$4,$5,'WO-VISIT-RECOVERY','scheduled','Synthetic rescheduling fixture',
+          now()-interval '2 hours',now()-interval '1 hour',15000,'USD',true,'pending',$6) returning id as result`,
+      [org,requestIds["OLD-150"],property,unit,vendor,admin]);
+      const visitHistory = () => read("select public.get_operator_work_order_visit_history($1,$2,null) as result", [org,visitOrder]);
+      const nextOperation = () => read("select gen_random_uuid() as result");
+      const visitChange = (version, action, key, reason, start = null, end = null) => read(
+        "select public.record_work_order_visit_change($1,$2,$3,$4,$5,$6,$7,$8) as result", [org,visitOrder,version,key,action,reason,start,end],
+      );
+      const expectError = async (fn, pattern) => {
+        await db.exec("savepoint visit_negative");
+        try { await assert.rejects(fn, pattern); } finally { await db.exec("rollback to visit_negative; release visit_negative"); }
+      };
+      const operation = await nextOperation();
+      await asActor(coOwner);
+      await expectError(() => visitChange(1,"no_show",operation,"Vendor missed the scheduled appointment"), /ORGANIZATION_SCOPE_DENIED/);
+      await asActor(manager);
+      const missed = await visitChange(1,"no_show",operation,"Vendor missed the scheduled appointment");
+      assert.deepEqual([missed.status,missed.version,missed.replayed], ["accepted",2,false]);
+      const replay = await visitChange(1,"no_show",operation,"Vendor missed the scheduled appointment");
+      assert.equal(replay.eventId,missed.eventId);
+      assert.equal(replay.replayed,true);
+      await expectError(() => visitChange(1,"no_show",operation,"Different reason"), /IDEMPOTENCY_CONFLICT/);
+      const staleOperation = await nextOperation();
+      await expectError(() => visitChange(1,"parts_delay",staleOperation,"Stale update"), /WORK_ORDER_VERSION_CONFLICT/);
+      assert.ok((await visitHistory()).events[0].previousStart, "No-show discarded the preceding appointment window.");
+      const overdueRequest = await read("select public.get_operator_maintenance_detail($1,$2) as result", [org,requestIds["OLD-150"]]);
+      assert.equal(overdueRequest.items[0].workOrder.scheduledStart,null);
+      assert.equal(overdueRequest.items[0].workOrder.ownerApprovalStatus,"pending");
+
+      const start = await read("select (now()+interval '1 day')::text as result");
+      const end = await read("select (now()+interval '25 hours')::text as result");
+      const scheduled = await visitChange(2,"reschedule",await nextOperation(),"Confirmed replacement window",start,end);
+      assert.equal(scheduled.status,"scheduled");
+      const began = await read("select public.transition_work_order($1,$2,'start',null,null,null,null,null,null,$3::text) as result",
+        [visitOrder,scheduled.version,await nextOperation()]);
+      const waiting = await visitChange(began.version,"parts_delay",await nextOperation(),"Fixture replacement part is backordered");
+      assert.equal(waiting.status,"in_progress");
+      assert.equal((await visitHistory()).latestAction,"parts_delay");
+      await asActor(resident);
+      const message = await read("select public.get_resident_work_order_visit_update($1) as result", [requestIds["OLD-150"]]);
+      assert.equal(message.action,"parts_delay");
+      assert.ok(!Object.hasOwn(message,"reason") && !Object.hasOwn(message,"actorUserId"));
+      await asActor(manager);
+      const resumed = await visitChange(waiting.version,"resume_after_parts",await nextOperation(),"Replacement part arrived and the repair resumed");
+      assert.equal(resumed.status,"in_progress");
+      assert.equal((await visitHistory()).events.length,4);
+      await db.exec("reset role");
+      const trace = await read(`select jsonb_build_object(
+        'audit',(select count(*) from audit.audit_events where resource_id=$1 and action_code='work_order.visit_recorded'),
+        'outbox',(select count(*) from private.outbox_events where aggregate_id=$1 and event_type='work_order.visit_recorded'),
+        'approvals',(select count(*) from public.owner_approval_requests where work_order_id=$1 and status='pending')
+      ) as result`, [visitOrder]);
+      assert.deepEqual(trace, { audit: 4, outbox: 4, approvals: 2 });
+      await db.query("update public.organization_memberships set status='revoked' where id=$1", [membership]);
+      await asActor(manager);
+      const revokedOperation = await nextOperation();
+      await expectError(() => visitChange(resumed.version,"parts_delay",revokedOperation,"Revoked staff cannot record a visit"), /ORGANIZATION_SCOPE_DENIED/);
+    }
     return {
       scopedRepairs: maintenanceIds.length, scopedOwnerApprovals: approvalIds.length,
       historyTotal: history.summary.history, scopedThreadMessages: messageIds.length,
+      ...(assertVisitRecovery && { visitRecovery: { noShow: true, rescheduled: true, partsDelayAndResume: true, residentRedaction: true, revokedDenied: true } }),
     };
   } finally {
     await db.exec("rollback; reset role");

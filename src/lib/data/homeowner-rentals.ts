@@ -14,13 +14,15 @@ export type RentalWorkspace = {
   organization: OperatorOrganization | null; actorId: string | null;
   properties: RentalProperty[]; books: RentalBook[]; units: RentalUnit[]; tenancies: RentalTenancy[];
   canManageListing?: boolean;
+  canPrepareApplication?: boolean;
 };
 
 export async function getProfessionalRentalUnitAccess(client: Awaited<ReturnType<typeof createClient>>, organizationId: string, unitId: string) {
   const { data, error } = await client.rpc("get_professional_rental_unit_access", { p_organization_id: organizationId, p_unit_id: unitId });
   if (error && error.code !== "P0002" && error.code !== "42501") throw error;
   if (!data || typeof data.propertyId !== "string" || typeof data.canManageListing !== "boolean") return null;
-  return { propertyId: data.propertyId as string, canManageListing: data.canManageListing as boolean };
+  return { propertyId: data.propertyId as string, canManageListing: data.canManageListing as boolean,
+    canPrepareApplication: data.canPrepareApplication === undefined ? data.canManageListing as boolean : data.canPrepareApplication === true };
 }
 
 export async function getRentalWorkspace(exactUnitId?: string): Promise<RentalWorkspace> {
@@ -54,7 +56,7 @@ export async function getRentalWorkspace(exactUnitId?: string): Promise<RentalWo
       if (book.error || tenancies.error) return { ...empty, mode: "error" };
       return { mode: "ready", organization: context.active, actorId: auth.user.id, properties: [property.data as RentalProperty],
         books: book.data ? [book.data as RentalBook] : [], units: [unit.data as RentalUnit], tenancies: (tenancies.data ?? []) as RentalTenancy[],
-        canManageListing: access?.canManageListing };
+        canManageListing: access?.canManageListing, canPrepareApplication: access?.canPrepareApplication };
     }
     const results = await Promise.all([
       supabase.from("properties").select("id,name,address_line1,locality,subdivision_code,postal_code,country_code,time_zone,accounting_book_id").eq("organization_id", org).is("archived_at", null).neq("status", "archived").order("name"),

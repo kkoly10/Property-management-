@@ -73,6 +73,7 @@ test("an operator imports an occupied portfolio from one file, end to end", asyn
   });
 
   await test.step("map every column the leg requires", async () => {
+    await page.getByText("Optional mappings", { exact: true }).click();
     for (const [key, header] of Object.entries(MAPPING)) {
       const select = page.locator(`#mapping-${key}`);
       if (await select.count()) await select.selectOption(header);

@@ -20,6 +20,19 @@ describe("homeowner saved-lease boundary", () => {
     expect(response.status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
+  it("dispatches a professional application-bound setup to its exact SQL authority", async () => {
+    mocks.context.mockResolvedValue({ state: "active", active: { organizationId: leaseOrg, customerPath: "property_manager" } });
+    const url = `https://app.crecyos.com/api/v1/homeowner-lease-setups?organizationId=${leaseOrg}&unitId=${leaseUnit}&setupId=${setupId}`;
+    expect((await GET(new Request(url))).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith("get_homeowner_lease_episode", {
+      p_organization_id: leaseOrg, p_unit_id: leaseUnit, p_setup_id: setupId, p_application_id: null, p_new: false,
+    });
+    expect((await POST(request({ organizationId: leaseOrg, unitId: leaseUnit, setupId, expectedRevision: 3, draft: leaseFixture().draft }))).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith("save_homeowner_lease_episode", expect.objectContaining({ p_setup_id: setupId }));
+    expect((await activate(request({ organizationId: leaseOrg, unitId: leaseUnit, setupId, expectedRevision: 4,
+      openingConfirmed: true, agreementConfirmed: true }))).status).toBe(201);
+    expect(mocks.rpc).toHaveBeenLastCalledWith("activate_homeowner_lease_episode", expect.objectContaining({ p_setup_id: setupId }));
+  });
   it("does not write after the selected workspace changes", async () => {
     mocks.context.mockResolvedValue({ state: "active", active: { organizationId: "different", customerPath: "self_managing" } });
     expect((await POST(request({ organizationId: leaseOrg, unitId: leaseUnit, setupId, expectedRevision: 3, draft: leaseFixture().draft }))).status).toBe(409);

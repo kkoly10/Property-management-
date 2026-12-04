@@ -128,6 +128,7 @@ const applicationSigningSetupSchema = z.object({
   unitId: z.uuid(),
   name: z.string(),
   email: z.string(),
+  requiredRenterEmails: z.array(z.string()).max(12).optional(),
   agreementId: z.uuid().nullable(),
   terms: z.object({
     startDate: z.string(), endDate: z.string(), rentAmount: z.string(), rentFrequency: z.string(),
@@ -147,6 +148,23 @@ export async function getRentalApplicationSigningSetup(applicationId: string, un
   if (error || !setup.success) return { mode: "error" } as const;
   if (setup.data.unitId !== unitId) return { mode: "missing" } as const;
   return { mode: "ready", setup: setup.data, organizationId: session.organizationId } as const;
+}
+
+const applicationAgreementSourcesSchema = z.object({
+  unit: z.object({ id: z.uuid(), code: z.string(), propertyId: z.uuid(), property: z.string() }),
+  documents: z.array(z.object({ id: z.uuid(), propertyId: z.uuid(), unitId: z.uuid().nullable(),
+    title: z.string(), version: z.number().int().positive(), filename: z.string() })),
+});
+
+export async function getRentalApplicationAgreementSources(organizationId: string, applicationId: string, unitId: string) {
+  const client = await createClient();
+  const [sources, assurance] = await Promise.all([
+    client.rpc("get_rental_application_agreement_sources", { p_organization_id: organizationId, p_application_id: applicationId }),
+    client.auth.mfa.getAuthenticatorAssuranceLevel(),
+  ]);
+  const parsed = applicationAgreementSourcesSchema.safeParse(sources.data);
+  if (sources.error || !parsed.success || parsed.data.unit.id !== unitId) return null;
+  return { units: [parsed.data.unit], documents: parsed.data.documents, mfaVerified: !assurance.error && assurance.data.currentLevel === "aal2" };
 }
 
 export async function getAgreementIssueOptions(organizationId: string) {

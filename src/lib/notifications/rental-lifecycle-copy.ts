@@ -64,6 +64,12 @@ export const rentalLifecycleCopy = {
     es: ["Tu contrato está listo para revisar y firmar", "Tu propietario te envió un contrato. Usa el enlace e inicia sesión con el correo de tu solicitud."],
     fr: ["Votre bail est prêt à examiner et à signer", "Votre propriétaire vous a transmis un bail. Ouvrez le lien et connectez-vous avec le courriel de votre demande."],
   },
+  rental_agreement_co_lessee_requested: {
+    destination: "agreementRenter",
+    en: ["An agreement is ready for your signature", "You are named as a renter on this lease. Sign in with your verified account to review and sign the agreement."],
+    es: ["Hay un contrato listo para tu firma", "Figuras como arrendatario en este contrato. Inicia sesión con tu cuenta verificada para revisarlo y firmarlo."],
+    fr: ["Une entente est prête pour votre signature", "Vous êtes désigné comme locataire dans ce bail. Connectez-vous à votre compte vérifié pour l’examiner et le signer."],
+  },
   rental_agreement_signature_required: {
     destination: "agreementOperator",
     en: ["Your rental agreement is ready to countersign", "The renter has signed. Review the exact agreement in your Crecy dashboard and add your signature."],

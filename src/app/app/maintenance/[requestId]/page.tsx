@@ -11,6 +11,7 @@ import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-str
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { QueuePagination } from "@/components/crecy/queue-navigation";
+import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-panel";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,7 @@ import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { AssignVendorForm } from "./assign-vendor-form";
 import { RecordCostForm } from "./record-cost-form";
+import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { WorkOrderActions } from "./work-order-actions";
 
@@ -40,7 +42,7 @@ export default async function OperatorMaintenanceDetailPage({
   params, searchParams,
 }: {
   params: Promise<{ requestId: string }>;
-  searchParams: Promise<{ after?: string }>;
+  searchParams: Promise<{ after?: string; visitBefore?: string }>;
 }) {
   const organizationId = await getActiveOrganizationId();
   const [{ requestId }, query] = await Promise.all([params, searchParams]);
@@ -69,6 +71,9 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  const visitCursor = Number(query.visitBefore);
+  const visitBefore = typeof query.visitBefore === "string" && Number.isInteger(visitCursor)
+    && visitCursor >= 2 && visitCursor <= 2147483647 ? visitCursor : null;
   const afterApprovalId = queueCursorId(query.after, "approvals");
   const approvalWorkspace = workOrder
     ? await getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId)
@@ -276,6 +281,13 @@ export default async function OperatorMaintenanceDetailPage({
               {detail.mode === "ready" && organizationId ? (
                 <FollowUpPanel organizationId={organizationId} kind="work_order" resourceId={workOrder.workOrderId}
                   requestId={item.maintenanceRequestId} />
+              ) : null}
+              {detail.mode === "ready" && organizationId ? (
+                <WorkOrderVisitPanel organizationId={organizationId} workOrderId={workOrder.workOrderId}
+                  requestId={item.maintenanceRequestId} beforeVersion={visitBefore} />
+              ) : null}
+              {detail.mode === "ready" && organizationId && workOrder.cost ? (
+                <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />
               ) : null}
               {["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost ? (
                 <RecordCostForm

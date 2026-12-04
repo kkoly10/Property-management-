@@ -25,7 +25,7 @@ export type ReconciliationExceptionItem = {
   actualMinor: number | null; currencyCode: CurrencyCode; detail: string; detectedAt: string;
 };
 type PaymentAllocationConflict = {
-  paymentId: string; paymentReference: string; amountMinor: number; currencyCode: CurrencyCode;
+  paymentId: string; paymentReference: string; amountMinor: number; currencyCode: CurrencyCode; isBookedCash: boolean;
 };
 export type ManualPaymentCharge = { chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedMinor: number; remainingMinor: number };
 export type ManualPaymentOption = {
@@ -51,11 +51,15 @@ export type PaymentAttemptItem = {
 export type PaymentReceipt = Omit<PaymentSummaryItem, "receivedAt" | "receiptDocumentId"> & {
   receivedAt: string; receiptDocumentId: string;
   documentId: string; organizationName: string; householdName: string; reason: string; generatedAt: string;
+  unappliedMinor?: number;
   allocations: { chargeId: string; description: string; dueDate: string; amountMinor: number }[];
 };
 export type PaymentDetail = PaymentSummaryItem & {
   organizationId: string; version: number; reason: string | null; journalTransactionId: string | null; canCorrect: boolean;
   canRefund: boolean; refundableMinor: number;
+  unappliedMinor?: number;
+  unappliedTargets?: { chargeId: string; description: string; availableMinor: number }[];
+  reversibleCashApplications?: { journalId: string; amountMinor: number; postedAt: string; reason: string }[];
   allocations: { allocationId: string; chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedAt: string; reversedAt: string | null; reversalReason: string | null }[];
   eligibleCharges: { chargeId: string; description: string; dueDate: string; amountMinor: number; availableMinor: number }[];
   refunds: { refundId: string; amountMinor: number; status: string; reason: string; requestedAt: string; completedAt: string | null;
@@ -151,6 +155,15 @@ function normalizePaymentDetail(data: unknown): PaymentDetail | null {
     reason: item.reason ? String(item.reason) : null, externalReference: item.externalReference ? String(item.externalReference) : null,
     receiptDocumentId: item.receiptDocumentId ? String(item.receiptDocumentId) : null, journalTransactionId: item.journalTransactionId ? String(item.journalTransactionId) : null, canCorrect: Boolean(item.canCorrect),
     canRefund: false, refundableMinor: 0,
+    unappliedMinor: Number(item.unappliedMinor ?? 0),
+    unappliedTargets: objects(item, "unappliedTargets").map((raw) => {
+      const value = raw as Record<string, unknown>;
+      return { chargeId: String(value.chargeId), description: String(value.description), availableMinor: Number(value.availableMinor) };
+    }),
+    reversibleCashApplications: objects(item, "reversibleCashApplications").map((raw) => {
+      const value = raw as Record<string, unknown>;
+      return { journalId: String(value.journalId), amountMinor: Number(value.amountMinor), postedAt: String(value.postedAt), reason: String(value.reason) };
+    }),
     allocations: objects(item, "allocations").map((raw) => { const value = raw as Record<string, unknown>; return {
       allocationId: String(value.allocationId), chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate),
       amountMinor: Number(value.amountMinor), allocatedAt: String(value.allocatedAt), reversedAt: value.reversedAt ? String(value.reversedAt) : null,
@@ -202,6 +215,7 @@ function normalizeSettlementWorkspace(data: unknown) {
     return [{
       paymentId: String(item.paymentId), paymentReference: String(item.paymentReference),
       amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode,
+      isBookedCash: item.isBookedCash === true,
     } satisfies PaymentAllocationConflict];
   });
   return { batches, exceptions, paymentAllocationConflicts };
@@ -280,7 +294,7 @@ export async function getPaymentReceipt(documentId: string): Promise<{ mode: Dat
     if (error || !data) return { mode: "not_found" };
     const item = data as Record<string, unknown>;
     if (!isCurrency(item.currencyCode)) return { mode: "not_found" };
-    return { mode: "ready", receipt: { paymentId: String(item.paymentId), documentId: String(item.documentId), publicReference: String(item.publicReference), organizationName: String(item.organizationName), propertyName: String(item.propertyName), unitCode: String(item.unitCode), householdName: String(item.householdName), source: String(item.source), amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode, status: String(item.status), reconciliationStatus: String(item.reconciliationStatus), receivedAt: String(item.receivedAt), receiptDocumentId: String(item.documentId), reason: String(item.reason), generatedAt: String(item.generatedAt), externalReference: item.externalReference ? String(item.externalReference) : null, allocations: objects(item, "allocations").map((allocation) => { const value = allocation as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor) }; }) } };
+    return { mode: "ready", receipt: { paymentId: String(item.paymentId), documentId: String(item.documentId), publicReference: String(item.publicReference), organizationName: String(item.organizationName), propertyName: String(item.propertyName), unitCode: String(item.unitCode), householdName: String(item.householdName), source: String(item.source), amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode, status: String(item.status), reconciliationStatus: String(item.reconciliationStatus), receivedAt: String(item.receivedAt), receiptDocumentId: String(item.documentId), reason: String(item.reason), generatedAt: String(item.generatedAt), unappliedMinor: Number(item.unappliedMinor ?? 0), externalReference: item.externalReference ? String(item.externalReference) : null, allocations: objects(item, "allocations").map((allocation) => { const value = allocation as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor) }; }) } };
   } catch { return { mode: "error", requestId: crypto.randomUUID() }; }
 }
 

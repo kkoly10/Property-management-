@@ -1,0 +1,67 @@
+# Crecy completion evidence
+
+The Cloud branch tracks the December architecture plan. The review used `2255ceed`, and the first verified local implementation was `dbfc9ed`.
+
+## Defects and scope extensions
+
+| Finding | Current evidence |
+|---|---|
+| D01, D11 | Historical receivables support authorized collection and correction after handback. A native finance race covers a conflicting late provider payment, preserved manual allocation and unapplied cash. |
+| D02 | The existing tenancy and listing commands share occupied and future-availability checks. Fixture covers automatic pause after direct activation and nonoverlapping publication. |
+| D03, D04 | Authorized scheduled release preserves signed artifacts and blocks obligations requiring financial review. The move-in record distinguishes planned, missed and actual physical handover from contractual start. |
+| D05, D06 | Exact detail and scoped, paged registers report complete repairs and approval totals. Embedded fixtures include 150 open repairs and 105 pending approvals. |
+| D07 | Scoped prospect pages, old-message paging and direct case detail links are implemented. Site and connected evidence are tracked under T16 and T30. |
+| D08 | Professional listings use scoped property permissions, selected contact applications and the existing agreement and tenancy engine. Separate professional screening authority remains off. |
+| D09, D15 | Cost posting, external payable settlement and owner statement evidence are tracked under T15 and T21. Management fee policy remains subject to approval. |
+| D10 | Local signing includes the professional first-time primary and a separately verified named co-lessee. Joint first-time other parties, guarantors and signed changes remain open. |
+| D12 | Work orders, relationship conversations and verified prospect cases support exact accountable follow-up and revoked-assignee fallback. |
+| D13 | Terminal bank failure releases the reservation. Late success books unapplied cash when allocation conflicts. Live provider event semantics remain a sandbox gate. |
+| D14 | The first autopay authorization and worker policy is proposed. Approved terms, consent and provider sandbox verification are required. |
+| D16 | Expand and contract migration replay, grant checks, worker claim fencing and synthetic restore have local evidence. Hosted migration history and release approval remain gated. |
+
+## Acceptance cases
+
+| Case | Evidence and remaining gate |
+|---|---|
+| T01 | Local draft fixture saves a landlord's first action and replays the exact private rental receipt without publishing or creating a tenancy. Verify connected first use and mobile recovery. |
+| T02 | Existing workspace selection and verified intent have local evidence. A saved organization or inventory draft belongs to the verified actor. Prove cross-device resume under connected Auth. |
+| T03 | Canada annual Pro and Free intent remain separate from assigned trial entitlements. Live provider prices and paid conversion are a separate gate. |
+| T04 | Organization, book, property and landlord drafts have local version and replay fixtures. A native two-session race confirms that a stale organization writer waits, loses and leaves the first revision intact. |
+| T05 | Signup field errors, nonsecret field retention, and recovery have demo coverage. Actual mail delivery and all supported languages remain open. |
+| T06 | Existing signed and direct homeowner activation are exercised in embedded SQL. Confirm connected document and activation journeys. |
+| T07 | Native PostgreSQL exercised professional contact application, the first-time primary claim, a separately verified named co-lessee, every required signature and exact signed PDF filing. A second first-time applicant and guarantor remain open. |
+| T08 | Native PostgreSQL verified exact property staff preparation, denial of staff signing, explicit verified owner takeover, access loss for the former preparer and issuance by the owner. Authority to delegate the signature itself remains open. |
+| T09 | Unit lock, no overlap, explicit future availability and exact listing pause are exercised locally. |
+| T10 | Authorized scheduled release without financial obligations is covered. Signed cancellation with active obligations still requires an explicit settlement case. |
+| T11 | Existing renewal records and charge date protections have local coverage. Changed rent, household changes and month-to-month terms must use approved terms and mandate rules. |
+| T12 | Former resident collection has local coverage. Native PostgreSQL verifies $1,850 in late unapplied cash and a $50 partial refund. Embedded fixtures cover exact application/reversal, dispute recovery and mixed ACH return. Provider sandbox is open. |
+| T13 | Embedded SQL exercises exact resident disagreement and revocation, scoped repair creation, previous finalized report comparison, attached clean evidence and external deposit deduction, partial refund and correction preserving the original. Connected T13 remains open. |
+| T14 | Episode nonoverlap and scheduler cases pass locally. Complete three independent physical handbacks and historical access reconciliation. |
+| T15 | Native 150-unit Pro import covered five properties, three owners, $2,500.00 opening A/R, $150,113.25 generated rent, and five immutable statements. A synthetic provider receipt, matched payout, external vendor payment and external owner remittance reconciled within the book. Approved management fee remains open. |
+| T16 | Exact scoped repairs, approvals and prospect paging pass local database tests, including 150 repairs and 105 owner approvals. Local 500/1,000 unit benchmarks use disposable capacity overrides. Hosted load remains open. |
+| T17 | A full ordered migration replay exercised no-show, reschedule, waiting for parts, resumption, retained pending approvals and revoked staff denial. The connected estimate rejection and reapproval sequence remains open. |
+| T18 | Native privilege/catalog checks, real Auth/RLS smoke tests, and database wrong-role tests exist. Complete the current-migration negative role matrix and hosted cutover proof. |
+| T19 | Terminal failure releases the correct reservation. Duplicate and late event handling have synthetic evidence. Provider sandbox remains necessary. |
+| T20 | Native finance lock tests prove both manual/checkout orderings. Resident mandate activation and worker revocation races remain open. |
+| T21 | Embedded and native fixtures cover check and bank-transfer settlement, exact payable discharge, reversal and replacement after an independently recorded owner remittance. The finalized expense and statement hash stayed unchanged. Management fees and owner net treatment need an approved journal contract. |
+| T22 | Combined import exercises validation, replay, blocked source and commit. An owner-confirmed review pins the exact committed source and reconciled openings. Enforced staged activation and connected rollback remain open. |
+| T23 | Scope revocation, handoff and follow-up fallback have coverage. Combined management transfer with open approvals and preserved financial history remains open. |
+| T24 | The confirmed assessment contact can bind one exact professional workspace at AAL2, with current validation and completed-import review receipts. Platform review sees milestone dates. Entitlements and staged activation remain open. |
+| T25 | Sandbox-only platform billing and current trial policy exist. Verify full billing recovery and grandfathered read/settlement rights. Live billing approval remains separate. |
+| T26 | Embedded replay and export route tests exercise a digested workspace ZIP, exact clean originals, owner/MFA, and permission and scan rechecks. The transactional closure fence remains open. |
+| T27 | Worker claims, recovery and health diagnostics are tested locally. Verify configured mail, scanner and payment event recovery against isolated systems. |
+| T28 | Full native migration replay and synthetic database plus object restore passed. Hosted history reconciliation, claim drain and representative restore remain separate. |
+| T29 | Native application lock races and two native checkout/manual payment orderings passed. Add tests for new transitions as they land. |
+| T30 | All 21 strict connected browser cases passed against the disposable native Supabase at `dbfc9ed`. Current-schema strict and hosted tests remain open. |
+
+## Onboarding UX
+
+| Plan | Cloud evidence |
+|---|---|
+| UX-01–03 | Explicit pricing intent and durable consent context use signup, check-email and verified continuation. The intent follows original and replacement links and carries no workspace or entitlement authority. |
+| UX-04–05 | The landlord flow creates a private rental and remembers the chosen first action. Saved inputs and operation receipts have cross-session and stale-write coverage. Connected first use remains open. |
+| UX-06, UX-08 | Professional setup offers the existing import center and authoritative workspace progress. The full professional first-use path remains a connected qualification case. |
+| UX-07 | The enterprise form creates a bounded assessment. A verified contact claims an exact workspace and the owner can review the exact committed import and opening balances. Staged activation remains open. |
+| UX-09–12 | Organization and inventory setup use explicit draft saves, current legal consent and book-based defaults. Recovery keeps nonsecret email input, supports keyboard focus and passed a 320px browser check. Real mail and supported-language coverage remain open. |
+
+Reports should distinguish implemented product behavior, runtime operations, public launch surfaces, provider certification, and launch certification. A baseline fixture or local benchmark records the scenarios it actually exercised. Only the corresponding verified layer can be closed.

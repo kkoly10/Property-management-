@@ -1,5 +1,7 @@
 import "server-only";
 import { getRentalQueue, type RentalQueueInput } from "@/lib/data/rental-queues";
+import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 
 export type RentalApplicationItem = {
   id: string; publicReference: string;
@@ -13,6 +15,7 @@ export type RentalApplicationWorkspace = {
   mode: "setup" | "ready" | "error" | "unavailable" | "not_found";
   organizationId: string | null; unitId: string; unitName: string;
   items: RentalApplicationItem[];
+  professional?: boolean; canPrepareApplication?: boolean;
   total: number; nextId: string | null;
 };
 
@@ -24,6 +27,8 @@ export async function getRentalApplicationWorkspace(
   const base = {
     mode: queue.mode, organizationId: queue.organizationId, unitId, unitName: queue.unitName,
     total: queue.total, nextId: queue.nextId,
+    professional: "professional" in queue ? queue.professional : undefined,
+    canPrepareApplication: "canPrepareApplication" in queue ? queue.canPrepareApplication : undefined,
   };
   return { ...base, items: queue.rows.map((row) => ({
     id: String(row.id), publicReference: String(row.public_reference),
@@ -39,4 +44,16 @@ export async function getRentalApplicationWorkspace(
     createdAt: String(row.created_at), version: Number(row.version),
   })),
   };
+}
+
+const preparationAccess = z.array(z.object({ applicationId: z.uuid(), canContinue: z.boolean(), canIssue: z.boolean(), canTakeOver: z.boolean() }));
+
+export async function getProfessionalApplicationPreparationAccess(organizationId: string, unitId: string, applicationIds: string[]) {
+  if (!applicationIds.length) return new Map<string, z.infer<typeof preparationAccess>[number]>();
+  const client = await createClient();
+  const { data, error } = await client.rpc("get_professional_application_preparation_access", {
+    p_organization_id: organizationId, p_unit_id: unitId, p_application_ids: applicationIds,
+  });
+  const parsed = preparationAccess.safeParse(data);
+  return !error && parsed.success ? new Map(parsed.data.map((row) => [row.applicationId, row])) : null;
 }

@@ -46,9 +46,11 @@ conversion. The signed download contains the original PDF, signature evidence
 JSON, and SHA-256 checksums. The application entry also identifies whether the
 tenancy is pending setup, scheduled, recorded, or closed.
 
-This flow covers the verified applicant as one required lessee, and the
-authorized landlord. It supports a future move-in date. Independent agreements
-retain their existing multi-party workflow. The new envelope expiry cannot
+This flow covers the verified applicant and the authorized landlord. An owner can
+also name additional financially responsible lessees with individually verified
+Crecy accounts. The primary applicant can claim access for the first time. Each
+additional lessee receives an account-scoped notice and signs in to review the
+same pinned agreement. Execution waits for every named signer. The envelope expiry cannot
 extend into the entered occupancy start. Provider delivery, physical handover,
 and resident portal invitations remain independently recorded.
 

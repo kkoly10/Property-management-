@@ -3,7 +3,7 @@ import { SignupCheckEmail, SignupForm } from "@/app/(auth)/signup/signup-form";
 import { Wordmark } from "@/components/brand/wordmark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { customerPathFrom, pricingIntentFrom, signupPath } from "@/lib/marketing/acquisition";
+import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom, signupPath, signupResumePath } from "@/lib/marketing/acquisition";
 import { formatPrice, PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
 export default async function SignupPage({
@@ -18,8 +18,9 @@ export default async function SignupPage({
   const checkEmail = params.check_email === "1";
   const book = pricing ? PRICE_BOOKS[pricing.country] : null;
   const price = book && pricing ? book.plans[pricing.plan] : null;
-  const next = selfManaging ? "/onboarding/landlord" : "/app";
-  const signIn = selfManaging ? "/login?next=%2Fonboarding%2Flandlord" : "/login";
+  const intent = checkEmail ? signupIntentIdFrom(params.intent) : null;
+  const next = intent && customerPath ? signupResumePath(intent, customerPath) : selfManaging ? "/onboarding/landlord" : "/app";
+  const signIn = next === "/app" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 
   return (
     <div className="w-full max-w-md">

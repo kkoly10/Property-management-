@@ -107,4 +107,25 @@ describe("rental application landlord action concurrency UX", () => {
     expect(mocks.fetch.mock.calls[1][1].headers["idempotency-key"])
       .toBe(mocks.fetch.mock.calls[0][1].headers["idempotency-key"]);
   });
+
+  it("lets the assigned staff preparer continue without an agreement signing control", () => {
+    render(<ApplicationActions organizationId={ORG} applicationId={APPLICATION}
+      initialVersion={2} status="lease_preparation" unitId={UNIT} canIssue={false} />);
+
+    expect(screen.getByRole("link", { name: "Continue lease setup" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Agreement signing" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take over lease preparation" })).not.toBeInTheDocument();
+  });
+
+  it("opens an assigned draft only after a confirmed owner takeover", async () => {
+    mocks.fetch.mockResolvedValueOnce(response({ applicationId: APPLICATION, status: "lease_preparation",
+      applicationVersion: 3, unitId: UNIT, setupId: SETUP }));
+    render(<ApplicationActions organizationId={ORG} applicationId={APPLICATION}
+      initialVersion={2} status="lease_preparation" unitId={UNIT} canContinue={false} canIssue={false} canTakeOver />);
+
+    expect(screen.queryByRole("link", { name: "Continue lease setup" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Take over lease preparation" }));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/setup?setupId=${SETUP}`));
+    expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/rental-applications/take-over");
+  });
 });

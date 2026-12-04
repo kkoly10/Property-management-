@@ -854,6 +854,10 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 `/settings/security/sessions` provides a signed-in action on the operator, resident, and owner portals. An explicit confirmation must match the current provider-verified session ID. The JWT must report AAL2 and a successful authenticator code within five minutes. Supabase Auth applies the `others` sign-out scope to the same verified JWT and records the sign-out in its Auth audit logs. The release keeps the current session and only reports success after provider acknowledgment. Revoked refresh sessions cannot renew. Previously issued access JWTs can remain valid until their configured expiration. The repository's local Auth configuration sets a 3,600-second JWT lifetime. Verify the hosted JWT lifetime separately when assessing the residual window. [Supabase sign-out behavior](https://supabase.com/docs/guides/auth/signout) · [Auth audit events](https://supabase.com/docs/guides/auth/audit-logs)
 
+## Governed portfolio export
+
+An unscoped workspace owner at AAL2 can prepare an allowlisted cross-domain snapshot in the selected workspace and download its checksum archive. Scoped audit receipt, file pinning, authenticated Storage reads, verified file bytes, and final reauthorization apply. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
+
 ## Assisted implementation assessment
 
 The marketing-origin intake records a minimized request and stable receipt through a service-only command. The authenticated platform console assigns the case, records contact, and lets an administrator accept it for validation. An authorized reviewer records the validation handoff. These commands persist the assessment and its audit trail without creating an organization or changing permissions, imports or billing. [Assessment command and evidence contract](ENTERPRISE_ASSESSMENT_INTAKE_CONTRACT.md)

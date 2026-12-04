@@ -84,6 +84,9 @@ export default async function ResidentHomePage() {
         ) : null}
 
         {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} canMessage />)}
+        <Link href="/home/inspections" className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">
+          Condition inspections
+        </Link>
 
         {home ? (
           <>

@@ -4,14 +4,15 @@ import { InviteResidentButton } from "@/app/app/residents/invite-resident-button
 import { Button } from "@/components/ui/button";
 import type { LeaseActivationResult } from "@/lib/homeowner/lease-state";
 import type { ResidentDirectoryRow } from "@/lib/data/leasing";
-export function LeaseSetupComplete({ result, possessionStatus = result.possessionStatus, organizationId, unitId, residents = [] }: {
+export function LeaseSetupComplete({ result, possessionStatus = result.possessionStatus, organizationId, unitId, residents = [], applicationBound = false }: {
   result: LeaseActivationResult; organizationId: string; unitId: string; residents?: ResidentDirectoryRow[];
   possessionStatus?: LeaseActivationResult["possessionStatus"] | null;
+  applicationBound?: boolean;
 }) {
   const opening = new Intl.NumberFormat("en-US", { style: "currency", currency: result.currency }).format(result.openingBalanceMinor / 100);
   return <div className="space-y-7">
     <header><h1 className="text-3xl font-semibold tracking-tight">{possessionStatus === "scheduled" ? "Your signed rental is scheduled" : possessionStatus === "closed" ? "Past rental setup" : "Your signed rental is set up"}</h1>
-      <p className="mt-3 leading-7 text-muted-foreground">{possessionStatus === "scheduled" ? "The agreement and rent schedule are saved. Possession starts once the planned date arrives and the space is available." : "The agreement, renter records and rent schedule are saved together. No online payment was taken."}</p></header>
+      <p className="mt-3 leading-7 text-muted-foreground">{possessionStatus === "scheduled" ? "The agreement and rent schedule are saved. Record the actual key handover separately when it takes place." : "The agreement, renter records and rent schedule are saved together. No online payment was taken."}</p></header>
     <dl className="grid gap-5 rounded-xl border bg-card p-5 sm:grid-cols-2">
       <div><dt className="text-sm text-muted-foreground">First rent charge managed in Crecy</dt><dd className="mt-2 font-semibold">{result.firstChargeDueDate}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Opening position recorded at setup</dt><dd className="mt-2 font-semibold">{opening}{result.openingBalanceMinor < 0 ? " credit" : result.openingBalanceMinor > 0 ? " owed" : " — nothing owed"}</dd></div>
@@ -25,9 +26,9 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
             invitationState={resident?.invitationState ?? "not_invited"} invitationDelivery={resident?.invitationDelivery ?? null} disabled={false} />
         </div>; })}
     </section> : null}
-    <div className="flex flex-wrap gap-3"><Button asChild><Link href={`/app/rentals/${unitId}`}>Return to my rental</Link></Button>
+    <div className="flex flex-wrap gap-3"><Button asChild><Link href={`/app/rentals/${unitId}${applicationBound ? "/applications" : ""}`}>{applicationBound ? "Return to applications" : "Return to my rental"}</Link></Button>
       <Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button>
-      <Button variant="outline" asChild><Link href={`/app/rentals/${unitId}/setup?new=1`}>Record another tenancy</Link></Button>
+      {applicationBound ? null : <Button variant="outline" asChild><Link href={`/app/rentals/${unitId}/setup?new=1`}>Record another tenancy</Link></Button>}
       <Button variant="outline" asChild><Link href="/app/payments">Manage payments</Link></Button>
       <Button variant="outline" asChild><Link href="/app/maintenance">Maintenance</Link></Button>
       <Button variant="outline" asChild><Link href="/app/messages">Messages</Link></Button></div>

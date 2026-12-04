@@ -2,15 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
-  assertMoveIn = false,
+  assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false,
 }) {
   await db.exec("reset role");
   const owner = randomUUID();
   const renter = randomUUID();
   const outsider = randomUUID();
-  const email = "first-time-renter@example.test";
-  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'signing-owner@example.test',now()),($2,'wrong-account@example.test',now())",
-    [owner, outsider]);
+  const prefix = delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+  const coLessee = namedCoLessee ? randomUUID() : null;
+  const coLesseeEmail = `${prefix}additional-renter@example.test`;
+  const email = `${prefix}first-time-renter@example.test`;
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",
+    [owner, `${prefix}signing-owner@example.test`, outsider, `${prefix}wrong-account@example.test`]);
+  if (coLessee) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [coLessee,coLesseeEmail]);
   const rpc = async (sql, values = []) => (await db.query("select public." + sql + " as result", values)).rows[0].result;
   const role = async (databaseRole, actor, aal = "aal1") => {
     await db.exec("reset role; set role " + databaseRole);
@@ -20,24 +24,65 @@ export async function validateFirstTimeAgreementSigning(db, {
   const operator = () => role("authenticated", owner, "aal2");
   const service = () => role("service_role");
   await service();
-  const { organizationId } = await rpc("create_organization_as_actor($1,'Signing Fixture','signing-fixture','self_managing','US','en-US','America/New_York','operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',$2)", [owner, randomUUID()]);
+  const { organizationId } = await rpc("create_organization_as_actor($1,'Signing Fixture',$2,$3,'US','en-US','America/New_York','operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',$4)", [owner, `${prefix}signing-fixture`, professional ? "property_manager" : "self_managing", randomUUID()]);
   await operator();
-  const { unitId, propertyId } = await rpc("create_homeowner_rental($1,$2::jsonb,$3)", [organizationId, JSON.stringify({
+  const selfManagingUnit = () => rpc("create_homeowner_rental($1,$2::jsonb,$3)", [organizationId, JSON.stringify({
     property: { kind: "new", accountingBookId: null, legalName: "Signing Fixture Owner", entityType: "individual",
       name: "Signing House", addressLine1: "45 Fixture Road", addressLine2: "", locality: "Richmond",
       subdivisionCode: "VA", postalCode: "23220", countryCode: "US", timeZone: "America/New_York" },
     space: { name: "Suite", type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private",
       kitchen: "private", bathroom: "private", laundry: "shared", utilitiesNotes: "", parkingNotes: "" },
   }), randomUUID()]);
+  const professionalUnit = async () => {
+    const book = await rpc("create_operating_entity_and_book($1,'Professional signing fixture LLC','Signing','US','company','USD','Signing book',$2)", [organizationId, randomUUID()]);
+    const property = await rpc("create_property($1,$2,$3,'US_NATIONAL','Signing House','multifamily','45 Fixture Road',null,'Richmond','VA','23220','US','America/New_York',$4)",
+      [organizationId, book.operatingEntityId, book.accountingBookId, randomUUID()]);
+    const unit = await rpc("create_unit($1,$2,null,'Suite','Apartment',1,1,700,$3)", [organizationId,property.propertyId,randomUUID()]);
+    return { unitId: unit.unitId, propertyId: property.propertyId };
+  };
+  const { unitId, propertyId } = await (professional ? professionalUnit() : selfManagingUnit());
   await db.exec("reset role");
   const { rows: [{ start, end }] } = await db.query("select (current_date+10)::text as start,(current_date+180)::text as end");
-  const [listing, application, doc, oldVersion, version, agreement] = Array.from({ length: 6 }, () => randomUUID());
+  const [listing, seededApplication, doc, oldVersion, version, agreement] = Array.from({ length: 6 }, () => randomUUID());
+  let application = seededApplication;
+  let applicationVersion = 1;
+  if (professional) {
+    const [photo, photoVersion] = [randomUUID(),randomUUID()];
+    await db.query("insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by) values($1,$2,$3,$4,'rental_listing_photo','Professional application photo',$5)", [photo,organizationId,propertyId,unitId,owner]);
+    await db.query("insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status) values($1,$2,$3,1,'private-documents',$4,'image/jpeg',100,$5,'photo.jpg',$6,'clean')",
+      [photoVersion,organizationId,photo,`organizations/${organizationId}/unit/${unitId}/${photoVersion}/photo.jpg`,"a".repeat(64),owner]);
+    await operator();
+    const listed = await rpc("save_rental_listing($1,$2,0,$3::jsonb,$4)", [organizationId,unitId,JSON.stringify({ title:"Professional application fixture",
+      summary:"Professional listing for a verified contact application.",rentAmountMinor:100000,availableOn:start,visibility:"unlisted",
+      photos:[{ documentVersionId:photoVersion, altText:"Fixture photo" }] }),randomUUID()]);
+    await rpc("set_rental_listing_status($1,$2,$3,'published',$4)", [organizationId,listed.listingId,listed.version,randomUUID()]);
+    await service();
+    assert((await rpc("get_public_rental_listing($1)", [listed.publicId])).canApply === true, "Professional listing did not advertise supported application intake.");
+    const op = randomUUID();
+    const submission = await rpc("submit_public_rental_application($1,'Test','Applicant',$2,$3,'12 months','', $4,'en-US',$5)",
+      [listed.publicId,email,start,"d".repeat(64),op]);
+    assert(submission.accepted === true,"Professional contact application was not admitted.");
+    const job = await rpc("locate_rental_fast_mail('application',$1,$2,$3)", [listed.publicId,email,op]);
+    const [verification] = (await rpc("claim_rental_fast_notification_job($1,'professional-application-verification')", [job])).jobs;
+    assert((await rpc("verify_public_rental_application($1)", [verification.payload.verificationToken])).verified, "Professional contact application did not verify.");
+    await db.exec("reset role");
+    const admitted = (await db.query(`select a.id,a.status,a.version,
+      exists(select 1 from private.rental_application_evidence_packets e where e.application_id=a.id) as evidence,
+      exists(select 1 from private.notification_jobs j where j.organization_id=a.organization_id and j.recipient_user_id=$3
+        and j.template_code='message_rental_application_received' and j.payload->>'applicationReference'=a.public_reference) as alerted
+      from public.rental_applications a where a.organization_id=$1 and a.unit_id=$2`, [organizationId,unitId,owner])).rows[0];
+    assert(admitted?.status === "submitted" && !admitted.evidence && admitted.alerted,
+      "Verified professional application did not stay contact-only and route to the accountable owner.");
+    application = admitted.id;
+    applicationVersion = admitted.version;
+  } else {
   await db.query(`insert into public.rental_listings(id,organization_id,property_id,unit_id,title,rent_amount_minor,currency_code,
     available_on,country_code) values($1,$2,$3,$4,'Signing house',100000,'USD',$5,'US')`, [listing, organizationId, propertyId, unitId, start]);
   await db.query(`insert into public.rental_applications(id,public_reference,organization_id,listing_id,property_id,unit_id,
     first_name,last_name,email,desired_move_in_on,listing_title_snapshot,listing_rent_amount_minor,currency_code,
     listing_available_on,status,verified_at) values($1,'APP-A712C3DE9901',$2,$3,$4,$5,'Test','Applicant',$6,$7,
-      'Signing house',100000,'USD',$7,'submitted',now())`, [application, organizationId, listing, propertyId, unitId, email, start]);
+      'Signing house',100000,'USD',$7,'submitted',now())`, [seededApplication, organizationId, listing, propertyId, unitId, email, start]);
+  }
   await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
     values($1,$2,$3,$4,'rental_agreement_source','Signing fixture PDF',$5)`, [doc, organizationId, propertyId, unitId, owner]);
   const sha = "c".repeat(64);
@@ -48,23 +93,75 @@ export async function validateFirstTimeAgreementSigning(db, {
   // These are file quarantine-result fixtures. They do not certify a provider.
   await addVersion(oldVersion, 1);
   await addVersion(version, 2);
-  await operator();
-  const prepared = await rpc("prepare_rental_application_lease($1,$2,1,$3)", [organizationId, application, randomUUID()]);
+  const preparer = delegatedPreparation ? randomUUID() : null;
+  if (preparer) {
+    await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'delegated-preparer@example.test',now())", [preparer]);
+    const membership = (await db.query("insert into public.organization_memberships(organization_id,user_id,role_code,status) values($1,$2,'leasing_agent','active') returning id", [organizationId,preparer])).rows[0].id;
+    await db.query("insert into public.membership_property_scopes(organization_id,membership_id,property_id) values($1,$2,$3)", [organizationId,membership,propertyId]);
+    await role("authenticated",preparer);
+    const access = await rpc("get_professional_rental_unit_access($1,$2)", [organizationId,unitId]);
+    assert(access.canPrepareApplication && !access.canManageListing, "Scoped staff did not receive distinct preparation authority.");
+  } else {
+    await operator();
+  }
+  let prepared = await rpc("prepare_rental_application_lease($1,$2,$3,$4)", [organizationId, application, applicationVersion, randomUUID()]);
   const getDraft = () => rpc("get_homeowner_lease_episode($1,$2,$3,null,false)", [organizationId, unitId, prepared.setupId]);
   const save = (current, changes) => rpc("save_homeowner_lease_episode($1,$2,$3,$4,$5::jsonb,$6)",
     [organizationId, unitId, prepared.setupId, current.revision, JSON.stringify({ ...current.draft, ...changes }), randomUUID()]);
-  const draft = await save(await getDraft(), { endDate: end, startDate: start, firstChargeDueDate: start,
+  if (preparer) {
+    const delegated = await save(await getDraft(), { rentAmount:"1050.00" });
+    const status = () => rpc("get_professional_application_preparation_access($1,$2,array[$3::uuid])", [organizationId,unitId,application]);
+    assert((await status())[0].canContinue && !(await status())[0].canIssue, "Staff preparation was not separate from a signing grant.");
+    await expectDatabaseError(() => rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]), "APPLICATION_SIGNING_SETUP_UNAVAILABLE");
+    const operation = randomUUID();
+    const takeover = (key = operation, expected = prepared.applicationVersion) => rpc("take_over_professional_application_preparation($1,$2,$3,$4)",
+      [organizationId,application,expected,key]);
+    const expected = prepared.applicationVersion;
+    await expectDatabaseError(() => takeover(), "APPLICATION_PREPARATION_TRANSFER_DENIED");
+    await operator();
+    assert((await status())[0].canTakeOver && !(await status())[0].canContinue, "The owner could not identify the delegated draft awaiting review.");
+    await expectDatabaseError(() => getDraft(), "SETUP_NOT_FOUND");
+    const transferred = await takeover();
+    const replay = await takeover(operation, expected);
+    assert(transferred.setupId===prepared.setupId && transferred.setupRevision===delegated.revision+1
+      && transferred.applicationVersion===expected+1 && replay.setupRevision===transferred.setupRevision,
+    "Owner takeover did not retain the exact setup and stable replay receipt.");
+    prepared = transferred;
+    assert((await getDraft()).draft.rentAmount==="1050.00" && (await status())[0].canIssue,
+      "Owner takeover lost staff-entered draft terms or retained the wrong authority.");
+    await role("authenticated",preparer);
+    await expectDatabaseError(() => getDraft(), "SETUP_NOT_FOUND");
+    await expectDatabaseError(() => save(delegated,{ rentAmount:"900.00" }), "SETUP_NOT_FOUND");
+    await operator();
+  }
+  if (professional) {
+    await expectDatabaseError(() => rpc("get_homeowner_lease_episode($1,$2,null,null,true)", [organizationId,unitId]), "SETUP_NOT_FOUND");
+    const sources = await rpc("get_rental_application_agreement_sources($1,$2)", [organizationId,application]);
+    assert(sources.unit.id===unitId && sources.documents.length===1 && sources.documents[0].id===version,
+      "Professional application did not resolve its exact current source without older versions.");
+  }
+  let draft = await save(await getDraft(), { endDate: end, startDate: start, firstChargeDueDate: start,
     rentAmount: "1000.00", openingBalance: "0", documentVersionId: "", occupancy: "future" });
   const send = (selected = version, revision = draft.revision, id = agreement) => rpc(
     "send_rental_application_agreement($1,$2,$3,$4,$5,$6,$7,14,true,true)",
     [organizationId, application, prepared.setupId, prepared.applicationVersion, revision, id, selected],
   );
+  if (coLessee) {
+    const member = { firstName:"Other", lastName:"Renter", email:"no-verified-account@example.test", phoneE164:"",
+      primaryContact:false, financiallyResponsible:true };
+    draft = await save(draft,{ members:[draft.draft.members[0],member] });
+    await expectDatabaseError(() => send(), "APPLICATION_CO_SIGNERS_UNAVAILABLE");
+    draft = await save(draft,{ members:[draft.draft.members[0],{ ...member,email:coLesseeEmail }] });
+    const terms = await rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]);
+    assert(terms.requiredRenterEmails.length===2 && terms.requiredRenterEmails.includes(coLesseeEmail)
+      && terms.requiredRenterEmails.includes(email), "Approved terms did not expose the exact required renter set to the owner.");
+  }
   await expectDatabaseError(() => send(oldVersion), "AGREEMENT_SOURCE_UNAVAILABLE");
   await expectDatabaseError(() => send(version, draft.revision - 1), "APPLICATION_SIGNING_SETUP_CHANGED");
   await expectDatabaseError(() => rpc("issue_rental_application_agreement($1,$2,$3,$4,$5,$6,14,true)",
     [organizationId, application, prepared.setupId, prepared.applicationVersion, randomUUID(), version]), "permission denied");
   assert((await send()).status==="open" && (await send()).replayed, "First-time issue was not durable and idempotent.");
-  assert((await rpc("get_rental_agreement($1,$2)", [agreement, organizationId])).requiredCount===2,
+  assert((await rpc("get_rental_agreement($1,$2)", [agreement, organizationId])).requiredCount===(coLessee ? 3 : 2),
     "An unclaimed renter disappeared from the signature requirements.");
   await expectDatabaseError(() => save(draft, { rentAmount: "1075.00" }), "APPLICATION_AGREEMENT_TERMS_LOCKED");
   await db.exec("reset role");
@@ -75,6 +172,18 @@ export async function validateFirstTimeAgreementSigning(db, {
     where c.agreement_id=$1`, [agreement]);
   assert(invite.address===email && invite.digest===createHash("sha256").update(invite.token).digest("hex"),
     "Invitation delivery did not bind the exact scoped credential.");
+  if (coLessee) {
+    const notice = (await db.query(`select j.id,j.payload from private.notification_jobs j
+      where j.organization_id=$1 and j.recipient_user_id=$2 and j.template_code='rental_agreement_co_lessee_requested'`, [organizationId,coLessee])).rows[0];
+    assert(notice?.payload.agreementId===agreement && Object.keys(notice.payload).length===1,
+      "The co-lessee did not receive an account-scoped notice without claim material.");
+    const queued = (await db.query("select private.claim_notification_job_batch('email',1,'co-lessee-notice-check',$1,true) as result", [notice.id])).rows[0].result;
+    assert(queued.jobs.length===1 && queued.jobs[0].recipientUserId===coLessee && queued.jobs[0].recipientAddress===coLesseeEmail,
+      "The queued notice did not retain exact named co-lessee scope.");
+    await role("authenticated",coLessee);
+    assert((await rpc("get_rental_agreement($1,null)", [agreement])).myCapacity==="lessee", "The co-lessee could not open their exact agreement.");
+    await expectDatabaseError(() => rpc("claim_rental_application_agreement($1)", [agreement]), "AGREEMENT_CLAIM_UNAVAILABLE");
+  }
   if (assertDelivery) {
     const readDelivery = (org = organizationId, id = agreement) =>
       rpc("get_rental_agreement_invitation_delivery($1,$2)", [org, id]);
@@ -199,8 +308,10 @@ export async function validateFirstTimeAgreementSigning(db, {
     await expectDatabaseError(() => rpc("get_rental_agreement_invitation_delivery($1,$2)", [organizationId, agreement]), "ORGANIZATION_SCOPE_DENIED");
   }
   await service();
-  const executed = await sign(renter, "Test applicant");
-  assert(executed.status==="executed" && executed.actorId===renter && executed.sourceVersionId===version && executed.capacity==="lessee",
+  const applicantSignature = await sign(renter, "Test applicant");
+  if (coLessee) assert(applicantSignature.status==="open", "The agreement executed before the required co-lessee signed.");
+  const executed = coLessee ? await sign(coLessee,"Other renter") : applicantSignature;
+  assert(executed.status==="executed" && executed.actorId===(coLessee ?? renter) && executed.sourceVersionId===version && executed.capacity==="lessee",
     "The returned signature receipt did not identify the exact actor or reviewed version.");
   await operator();
   if (assertRecovery) await expectDatabaseError(() => resend(), "AGREEMENT_INVITATION_NOT_OPEN");
@@ -301,17 +412,17 @@ export async function validateFirstTimeAgreementSigning(db, {
   const { rows: [effects] } = await db.query(`select
     (select count(*)::int from private.notification_jobs j where j.idempotency_key=$1) as invites,
     (select count(*)::int from private.outbox_events e where e.event_type='rental_agreement.signed' and e.aggregate_id=$2) as signed,
-    (select count(*)::int from public.user_relationships ur where ur.user_id=$3) as relationships,
+    (select count(*)::int from public.user_relationships ur where ur.user_id in ($3,$5)) as relationships,
     (select converted_tenancy_id from public.rental_applications a where a.id=$4) as converted`,
-  [`rental-agreement-invite:${agreement}:1`, agreement, renter, application]);
-  assert(effects.invites===1 && effects.signed===2 && effects.relationships===0 && effects.converted===activated.tenancyId,
+  [`rental-agreement-invite:${agreement}:1`, agreement, renter, application, coLessee]);
+  assert(effects.invites===1 && effects.signed===(coLessee ? 3 : 2) && effects.relationships===0 && effects.converted===activated.tenancyId,
     "Onboarding granted another relationship, duplicated delivery/signing, or lost the exact tenancy receipt.");
   if (assertNotifications) {
     const { rows } = await db.query(`select template_code,recipient_user_id from private.notification_jobs j
       where j.organization_id=$1 and j.payload->>'agreementId'=$2
         and j.template_code in ('rental_agreement_operator_executed','rental_agreement_renter_executed')`,
     [organizationId, agreement]);
-    assert(rows.length===2
+    assert(rows.length===(coLessee ? 3 : 2)
       && rows.some((row) => row.template_code==="rental_agreement_operator_executed" && row.recipient_user_id===owner)
       && rows.some((row) => row.template_code==="rental_agreement_renter_executed" && row.recipient_user_id===renter),
     "Execution must enqueue one exact notice for each signer without leaking the package.");
@@ -319,7 +430,7 @@ export async function validateFirstTimeAgreementSigning(db, {
   return { firstTimeClaim: true, frozenTerms: true, latestPdf: true, namedReceipt: true, persistentExecutedReceipt: true,
     ...(assertActivity && { scopedRentalActivity: true }), ...(assertDelivery && { scopedInvitationDelivery: true }),
     ...(assertRecovery && { exactInvitationResendRecovery: true }),
-    ...(assertMoveIn && { exactSignerAndResidentMoveIn: true }) };
+    ...(assertMoveIn && { exactSignerAndResidentMoveIn: true }), ...(coLessee && { namedCoLessee: true }), ...(preparer && { delegatedPreparation: true }) };
 }
 
 export async function proveSelectedApplicationAgreement(db, fixture, { assert, expectDatabaseError, assertListingPaused = false }) {

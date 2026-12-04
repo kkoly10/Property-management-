@@ -31,7 +31,7 @@ export default async function RentalListingManagementPage({
         <Link href={`/app/rentals/${unitId}`}>{workspace.canApply ? "Back to my rental" : "Back to unit leasing"}</Link>
         <Link href={`/app/rentals/${unitId}/inquiries`}>View verified questions</Link>
         <Link href={`/app/rentals/${unitId}/tours`}>View tour requests</Link>
-        {workspace.canApply ? <Link href={`/app/rentals/${unitId}/applications`}>View verified applications</Link> : null}
+        <Link href={`/app/rentals/${unitId}/applications`}>View verified applications</Link>
       </div>
       <header className="max-w-3xl">
         <p className="text-sm font-semibold text-primary">Shareable rental listing</p>

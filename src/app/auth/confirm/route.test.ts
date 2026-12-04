@@ -134,6 +134,18 @@ describe("the token-hash confirmation route", () => {
     expect(location).not.toContain(GOOD_HASH);
   });
 
+  it("keeps signup recovery's opaque destination when the email link expires", async () => {
+    const next = "/onboarding/continue?intent=20000000-0000-4000-8000-000000000001&path=property_manager";
+    const query = `?token_hash=${GOOD_HASH}&type=signup&next=${encodeURIComponent(next)}`;
+    verifyOtp.mockResolvedValue({ error: { message: "Token has expired or is invalid" } });
+    const response = await GET(confirmRequest(query));
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("auth_error")).toBe("1");
+    expect(location.searchParams.get("next")).toBe(next);
+    expect(location.href).not.toContain(GOOD_HASH);
+  });
+
   it("lands a link with no destination on the root rather than nowhere", async () => {
     const response = await GET(confirmRequest(`?token_hash=${GOOD_HASH}&type=invite`));
     expect(response.headers.get("location")).toBe("https://app.crecyos.com/");
