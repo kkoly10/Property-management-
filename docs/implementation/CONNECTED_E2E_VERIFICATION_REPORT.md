@@ -3,11 +3,12 @@
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
-or skips, using application and test revision `dc5d48a5a259637ea494e4ec6fa6c49f4a6726ab`.
-All 1,285 archived source files matched that revision byte for byte. The disposable Supabase
-stack ran on PostgreSQL 17.12 with 191 expand and seven contract migrations. The latest expand
-migration was `20261204022000_timestamp_runtime_observations_after_read.sql` and the ordered
-migration SHA-256 was `aad4395391706ff7192dbc5bc2f541bd0cf6543b797861e749d8f343021f3102`.
+or skips, using application and test revision `f467bdefacafae1c1f57e7c58ae862b93558f5fc`.
+All 1,309 archived source files matched that revision byte for byte. The disposable Supabase
+stack ran on PostgreSQL 17.12 with 193 expand and seven contract migrations. The actual local
+Supabase migration ledger matched all 193 expand identities. The ordered migration SHA-256 was
+`34455cc9e5b8e08cd311dfaaf8696933c081b495fdc435bf347b98d29f7c5126`. The observed post-contract catalog
+SHA-256 was `42ba286f1ea3a0a266d83a3eb316aa50f95f0922090fe4bf3c5c5240fa32867b`.
 
 The synthetic fixture enabled deposit notices and TOTP enrollment. PostgreSQL readback confirmed
 one completed import, four active tenancies, one acknowledged document, one finalized owner
@@ -23,6 +24,10 @@ notification deliveries. Hosted providers, production authority and hosted cutov
 qualification.
 
 ## Earlier strict connected checkpoints — December 4, 2026
+
+Application and test revision `dc5d48a5a259637ea494e4ec6fa6c49f4a6726ab` passed **25 of 25 tests**
+across 15 spec files with 191 expand and seven contract migrations. All 1,285 archived source files
+matched. The ordered migration SHA-256 was `aad4395391706ff7192dbc5bc2f541bd0cf6543b797861e749d8f343021f3102`.
 
 Application and test revision `67181980fa41aa382dde41b4668eeac3e3d7ab2d` passed **25 of 25 tests**
 across 15 spec files with 186 expand and seven contract migrations. Its ordered migration SHA-256
