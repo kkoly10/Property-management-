@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 4, 2026
 
-The latest disposable PostgreSQL 17.12 run used `6d74d98805db93231c6f740b76dfa5d54c9708f1` with 168 expand and seven contract migrations. The ordered migration SHA-256 was `541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+The latest disposable PostgreSQL 17.12 run used `9de47f4fb94da48911e3b09d68ad57775f0a7393` with 178 expand and seven contract migrations. The ordered migration SHA-256 was `a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `02:25:20.495Z` through verification at `02:25:23.475Z`.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `02:49:43.421Z` through verification at `02:49:50.424Z`.
 
-Earlier checkpoints `fbe36b6` and `9c5e3b8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints `fbe36b6`, `9c5e3b8` and `6d74d98` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 

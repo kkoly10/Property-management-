@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { ManagementAgreementEvidenceForm } from "./evidence-form";
 
@@ -28,9 +29,20 @@ export default async function ManagementAgreementsPage({ params, searchParams }:
   params: Promise<{ ownerEntityId: string }>;
   searchParams: Promise<{ property?: string; before?: string; q?: string; saved?: string }>;
 }) {
-  const [{ ownerEntityId }, query, organizationId] = await Promise.all([params, searchParams, getActiveOrganizationId()]);
+  const [{ ownerEntityId }, query] = await Promise.all([params, searchParams]);
+  const ownerPath = `/app/owners/${ownerEntityId}`;
+  if (!getPublicSupabaseConfig()) {
+    if (ownerEntityId !== "b0000000-0000-4000-8000-000000000001") notFound();
+    return <div className="space-y-4">
+      <Link className="text-sm underline" href={ownerPath}>Back to owner</Link>
+      <h1 className="text-3xl font-semibold">Management agreements</h1>
+      <p className="text-sm text-muted-foreground">Reviewed agreements appear here in a connected workspace.</p>
+    </div>;
+  }
   const parsed = requestSchema.safeParse({ owner: ownerEntityId, property: query.property, before: query.before, q: query.q });
-  if (!parsed.success || !organizationId) notFound();
+  if (!parsed.success) notFound();
+  const organizationId = await getActiveOrganizationId();
+  if (!organizationId) notFound();
   const input = parsed.data;
   const supabase = await createClient();
   const response = await supabase.rpc("get_management_agreement_evidence", {
@@ -39,7 +51,6 @@ export default async function ManagementAgreementsPage({ params, searchParams }:
   });
   if (response.error?.code === "42501" || (!response.error && !response.data)) notFound();
   const result = agreementSchema.safeParse(response.data);
-  const ownerPath = `/app/owners/${ownerEntityId}`;
   if (response.error || !result.success) return <div className="space-y-4">
     <Link className="text-sm underline" href={ownerPath}>Back to owner</Link><h1 className="text-2xl font-semibold">Management agreements</h1>
     <p role="alert">The agreement register is currently unavailable.</p>

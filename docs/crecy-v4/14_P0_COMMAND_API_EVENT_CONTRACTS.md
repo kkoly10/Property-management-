@@ -538,6 +538,10 @@ Rules: explicit state machine; completion requires summary and evidence when con
 
 Events: `work_order.status_changed`, `work_order.completed`, `owner_approval.responded`.
 
+#### RequestWorkOrderEstimateApproval
+
+`POST /api/v1/work-orders/{id}/estimate-approval` accepts the selected workspace, work-order version, positive estimate in the accounting book currency, revision reason, and idempotency key. Before work starts, scoped `maintenance.manage` can submit the same or a revised estimate for the exact current owners. A new round supersedes the prior decision for eligibility and retains its history. Current owner responses apply only to that round. The receipt identifies the work order, version, round, status, amount and currency. A stale version fails with HTTP 409. Review records `work_order.estimate_revised` and `owner_approval.estimate_requested`. Cost posting is governed by the actual-cost workflow. [Maintenance cost approval](../implementation/MAINTENANCE_COST_APPROVAL.md)
+
 #### RequestWorkOrderCostApproval
 
 `POST /api/v1/work-orders/{id}/cost-approval`
@@ -573,6 +577,10 @@ interface FinalizeOwnerStatementResponse {
 Permission: `owner.manage` + `finance.manage`.  
 Rules: only posted entries; one currency/book; period stable; snapshot append-only; no payout transmission.  
 Events: `owner_statement.finalized`, `notification.requested`.
+
+#### Review executed management agreement evidence
+
+`get_management_agreement_evidence` queries bounded review history for a selected workspace, property and owner. Current property owner, finance and document read scope is required. `record_management_agreement_evidence` requires current property owner and finance management, document access, and AAL2. It checks the record revision, current book and parties, exact ownership interest, dates and the latest clean private PDF version and SHA-256. Recording, replacing and withdrawing append a revision and an audit action named `management_agreement.evidence_recorded`, `management_agreement.evidence_replaced` or `management_agreement.evidence_withdrawn`. Identical authorized retries return the original receipt. Historical reads continue during closure. The governed export includes a sanitized dataset and applies the existing exact-file checks. Fee and statement calculation continue to use posted entries. [Management agreement evidence](../implementation/MANAGEMENT_AGREEMENT_EVIDENCE.md)
 
 
 ### 4.17 GenerateRecurringCharges
@@ -647,6 +655,8 @@ Request type is access, correction, deletion, export, restriction, objection, wi
 `get_workspace_closure_review` and `record_workspace_closure_action` require an active, unscoped workspace owner and AAL2 in the exact selected workspace. An owner can request a review, record or refresh the current tracked readiness snapshot, and cancel the review. Each action retains its versioned receipt and writes `organization_closure.action_recorded` to the audit trail and outbox. The command binds the expected case and version to the action idempotency key. The latest reviewed snapshot remains accessible on the current case after cancellation. Actual closure requires a database write boundary that distinguishes new operational work from historical access and outstanding settlement or retention obligations.
 
 The external deposit count includes a tenancy once when effective receipts exceed effective dispositions or its latest recorded obligation exceeds effective receipts. Corrected receipts and dispositions are excluded. A fully received and disposed deposit clears from the count. This calculation reflects the register, including historical tenancies, and does not infer a legal due date or release funds.
+
+Worker readiness counts include workspace-assigned notification and scan jobs that are waiting or claimed, failed notifications and dead-lettered jobs requiring review, and unresolved provider events assigned to the workspace. The projection contains counts only. Recorded reviews retain the counts available at the time of review. Provider events awaiting workspace assignment require separate operational review. [Worker recovery](../implementation/RUNTIME_WORKER_RECOVERY.md)
 
 `/settings/privacy?view=personal` lists cases submitted by the authenticated requester. The selected workspace projection limits review to one current organization. The exact receipt at `/settings/privacy/{id}` requires the original verified requester and AAL2. The receipt describes the recorded case and persists after command idempotency records expire. [Privacy request continuity](../implementation/PRIVACY_REQUEST_CONTINUITY.md)
 
