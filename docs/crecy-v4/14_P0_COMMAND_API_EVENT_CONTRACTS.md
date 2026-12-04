@@ -276,18 +276,21 @@ interface ActivateExistingLeaseRequest {
     startDate:string; endDate?:string;
     rentAmountMinor:number; currencyCode:'USD'|'CAD'|'MXN';
     rentFrequency:'weekly'|'biweekly'|'monthly'|'quarterly'|'semiannual'|'annual'|'custom';
-    signedDocumentId:string;
+    signedDocumentId:string; signedDocumentVersionId:string;
   };
   openingBalanceMinor?: number;
   firstChargeDueDate?: string;
 }
 interface ActivateExistingLeaseResponse {
   householdId:string; leaseId:string; tenancyId:string; receivableAccountId:string; chargeScheduleId:string;
+  possessionStatus:'active'|'scheduled'; signedDocumentVersionId:string;
 }
 ```
 
-Permission: property-scoped `lease.manage`; `finance.manage` required when opening balance is nonzero.  
-Rules: one primary contact; no overlapping active tenancy; currency equals property book; signed document is active/scanned; opening balance posts balanced journal; operator-supplied disclaimer retained.  
+The selected workspace and property-scoped `lease.manage` authorize activation. Direct recorders also need property document read or management access. A nonzero opening balance requires `finance.manage`.
+
+The operator reviews the latest scanned-clean signed PDF for the property and unit. The same transaction pins its exact version to the lease and returns it in the receipt. A replacement uploaded before activation requires a new review. One primary contact is required, possession intervals may not overlap, and currency must match the accounting book. Opening balances post balanced journals.
+
 Events: `lease.recorded`, `tenancy.activated`, `charge_schedule.created`, optionally `opening_balance.posted`.
 
 #### Exact tenancy closeout

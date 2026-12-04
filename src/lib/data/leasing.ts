@@ -12,7 +12,15 @@ export type LeasePropertyOption = {
 };
 
 export type LeaseUnitOption = { id: string; propertyId: string; unitCode: string };
-export type SignedLeaseDocumentOption = { id: string; propertyId: string; unitId: string | null; title: string; filename: string };
+export type SignedLeaseDocumentOption = {
+  id: string;
+  versionId: string;
+  versionNumber: number;
+  propertyId: string;
+  unitId: string | null;
+  title: string;
+  filename: string;
+};
 
 export async function getExistingLeaseOptions(organizationId: string | null): Promise<{
   mode: "setup" | "ready" | "error";
@@ -29,7 +37,7 @@ export async function getExistingLeaseOptions(organizationId: string | null): Pr
         { id: "30000000-0000-4000-8000-000000000003", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "101" },
         { id: "40000000-0000-4000-8000-000000000004", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "102" },
       ],
-      documents: [{ id: "50000000-0000-4000-8000-000000000005", propertyId: "10000000-0000-4000-8000-000000000001", unitId: "30000000-0000-4000-8000-000000000003", title: "Unit 101 signed lease", filename: "lease-101.pdf" }],
+      documents: [{ id: "50000000-0000-4000-8000-000000000005", versionId: "60000000-0000-4000-8000-000000000006", versionNumber: 1, propertyId: "10000000-0000-4000-8000-000000000001", unitId: "30000000-0000-4000-8000-000000000003", title: "Unit 101 signed lease", filename: "lease-101.pdf" }],
     };
   }
 
@@ -38,18 +46,22 @@ export async function getExistingLeaseOptions(organizationId: string | null): Pr
 
   try {
     const supabase = await createClient();
-    const [{ data: properties, error: propertyError }, { data: units, error: unitError }, { data: books }, { data: documents, error: documentError }, { data: versions }] = await Promise.all([
+    const [{ data: properties, error: propertyError }, { data: units, error: unitError }, { data: books, error: bookError }, { data: documents, error: documentError }] = await Promise.all([
       supabase.from("properties").select("id,organization_id,accounting_book_id,name").eq("organization_id", organizationId).neq("status", "archived").order("name"),
       supabase.from("units").select("id,property_id,unit_code").eq("organization_id", organizationId).eq("operational_status", "active").order("unit_code"),
       supabase.from("accounting_books").select("id,functional_currency_code").eq("organization_id", organizationId),
-      supabase.from("documents").select("id,property_id,unit_id,title,tenancy_id").eq("organization_id", organizationId).in("document_type", ["signed_lease", "lease"]).eq("status", "active").is("tenancy_id", null),
-      supabase.from("document_versions").select("document_id,original_filename,version_number").eq("organization_id", organizationId).eq("upload_status", "clean").order("version_number", { ascending: false }),
+      supabase.from("documents")
+        .select("id,property_id,unit_id,title,versions:document_versions!document_versions_organization_id_document_id_fkey(id,original_filename,version_number,upload_status,storage_bucket,mime_type)")
+        .eq("organization_id", organizationId)
+        .in("document_type", ["signed_lease", "lease"])
+        .eq("status", "active")
+        .is("tenancy_id", null)
+        .order("title").order("id")
+        .order("version_number", { referencedTable: "versions", ascending: false })
+        .limit(1, { referencedTable: "versions" }),
     ]);
-    if (propertyError || unitError || documentError) throw propertyError ?? unitError ?? documentError;
+    if (propertyError || unitError || bookError || documentError) throw propertyError ?? unitError ?? bookError ?? documentError;
     const bookById = new Map((books ?? []).map((book) => [book.id, book.functional_currency_code]));
-    const latestFilename = new Map<string, string>();
-    for (const version of versions ?? []) if (!latestFilename.has(version.document_id)) latestFilename.set(version.document_id, version.original_filename);
-    const availableDocuments = (documents ?? []).filter((document) => document.property_id && latestFilename.has(document.id));
     return {
       mode: "ready",
       properties: (properties ?? []).flatMap((property) => {
@@ -58,7 +70,15 @@ export async function getExistingLeaseOptions(organizationId: string | null): Pr
         return [{ id: property.id, organizationId: property.organization_id, name: property.name, currencyCode: currency }];
       }),
       units: (units ?? []).map((unit) => ({ id: unit.id, propertyId: unit.property_id, unitCode: unit.unit_code })),
-      documents: availableDocuments.map((document) => ({ id: document.id, propertyId: document.property_id!, unitId: document.unit_id, title: document.title, filename: latestFilename.get(document.id)! })),
+      documents: (documents ?? []).flatMap((document) => {
+        const version = document.versions[0];
+        if (!document.property_id || !version || version.upload_status !== "clean"
+          || version.storage_bucket !== "private-documents" || version.mime_type !== "application/pdf") return [];
+        return [{
+          id: document.id, versionId: version.id, versionNumber: version.version_number, propertyId: document.property_id,
+          unitId: document.unit_id, title: document.title, filename: version.original_filename,
+        }];
+      }),
     };
   } catch {
     return { mode: "error", properties: [], units: [], documents: [], requestId: crypto.randomUUID() };

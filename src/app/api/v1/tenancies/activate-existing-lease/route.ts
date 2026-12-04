@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { activateExistingLeaseSchema } from "@/lib/validation/leasing";
 
@@ -13,9 +14,13 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: auth, error: authError } = await supabase.auth.getUser();
   if (authError || !auth.user) return errorResponse("Sign in to activate a tenancy.", 401);
+  const organizationId = await getActiveOrganizationId();
+  if (organizationId !== parsed.data.organizationId) {
+    return errorResponse("The active workspace changed. Reopen lease recording in the intended workspace.", 409);
+  }
 
   const { data, error } = await supabase.rpc("activate_existing_lease", {
-    p_organization_id: parsed.data.organizationId,
+    p_organization_id: organizationId,
     p_property_id: parsed.data.propertyId,
     p_unit_id: parsed.data.unitId,
     p_household: parsed.data.household,
@@ -34,9 +39,14 @@ export async function POST(request: Request) {
     if (code.includes("AGREEMENT_HOUSEHOLD_MISMATCH")) return errorResponse("Responsible renters must match the verified email addresses that signed the filed agreement.", 409);
     if (code.includes("AGREEMENT_SIGNING_ADDRESS_CHANGED")) return errorResponse("A renter’s verified email has changed since signing. Issue a new signing request before activation.", 409);
     if (/AGREEMENT_TENANCY_SCOPE_MISMATCH|AGREEMENT_TENANCY_ALREADY_BOUND/.test(code)) return errorResponse("This filed agreement is unavailable for the selected tenancy. Check the exact scanned PDF and rental.", 409);
-    if (code.includes("SIGNED_DOCUMENT_NOT_READY")) return errorResponse("Choose a signed lease that is active and has passed malware scanning.", 422);
+    if (code.includes("SIGNED_DOCUMENT_VERSION_CHANGED")) return errorResponse("A newer signed lease PDF was added. Refresh and review its scanned version before activating.", 409);
+    if (code.includes("SIGNED_DOCUMENT_NOT_READY")) return errorResponse("Choose the exact active, scanned-clean signed lease PDF for this property and unit.", 422);
+    if (error?.code === "40001") return errorResponse("The lease changed during activation. Refresh and review the signed PDF before retrying.", 409);
     if (code.includes("CURRENCY_MISMATCH")) return errorResponse("Lease currency must match the property accounting book.", 422);
     return errorResponse("The tenancy could not be activated. No lease or financial rows were committed.", 422);
+  }
+  if (data.signedDocumentVersionId !== parsed.data.lease.signedDocumentVersionId) {
+    return errorResponse("The signed lease version could not be confirmed. Retry the same request.", 502);
   }
   return NextResponse.json(data, { status: 201 });
 }

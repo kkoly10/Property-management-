@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false,
   assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false,
   assertInspectionDelivery = false, assertInspectionEvidence = false, assertInspectionRepair = false,
-  assertInspectionComparison = false, assertDepositNotices = false }) {
+  assertInspectionComparison = false, assertDepositNotices = false, assertDirectSignedVersion = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) await db.exec(await readFile(new URL("../supabase/migrations/20261122152304_record_tenancy_move_in_handover.sql", import.meta.url), "utf8"));
 
@@ -56,8 +56,10 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     organizationId,rental.propertyId,rental.unitId,JSON.stringify({ displayName:"Move-in household", members:[
       { firstName:"Fixture",lastName:"Resident",email:"move-in-resident@example.com",primaryContact:true,financiallyResponsible:true },
     ] }),JSON.stringify({ source:"operator_supplied",startDate:today,endDate:end,rentAmountMinor:10000,
-      currencyCode:"USD",rentFrequency:"monthly",signedDocumentId:documentId }),today,randomUUID(),
+      currencyCode:"USD",rentFrequency:"monthly",signedDocumentId:documentId,
+      ...(assertDirectSignedVersion && { signedDocumentVersionId:versionId }) }),today,randomUUID(),
   ]);
+  if (assertDirectSignedVersion) assert(tenure.signedDocumentVersionId === versionId, "Direct activation did not return the reviewed signed version.");
   if (assertListingAvailability) {
     await service();
     assert((await rpc("get_public_rental_listing($1)", [published.publicId])) === null,
@@ -327,6 +329,7 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     await checkInspectionRevocation?.();
   }
   return { planHold:true, noShowHold:true, rescheduled:true, idempotent:true, scoped:true, exactCleanSource:true, keysAndCondition:true, preservedFinancialDates:true,
+    ...(assertDirectSignedVersion && { directSignedVersionPinned: true }),
     ...(assertResidentChecklist && { residentChecklist: true }), ...(assertListingAvailability && { listingAvailability: true }),
     ...(assertConditionInspection && { conditionInspection: true }), ...(assertInspectionDelivery && { inspectionDelivery: true }),
     ...(assertInspectionEvidence && { inspectionEvidence: true }), ...(assertInspectionRepair && { repairFromFinalizedFinding: true }),

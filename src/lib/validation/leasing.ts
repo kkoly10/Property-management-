@@ -35,6 +35,7 @@ export const activateExistingLeaseSchema = z.object({
     currencyCode: z.enum(["USD", "CAD", "MXN"]),
     rentFrequency: z.enum(["weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual", "custom"]),
     signedDocumentId: z.uuid(),
+    signedDocumentVersionId: z.uuid({ error: "Choose the exact scanned signed lease version." }),
   }).refine((lease) => !lease.endDate || lease.endDate >= lease.startDate, { message: "The end date must be on or after the start date.", path: ["endDate"] }),
   openingBalanceMinor: z.number().int().safe().optional(),
   firstChargeDueDate: isoDate.optional(),

@@ -6460,13 +6460,14 @@ async function validateRecurringCharges() {
     "20261204020660_share_inspection_deposit_notices.sql",
     "20261204020680_reuse_condition_checklist_templates.sql",
     "20261204020720_use_property_date_for_existing_lease.sql",
+    "20261204020730_pin_existing_lease_document_version.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
   const tenancyMoveIn = await validateTenancyMoveIn(db, {
     assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true, assertListingAvailability: true,
     assertConditionInspection: true, assertInspectionDelivery: true, assertInspectionEvidence: true, assertInspectionRepair: true,
-    assertInspectionComparison: true, assertDepositNotices: true,
+    assertInspectionComparison: true, assertDepositNotices: true, assertDirectSignedVersion: true,
   });
   const tenancyRenewal = await validateTenancyRenewal(db, { assert, expectDatabaseError, createOrganizationAsServer });
   const signedImport = await validateImportedTenancyAgreement(db, {
