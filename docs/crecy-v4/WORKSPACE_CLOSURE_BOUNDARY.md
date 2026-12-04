@@ -60,6 +60,8 @@ The resident keeps access to the original report, evidence, and a closed status.
 
 `node scripts/validate-workspace-closure-fence-postgres.mjs` uses the full migration manifest in a disposable PostgreSQL 17 cluster. It verifies status change versus admitted first request in both orders, stale repeatable-read denial, independence from the parent organization row lock, retained listing visibility for the operator, blocked public read and late verification, and permitted pause.
 
+The `f467bde` migration set passed the expanded pause-and-resume fixture on PostgreSQL 17.12 with 193 expand and seven contract migrations. A pending signature committed while the pause waited on admission. The pause reread that commitment and refused the change. After revocation, a confirmed owner pause hid the public listing and refused new signature admission, while ordinary document delivery and the retained operator listing still worked. The owner canceled the closure review separately and resumed the exact pause to the original `trial` status. Each command produced one audit event and one outbox record. Exact retries returned the corresponding saved receipt. [Native fixture](../../scripts/validate-workspace-closure-fence-postgres.mjs)
+
 `node scripts/validate-workspace-financial-closure-postgres.mjs` verifies both lock orders with independent PostgreSQL sessions, closure deferral, unrelated workspace posting, same-day resume, replay after closing, retained historical payment scope and MFA, and balanced journals. The test uses synthetic status updates because the workspace transition is still gated.
 
 ## Worker obligations in the owner review
