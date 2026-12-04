@@ -10,10 +10,22 @@ const digest = (text) => createHash("sha256").update(text).digest("hex");
 await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
-  const { sql, command, org, book, property, separateProperty, admin, predecessor, successor, ownerA, ownerB, resident, owners }
+  const { sql, actor, command, org, book, property, separateProperty, admin, predecessor, successor, ownerA, ownerB, resident, owners }
     = prepareMaintenancePostgresFixture(psql, database);
   const owner = quote(owners[0].ownerEntityId);
   const interest = sql(`select id from public.ownership_interests where organization_id=${org} and property_id=${property} and owner_entity_id=${owner};`);
+  const rows = (who, call) => JSON.parse(actor(who, `select coalesce(jsonb_agg(to_jsonb(item)),'[]'::jsonb) from public.${call} item;`));
+  assert.equal(sql(`select has_table_privilege('authenticated','public.owner_entities','select')
+    or has_table_privilege('authenticated','public.ownership_interests','select');`), "f");
+  assert.equal(rows(admin, `get_operator_owner_directory(${org})`).length, 2);
+  assert.deepEqual(rows(admin, `get_operator_owner_directory(${org},${owner})`).map(({ owner_entity_id }) => owner_entity_id), [owners[0].ownerEntityId]);
+  assert.deepEqual(rows(admin, `get_operator_owner_interests(${org},${owner})`).map(({ ownership_interest_id }) => ownership_interest_id), [interest]);
+  const recipients = rows(admin, `get_operator_owner_document_recipients(${org})`);
+  assert.equal(recipients.length, 2);
+  assert.ok(recipients.every((item) =>
+    Object.keys(item).sort().join(",")==="display_name,has_email,id" && item.has_email));
+  assert.deepEqual(rows(predecessor, `get_operator_owner_directory(${org})`), []);
+  assert.throws(() => rows(ownerA, `get_operator_owner_interests(${org},${owner})`), /ORGANIZATION_SCOPE_DENIED/);
   const [today, nextDay, yesterday] = sql("select d,d+1,d-1 from (select (now() at time zone 'America/New_York')::date d) x;").split("|");
   const fullScope = `${org},${property},${owner},${book}`;
   const ledgerState = () => sql(`select
@@ -129,7 +141,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(ledgerState(), financialBaseline);
 
   console.log(JSON.stringify({ postgres, migrations, immutableReviewedRevisions: 3, pinnedCleanSignedVersions: 2,
-    staleRepeatAndWrongScopeRejected: true, blockedQuarantineAndStaleUpload: true, mfaRequired: true,
+    staleRepeatAndWrongScopeRejected: true, protectedOwnerProjectionScope: true, blockedQuarantineAndStaleUpload: true, mfaRequired: true,
     closingReadAndExactReplayRetained: true, portfolioExportIncludesSanitizedEvidence: true, scopedOutboxEvents: events.length,
     financialAndNotificationDeltas: 0,
     excluded: ["physical document bytes and external signature verification", "fee approval and calculated accounting consequences"] }));

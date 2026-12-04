@@ -219,11 +219,11 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
       : { data: [], error: null };
     if (peopleResult.error) throw peopleResult.error;
     const ownerResult = ownerIds.length
-      ? await supabase.from("owner_entities").select("id,display_name,email").in("id", ownerIds)
+      ? await supabase.rpc("get_operator_owner_document_recipients", { p_organization_id: organizationId })
       : { data: [], error: null };
     if (ownerResult.error) throw ownerResult.error;
     const peopleById = new Map((peopleResult.data ?? []).map((person) => [person.id, person]));
-    const ownersById = new Map((ownerResult.data ?? []).map((owner) => [owner.id, owner]));
+    const ownersById = new Map(((ownerResult.data ?? []) as { id: string; display_name: string; has_email: boolean }[]).map((owner) => [owner.id, owner]));
     const recipients: DeliveryRecipient[] = [];
     const seenRecipients = new Set<string>();
     for (const relationship of relationships.data ?? []) {
@@ -237,7 +237,7 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
       } else {
         const owner = ownersById.get(relationship.relationship_id);
         if (!owner) continue;
-        recipients.push({ relationshipType: "owner_entity", relationshipId: relationship.relationship_id, label: owner.display_name, kind: "Owner", hasEmail: Boolean(owner.email) });
+        recipients.push({ relationshipType: "owner_entity", relationshipId: relationship.relationship_id, label: owner.display_name, kind: "Owner", hasEmail: owner.has_email });
       }
     }
     recipients.sort((left, right) => left.label.localeCompare(right.label));
