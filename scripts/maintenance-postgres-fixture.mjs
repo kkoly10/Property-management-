@@ -5,19 +5,23 @@ export const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const json = (value) => quote(JSON.stringify(value)) + "::jsonb";
 const binding = "operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef";
 
-export function prepareMaintenancePostgresFixture(psql, database) {
+/** @param {{ id: string, email: string }[] | null} [authIdentities] */
+export function prepareMaintenancePostgresFixture(psql, database, authIdentities = null) {
   const sql = (statement) => psql(database, statement, { script: true });
   const actor = (person, statement, level = "aal2") => sql(
-    `set role authenticated; set request.jwt.claim.sub=${quote(person.id)}; set request.jwt.claim.aal=${quote(level)}; ${statement}`,
+    `set role authenticated; set request.jwt.claim.sub=${quote(person.id)}; set request.jwt.claim.aal=${quote(level)};
+      set request.jwt.claims=${quote(JSON.stringify({ sub: person.id, aal: level }))}; ${statement}`,
   );
   const person = (label) => ({ id: randomUUID(), email: `${label}@handoff-fixture.example.invalid` });
-  const [admin, predecessor, successor, ownerA, ownerB, resident] =
-    ["admin", "predecessor", "successor", "owner-a", "owner-b", "resident"].map(person);
-  sql(`insert into auth.users(id,email,email_confirmed_at) values ${[admin, predecessor, successor, ownerA, ownerB, resident]
-    .map((identity) => `(${quote(identity.id)},${quote(identity.email)},now())`).join(",")};`);
+  const identities = authIdentities ?? ["admin", "predecessor", "successor", "owner-a", "owner-b", "resident"].map(person);
+  const [admin, predecessor, successor, ownerA, ownerB, resident] = identities;
+  if (!authIdentities) {
+    sql(`insert into auth.users(id,email,email_confirmed_at) values ${identities
+      .map((identity) => `(${quote(identity.id)},${quote(identity.email)},now())`).join(",")};`);
+  }
   const command = (who, call, level) => JSON.parse(actor(who, `select public.${call};`, level) || "null");
   const { organizationId } = JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(
-    ${quote(admin.id)},'Handoff Fixture','staff-handoff-fixture','property_manager','US','en-US','America/New_York',
+    ${quote(admin.id)},'Handoff Fixture',${quote(`staff-handoff-fixture-${admin.id.slice(0, 8)}`)},'property_manager','US','en-US','America/New_York',
     ${quote(binding)},'staff-handoff-organization');`));
   const org = quote(organizationId);
   // Use the published Pro feature set in the disposable tenant.
@@ -47,7 +51,7 @@ export function prepareMaintenancePostgresFixture(psql, database) {
       values (${quote(documentId)},${org},${property},${unit},'signed_lease','Synthetic signed agreement',${quote(admin.id)});
     insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
       mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-      values (${quote(randomUUID())},${org},${quote(documentId)},1,'private-documents','fixtures/staff-handoff-agreement.pdf',
+      values (${quote(randomUUID())},${org},${quote(documentId)},1,'private-documents',${quote(`fixtures/staff-handoff-${documentId}.pdf`)},
         'application/pdf',128,${quote(hash("Synthetic signed file"))},'staff-handoff-agreement.pdf',${quote(admin.id)},'clean');`);
   const household = { displayName: "Fixture resident household", members: [{ firstName: "Fixture", lastName: "Resident",
     email: resident.email, primaryContact: true, financiallyResponsible: true }] };
@@ -101,6 +105,6 @@ export function prepareMaintenancePostgresFixture(psql, database) {
     return { ...order, requestId: request.maintenanceRequestId };
   }
 
-  return { sql, actor, command, org, book, property, primaryProperty, separateProperty, periodStart, periodEnd,
+  return { sql, actor, command, org, book, property, primaryProperty, separateProperty, periodStart, periodEnd, episode, today,
     admin, predecessor, successor, ownerA, ownerB, resident, owners, previousStaff, nextStaff, createOrder, transition };
 }
