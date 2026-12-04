@@ -32,6 +32,13 @@ export const inspectionDetail = inspectionSummary.extend({
 });
 export type InspectionDetail = z.infer<typeof inspectionDetail>;
 
+export const conditionChecklistTemplates = z.array(z.object({
+  id: z.uuid(),
+  name: z.string().min(1).max(80),
+  itemCount: z.number().int().min(1).max(30),
+})).max(25);
+export type ConditionChecklistTemplate = z.infer<typeof conditionChecklistTemplates>[number];
+
 export const inspectionWrite = inspectionDetail.pick({ id: true, purpose: true, observedOn: true, checklist: true, notes: true }).extend({
   organizationId: z.uuid(),
   tenancyId: z.uuid(),

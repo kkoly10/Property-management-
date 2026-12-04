@@ -143,6 +143,7 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 | Capability | Primary persistence | Command/query | Authorization | Required evidence |
 |---|---|---|---|---|
 | Record a condition inspection for a tenancy | `private.tenancy_condition_inspections`, exact tenancy episode, audit and outbox | `list_tenancy_condition_inspections`, `get_tenancy_condition_inspection`, `save_tenancy_condition_inspection` | Live operator with exact property lease authority to save or finalize. Scoped lease readers can read the operator record. | Date and scope guards, draft first, stale revision denial, exact replay, immutable final checklist, one `tenancy.condition_inspection_finalized` event, paged history. The record captures operator observations. |
+| Reuse a professional condition checklist | `private.condition_checklist_templates`, pinned inspection revision, canonical inspection drafts, audited template commands and idempotency receipts | `list_condition_checklist_templates`, `save_condition_checklist_template`, `apply_condition_checklist_template`, `archive_condition_checklist_template` | Active professional lease manager for the exact property and tenancy. | Source revision checked, cross-property and self-managing access denied, ordered labels copied, observations blank, replay durable after archival, draft remains editable and no downstream effects are created. |
 
 ## Professional application conversion and preparation assignment
 

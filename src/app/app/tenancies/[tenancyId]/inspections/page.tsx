@@ -7,12 +7,13 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
+import { conditionChecklistTemplates, depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
 import { InspectionDepositNoticeForm } from "./deposit-notice-form";
 import { InspectionDeliveryForm } from "./delivery-form";
 import { InspectionEvidenceForm } from "./evidence-form";
 import { InspectionRepairForm } from "./repair-form";
 import { InspectionForm } from "./inspection-form";
+import { ChecklistTemplateDraftForm, SaveChecklistTemplateForm } from "./template-forms";
 
 export default async function ConditionInspectionsPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;
@@ -47,8 +48,10 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const detail = inspectionDetail.safeParse(selected?.data);
   const record = detail.success && detail.data.id === selectedId?.data ? detail.data : null;
   const { canManage, items, nextCursor } = workspace.data;
+  const creating = canManage && query.new === "1" && !selectedId;
+  const canManageTemplates = canManage && context.active.customerPath === "property_manager";
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.slice(0, 80) : "";
-  const [deliveryOptions, evidenceOptions, repairOptions, previousRecord, noticeOptions] = await Promise.all([
+  const [deliveryOptions, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
       : null,
@@ -59,23 +62,29 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
     canManage && record?.finalizedAt && record.purpose === "move_out"
       ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: record.id }) : null,
+    creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
   ]);
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
   const evidence = inspectionEvidence.safeParse(evidenceOptions?.data);
   const previous = inspectionDetail.safeParse(previousRecord?.data);
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
+  const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
   const repairs = z.array(z.object({ itemIndex: z.number().int(), requestId: z.uuid(), reference: z.string() })).safeParse(repairOptions?.data);
   const findings = record && repairs.success ? record.checklist.flatMap((item, index) =>
     item.condition === "needs_attention" && !repairs.data.some((repair) => repair.itemIndex === index)
       ? [{ index, label: item.label }] : []) : [];
-  const creating = canManage && query.new === "1" && !selectedId;
   const nextHref = nextCursor ? `${path}?${new URLSearchParams({ beforeAt: nextCursor.createdAt, beforeId: nextCursor.id })}` : null;
 
   return <div className="mx-auto max-w-3xl space-y-5">
     {header}
     {canManage ? <Button asChild variant="outline"><Link href={`${path}?new=1`}>New inspection</Link></Button> : null}
+    {templateOptions && templates.success && templates.data.length ? <section className="space-y-4 rounded-xl border p-4 sm:p-5">
+      <h2 className="text-lg font-semibold">Start from a saved checklist</h2>
+      <ChecklistTemplateDraftForm organizationId={organizationId} tenancyId={tenancyId.data} inspectionId={crypto.randomUUID()}
+        operationId={crypto.randomUUID()} templates={templates.data} />
+    </section> : templateOptions && !templates.success ? <p role="alert">Saved checklist templates could not be loaded.</p> : null}
     {creating || record ? <section className="space-y-4 rounded-xl border p-4 sm:p-5">
-      <h2 className="text-lg font-semibold">{record ? `${inspectionPurposeLabel[record.purpose]} inspection` : "New inspection"}</h2>
+      <h2 className="text-lg font-semibold">{record ? `${inspectionPurposeLabel[record.purpose]} inspection` : "Start a blank inspection"}</h2>
       {record && (record.finalizedAt || !canManage) ? <>
         <p className="text-sm">Observed <time dateTime={record.observedOn}>{record.observedOn}</time> · {record.finalizedAt ? "Finalized" : "Draft"}</p>
         <dl className="divide-y">
@@ -95,6 +104,12 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
           id={record?.id ?? crypto.randomUUID()} operationId={crypto.randomUUID()} inspection={record} />
       </>}
     </section> : selectedId ? <p role="alert">This inspection could not be loaded.</p> : null}
+    {record && canManageTemplates ? <details className="rounded-xl border p-4 sm:p-5">
+      <summary className="min-h-11 cursor-pointer font-medium">Reuse this checklist</summary>
+      <p className="mb-3 text-sm text-muted-foreground">Save the current checklist labels for this property. Use generic labels that can be shared with colleagues who manage its leases.</p>
+      <SaveChecklistTemplateForm key={`${record.id}-${record.version}`} organizationId={organizationId} tenancyId={tenancyId.data}
+        inspectionId={record.id} sourceVersion={record.version} operationId={crypto.randomUUID()} />
+    </details> : null}
     {previous.success ? <details className="rounded-xl border p-4 sm:p-5">
       <summary className="min-h-11 cursor-pointer font-medium">Compare with the previous finalized inspection</summary>
       <div className="space-y-2 pt-2 text-sm">
