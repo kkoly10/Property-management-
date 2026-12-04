@@ -3,16 +3,14 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
+import { reviewedMigrationPhase } from "./schema-migration-plan.mjs";
 
 const formatVersion = 1;
 const sections = ["relations", "functions", "policies", "constraints", "indexes", "triggers"];
 
 // Catalog metadata only. Keep exact definition fingerprints without exporting function bodies or
 // policy predicates. A fixed search path makes deparsed identities and definitions comparable.
-export const inventorySql = `
-begin read only;
-set local search_path = pg_catalog;
-
+export const inventoryQuery = `
 with scoped_relations as (
   select r.oid, n.nspname || '.' || r.relname as identity, r.relkind, r.relrowsecurity, r.relforcerowsecurity
   from pg_class r join pg_namespace n on n.oid=r.relnamespace
@@ -66,8 +64,12 @@ select jsonb_build_object(
     'definitionSha256',encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')
   ) order by r.identity collate "C",t.tgname collate "C"),'[]'::jsonb)
     from pg_trigger t join scoped_relations r on r.oid=t.tgrelid where not t.tgisinternal)
-) as inventory;
+) as inventory`;
 
+export const inventorySql = `
+begin read only;
+set local search_path = pg_catalog;
+${inventoryQuery};
 rollback;
 `;
 
@@ -100,11 +102,12 @@ export function compareInventories(expectedDocument, observedDocument) {
 }
 
 async function main(args) {
-  if (args.length === 0) {
+  if (args.length === 0 || (args.length === 2 && args[0] === "--at")) {
+    const phase = args.length ? reviewedMigrationPhase(JSON.parse(readFileSync(args[1], "utf8"))) : undefined;
     const report = await withLocalPostgres(({ psql, postgres }) => {
       const database = "crecy_catalog_inventory";
       psql("postgres", `create database ${database}`);
-      const migrations = replayCurrentSchema(psql, database);
+      const migrations = replayCurrentSchema(psql, database, { phase });
       const inventory = JSON.parse(psql(database, inventorySql, { script: true }));
       return { postgres, migrations, inventory };
     });
@@ -122,7 +125,7 @@ async function main(args) {
     if (!result.matches) process.exitCode = 1;
     return;
   }
-  throw new Error("Use: node scripts/schema-inventory.mjs [--sql | --compare <expected.json> <observed.json>]");
+  throw new Error("Use: node scripts/schema-inventory.mjs [--sql | --at <review-plan.json> | --compare <expected.json> <observed.json>]");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

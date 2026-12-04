@@ -25,8 +25,10 @@ node scripts/schema-inventory.mjs --compare expected-catalog.json observed-catal
 ```
 
 Compare manifests captured for the same migration phase. Review PostgreSQL and managed Storage
-versions when interpreting definition hashes. Deployment alias and commit binding, migration ledger
-aliases, worker drain, backup and restore provenance, and provider evidence require separate records.
+versions when interpreting definition hashes. Generate a prefix inventory and reconcile recorded
+migration identities with the [migration ledger preflight](./MIGRATION_LEDGER_PREFLIGHT.md).
+Deployment alias and commit binding, worker drain, backup and restore provenance, and provider
+evidence require separate records.
 
 ## Local evidence — December 4, 2026
 

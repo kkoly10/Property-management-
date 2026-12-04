@@ -1,0 +1,68 @@
+# Migration ledger preflight
+
+Reconcile the migration ledger against the checkout and schema phase named in the release record. Begin with an empty alias list. An agent or release reviewer can prepare the local files without a database connection to the target. The comparator reads JSON, checks SQL file hashes in the checkout, and prints its findings.
+
+## Prepare the release phase
+
+Specify the last expected expand version and last expected contract version. Each selects an inclusive prefix of its own migration directory. Use `null` when that phase expects zero migrations from a directory. The following example selects the expanded schema at `40eb760` before any contracts. Use the expected contract cutoff for the stage under review.
+
+```json
+{
+  "phase": { "expandThrough": "20261204022000", "contractThrough": null },
+  "aliases": []
+}
+```
+
+Save the plan as `review-plan.json` and use PostgreSQL 17 to replay the selected files on a disposable cluster. Capture the comparison SQL from the same checkout.
+
+```sh
+node scripts/schema-inventory.mjs --at review-plan.json > expected-catalog.json
+node scripts/reconcile-migration-ledger.mjs --sql > observe-migration-ledger.sql
+```
+
+An authorized reviewer runs the emitted read-only query in the nominated environment and saves its single JSON value as `observed.json`. One statement captures the ledger and catalog together. The ledger reports exact recorded versions, names, and hashes of stored statement arrays when available. The capture contains catalog metadata and fingerprints without statement bodies or tenant data. Preserve the environment and release identity alongside the capture. [Catalog inventory](./SCHEMA_INVENTORY_PREFLIGHT.md)
+
+## Review exceptions
+
+Investigate unexpected historical entries with the release reviewer. Approval for a logical alias must cover the precise recorded row, the precise repository migration, and their equivalence at the staged catalog breakpoint. Record the approval and its evidence reference in the plan. The example hashes and identities below are synthetic.
+
+```json
+{
+  "observed": {
+    "version": "20000101000000",
+    "name": "example_historical_name",
+    "statementsSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "canonical": {
+    "version": "20000102000000",
+    "name": "example_repository_name",
+    "sqlSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "reviewEvidence": "reference to the signed-off staged review and artifacts"
+}
+```
+
+Copy the recorded statement digest from the reviewed observation. A stored `null` needs explicit review of the available historical evidence. Hash the canonical SQL file as UTF-8 with LF line endings. Each alias maps one observed identity to one canonical migration in the selected phase. A same-name or close-timestamp entry still needs explicit review. Keep the existing ledger entries and file versions while discrepancies are being investigated. [Forward migration ordering](../../supabase/migrations-contract/README.md)
+
+```sh
+node scripts/reconcile-migration-ledger.mjs review-plan.json expected-catalog.json observed.json
+```
+
+| Exit | Result |
+| --- | --- |
+| `0` | Every expected migration has one exact or reviewed match. The staged catalog matches. |
+| `1` | The report identifies ledger or catalog divergence, including an unknown or missing row, duplicate coverage, changed alias statements, or an unused approval. |
+| `2` | A file or approval is invalid, or the staged catalog fingerprint does not match the phase and checkout. |
+
+The comparator trusts the operator-supplied review record and capture. Catalog equivalence covers the inventory's scoped definitions and grants. Historical data changes, complete execution order, and deployment or approval authenticity require separate evidence. A matching result supports review of the stage. Migration deployment, repair, contract timing, restore, and worker cutover use their own release procedures. [Restore rehearsal](./RESTORE_RUNBOOK.md) · [Worker cutover](./RUNTIME_WORKER_RECOVERY.md)
+
+## Local regression
+
+```sh
+node --test scripts/reconcile-migration-ledger.test.mjs
+CRECY_TEST_MIGRATION_LEDGER_NATIVE=1 node --test scripts/reconcile-migration-ledger.test.mjs
+```
+
+The native regression uses the disposable PostgreSQL helper. It stages the full expand prefix and captures synthetic ledger history with the exact catalog. It checks that a reviewed alias matches and a later catalog change causes divergence. Set `CRECY_TEST_POSTGRES_BIN` when the PostgreSQL 17 binaries are outside `PATH`.
+
+On checkpoint `40eb760`, all seven tests passed using PostgreSQL 17.12. The 191-expand stage replayed with ordered SHA-256 `027d493ca8797e7aed8dcb2d826edbd9e7c3be909be0476ddc532c5d8228ad9c`. The `--at` CLI also replayed that expand prefix and the five contracts through `20261122144145`. The full catalog regression replayed 191 expand and seven contract files with the existing ordered fingerprint and detected grant, function and Storage policy drift. All observations came from disposable local databases.

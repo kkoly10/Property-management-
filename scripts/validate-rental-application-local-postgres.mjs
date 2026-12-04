@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const postgresEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("PG")));
@@ -63,30 +63,21 @@ export async function withLocalPostgres(run) {
   }
 }
 
-export function replayCurrentSchema(psql, database, { beforeContract } = {}) {
+export function replayCurrentSchema(psql, database, { beforeContract, phase } = {}) {
+  const { selected, counts, sha256 } = schemaMigrationPlan(phase);
   const source = readFileSync(resolve(root, "scripts/validate-schema.mjs"), "utf8");
   const prelude = source.match(/async function prepareSupabasePrelude\(db\) \{\s*await db\.exec\(`([\s\S]*?)`\);\s*\}/)?.[1];
   if (!prelude) throw new Error("Canonical Supabase test prelude not found.");
   psql(database, "create extension if not exists citext; create extension if not exists pgcrypto");
   psql(database, prelude);
 
-  const counts = {};
-  const digest = createHash("sha256");
-  for (const directory of ["migrations", "migrations-contract"]) {
-    const path = resolve(root, "supabase", directory);
-    const files = readdirSync(path).filter((file) => file.endsWith(".sql")).sort();
-    for (const file of files) {
-      const migration = resolve(path, file);
-      const sql = readFileSync(migration, "utf8").replaceAll("\r\n", "\n");
-      digest.update(`${directory}/${file}\n${sql}\n`);
-      try {
-        if (directory === "migrations-contract") beforeContract?.(file);
-        psql(database, sql, { script: true });
-      } catch (error) {
-        throw new Error(`${directory}/${file}: ${error.message}`, { cause: error });
-      }
+  for (const { directory, file, sql } of selected) {
+    try {
+      if (directory === "migrations-contract") beforeContract?.(file);
+      psql(database, sql, { script: true });
+    } catch (error) {
+      throw new Error(`${directory}/${file}: ${error.message}`, { cause: error });
     }
-    counts[directory] = files.length;
   }
-  return { counts, sha256: digest.digest("hex") };
+  return { counts, sha256 };
 }
