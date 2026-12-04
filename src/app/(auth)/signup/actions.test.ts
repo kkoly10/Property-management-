@@ -137,7 +137,10 @@ describe("signup activation", () => {
     expect(String(message.text)).toContain("next=%2Fonboarding%2Flandlord");
   });
 
-  it("stores only the pricing preference and sends an opaque receipt across browsers", async () => {
+  it.each([
+    ["English", "", ""],
+    ["Mexican Spanish", "es-MX", "&lang=es-MX"],
+  ])("stores only the pricing preference and sends an opaque receipt for %s", async (_language, locale, localeQuery) => {
     const intentId = "20000000-0000-4000-8000-000000000001";
     rpc.mockResolvedValueOnce({ data: { allowed: true }, error: null })
       .mockResolvedValueOnce({ data: intentId, error: null });
@@ -149,10 +152,15 @@ describe("signup activation", () => {
     data.set("plan", "pro");
     data.set("country", "CA");
     data.set("period", "annual");
+    if (locale) data.set("lang", locale);
 
-    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(
-      `REDIRECT:/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intentId}`,
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow("REDIRECT:");
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(
+      `/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intentId}${localeQuery}`,
     );
+    expect(generateLink).toHaveBeenCalledExactlyOnceWith({
+      type: "signup", email: "pricing@example.com", password: "a-secure-password-123",
+    });
     expect(rpc).toHaveBeenNthCalledWith(2, "create_signup_pricing_intent", {
       p_actor_user_id: "pricing-actor",
       p_customer_path: "property_manager",
@@ -163,6 +171,7 @@ describe("signup activation", () => {
     const body = String(sendViaResend.mock.calls[0][0].text);
     expect(body).toContain(`next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager`);
     expect(body).not.toContain("period=annual");
+    expect(body).not.toContain("lang=");
   });
 
   it("uses an identical check-email URL shape if the account link is unavailable", async () => {

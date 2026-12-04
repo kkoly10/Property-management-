@@ -6,9 +6,10 @@ import { redirect } from "next/navigation";
 import { signupSchema } from "@/lib/validation/auth";
 import type { ActionState } from "@/lib/actions/state";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
-import { pricingIntentFrom, signupIntentIdFrom, signupPath, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import { pricingIntentFrom, signupIntentIdFrom, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 function onboardingDestination(customerPath: "property_manager" | "self_managing", existingAccount = false) {
   if (customerPath === "self_managing") return "/onboarding/landlord";
@@ -161,5 +162,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
   }
 
   const visiblePath = pricing || customerPath === "self_managing" ? customerPath : null;
-  redirect(signupPath(visiblePath, pricing, true, recoveryIntent));
+  redirect(authEntryPath("/signup", authEntryLocale(formData.get("lang")), {
+    signup: { path: visiblePath, pricing, checkEmail: true, intent: recoveryIntent },
+  }));
 }

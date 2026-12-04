@@ -103,3 +103,52 @@ test("a failed confirmation returns to the existing link request with signup int
   await expect(page.locator('input[name="next"]')).toHaveValue(resume);
   expect(page.url()).not.toContain("token_hash");
 });
+
+test("Mexican Spanish signup keeps the price preference and labels the English legal documents", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/signup?path=self_managing&plan=pro&country=MX&period=annual");
+  await page.getByRole("link", { name: "Español", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador" })).toBeVisible();
+  await expect(page.getByText("Pro · México", { exact: true })).toBeVisible();
+  await expect(page.getByText("MX$17,990 MXN / año · Tu plan preferido para después de la prueba")).toBeVisible();
+  const terms = page.getByRole("link", { name: "Términos para operadores (en inglés)" });
+  await expect(terms).toHaveAttribute("href", "/legal/operator-terms");
+  await expect(terms).toHaveAttribute("hreflang", "en");
+  await expect(page.getByRole("link", { name: "Aviso de privacidad (en inglés)" })).toHaveAttribute("href", "/legal/privacy-notice");
+  await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true }))
+    .toHaveAttribute("href", "/login?next=%2Fonboarding%2Flandlord&lang=es-MX");
+  await expect(page.locator('input[name="plan"]')).toHaveValue("pro");
+  await expect(page.locator('input[name="country"]')).toHaveValue("MX");
+  await expect(page.locator('input[name="period"]')).toHaveValue("annual");
+  const email = page.getByRole("textbox", { name: "Correo electrónico", exact: true });
+  const password = page.getByLabel("Contraseña", { exact: true });
+  await email.fill("invalid-email");
+  await password.fill("short");
+  await page.getByRole("button", { name: "Crear cuenta" }).press("Enter");
+  await expect(page.locator(":focus")).toContainText("No pudimos crear tu cuenta");
+  await expect(email).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
+  await expect(password).toHaveValue("");
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(1);
+});
+
+test("Mexican Spanish check-email carries only the typed continuation into recovery", async ({ page }) => {
+  const path = `/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intent}&auth_error=1`;
+  await page.goto(`${path}&email=private%40example.invalid&token_hash=ignore&next=%2Fapp`);
+  await page.getByRole("link", { name: "Español", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === `${path}&lang=es-MX`);
+  await expect(page.getByRole("heading", { name: "Revisa tu correo electrónico" })).toBeVisible();
+  await expect(page.getByText("No pudimos verificar el enlace")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true }))
+    .toHaveAttribute("href", `/login?next=${encodeURIComponent(resume)}&lang=es-MX`);
+  await expect(page.getByRole("link", { name: "Usar otro correo electrónico" }))
+    .toHaveAttribute("href", "/signup?path=property_manager&plan=pro&country=CA&period=annual&lang=es-MX");
+  await expect(page.getByRole("link", { name: "English", exact: true })).toHaveAttribute("href", path);
+  await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).click();
+  const email = page.getByRole("textbox", { name: "Dirección de correo electrónico" });
+  await expect(email).toBeFocused();
+  await expect(page.locator('input[name="next"]')).toHaveValue(resume);
+  await email.fill("invalid-email");
+  await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).click();
+  await expect(email).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
+});

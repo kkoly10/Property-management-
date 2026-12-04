@@ -11,4 +11,15 @@ describe("account entry locale continuity", () => {
     expect(authEntryPath("/login", "en-US", { next: "//elsewhere.invalid", password_reset: "1", session_notice: "other" }))
       .toBe("/login?password_reset=1");
   });
+
+  it("switches signup language with the verified pricing context and no unrelated flags", () => {
+    const intent = "20000000-0000-4000-8000-000000000001";
+    const signup = { path: "property_manager", pricing: { plan: "pro", country: "MX", period: "annual" }, checkEmail: true, intent } as const;
+    const options = { signup, next: "/app", auth_error: "1", session_notice: "1" };
+    const expected = `/signup?check_email=1&path=property_manager&plan=pro&country=MX&period=annual&intent=${intent}&auth_error=1`;
+    expect(authEntryPath("/signup", "es-MX", options)).toBe(`${expected}&lang=es-MX`);
+    expect(authEntryPath("/signup", "en-US", options)).toBe(expected);
+    expect(authEntryPath("/signup", "es-MX", { signup: { ...signup, intent: "//other.invalid" } }))
+      .toBe("/signup?check_email=1&path=property_manager&plan=pro&country=MX&period=annual&lang=es-MX");
+  });
 });
