@@ -1,6 +1,6 @@
 # Workspace closure boundary
 
-4 December 2026 · Public leasing and financial prerequisites
+4 December 2026 · Leasing, portfolio and financial prerequisites
 
 `/settings/organization-closure` records an owner review and a readiness receipt. The public leasing fence preserves these actions and does not expose an organization-status transition. It adds one private admission lock row per workspace. Existing workspaces receive the row during migration and new workspaces receive it on creation.
 
@@ -8,7 +8,13 @@
 
 A new public listing, newly enabled discovery, or public link rotation of a published listing acquires the workspace admission row in shared mode for the rest of its transaction. Prospect inserts and first verification of inquiries, tours, and applications use the same lock. Setting a workspace to closing or closed synchronizes and exclusively locks this row within the organization status transaction. Later admission sees the fenced state or fails serialization if it used an older repeatable-read snapshot. Published listings disappear through the shared public search and detail predicate, including the original media endpoint's listing check. The work remains available to currently authorized operators, and pause, archival, withdrawal, and other historical actions outside admission retain their existing authority.
 
-The admission row is independent of the parent organization's row lock. Combined import already locks the organization before an existing unit. Listing publication locks the unit before its own write. A direct shared parent-row check in a listing trigger would introduce the reverse lock order. The independent lock row keeps the new admission check from creating that dependency.
+The admission row is independent of the parent organization's row lock. Listing publication locks the unit before its own write. The separate marker lets a write reach its closure decision without requiring another parent organization lock.
+
+## Inventory, agreements and imports
+
+Property, building and unit creation, inventory reactivation, new recorded leases and tenancies, and issuance of a signing envelope check the same admission marker. Existing agreement void and filing operations retain their established scope. Imported job creation and the start of a commit also acquire the marker. A denied commit leaves its validation and ready status available for review. Existing validation, completed receipt replay and historical reads keep their established authority.
+
+The five import commit commands first lock their job, then the parent workspace with `FOR NO KEY UPDATE`, then the shared admission marker. The parent lock serializes imports and permits `KEY SHARE` for foreign-key checks by already admitted inventory writes. Unit creation takes the marker before its subscription lock, matching the inventory triggers. An assisted possession action requests the property units without waiting so it can yield to an ongoing tenancy or agreement write.
 
 ## Recurring charges and payment history
 
@@ -23,13 +29,21 @@ The promoted assisted cohort also acquires the workspace marker before the tenan
 | Surface | Current implementation and needed boundary |
 |---|---|
 | Core organization access | `private.enter_organization_context` checks live membership. It does not classify a request as historical read, new business, settlement, or privacy fulfillment. Keep its existing identity and read semantics. Give future mutators the lifecycle boundary appropriate to their effects. |
-| Portfolio, leases and import | Combined import locks the organization before activation, but its commit starts tenancies and schedules based on current import and plan checks. Audit property/unit creation, import commit, signed agreement issue/filing and tenancy promotion before enabling a workspace-wide close. |
+| Portfolio, leases and import | Core inventory, lease and agreement creation, import intake and commit, and due tenancy promotion use the marker. Validate separate preparation, renewal scheduling, document upload and delivery paths against their lifecycle obligations. |
 | Recurring charges | Selection and posting use the admission marker. In-flight financial settlement retains its separate command authority and must be evaluated before a final close. |
 | Payments and provider events | Posted receipts, append-only corrections, pending provider results, settlement, returns, refunds, and disputes may need to remain writable after intake stops. Categorize and verify the supported paths. |
 | Existing work and delivery | Maintenance disposition, owner approvals, already-authorized notifications, active queues, document scan and retained access need distinct rules for closure and recovery. A prior worker claim can outlive the transaction that selected it. |
 | Historical access and privacy | Portfolio export remains owner-scoped with MFA. The payment CSV preserves exact historical finance scope. Rights requests, legal holds, and exact file delivery need explicit preserved-authority checks. |
-| Final close | Use owner and MFA, exact version and expected workspace, replay-safe receipt, and transactional blockers. Take locks in organization → admission order, then reread the definitive blockers before transition. Cross-domain lanes must share the boundary for new work before it can establish quiescence. Avoid changing domain rows while holding the admission lock. Distinguish recorded review, reversible intake stop, final close, and later retention/deletion. |
+| Final close | Use owner and MFA, exact version and expected workspace, replay-safe receipt, and transactional blockers. Lock the organization `FOR NO KEY UPDATE` followed by exclusive admission and reread the definitive blockers. Cross-domain lanes must share the boundary for new work before it can establish quiescence. Avoid changing domain rows while holding exclusive admission. Distinguish recorded review, reversible intake stop, final close, and later retention/deletion. |
 
 `node scripts/validate-workspace-closure-fence-postgres.mjs` uses the full migration manifest in a disposable PostgreSQL 17 cluster. It verifies status change versus admitted first request in both orders, stale repeatable-read denial, independence from the parent organization row lock, retained listing visibility for the operator, blocked public read and late verification, and permitted pause.
 
 `node scripts/validate-workspace-financial-closure-postgres.mjs` verifies both lock orders with independent PostgreSQL sessions, closure deferral, unrelated workspace posting, same-day resume, replay after closing, retained historical payment scope and MFA, and balanced journals. The test uses synthetic status updates because the workspace transition is still gated.
+
+## Worker obligations in the owner review
+
+The readiness query now counts queued or claimed notifications and document scans, notifications and scans requiring review, and unresolved payment-provider inbox events for the exact workspace. Sent or canceled notifications, completed scans, processed or ignored provider events, and provider events without an identified workspace do not affect these counts. Existing MFA and organization-management authority still apply. Older review receipts retain their original counts and can be refreshed explicitly.
+
+These point-in-time counts help direct a review. A final transition also needs admission and settlement locks, current blockers, and evidence of hosted worker drain. [Local worker retirement and recovery](../implementation/RUNTIME_WORKER_RECOVERY.md)
+
+`node scripts/validate-workspace-intake-closure-postgres.mjs` exercises no-key workspace locking against admitted foreign-key checks, rejection after closure, the five import commands, agreement void, historical lease and import replay, and resumed import. The fixture uses disposable PostgreSQL statuses.

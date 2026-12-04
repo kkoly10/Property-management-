@@ -53,7 +53,8 @@ describe("operator canonical workspace propagation", () => {
     expect(workOrderActions).toContain("/api/v1/work-orders/");
     expect(workOrderActions).toContain("/transitions");
     expect(recordCost).toContain("/api/v1/work-orders/");
-    expect(recordCost).toContain("/cost");
+    expect(recordCost).toMatch(/["']cost["']/);
+    expect(recordCost).toMatch(/["']estimate-approval["']/);
   });
 
   it("avoids the old dashboard-template motifs on the propagated pages", () => {

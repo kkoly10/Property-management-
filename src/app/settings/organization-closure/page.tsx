@@ -44,6 +44,13 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
     ["openRentalTours", "Requested tours and confirmed tours awaiting action"],
     ["openRentalApplications", "Open verified applications"],
   ] },
+  { title: "Delivery and provider work", items: [
+    ["queuedOrClaimedNotifications", "Notifications queued or claimed"],
+    ["notificationsRequiringReview", "Failed notifications to review"],
+    ["queuedOrClaimedScans", "Document scans queued or claimed"],
+    ["scansRequiringReview", "Unresolved document scan failures"],
+    ["providerEventsRequiringReview", "Unresolved payment-provider events"],
+  ] },
   { title: "Privacy", items: [
     ["openPrivacyRequests", "Active privacy requests"],
     ["privacyCasesWithHolds", "Privacy cases with a recorded hold"],
