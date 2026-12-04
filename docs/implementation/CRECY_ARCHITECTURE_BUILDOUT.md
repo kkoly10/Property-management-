@@ -19,6 +19,8 @@ The current owner statement subtracts property-dimension management fees from ow
 
 Inspection records preserve operator observations. Disposition of deposits remains an explicit operator action under the existing authority. Enterprise handoff guides an authorized operator through import validation before a separate activation decision. The case grants no customer access.
 
+The final close requirements cover the definitive lifecycle boundary, known settlement and late provider facts, and archive and privacy authority. [Workspace final close requirements](./WORKSPACE_FINAL_CLOSE_CASES.md)
+
 Production contract retirement requires hosted schema verification, caller compatibility and job drain. A restore drill covers both database and Storage bytes. Product implementation, runtime operation, public launch surface, provider certification and launch certification remain separate evidence gates. [Restore runbook](./RESTORE_RUNBOOK.md)
 
 ## Run the qualification locally
