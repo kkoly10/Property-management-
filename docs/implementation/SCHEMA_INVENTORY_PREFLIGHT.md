@@ -66,3 +66,12 @@ restricted-evidence changes. The clean PostgreSQL fixture and native Supabase in
 managed-role defaults. Their table and function definitions, policy and constraint identities
 matched, and their effective role grants differed. Capture and compare the expected and observed
 catalogs with equivalent bootstraps and migration phases before interpreting grant drift.
+
+The `018a03f` 198-expand inventory added professional inspection appointments and changed the
+closure readiness projection. There were no catalog removals. PostgreSQL 17.12 observed 615
+functions, 75 policies, and 602 indexes, with SHA-256
+`96cfeaf5d33a2b68c94fe00090597ad43f2f31c42d0edcabbd758613c2315f9d`. The appointment table has RLS,
+no API-role DML grants, authenticated-only command RPCs, and a valid unique index for one open
+appointment per exact episode and purpose. Native local Supabase observed catalog SHA-256
+`4eca6b23d5e0ec2a5b96e58a97959b84b41efde68da249bc13e0bdd7aeec5fa0` and the same structural change
+from its own 197-expand checkpoint.
