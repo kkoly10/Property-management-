@@ -9,6 +9,22 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { renewalReceipt, type RenewalCommand, type TenancyRenewal } from "@/lib/validation/tenancy-renewal";
 
+function formatRent(minor: string, currency: TenancyRenewal["currency"]) {
+  const amount = BigInt(minor);
+  const scale = BigInt(100);
+  return new Intl.NumberFormat("en-US", { style: "currency", currency })
+    .formatToParts(amount / scale)
+    .map((part) => part.type === "fraction" ? (amount % scale).toString().padStart(2, "0") : part.value)
+    .join("");
+}
+
+function signedRentInMinorUnits(value: string) {
+  if (!/^\d{1,14}(?:\.\d{1,2})?$/.test(value)) return null;
+  const [major, fraction = ""] = value.split(".");
+  const minor = BigInt(major) * BigInt(100) + BigInt(fraction.padEnd(2, "0"));
+  return minor > 0 && minor <= Number.MAX_SAFE_INTEGER ? Number(minor) : null;
+}
+
 export function RenewalView({ record, organizationId }: { record: TenancyRenewal; organizationId: string }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -17,17 +33,18 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
   const [reload, setReload] = useState(false);
   const [change, setChange] = useState<{ id: string; state: string } | null>(null);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [changeRent, setChangeRent] = useState(false);
+  const [documentVersionId, setDocumentVersionId] = useState("");
   const waiting = change && !record.renewals.some((renewal) => renewal.id === change.id && renewal.state === change.state);
   const locked = busy || !!pending || reload || !!waiting;
   const scheduled = record.renewals.find((renewal) => renewal.state === "scheduled");
   const canApply = scheduled && record.tenancyStatus === "active" && record.localToday >= scheduled.startOn
-    && record.localToday <= scheduled.endOn && (!scheduled.firstChargeOn || record.localToday <= scheduled.firstChargeOn);
-  const amount = BigInt(record.rentMinor);
-  const scale = BigInt(100);
-  const rent = new Intl.NumberFormat("en-US", { style: "currency", currency: record.currency })
-    .formatToParts(amount / scale)
-    .map((part) => part.type === "fraction" ? (amount % scale).toString().padStart(2, "0") : part.value)
-    .join("");
+    && record.localToday <= scheduled.endOn && (!scheduled.firstChargeOn || record.localToday <= scheduled.firstChargeOn)
+    && (!scheduled.amendedRent || record.localToday === scheduled.startOn);
+  const rent = formatRent(record.rentMinor, record.currency);
+  const selectedDocument = record.documents.find((document) => document.id === documentVersionId);
+  const mfaHref = "/settings/security/mfa?returnTo=" + encodeURIComponent(`/app/tenancies/${record.tenancyId}/renewal`);
+  const canTransition = record.canManage && (!scheduled?.amendedRent || record.rentChange?.mfaVerified);
 
   async function send(command: RenewalCommand) {
     if (inFlight.current) return;
@@ -65,8 +82,17 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     if (fields.get("confirmed") !== "on") return;
+    const reviewedRevision = record.rentChange?.revision;
+    const amountMinor = changeRent ? signedRentInMinorUnits(String(fields.get("signedRent")).trim()) : null;
+    if (changeRent && (!reviewedRevision || !record.rentChange?.mfaVerified || amountMinor === null
+      || BigInt(amountMinor) === BigInt(record.rentMinor))) {
+      setMessage({ error: true, text: "Enter the different positive rent amount from the signed renewal." });
+      return;
+    }
     void send({ ...scope(), action: "schedule", priorLeaseId: record.currentLeaseId, endOn: String(fields.get("endOn")),
-      firstChargeOn: record.firstContinuingChargeOn, documentVersionId: String(fields.get("documentVersionId")), confirmed: true });
+      firstChargeOn: record.firstContinuingChargeOn, documentVersionId, confirmed: true,
+      ...(changeRent && reviewedRevision && amountMinor !== null
+        ? { amendedRent: { amountMinor, expectedRevision: reviewedRevision } } : {}) });
   }
 
   return <div className="max-w-3xl space-y-6">
@@ -91,7 +117,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
     {record.canManage && !scheduled && record.canSchedule && <Card>
       <CardHeader>
         <CardTitle>Schedule a signed renewal</CardTitle>
-        <CardDescription>Record a contiguous fixed term for the same household and rent schedule. Upload the signed PDF to this property as a signed lease, then wait for scanning.</CardDescription>
+        <CardDescription>Record a signed fixed term for the same household, currency, and billing cadence. Select the renewal PDF after it passes scanning.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={schedule}>
@@ -103,13 +129,30 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
             <label className="block space-y-1 text-sm"><span>Renewed term ends</span>
               <Input type="date" name="endOn" min={record.firstContinuingChargeOn ?? record.renewalStart ?? undefined} required /></label>
             {record.documents.length ? <label className="block space-y-1 text-sm"><span>Signed renewal PDF</span>
-              <NativeSelect name="documentVersionId" defaultValue="" required>
+              <NativeSelect name="documentVersionId" value={documentVersionId} onChange={(event) => setDocumentVersionId(event.target.value)} required>
                 <option value="" disabled>Select scanned PDF</option>
                 {record.documents.map((document) => <option key={document.id} value={document.id}>{document.label}</option>)}
               </NativeSelect></label> : <Button variant="outline" asChild><Link href="/app/documents">Open documents</Link></Button>}
+            {selectedDocument?.documentId && <a className="inline-block text-sm font-medium underline"
+              href={`/api/v1/documents/${selectedDocument.documentId}/download?versionId=${selectedDocument.id}`}>
+              Download selected renewal PDF
+            </a>}
+            {record.rentChange?.revision && (record.rentChange.mfaVerified ? <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={changeRent}
+                onChange={(event) => setChangeRent(event.target.checked)} />
+              Record a different rent from the signed renewal
+            </label> : <p className="text-sm text-muted-foreground">
+              <Link href={mfaHref} className="underline">Verify with MFA</Link> to record a different signed rent.
+            </p>)}
+            {changeRent && <label className="block space-y-1 text-sm">
+              <span>New signed rent ({record.currency})</span>
+              <Input name="signedRent" inputMode="decimal" maxLength={17} required />
+            </label>}
             <label className="flex items-start gap-3 text-sm">
               <input name="confirmed" type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" required />
-              I confirm this signed renewal keeps the same household, rent, currency, and billing dates shown here. Applying it makes the PDF available to eligible residents.
+              {changeRent
+                ? "I reviewed the externally signed renewal and confirm its new rent, dates, and unchanged household, currency, and billing cadence."
+                : "I confirm this signed renewal keeps the same household, rent, currency, and billing dates shown here."}
             </label>
             <Button type="submit" disabled={!record.documents.length}>Schedule renewal</Button>
           </fieldset>
@@ -119,12 +162,27 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
 
     {scheduled && <Card>
       <CardHeader><CardTitle>Scheduled renewal</CardTitle>
-        <CardDescription>{scheduled.startOn} to {scheduled.endOn} · First charge {scheduled.firstChargeOn ?? "none"}. The signed term applies when an authorized operator records the transition.</CardDescription>
+        <CardDescription>{scheduled.startOn} to {scheduled.endOn} · First charge {scheduled.firstChargeOn ?? "none"}.
+          {scheduled.amendedRent ? ` Signed rent ${formatRent(scheduled.amendedRent.amountMinor, record.currency)} · ${record.cadence}.` : null}
+        </CardDescription>
+        {scheduled.signedDocument && <a className="w-fit text-sm font-medium underline"
+          href={`/api/v1/documents/${scheduled.signedDocument.documentId}/download?versionId=${scheduled.signedDocument.versionId}`}>
+          Download reviewed renewal PDF
+        </a>}
       </CardHeader>
-      {record.canManage && <CardContent className="flex flex-wrap gap-3">
-        {canApply ? <Button disabled={locked} onClick={() => void send({ ...scope(), action: "apply", renewalId: scheduled.id })}>Apply dated renewal</Button>
-          : <p className="basis-full text-sm text-muted-foreground">Apply during the renewal term while the same household holds possession and before the first recurring charge date has passed.</p>}
-        <Button type="button" variant="outline" disabled={locked} onClick={() => void send({ ...scope(), action: "cancel", renewalId: scheduled.id })}>Cancel scheduled renewal</Button>
+      {canTransition ? <CardContent className="flex flex-wrap gap-3">
+        {canApply ? <Button disabled={locked}
+          onClick={() => void send({ ...scope(), action: "apply", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
+          Apply dated renewal
+        </Button> : <p className="basis-full text-sm text-muted-foreground">{scheduled.amendedRent
+          ? `Apply the recorded rent change on ${scheduled.startOn} in the property's local time.`
+          : "Apply during the renewal term while the same household holds possession and before the first recurring charge date has passed."}</p>}
+        <Button type="button" variant="outline" disabled={locked}
+          onClick={() => void send({ ...scope(), action: "cancel", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
+          Cancel scheduled renewal
+        </Button>
+      </CardContent> : scheduled.amendedRent && record.rentChange && <CardContent>
+        <Link href={mfaHref} className="text-sm underline">Verify with MFA to update this signed rent change</Link>
       </CardContent>}
     </Card>}
     {record.renewals.some((renewal) => renewal.state !== "scheduled") && <Card>
@@ -132,6 +190,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       <CardContent><ul className="divide-y text-sm">
         {record.renewals.filter((renewal) => renewal.state !== "scheduled").map((renewal) => <li key={renewal.id} className="flex flex-wrap justify-between gap-2 py-3">
           <div><p>{renewal.startOn} to {renewal.endOn}</p>
+            {renewal.amendedRent && <p className="text-muted-foreground">Signed rent {formatRent(renewal.amendedRent.amountMinor, record.currency)}</p>}
             <p className="text-muted-foreground">Previous term {renewal.priorStart} to {renewal.priorEnd}</p></div>
           <span className="capitalize">{renewal.state}</span>
         </li>)}

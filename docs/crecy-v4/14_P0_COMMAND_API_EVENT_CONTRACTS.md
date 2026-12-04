@@ -343,6 +343,11 @@ charge date or null for zero rent, and the clean signed document version with
 explicit confirmation. To apply or cancel, submit the scheduled renewal ID.
 An unchanged retry returns the same receipt.
 
+For an externally signed rent change, scheduling also sends
+`amendedRent.amountMinor` and `amendedRent.expectedRevision`. Applying or
+canceling that record requires its exact `approvalRevision`. The verified
+workspace owner uses MFA to record each transition.
+
 Events are `tenancy.renewal_scheduled`, `tenancy.renewal_effective`, and
 `tenancy.renewal_canceled`. The [renewal contract](TENANCY_RENEWAL_CONTRACT.md)
 specifies property scope, the original charge cadence, and date guards.

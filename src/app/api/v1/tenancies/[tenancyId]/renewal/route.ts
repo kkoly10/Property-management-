@@ -16,6 +16,7 @@ const renewalErrors: Record<string, string> = {
   RENEWAL_DOCUMENT_RESERVED: "This document is already reserved for a renewal.",
   RENEWAL_EFFECTIVE_DATE_UNAVAILABLE: "Apply the renewal within its term while the same household still holds possession.",
   RENEWAL_TENANCY_UNAVAILABLE: "The unit, receivable, or accounting book is unavailable.",
+  RENEWAL_RENT_CHANGE_UNAVAILABLE: "Review the signed new amount, billing date, household, and future rent charges before scheduling.",
   INVALID_RENEWAL_REQUEST: "Check the dates, document, and confirmation.",
 };
 
@@ -36,6 +37,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
 
   const supabase = await createClient();
   const scheduling = command.action === "schedule";
+  const reviewedRevision = scheduling ? command.amendedRent?.expectedRevision : command.approvalRevision;
   const { data, error } = await supabase.rpc("transition_tenancy_renewal", {
     p_organization_id: context.active.organizationId,
     p_tenancy_id: id.data,
@@ -47,17 +49,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     p_first_charge_on: scheduling ? command.firstChargeOn : null,
     p_document_version_id: scheduling ? command.documentVersionId : null,
     p_confirmed: scheduling,
+    ...(reviewedRevision ? {
+      p_amended_rent_minor: scheduling ? command.amendedRent?.amountMinor : null,
+      p_expected_revision: reviewedRevision,
+    } : {}),
   });
   if (error) {
     if (error.code === "28000") return reply({ error: "Sign in again to update this renewal." }, 401);
+    if (error.message === "MFA_REQUIRED") return reply({ error: "Verify with your authenticator before updating the signed rent change." }, 403);
+    if (error.message === "RENEWAL_OWNER_APPROVAL_REQUIRED") {
+      return reply({ error: "The current verified workspace owner must record this signed rent change." }, 403);
+    }
     if (error.code === "P0002" || error.code === "42501") return reply({ error: "Tenancy unavailable." }, 404);
     if (error.code === "23P01") return reply({ error: "Another tenancy already reserves part of the renewal term." }, 409);
     if (error.message === "RENEWAL_RETRY_CONFLICT") return reply({ error: "This retry differs from the original request. Reload the renewal." }, 409);
+    if (error.code === "40001") return reply({ error: "The reviewed term changed. Reopen the renewal and review the signed terms again." }, 409);
     if (error.message === "RENEWAL_TERM_UNAVAILABLE") return reply({ error: renewalErrors[error.message] }, 409);
     if (Object.hasOwn(renewalErrors, error.message)) return reply({ error: renewalErrors[error.message] }, 422);
   }
   const receipt = renewalReceipt.safeParse(data);
-  if (error || !receipt.success || receipt.data.tenancyId !== id.data) {
+  const state = { schedule: "scheduled", apply: "effective", cancel: "canceled" }[command.action];
+  if (error || !receipt.success || receipt.data.tenancyId !== id.data
+    || receipt.data.state !== state || (!scheduling && receipt.data.renewalId !== command.renewalId)
+    || (scheduling && receipt.data.amendedRent?.amountMinor !== command.amendedRent?.amountMinor.toString())
+    || (!scheduling && receipt.data.amendedRent?.approvalRevision !== command.approvalRevision)) {
     return reply({ error: "The result could not be confirmed. Retry the same request." }, 502);
   }
   return reply(receipt.data);

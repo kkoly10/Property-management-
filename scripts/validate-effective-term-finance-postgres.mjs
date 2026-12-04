@@ -10,6 +10,8 @@ const nextZone = "Pacific/Kiritimati";
 const rentAccount = "acct_EffectiveTermFixture";
 const returnUrl = "https://crecyliving.com/payments/new?payment=returned";
 const originalRent = 125000;
+const amended = process.argv.includes("--signed-rent-change");
+const renewedRent = amended ? 137500 : originalRent;
 const lateOnlinePayment = 40000;
 const openRent = 95000;
 const openOpeningBalance = 1750;
@@ -18,8 +20,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const sql = (statement) => psql(database, statement, { script: true });
-  const asUser = (id) => (statement) => sql(
-    `set role authenticated; set request.jwt.claim.sub=${quote(id)}; set request.jwt.claim.aal='aal2'; set time zone ${quote(nextZone)}; ${statement}`,
+  const asUser = (id, assurance = "aal2") => (statement) => sql(
+    `set role authenticated; set request.jwt.claim.sub=${quote(id)}; set request.jwt.claim.aal=${quote(assurance)}; set time zone ${quote(nextZone)}; ${statement}`,
   );
   const service = (statement) => sql(`set role service_role; ${statement}`);
   const rpc = (run, call) => JSON.parse(run(`select to_json(public.${call});`) || "null");
@@ -36,7 +38,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())})`);
   const org = quote(organizationId);
   const [priorEnd, firstDue, followingEnd, rollingStart, propertyDate, sessionDate] = sql(`select boundary-1,
-    (boundary-1-interval '1 month')::date,boundary+75,(earliest-interval '3 months')::date,earliest,boundary
+    ${amended ? "boundary-14" : "(boundary-1-interval '1 month')::date"},boundary+75,(earliest-interval '3 months')::date,earliest,boundary
     from (select (now() at time zone ${quote(nextZone)})::date as boundary,
       (now() at time zone ${quote(priorZone)})::date as earliest) days;`).split("|");
 
@@ -60,9 +62,10 @@ await withLocalPostgres(async ({ psql, postgres }) => {
           'application/pdf',128,${quote(digest)},'fixture.pdf',${quote(owner)},'clean');`);
     return { id, version };
   }
-  function activate(unitId, residentId, email, startOn, endOn, amount, evidenceId, openingMinor = 0) {
-    const lease = { source: "operator_supplied", signedDocumentId: evidenceId, startDate: startOn,
-      endDate: endOn, rentAmountMinor: amount, currencyCode: "USD", rentFrequency: "monthly" };
+  function activate(unitId, residentId, email, startOn, endOn, amount, evidence, openingMinor = 0) {
+    const lease = { source: "operator_supplied", signedDocumentId: evidence.id, startDate: startOn,
+      endDate: endOn, rentAmountMinor: amount, currencyCode: "USD", rentFrequency: amended && endOn ? "weekly" : "monthly",
+      ...(amended && endOn ? { signedDocumentVersionId: evidence.version } : {}) };
     const household = { displayName: email, members: [{ firstName: "Resident", lastName: "Fixture",
       email, primaryContact: true, financiallyResponsible: true }] };
     const record = ownerRpc(`activate_existing_lease(${org},${parcel},${quote(unitId)},${json(household)},${json(lease)},${openingMinor},
@@ -76,8 +79,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const checkedRenewal = document(fixed.unitId, "Synthetic continuing term signed evidence");
   const openProof = document(rolling.unitId, "Synthetic existing open-ended term signed evidence");
   assert.ok(priorEnd >= propertyDate && priorEnd < sessionDate);
-  const original = activate(fixed.unitId, resident, fixedEmail, firstDue, priorEnd, originalRent, originalProof.id);
-  const open = activate(rolling.unitId, otherResident, rollingEmail, rollingStart, "", openRent, openProof.id, openOpeningBalance);
+  const original = activate(fixed.unitId, resident, fixedEmail, firstDue, priorEnd, originalRent, originalProof);
+  const open = activate(rolling.unitId, otherResident, rollingEmail, rollingStart, "", openRent, openProof, openOpeningBalance);
   assert.equal(sql(`select effective_date from public.journal_transactions where organization_id=${org} and source_id=${quote(open.tenancyId)}
     and source_type='tenancy' and transaction_type='opening_balance';`), propertyDate);
   const oldSchedule = quote(original.chargeScheduleId);
@@ -126,31 +129,75 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   }
   const pending = callback("evt_EffectiveTermProcessing", "checkout.session.completed", { providerStatus: "complete", checkoutPaymentStatus: "unpaid" });
   assert.equal(pending().paymentStatus, "pending");
+  const paymentState = () => JSON.parse(sql(`select jsonb_build_object(
+    'payments',(select jsonb_agg(to_jsonb(p) order by p.id) from public.payments p where p.organization_id=${org}),
+    'attempts',(select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_attempts a where a.organization_id=${org})
+  );`));
+  const priorPaymentState = paymentState();
 
   const renewalRead = ownerRpc(`get_tenancy_renewal(${org},${tenancy})`);
   const firstRenewedChargeDate = renewalRead.firstContinuingChargeOn;
   assert.ok(renewalRead.canSchedule && firstRenewedChargeDate > priorEnd);
-  const termCommand = (action, pieces, operationKey = randomUUID()) => ownerRpc(
-    `transition_tenancy_renewal(${org},${tenancy},${quote(action)},${quote(operationKey)},${pieces})`,
+  const termCommand = (action, pieces, operationKey = randomUUID(), run = asUser(owner)) => rpc(
+    run, `transition_tenancy_renewal(${org},${tenancy},${quote(action)},${quote(operationKey)},${pieces})`,
   );
-  const termDates = (end) => `null,${quote(original.leaseId)},${quote(end)},${quote(firstRenewedChargeDate)},${quote(checkedRenewal.version)},true`;
+  const termDates = (end, documentVersion = checkedRenewal.version) =>
+    `null,${quote(original.leaseId)},${quote(end)},${quote(firstRenewedChargeDate)},${quote(documentVersion)},true`;
+  const review = renewalRead.rentChange?.revision;
+  const reviewFields = (amount = renewedRent, revision = review) => `,${amount},${quote(revision)}`;
+  if (amended) {
+    assert.equal(firstRenewedChargeDate, sessionDate);
+    assert.match(review, /^[a-f0-9]{64}$/);
+    assert.equal(renewalRead.rentChange.mfaVerified, true);
+    const reviewed = termDates(followingEnd) + reviewFields();
+    assert.throws(() => termCommand("schedule", reviewed, randomUUID(), asUser(owner,"aal1")), /MFA_REQUIRED/);
+    assert.throws(() => termCommand("schedule", termDates(followingEnd) + reviewFields(originalRent)), /RENEWAL_RENT_CHANGE_UNAVAILABLE/);
+    assert.throws(() => termCommand("schedule", termDates(followingEnd) + reviewFields(renewedRent,"a".repeat(64))), /RENEWAL_APPROVAL_CHANGED/);
+    const superseded = document(fixed.unitId, "Synthetic superseded renewal");
+    const supersedingVersion = randomUUID();
+    sql(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+      values(${quote(supersedingVersion)},${org},${quote(superseded.id)},2,'private-documents',${quote(supersedingVersion + "/replacement.pdf")},
+        'application/pdf',128,repeat('b',64),'replacement.pdf',${quote(owner)},'quarantined');`);
+    assert.throws(() => termCommand("schedule", termDates(followingEnd,superseded.version) + reviewFields()), /RENEWAL_DOCUMENT_NOT_READY/);
+  }
+  const scheduleKey = randomUUID();
   assert.throws(() => termCommand("schedule", termDates(null)), /INVALID_RENEWAL_REQUEST/);
-  const renewal = termCommand("schedule", termDates(followingEnd));
-  const change = `${quote(renewal.renewalId)},null,null,null,null,false`;
+  const scheduling = termDates(followingEnd) + (amended ? reviewFields() : "");
+  const renewal = termCommand("schedule", scheduling, scheduleKey);
+  assert.deepEqual(termCommand("schedule", scheduling, scheduleKey), renewal);
+  const legacyChange = `${quote(renewal.renewalId)},null,null,null,null,false`;
+  const approvalRevision = renewal.amendedRent?.approvalRevision;
+  const change = legacyChange + (amended ? `,null,${quote(approvalRevision)}` : "");
+  if (amended) {
+    assert.match(approvalRevision, /^[a-f0-9]{64}$/);
+    assert.equal(renewal.amendedRent.amountMinor, renewedRent.toString());
+    assert.throws(() => termCommand("apply", legacyChange), /RENEWAL_APPROVAL_CHANGED/);
+    assert.throws(() => termCommand("cancel", legacyChange + `,null,${quote("b".repeat(64))}`), /RENEWAL_APPROVAL_CHANGED/);
+    assert.throws(() => termCommand("schedule", termDates(followingEnd) + reviewFields(renewedRent+1), scheduleKey), /RENEWAL_RETRY_CONFLICT/);
+  }
   assert.throws(() => termCommand("apply", change), /RENEWAL_EFFECTIVE_DATE_UNAVAILABLE/);
   assert.deepEqual(readCharges(original.tenancyId), [firstCharge]);
   assert.deepEqual(schedule(original.chargeScheduleId), oldCutoff);
   sql(`update public.properties set time_zone=${quote(nextZone)} where id=${parcel};`);
+  if (amended) {
+    const activeHousehold = quote(original.householdId);
+    sql(`update public.household_members set is_financially_responsible=false where household_id=${activeHousehold};`);
+    assert.throws(() => termCommand("apply", change), /RENEWAL_APPROVAL_CHANGED/);
+    sql(`update public.household_members set is_financially_responsible=true where household_id=${activeHousehold};`);
+    assert.equal(ownerRpc(`get_tenancy_renewal(${org},${tenancy})`).renewals[0].signedDocument.versionId, checkedRenewal.version);
+  }
   const applyKey = randomUUID();
   const effective = termCommand("apply", change, applyKey);
   assert.equal(effective.state, "effective");
   assert.deepEqual(termCommand("apply", change, applyKey), effective);
+  assert.deepEqual(paymentState(), priorPaymentState);
   assert.equal(sql(`select count(*) from public.payment_attempts where organization_id=${org};`), "1");
   assert.equal(sql(`select count(*) from public.payments where organization_id=${org};`), "1");
   assert.deepEqual(readCharges(original.tenancyId), [firstCharge]);
   const renewedScheduleId = sql(`select id from public.charge_schedules where organization_id=${org} and tenancy_id=${tenancy} and id<>${oldSchedule};`);
   assert.deepEqual(schedule(renewedScheduleId), { id: renewedScheduleId, starts_on: firstRenewedChargeDate,
-    ends_on: followingEnd, next_run_on: firstRenewedChargeDate, status: "active", amount_minor: originalRent });
+    ends_on: followingEnd, next_run_on: firstRenewedChargeDate, status: "active", amount_minor: renewedRent });
 
   const nextBatch = generate(firstRenewedChargeDate, [original.chargeScheduleId, renewedScheduleId], "t11-prior-catchup-and-new-due");
   assert.equal(nextBatch.generatedCount, 2);
@@ -158,7 +205,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const [first, second, next] = readCharges(original.tenancyId);
   assert.deepEqual(first, firstCharge);
   assert.deepEqual([second.schedule, second.due, second.amount], [original.chargeScheduleId, oldCutoff.next_run_on, originalRent]);
-  assert.deepEqual([next.schedule, next.due, next.amount], [renewedScheduleId, firstRenewedChargeDate, originalRent]);
+  assert.deepEqual([next.schedule, next.due, next.amount], [renewedScheduleId, firstRenewedChargeDate, renewedRent]);
   assert.equal(schedule(original.chargeScheduleId).status, "ended");
   assert.equal(generate(firstRenewedChargeDate, [original.chargeScheduleId], "t11-prior-after-cutoff").generatedCount, 0);
 
@@ -181,12 +228,12 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(recordRemaining(), advance);
   assert.deepEqual(readCharges(original.tenancyId).map(({ status, receivable }) => [status, receivable]),
     [["paid", original.receivableAccountId], ["paid", original.receivableAccountId], ["open", original.receivableAccountId]]);
-  assert.equal(fixedResidentRpc("get_resident_balance_summary()").items.find(({ tenancyId }) => tenancyId === original.tenancyId).balanceMinor, originalRent);
+  assert.equal(fixedResidentRpc("get_resident_balance_summary()").items.find(({ tenancyId }) => tenancyId === original.tenancyId).balanceMinor, renewedRent);
   const leaseProofs = JSON.parse(asUser(resident)(`select jsonb_agg(jsonb_build_object('version',signed_document_version_id,
     'end',end_date,'previous',supersedes_lease_id,'amount',rent_amount_minor) order by start_date) from public.leases
     where id in (${quote(original.leaseId)},${quote(effective.leaseId)});`));
-  assert.deepEqual(leaseProofs, [{ version: null, end: priorEnd, previous: null, amount: originalRent },
-    { version: checkedRenewal.version, end: followingEnd, previous: original.leaseId, amount: originalRent }]);
+  assert.deepEqual(leaseProofs, [{ version: amended ? originalProof.version : null, end: priorEnd, previous: null, amount: originalRent },
+    { version: checkedRenewal.version, end: followingEnd, previous: original.leaseId, amount: renewedRent }]);
   const visibleVersions = JSON.parse(asUser(resident)(`select jsonb_agg(v.id order by v.id) from public.document_versions v
     join public.documents d on d.organization_id=v.organization_id and d.id=v.document_id
     where d.tenancy_id=${tenancy} and v.id in (${quote(originalProof.version)},${quote(checkedRenewal.version)});`));
@@ -211,9 +258,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatches;`), "0");
   console.log(JSON.stringify({ postgres, migrations, originalTermCharges: 2, renewedTermCharges: 1, priorTermCaughtUpOnOriginalSchedule: true,
     priorTermLateConnectedPaymentMinor: lateOnlinePayment, priorTermLateExternalPaymentMinor: remainder,
-    unchangedRenewedTermReceivableMinor: originalRent, originalAndRenewedDocumentsVisible: true, renewedSignedVersionPinned: true,
+    unchangedRenewedTermReceivableMinor: renewedRent, originalAndRenewedDocumentsVisible: true, renewedSignedVersionPinned: true,
+    ...(amended && { signedAmendedRentMinor: renewedRent, mfaExactApprovalAndRoster: true, oldRateAndPaymentAllocationsPreserved: true }),
     openEndedRecordedTermCharges: recurring.length,
     openEndedReceivableMinor: openOpeningBalance + 3 * openRent, activationAndOpeningBalanceUsePropertyDate: true,
     renewalCreatedNoPaymentAttempt: true, unauthorizedHistoricalReceiptDenied: true,
-    unbalancedJournals: 0, excluded: ["changed rate or cadence", "roommate liability change", "fixed-to-open term conversion", "real provider settlement"] }));
+    unbalancedJournals: 0,
+    excluded: [...(amended ? [] : ["changed rate"]), "changed cadence", "roommate liability change", "fixed-to-open term conversion", "real provider settlement"] }));
 });

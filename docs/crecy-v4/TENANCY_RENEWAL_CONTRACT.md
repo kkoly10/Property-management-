@@ -29,11 +29,30 @@ remain in history. The recurring worker posts future charges through its usual
 schedule. The renewal transition itself creates no charge, opening balance,
 payment, journal, or provider action.
 
-The product supports this specific continuation. A new household uses a
-distinct tenancy and possession handback. A changed rate, cadence, currency,
-allocation, or household requires explicitly governed amended terms. Native
-signing envelopes still have a one-to-one tenancy filing constraint. Neither an
-open-ended rollover nor a missed first charge is inferred. These cases remain
-outside this command, as do legal notices and automatic contract decisions.
+## Record an externally signed rent change
 
-The migration is forward-only. Apply it before serving the renewal routes.
+The verified workspace owner can record a different positive rent amount from
+an externally executed fixed-term renewal. This path requires MFA and the same
+lease, finance, and document management permissions. The owner reviews the
+current clean renewal PDF and expressly confirms the entered amount and dates.
+The prior signed lease must already have an exact clean PDF pin.
+
+The new term must begin on the existing billing cadence’s next due date. Its
+start must be in the future at scheduling, and the owner records the transition
+on that date in the property's local time. The same household, responsible
+parties, currency, and cadence carry forward. Approval records the exact prior
+term and billing anchor, new amount and dates, and SHA-256 of the pinned renewal
+PDF. Apply and cancel require that approval revision. Changed evidence, a
+changed roster, or a conflicting future rent charge stops the transition.
+
+Applying the approved change starts a new schedule at the signed amount.
+Original due dates, charges, receivables, payment attempts, allocations, and
+journals remain associated with their recorded terms. A missed effective date
+requires a newly approved workflow. Changed cadence, currency, household or
+liability, open-ended conversion, proration, retroactive charges, and legal
+notices require separate approval. Native signing envelopes still use their
+existing tenancy filing constraints.
+
+Apply the forward-only migration before serving the updated renewal routes.
+Each accepted transition emits an audit and outbox event. Existing same-rate
+requests and receipts retain their established contract. [Rent-only migration](../../supabase/migrations/20261204020900_record_signed_rent_only_renewal.sql) [Native finance fixture](../../scripts/validate-effective-term-finance-postgres.mjs)
