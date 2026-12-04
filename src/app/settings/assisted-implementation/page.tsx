@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
+import { PossessionStageForm } from "./possession-stage-form";
 
 const path = "/settings/assisted-implementation";
 
@@ -24,10 +25,13 @@ export default async function AssistedImplementationPage({
   const importJob = z.uuid().safeParse(query.importJob);
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
-  const cutover = item?.latestValidation ? await getAssistedCutoverReview(workspace.organizationId) : null;
+  const [cutover, stages, selectedImport] = await Promise.all([
+    item?.latestValidation ? getAssistedCutoverReview(workspace.organizationId) : null,
+    item?.latestValidation ? getAssistedPossessionStages(workspace.organizationId, item.latestValidation.importJobId) : null,
+    item?.acceptingValidation && importJob.success ? getImportJobDetail(workspace.organizationId, importJob.data) : null,
+  ]);
   const proof = cutover?.proof;
-  const selectedImport = item?.acceptingValidation && importJob.success
-    ? await getImportJobDetail(workspace.organizationId, importJob.data) : null;
+  const currentReview = cutover?.latestReview?.current ? cutover.latestReview : null;
   const readyImport = selectedImport?.mode === "ready" && selectedImport.job?.status === "ready"
     && selectedImport.job.validationHash ? { ...selectedImport.job, validationHash: selectedImport.job.validationHash } : null;
   return (
@@ -109,6 +113,29 @@ export default async function AssistedImplementationPage({
           </> : null}
         </CardContent></Card>
       ) : null}
+      {stages?.length ? <Card><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">Hold a property’s imported tenancies while all are scheduled. Before releasing a hold, file each signed agreement and record a current cutover review.</p>
+        <ul className="divide-y">
+          {stages.map(stage => {
+            const allScheduled = stage.scheduled === stage.tenancies && stage.tenancies <= 100;
+            const ready = allScheduled && (stage.state !== "held" || stage.cleanAgreements === stage.tenancies);
+            return <li className="space-y-2 py-3" key={stage.propertyId}>
+              <h3 className="font-medium">{stage.propertyName}</h3>
+              <p className="text-sm">
+                {stage.state === "held" ? "Hold recorded" : stage.state === "released" ? "Hold released" : "No hold recorded"}
+                {" · "}{stage.scheduled} of {stage.tenancies} scheduled · {stage.cleanAgreements} signed agreements filed
+              </p>
+              {stage.recordedAt ? <time className="block text-xs text-muted-foreground" dateTime={stage.recordedAt}>
+                {new Date(stage.recordedAt).toLocaleDateString()}
+              </time> : null}
+              {ready && proof && currentReview ? <PossessionStageForm key={`${stage.version}-${currentReview.reviewId}`}
+                organizationId={workspace.organizationId} importJobId={proof.importJobId} propertyId={stage.propertyId}
+                reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
+                state={stage.state === "held" ? "released" : "held"} operationKey={randomUUID()} /> : null}
+            </li>;
+          })}
+        </ul>
+      </CardContent></Card> : null}
     </main>
   );
 }

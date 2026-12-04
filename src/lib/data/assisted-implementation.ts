@@ -71,3 +71,21 @@ export async function getAssistedCutoverReview(organizationId: string) {
     return null;
   }
 }
+
+const possessionStages = z.array(z.object({
+  propertyId: z.uuid(), propertyName: z.string(), tenancies: cutoverCount, scheduled: cutoverCount,
+  cleanAgreements: cutoverCount, version: cutoverCount, state: z.enum(["held", "released"]).nullable(),
+  recordedAt: z.iso.datetime({ offset: true }).nullable(),
+}));
+
+export async function getAssistedPossessionStages(organizationId: string, importJobId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_possession_stages", {
+      p_organization_id: organizationId, p_import_job_id: importJobId,
+    });
+    const result = possessionStages.safeParse(data);
+    return !error && result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
