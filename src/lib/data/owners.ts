@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import type { DataMode } from "@/lib/data/maintenance";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -23,6 +24,7 @@ export type OwnershipInterest = {
   effectiveTo: string | null;
 };
 export type OwnerProperty = { propertyId: string; propertyName: string };
+export type OperatorOwnerView = "all" | "active" | "history";
 
 const previewOwners: Owner[] = [
   { ownerEntityId: "b0000000-0000-4000-8000-000000000001", displayName: "Rivera Family Trust", entityType: "trust", email: "owner@example.com", phoneE164: "+14045550111", status: "active", propertyCount: 1 },
@@ -38,16 +40,31 @@ const mapOwner = (row: Record<string, unknown>): Owner => ({
   ownerEntityId: String(row.owner_entity_id), displayName: String(row.display_name), entityType: entityType(row.entity_type),
   email: nullableString(row.email), phoneE164: nullableString(row.phone_e164), status: String(row.status), propertyCount: Number(row.property_count),
 });
+const directoryPageSchema = z.object({
+  summary: z.object({ all: z.int().nonnegative(), active: z.int().nonnegative(), history: z.int().nonnegative() }),
+  items: z.array(z.object({ owner_entity_id: z.uuid(), display_name: z.string(), entity_type: z.string(),
+    email: z.string().nullable(), phone_e164: z.string().nullable(), status: z.string(), property_count: z.int().nonnegative() })),
+  nextId: z.uuid().nullable(),
+});
+const emptyDirectory = { owners: [], summary: { all: 0, active: 0, history: 0 }, nextId: null };
 
-export async function getOperatorOwnerDirectory(organizationId: string | null): Promise<{ mode: DataMode; owners: Owner[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig() || !organizationId) return { mode: "setup", owners: previewOwners };
+export async function getOperatorOwnerDirectory(organizationId: string | null, view: OperatorOwnerView, afterId: string | null): Promise<{
+  mode: DataMode; owners: Owner[]; summary: Record<OperatorOwnerView, number>; nextId: string | null; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig() || !organizationId) return {
+    ...emptyDirectory, mode: "setup", owners: afterId || view === "history" ? [] : previewOwners,
+    summary: { all: previewOwners.length, active: previewOwners.length, history: 0 },
+  };
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_operator_owner_directory", { p_organization_id: organizationId });
+    const { data, error } = await supabase.rpc("get_operator_owner_directory_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
     if (error) throw error;
-    return { mode: "ready", owners: ((data ?? []) as Record<string, unknown>[]).map(mapOwner) };
+    const page = directoryPageSchema.parse(data);
+    return { mode: "ready", owners: page.items.map(mapOwner), summary: page.summary, nextId: page.nextId };
   } catch {
-    return { mode: "error", owners: [], requestId: crypto.randomUUID() };
+    return { ...emptyDirectory, mode: "error", requestId: crypto.randomUUID() };
   }
 }
 
