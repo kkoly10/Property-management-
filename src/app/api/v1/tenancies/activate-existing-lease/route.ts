@@ -31,6 +31,7 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const code = error?.message ?? "";
+    if (code === "WORKSPACE_NEW_WORK_UNAVAILABLE") return errorResponse("This workspace has stopped accepting new tenancies.", 409);
     if (code.includes("PROPERTY_SCOPE_DENIED") || code.includes("FINANCE_PERMISSION_REQUIRED")) return errorResponse("You do not have permission for this property or opening balance.", 403);
     if (code.includes("TENANCY_HANDBACK_OVERLAP")) return errorResponse("These dates overlap the previous household’s recorded possession. Choose a start after its handback date.", 409);
     if (/TENANCY_OVERLAP|tenancies_unit_reservation_dates_excl/.test(code)) return errorResponse("This unit already has an overlapping active or scheduled tenancy.", 409);

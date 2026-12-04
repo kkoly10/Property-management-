@@ -35,6 +35,7 @@ function actionError(message: string): ActionState {
 
 function agreementError(code: string | undefined): ActionState {
   switch (code) {
+    case "WORKSPACE_NEW_WORK_UNAVAILABLE": return actionError("This workspace has stopped accepting new signing requests.");
     case "MFA_REQUIRED": return actionError("Verify with your authenticator, then try again.");
     case "AGREEMENT_SIGNERS_UNAVAILABLE": return actionError("Each renter needs a separate verified Crecy account. Check the addresses with the renters before trying again.");
     case "AGREEMENT_SOURCE_CHANGED":

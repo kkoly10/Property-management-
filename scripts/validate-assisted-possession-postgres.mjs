@@ -98,6 +98,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(() => asOwner(callStage(held, first, 0, "held"), "aal1"), /MFA_REQUIRED/);
   assert.throws(() => run(auth(stranger) + `select public.get_assisted_possession_stages(${org},${job});`), /ORGANIZATION_SCOPE_DENIED/);
   assert.throws(() => asOwner(callStage(held, first, 0, "held", key(), false)), /ASSISTED_POSSESSION_CONFIRMATION_REQUIRED/);
+  const editingUnit = watch(connect(db));
+  try {
+    editingUnit.send(`begin; set local statement_timeout='8s'; select id from public.units where property_id=${held} order by id limit 1 for update;
+      \\echo UNIT_EDIT_PENDING`);
+    await editingUnit.until("UNIT_EDIT_PENDING");
+    assert.throws(() => asOwner(callStage(held, first, 0, "held")), /could not obtain lock on row/);
+    editingUnit.send("rollback;\n\\echo UNIT_EDIT_RELEASED");
+    await editingUnit.until("UNIT_EDIT_RELEASED");
+  } finally {
+    editingUnit.stop();
+  }
   const operation = key();
   const hold = callStage(held, first, 0, "held", operation);
   const firstHold = asOwner(hold);
@@ -193,5 +204,6 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "4");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.started';`), "3");
   console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true, staleWorkerDenied: true,
-    uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true, exactReplay: true }));
+    uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
+    occupiedUnitLockRetried: true, exactReplay: true }));
 });

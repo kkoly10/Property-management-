@@ -92,6 +92,7 @@ export async function saveAssistedPossessionStage(_state: { error: string }, for
       p_review_id: value.reviewId, p_proof_hash: value.proofHash, p_expected_version: value.version,
       p_state: value.state, p_confirmed: true, p_operation_key: value.operationKey,
     });
+    if (error?.code === "55P03") return { error: "A tenancy is being updated for this property. Retry the hold after it finishes." };
     if (error) return { error: possessionErrors[error.message] ?? "The scheduled possession action could not be recorded." };
     const receipt = possessionReceipt.safeParse(data);
     if (!receipt.success || receipt.data.state !== value.state || receipt.data.version !== value.version + 1) {
