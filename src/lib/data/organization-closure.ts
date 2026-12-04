@@ -21,6 +21,7 @@ const readinessSchema = z.object({
     openRentalInquiries: count.optional(), openRentalTours: count.optional(), openRentalApplications: count.optional(),
     queuedOrClaimedNotifications: count.optional(), notificationsRequiringReview: count.optional(),
     queuedOrClaimedScans: count.optional(), scansRequiringReview: count.optional(), providerEventsRequiringReview: count.optional(),
+    queuedOrClaimedRentalEvidenceScans: count.optional(), rentalEvidenceScansRequiringReview: count.optional(),
   }),
 });
 

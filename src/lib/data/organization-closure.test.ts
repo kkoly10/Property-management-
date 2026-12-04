@@ -45,6 +45,7 @@ it("shows current operations counts while preserving an older immutable owner re
     openRentalInquiries: 2, openRentalTours: 0, openRentalApplications: 1,
     scheduledRenewals: 1, queuedOrClaimedNotifications: 3, notificationsRequiringReview: 2,
     queuedOrClaimedScans: 1, scansRequiringReview: 0, providerEventsRequiringReview: 1,
+    queuedOrClaimedRentalEvidenceScans: 2, rentalEvidenceScansRequiringReview: 1,
   } };
   const review = { organizationId, case: {
     caseId, caseVersion: 2, status: "reviewed", recordedAt: receipt.checkedAt,
@@ -56,6 +57,7 @@ it("shows current operations counts while preserving an older immutable owner re
   if (read.state === "ready") {
     expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("unfinishedImportJobs");
     expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("queuedOrClaimedScans");
+    expect(read.review?.case?.reviewedReadiness?.readiness.counts).not.toHaveProperty("queuedOrClaimedRentalEvidenceScans");
   }
 
   bindings.rpc.mockResolvedValueOnce({ data: { ...current, counts: { ...current.counts, unfinishedImportJobs: -1 } }, error: null });

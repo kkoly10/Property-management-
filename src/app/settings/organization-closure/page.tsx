@@ -51,6 +51,8 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
     ["notificationsRequiringReview", "Failed notifications to review"],
     ["queuedOrClaimedScans", "Document scans queued or claimed"],
     ["scansRequiringReview", "Unresolved document scan failures"],
+    ["queuedOrClaimedRentalEvidenceScans", "Restricted application evidence scans pending or claimed"],
+    ["rentalEvidenceScansRequiringReview", "Restricted application evidence files awaiting replacement or removal"],
     ["providerEventsRequiringReview", "Unresolved payment-provider events"],
   ] },
   { title: "Privacy", items: [
