@@ -1,0 +1,249 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
+import { signupResumePath } from "../src/lib/marketing/acquisition";
+
+const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const databaseUrl = process.env.CRECY_PROFESSIONAL_E2E_DB_URL!;
+const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+function nativeSql<T>(statement: string): T {
+  if (new URL(apiOrigin).hostname !== "127.0.0.1" || new URL(databaseUrl).hostname !== "127.0.0.1"
+    || new URL(apiOrigin).origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) {
+    throw new Error("Professional qualification requires the selected disposable loopback stack.");
+  }
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("PG")) delete env[name];
+  }
+  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", databaseUrl, "-f", "-"], {
+    env, input: statement, encoding: "utf8", timeout: 15_000,
+  });
+  if (result.status !== 0) throw new Error(`Local PostgreSQL command failed: ${result.stderr.trim() || "no response"}`);
+  return JSON.parse(result.stdout.trim()) as T;
+}
+
+function serviceCommand<T>(expression: string): T {
+  return nativeSql<T>(`begin; set local role service_role; select to_json(${expression}); commit;`);
+}
+
+function expectNarrow(page: Page) {
+  return expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(1);
+}
+
+test("a professional operator resumes setup and imports the first portfolio without a manual property", async ({ browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+
+  const nonce = randomUUID().slice(0, 12);
+  const email = `professional-first-use-${nonce}@example.invalid`;
+  const password = `local-fixture-${randomUUID()}`;
+  const workspaceName = `Professional qualification ${nonce}`;
+  const slug = `professional-qualification-${nonce}`;
+  const company = "Synthetic Management Inc";
+  const propertyName = "Synthetic First Portfolio";
+  const sourceTitle = "First portfolio fixture";
+  const sourceFilename = "first-portfolio.csv";
+  const csv = Buffer.from([
+    "Property,Type,Address,City,Province,Postal,Country,TZ,Unit",
+    `${propertyName},multifamily,21 Synthetic Way,Toronto,ON,M5V 3L9,CA,America/Toronto,Suite 101`,
+    `${propertyName},multifamily,21 Synthetic Way,Toronto,ON,M5V 3L9,CA,America/Toronto,Suite 102`,
+    "",
+  ].join("\n"));
+  const digest = createHash("sha256").update(csv).digest("hex");
+  const admin = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const seeded = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (seeded.error || !seeded.data.user?.email_confirmed_at) throw new Error("Could not seed the confirmed local operator identity.");
+  const actor = seeded.data.user.id;
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
+  const tablet = await browser.newContext({ viewport: { width: 768, height: 920 }, baseURL });
+  const first = await phone.newPage();
+  const second = await tablet.newPage();
+  const propertyCount = () => nativeSql<number>(`
+    select count(*)::integer from public.properties p
+    join public.organizations o on o.id=p.organization_id where o.slug=${literal(slug)};
+  `);
+  let intentId = "";
+  let versionId = "";
+  let jobId = "";
+
+  async function signIn(page: Page) {
+    const next = signupResumePath(intentId, "property_manager");
+    await page.goto(`/login?next=${encodeURIComponent(next)}`);
+    await page.getByLabel("Work email").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/onboarding\/organization\?path=property_manager&intent=/);
+  }
+
+  try {
+    await test.step("carry the browser's Canada annual Pro preference into confirmed operator setup", async () => {
+      await first.goto("/pricing");
+      await first.getByRole("button", { name: "Canada", exact: true }).click();
+      await first.getByRole("button", { name: "Annual", exact: true }).click();
+      await first.getByRole("link", { name: "Start with Pro", exact: true }).click();
+      await expect(first).toHaveURL(/\/signup\?/);
+      const preference = new URL(first.url()).searchParams;
+      expect(Object.fromEntries(preference)).toEqual({ plan: "pro", country: "CA", period: "annual" });
+      await first.getByLabel("What would you like to manage?").selectOption("property_manager");
+      await expect(first.getByText("Pro · Canada", { exact: true })).toBeVisible();
+      // Bind the preference to the confirmed synthetic actor without requesting a real signup email.
+      intentId = serviceCommand<string>(
+        `public.create_signup_pricing_intent(${[actor, "property_manager", preference.get("plan")!,
+          preference.get("country")!, preference.get("period")!].map(literal).join(",")})`,
+      );
+      expect(intentId).toMatch(/^[0-9a-f-]{36}$/);
+      await signIn(first);
+      await expect(first.getByText(/Plan preference Pro · Canada · annual/)).toBeVisible();
+      await expect(first.getByText("Growth trial · 30 days", { exact: true })).toBeVisible();
+      await expect(first.locator("#headquartersCountryCode")).toHaveValue("CA");
+      await expect(first.locator("#defaultLocale")).toHaveValue("en-CA");
+      await expect(first.locator("#defaultTimeZone")).toHaveValue("America/Toronto");
+      await first.getByLabel("Workspace name").fill(workspaceName);
+      await first.getByLabel("Workspace identifier").fill(slug);
+      await first.getByRole("button", { name: "Save workspace draft" }).click();
+      await expect(first.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
+      await expectNarrow(first);
+    });
+
+    await test.step("restore workspace and book inputs across browser contexts with active scope", async () => {
+      await signIn(second);
+      await expect(second.getByLabel("Workspace name")).toHaveValue(workspaceName);
+      await expect(second.getByLabel("Workspace identifier")).toHaveValue(slug);
+      await expect(second.locator('input[name="acceptedTerms"]')).not.toBeChecked();
+      await second.locator('input[name="acceptedTerms"]').check();
+      await second.getByRole("button", { name: "Create Crecy workspace" }).click();
+      await expect(second).toHaveURL(/\/onboarding\/entity$/);
+      await expect(second.getByLabel("Functional currency")).toHaveValue("CAD");
+      await second.getByLabel("Legal name").fill(company);
+      await second.getByRole("button", { name: "Save draft" }).click();
+      await expect(second.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
+
+      await first.goto("/app");
+      await expect(first.getByText("Continue workspace setup", { exact: true })).toBeVisible();
+      await first.getByRole("link", { name: "Set up accounting book" }).click();
+      await expect(first.getByLabel("Legal name")).toHaveValue(company);
+      await expect(first.getByLabel("Functional currency")).toHaveValue("CAD");
+      await first.getByLabel("Display name").fill("Synthetic Operations");
+      await first.getByLabel("Accounting book name").fill("Canada operating book");
+      await first.getByRole("button", { name: "Create entity and book" }).click();
+      await expect(first).toHaveURL(/\/onboarding\/property$/);
+      expect(propertyCount()).toBe(0);
+      await first.screenshot({ path: testInfo.outputPath("390px-professional-import-first.png"), fullPage: true });
+    });
+
+    await test.step("use the import-first route to upload a private source and verify quarantine admission", async () => {
+      await first.getByRole("link", { name: "Import portfolio" }).click();
+      await expect(first).toHaveURL(/\/app\/imports\/new$/);
+      await expect(first.getByText("No scanned spreadsheet is ready")).toBeVisible();
+      await first.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
+      await expect(first).toHaveURL(/\/app\/documents$/);
+      await first.locator("#document-title").fill(sourceTitle);
+      await first.locator("#document-type").selectOption("portfolio_import");
+      await first.locator("#document-file").setInputFiles({ name: sourceFilename, mimeType: "text/csv", buffer: csv });
+      const finalize = first.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+      await first.getByRole("button", { name: "Upload securely" }).click();
+      const response = await finalize;
+      expect(response.ok()).toBe(true);
+      versionId = (await response.json()).versionId;
+      expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
+      await expect(first.getByText(/The document is quarantined/)).toBeVisible();
+      await first.goto("/app/imports/new");
+      await expect(first.getByText("No scanned spreadsheet is ready")).toBeVisible();
+      await expect(first.getByRole("button", { name: "Start import" })).toBeDisabled();
+      expect(propertyCount()).toBe(0);
+    });
+
+    await test.step("admit the exact uploaded version using the local deterministic scanner fixture", async () => {
+      const scanRun = `professional-qualification-${nonce}`;
+      const queue = serviceCommand<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(
+        `public.claim_document_scan_jobs(1,${literal(scanRun)})`,
+      );
+      const job = queue.jobs.find((item) => item.documentVersionId === versionId);
+      expect(job, "Native scan job must bind to the exact source version uploaded in the browser").toBeDefined();
+      // This exercises claim/settlement and checksum admission, without asserting a malware provider verdict.
+      serviceCommand(`public.complete_document_scan_attempt(${[job!.documentScanJobId, scanRun,
+        "clean", digest, "connected_fixture", randomUUID()].map(literal).join(",")})`);
+    });
+
+    await test.step("map, validate and authorize the first inventory import on the other browser", async () => {
+      await second.goto("/app/imports/new");
+      await expect(second.locator("#import-type")).toHaveValue("portfolio");
+      await second.locator("#source-document").selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
+      await second.getByRole("button", { name: "Start import" }).click();
+      await expect(second).toHaveURL(/\/app\/imports\/[0-9a-f-]{36}$/);
+      jobId = new URL(second.url()).pathname.split("/").at(-1)!;
+      expect(jobId).toMatch(/^[0-9a-f-]{36}$/);
+      await second.getByText("Optional mappings", { exact: true }).click();
+      for (const [field, header] of Object.entries({
+        propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City",
+        subdivisionCode: "Province", postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit",
+      })) {
+        await second.locator(`#mapping-${field}`).selectOption(header);
+      }
+      await second.getByRole("button", { name: "Validate rows" }).click();
+      await expect(second.getByText("Validation hash", { exact: true })).toBeVisible();
+      expect(propertyCount()).toBe(0);
+      await second.reload();
+      await expect(second.locator("#mapping-propertyName")).toHaveValue("Property");
+      await expect(second.getByRole("button", { name: "Commit atomically" })).toBeEnabled();
+      await expectNarrow(second);
+      await second.screenshot({ path: testInfo.outputPath("768px-professional-import-ready.png"), fullPage: true });
+      await second.getByRole("button", { name: "Commit atomically" }).click();
+      await expect(second.getByText("The entire batch committed successfully.")).toBeVisible();
+      await second.goto("/app");
+      await expect(second.getByRole("option", { name: `${propertyName} · CAD`, exact: true })).toHaveCount(1);
+      await expect(second.getByText("Continue workspace setup", { exact: true })).toHaveCount(0);
+    });
+
+    await test.step("read back the actor-scoped Pro intent, Growth trial, exact source version and import receipt", async () => {
+      const readback = nativeSql<Record<string, unknown>>(`
+        select jsonb_build_object(
+          'workspacePath', o.customer_path, 'country', o.headquarters_country_code,
+          'currentPlan', s.plan_code, 'subscriptionStatus', s.status, 'priceBook', s.country_price_book,
+          'pricingPreference', jsonb_build_object('plan', intent.intended_plan, 'period', intent.billing_period, 'country', intent.price_book),
+          'bookCurrency', b.functional_currency_code, 'bookDraftConsumed', setup.draft='{}'::jsonb and setup.operation_receipt is not null,
+          'importStatus', j.status, 'importKind', j.import_type, 'validated', j.validation_hash is not null, 'committed', j.committed_at is not null,
+          'exactSourceVersion', j.source_document_version_id=${literal(versionId)}::uuid,
+          'sourceUploadStatus', dv.upload_status, 'sourceChecksumMatches', dv.sha256_hex=${literal(digest)},
+          'properties', (select count(*) from public.properties p where p.organization_id=o.id),
+          'units', (select count(*) from public.units u where u.organization_id=o.id),
+          'importAudit', (select count(*) from audit.audit_events a where a.organization_id=o.id
+            and a.action_code='import.committed' and a.actor_user_id=${literal(actor)}::uuid),
+          'tenancies', (select count(*) from public.tenancies t where t.organization_id=o.id),
+          'charges', (select count(*) from public.charges c where c.organization_id=o.id),
+          'invitations', (select count(*) from public.invitations i where i.organization_id=o.id),
+          'notificationJobs', (select count(*) from private.notification_jobs n where n.organization_id=o.id)
+        )
+        from public.organizations o
+        join private.signup_pricing_intents intent on intent.organization_id=o.id and intent.actor_user_id=${literal(actor)}::uuid
+        join public.organization_subscriptions s on s.organization_id=o.id
+        join private.workspace_book_setup setup on setup.organization_id=o.id
+        join public.accounting_books b on b.organization_id=o.id
+        join public.import_jobs j on j.organization_id=o.id and j.id=${literal(jobId)}::uuid
+        join public.document_versions dv on dv.organization_id=o.id and dv.id=j.source_document_version_id
+        where o.slug=${literal(slug)};
+      `);
+      expect(readback).toMatchObject({
+        workspacePath: "property_manager", country: "CA", currentPlan: "growth", subscriptionStatus: "trialing", priceBook: "CA",
+        pricingPreference: { plan: "pro", period: "annual", country: "CA" },
+        bookCurrency: "CAD", bookDraftConsumed: true, importStatus: "completed", importKind: "portfolio",
+        validated: true, committed: true, exactSourceVersion: true, sourceUploadStatus: "clean", sourceChecksumMatches: true,
+        properties: 1, units: 2, importAudit: 1, tenancies: 0, charges: 0, invitations: 0, notificationJobs: 0,
+      });
+      const evidencePath = testInfo.outputPath("professional-db-readback.json");
+      await writeFile(evidencePath, `${JSON.stringify(readback, null, 2)}\n`);
+      await testInfo.attach("native professional readback", { path: evidencePath, contentType: "application/json" });
+    });
+  } finally {
+    await phone.close();
+    await tablet.close();
+  }
+});
