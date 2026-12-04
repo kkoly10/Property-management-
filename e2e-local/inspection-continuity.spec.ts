@@ -1,0 +1,222 @@
+import { createHash, randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
+
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVQAAAABJRU5ErkJggg==", "base64");
+const checksum = createHash("sha256").update(png).digest("hex");
+const finding = "Hall closet latch";
+const comments = {
+  acknowledged: "I received this exact move-out inspection.",
+  disagreed: "The hall closet latch was loose before move-out.",
+};
+const evidenceTitle = "Synthetic private latch photograph";
+const notice = "The external deposit register records a $25 deduction for the latch.";
+const repairTitle = "Adjust hall closet latch";
+const repairInstructions = "Adjust the latch and confirm that the closet door closes securely.";
+
+test("scanned inspection evidence supports distinct resident responses, a repair, and a private deposit notice", async ({ browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3129");
+  const { admin, resident, coResident, password, org, episode, read, nonce } = await prepareLocalMaintenance({ withCoResident: true });
+  expect(coResident).toBeTruthy();
+  const tenancyId = episode.tenancyId;
+  const tenancy = quote(tenancyId);
+  const inspectionPath = `/app/tenancies/${tenancyId}/inspections`;
+  const closeoutPath = `/app/tenancies/${tenancyId}/closeout`;
+  const depositPath = `/api/v1/tenancies/${tenancyId}/deposit`;
+  const residentPath = "/home/inspections";
+  const localDate = read<string>(`select to_json((now() at time zone 'America/New_York')::date);`);
+  const journalCount = () => read<number>(`select to_json(count(*)) from public.journal_transactions where organization_id=${org};`);
+  const deliveriesAccepted = () => read<number>(`select to_json(count(*)) from private.notification_deliveries d
+    join private.notification_jobs j on j.id=d.notification_job_id where j.organization_id=${org} and d.status in ('accepted','delivered');`);
+  const originalJournalCount = journalCount();
+  const originalDeliveriesAccepted = deliveriesAccepted();
+  const contexts = await Promise.all([
+    browser.newContext({ baseURL, viewport: { width: 1024, height: 900 } }),
+    browser.newContext({ baseURL, viewport: { width: 390, height: 844 } }),
+    browser.newContext({ baseURL, viewport: { width: 768, height: 920 } }),
+  ]);
+  const [operator, primary, secondary] = await Promise.all(contexts.map((context) => context.newPage()));
+  const post = (page: Page, path: string) => page.waitForResponse((response) =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === path);
+
+  async function saveDeposit(version: number) {
+    const response = post(operator, depositPath);
+    await operator.getByRole("button", { name: "Save deposit record", exact: true }).click();
+    const result = await response;
+    expect(result.status(), await result.text()).toBe(200);
+    const receipt = await result.json() as { tenancyId: string; entryId: string; version: number };
+    expect(receipt).toMatchObject({ tenancyId, version });
+    await expect(operator.getByText("Deposit record saved.", { exact: true })).toBeVisible();
+    await operator.reload();
+    return receipt.entryId;
+  }
+
+  try {
+    await signIn(operator, admin.email, password, inspectionPath);
+    await operator.getByRole("link", { name: "New inspection" }).click();
+    await operator.getByLabel("Purpose", { exact: true }).selectOption("move_out");
+    await operator.getByLabel("Observed date").fill(localDate);
+    await operator.getByLabel("Room or item").fill(finding);
+    await operator.getByLabel("Condition", { exact: true }).selectOption("needs_attention");
+    await operator.getByRole("button", { name: "Save draft", exact: true }).click();
+    await operator.waitForURL((url) => url.pathname === inspectionPath && url.searchParams.has("inspection"));
+    const reportPath = `${inspectionPath}${new URL(operator.url()).search}`;
+    const inspectionId = new URL(operator.url()).searchParams.get("inspection")!;
+    expect(inspectionId).toMatch(/^[0-9a-f-]{36}$/);
+    const inspection = quote(inspectionId);
+
+    const evidence = await test.step("upload actual private bytes, enforce quarantine, and link the exact scanned version", async () => {
+      await operator.goto(closeoutPath);
+      await operator.getByText("Upload deduction evidence", { exact: true }).click();
+      await operator.getByLabel("Title", { exact: true }).fill(evidenceTitle);
+      await operator.getByLabel("File", { exact: true }).setInputFiles({ buffer: png, mimeType: "image/png", name: "latch-fixture.png" });
+      const finalized = post(operator, "/api/v1/documents/finalize");
+      await operator.getByRole("button", { name: "Upload securely", exact: true }).click();
+      const uploaded = await finalized;
+      expect(uploaded.status(), await uploaded.text()).toBe(201);
+      const version = await uploaded.json() as { documentId: string; versionId: string };
+      expect(version.versionId).toMatch(/^[0-9a-f-]{36}$/);
+      const downloadPath = `/api/v1/documents/${version.documentId}/download?versionId=${version.versionId}`;
+      await expect(operator.getByText(/upload verified.*quarantined/i)).toBeVisible();
+      await operator.goto(reportPath);
+      await expect(operator.getByText("No matching scanned versions.", { exact: true })).toBeVisible();
+      expect((await operator.request.get(downloadPath)).status()).toBe(404);
+
+      const runId = randomUUID();
+      const queue = read<{ jobs: { documentScanJobId: string; documentVersionId: string; expectedSha256Hex: string }[] }>(
+        `set role service_role; select public.claim_document_scan_jobs(1,${quote(runId)});`);
+      expect(queue.jobs).toHaveLength(1);
+      expect(queue.jobs[0]).toMatchObject({ documentVersionId: version.versionId, expectedSha256Hex: checksum });
+      const clean = read<{ uploadStatus: string }>(`set role service_role; select public.complete_document_scan_attempt(
+        ${quote(queue.jobs[0].documentScanJobId)},${quote(runId)},'clean',${quote(checksum)},'connected_fixture',${quote(nonce)});`);
+      expect(clean.uploadStatus).toBe("clean");
+      await operator.reload();
+      await operator.getByLabel("Scanned version", { exact: true }).selectOption(version.versionId);
+      await operator.getByRole("button", { name: "Attach evidence", exact: true }).click();
+      const pinned = operator.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true });
+      await expect(pinned).toHaveAttribute("href", downloadPath);
+      const downloaded = await operator.request.get(downloadPath);
+      expect(downloaded.status()).toBe(200);
+      expect(createHash("sha256").update(await downloaded.body()).digest("hex")).toBe(checksum);
+      await operator.getByRole("button", { name: "Finalize inspection", exact: true }).click();
+      await expect(operator.getByRole("button", { name: "Finalize inspection", exact: true })).toHaveCount(0);
+      return { ...version, downloadPath };
+    });
+
+    const deliveries = await test.step("share one finalized report with two named residents and record separate responses", async () => {
+      for (const [label, expectedCount] of [["Fixture Resident", 1], ["Avery Resident", 2]] as const) {
+        await operator.getByLabel("Recipient", { exact: true }).selectOption({ label });
+        await operator.getByRole("button", { name: "Share report", exact: true }).click();
+        await expect(operator.getByText("Awaiting response", { exact: true })).toHaveCount(expectedCount);
+      }
+      const rows = read<Record<string, string>>(`select jsonb_object_agg(recipient_user_id,id) from private.condition_inspection_deliveries
+        where inspection_id=${inspection};`);
+      expect(Object.keys(rows).sort()).toEqual([resident.id, coResident.id].sort());
+      expect(rows[resident.id]).not.toBe(rows[coResident.id]);
+      const primaryReport = `${residentPath}?inspection=${rows[resident.id]}`;
+      const secondaryReport = `${residentPath}?inspection=${rows[coResident.id]}`;
+      await Promise.all([signIn(primary, resident.email, password, residentPath), signIn(secondary, coResident.email, password, residentPath)]);
+      await secondary.goto(primaryReport);
+      await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+      await expect(secondary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
+      await Promise.all([primary.goto(primaryReport), secondary.goto(secondaryReport)]);
+      for (const page of [primary, secondary]) await expect(page.getByText(finding, { exact: true })).toBeVisible();
+      await primary.getByLabel("Comment", { exact: true }).fill(comments.disagreed);
+      await primary.getByRole("button", { name: "Record disagreement", exact: true }).click();
+      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await secondary.getByLabel("Comment", { exact: true }).fill(comments.acknowledged);
+      await secondary.getByRole("button", { name: "Acknowledge receipt", exact: true }).click();
+      await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
+      await expect(secondary.getByText(comments.disagreed, { exact: true })).toHaveCount(0);
+      expect((await primary.request.get(evidence.downloadPath)).status()).toBe(404);
+      expect((await secondary.request.get(evidence.downloadPath)).status()).toBe(404);
+      return rows;
+    });
+
+    await test.step("open the exact repair from the finding without copying either resident response", async () => {
+      await operator.reload();
+      await expect(operator.getByText(comments.disagreed, { exact: true })).toBeVisible();
+      await expect(operator.getByText(comments.acknowledged, { exact: true })).toBeVisible();
+      await operator.getByLabel("Finding", { exact: true }).selectOption({ label: finding });
+      await operator.getByLabel("Title", { exact: true }).fill(repairTitle);
+      await operator.getByLabel("Repair instructions").fill(repairInstructions);
+      await operator.getByRole("button", { name: "Create maintenance request", exact: true }).click();
+      const repair = operator.getByRole("link", { name: new RegExp(`^${finding} · MR-`) });
+      await expect(repair).toBeVisible();
+      const repairPath = (await repair.getAttribute("href"))!;
+      const requestId = repairPath.split("/").at(-1)!;
+      await repair.click();
+      await expect(operator.getByRole("heading", { name: repairTitle, exact: true })).toBeVisible();
+      await expect(operator.getByText(repairInstructions, { exact: true })).toBeVisible();
+      await expect(operator.getByText(comments.disagreed, { exact: true })).toHaveCount(0);
+      const linked = read<Record<string, unknown>>(`select jsonb_build_object('requestId',r.maintenance_request_id,'item',r.item_index,
+        'unitId',m.unit_id,'tenancyId',m.tenancy_id,'title',m.title,'description',m.description)
+        from private.condition_inspection_repairs r join public.maintenance_requests m on m.id=r.maintenance_request_id
+        where r.inspection_id=${inspection};`);
+      const unitId = read<string>(`select to_json(unit_id) from public.tenancies where id=${tenancy};`);
+      expect(linked).toEqual({ requestId, item: 0, unitId, tenancyId: null, title: repairTitle, description: repairInstructions });
+    });
+
+    const privateReference = `fixture-deposit-${nonce}`;
+    await test.step("record the external deduction with the pinned image and deliver only the intended notice", async () => {
+      await operator.goto(closeoutPath);
+      await operator.getByLabel("Amount (USD)", { exact: true }).fill("100.00");
+      await saveDeposit(1);
+      await operator.getByRole("combobox", { name: "Entry type", exact: true }).selectOption("receipt");
+      await operator.getByLabel("Amount (USD)", { exact: true }).fill("100.00");
+      await operator.getByLabel("External evidence reference", { exact: true }).fill(`${privateReference}-receipt`);
+      await operator.getByLabel("External custodian or custody record", { exact: true }).fill(`${privateReference}-custodian`);
+      await operator.getByLabel("I confirm that this activity already occurred outside Crecy.").check();
+      const receiptId = await saveDeposit(2);
+
+      await operator.getByRole("combobox", { name: "Entry type", exact: true }).selectOption("deduction");
+      await operator.getByLabel("Amount (USD)", { exact: true }).fill("25.00");
+      await operator.getByRole("combobox", { name: "Source receipt", exact: true }).selectOption(receiptId);
+      await operator.getByLabel("External evidence reference", { exact: true }).fill(`${privateReference}-deduction`);
+      await operator.getByLabel("Disposition details", { exact: true }).fill(`${privateReference}-recorded-disposition`);
+      await operator.getByRole("combobox", { name: "Evidence document version", exact: true }).selectOption(evidence.versionId);
+      await operator.getByLabel("Notice reference", { exact: true }).fill(`${privateReference}-notice`);
+      await operator.getByLabel("Approval reference", { exact: true }).fill(`${privateReference}-approval`);
+      await operator.getByLabel("I confirm that this activity already occurred outside Crecy.").check();
+      const deductionId = await saveDeposit(3);
+
+      await operator.goto(reportPath);
+      await operator.getByLabel("Resident", { exact: true }).selectOption({ label: "Fixture Resident" });
+      await operator.getByLabel("Deposit entry", { exact: true }).selectOption(deductionId);
+      await operator.getByLabel("Explanation for the resident").fill(notice);
+      await operator.getByRole("button", { name: "Share deposit notice", exact: true }).click();
+      await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
+      await Promise.all([primary.reload(), secondary.reload()]);
+      await expect(primary.getByText(notice, { exact: true })).toBeVisible();
+      await expect(primary.getByText(`External deduction · ${localDate} · $25.00`, { exact: true })).toBeVisible();
+      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
+      await expect(secondary.getByRole("heading", { name: "Deposit notices", exact: true })).toHaveCount(0);
+      for (const page of [primary, secondary]) {
+        const rendered = await page.content();
+        for (const privateValue of [privateReference, evidence.versionId, evidence.documentId, deductionId, evidenceTitle]) {
+          expect(rendered.includes(privateValue)).toBe(false);
+        }
+      }
+
+      const trace = read<Record<string, unknown>>(`select jsonb_build_object('versionId',x.evidence_version_id,'checksum',x.evidence_sha256,
+        'deductionEvidence',e.evidence_version_id,'deductionKind',e.kind,'deductionAmount',e.amount_minor,
+        'deliveryId',n.delivery_id,'primaryDecision',p.decision,'secondaryDecision',s.decision,
+        'noticeCount',(select count(*) from private.inspection_deposit_notices where entry_id=e.id))
+        from private.condition_inspection_evidence x join private.tenancy_deposit_entries e on e.id=${quote(deductionId)}
+        join private.inspection_deposit_notices n on n.entry_id=e.id
+        join private.condition_inspection_responses p on p.delivery_id=${quote(deliveries[resident.id])}
+        join private.condition_inspection_responses s on s.delivery_id=${quote(deliveries[coResident.id])} where x.inspection_id=${inspection};`);
+      expect(trace).toEqual({ versionId: evidence.versionId, checksum, deductionEvidence: evidence.versionId, deductionKind: "deduction",
+        deductionAmount: 2500, deliveryId: deliveries[resident.id], primaryDecision: "disagreed", secondaryDecision: "acknowledged", noticeCount: 1 });
+      await expect.poll(() => primary.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      await primary.screenshot({ path: testInfo.outputPath("390px-inspection-disagreement-notice.png"), fullPage: true });
+    });
+
+    expect(journalCount()).toBe(originalJournalCount);
+    expect(deliveriesAccepted()).toBe(originalDeliveriesAccepted);
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

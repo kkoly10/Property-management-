@@ -34,14 +34,14 @@ export async function signIn(page: Page, email: string, password: string, next: 
   await expect(page).toHaveURL(new RegExp(`${next}$`));
 }
 
-export async function prepareLocalMaintenance() {
+export async function prepareLocalMaintenance({ withCoResident = false } = {}) {
   const read = <T>(expression: string) => JSON.parse(localSql(databaseUrl, expression)) as T;
   expect(localSql(databaseUrl, "show server_version;")).toMatch(/^17\./);
   const service = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const nonce = randomUUID().slice(0, 12);
   const password = `fixture-${randomUUID()}`;
   const identities = [];
-  for (const label of identityLabels) {
+  for (const label of withCoResident ? [...identityLabels, "co-resident"] : identityLabels) {
     const email = `${label}-${nonce}@example.invalid`;
     const result = await service.auth.admin.createUser({ email, password, email_confirm: true });
     if (!result.data.user?.email_confirmed_at || result.error) throw new Error(`Could not create the confirmed local identity ${label}.`);

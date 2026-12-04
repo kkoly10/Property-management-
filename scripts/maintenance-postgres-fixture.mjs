@@ -14,7 +14,7 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
   );
   const person = (label) => ({ id: randomUUID(), email: `${label}@handoff-fixture.example.invalid` });
   const identities = authIdentities ?? ["admin", "predecessor", "successor", "owner-a", "owner-b", "resident"].map(person);
-  const [admin, predecessor, successor, ownerA, ownerB, resident] = identities;
+  const [admin, predecessor, successor, ownerA, ownerB, resident, coResident] = identities;
   if (!authIdentities) {
     sql(`insert into auth.users(id,email,email_confirmed_at) values ${identities
       .map((identity) => `(${quote(identity.id)},${quote(identity.email)},now())`).join(",")};`);
@@ -53,15 +53,17 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
       mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
       values (${quote(randomUUID())},${org},${quote(documentId)},1,'private-documents',${quote(`fixtures/staff-handoff-${documentId}.pdf`)},
         'application/pdf',128,${quote(hash("Synthetic signed file"))},'staff-handoff-agreement.pdf',${quote(admin.id)},'clean');`);
-  const household = { displayName: "Fixture resident household", members: [{ firstName: "Fixture", lastName: "Resident",
-    email: resident.email, primaryContact: true, financiallyResponsible: true }] };
+  const member = (who, firstName, primaryContact) => ({ firstName, lastName: "Resident", email: who.email,
+    primaryContact, financiallyResponsible: true });
+  const members = [member(resident, "Fixture", true)];
+  if (coResident) members.push(member(coResident, "Avery", false));
+  const household = { displayName: "Fixture resident household", members };
   const lease = { source: "operator_supplied", startDate: startedOn, endDate: "", rentAmountMinor: 110000,
     currencyCode: "USD", rentFrequency: "monthly", signedDocumentId: documentId };
   const episode = command(admin, `activate_existing_lease(${org},${property},${unit},${json(household)},${json(lease)},
     0,${quote(today)},'staff-handoff-activate')`);
   assert.equal(episode.possessionStatus, "active");
   const tenancy = quote(episode.tenancyId);
-  const residentPerson = sql(`select person_id from public.household_members where household_id=${quote(episode.householdId)};`);
 
   function inviteRelationship(who, kind, relationId, surface) {
     const token = hash(randomUUID());
@@ -70,7 +72,13 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
     assert.ok(invitation.invitationId);
     command(who, `accept_relationship_invitation(${quote(token)})`);
   }
-  inviteRelationship(resident, "resident_person", residentPerson, "crecy_living");
+  for (const who of coResident ? [resident, coResident] : [resident]) {
+    const personId = sql(`select p.id from public.household_members m join public.people p
+      on p.organization_id=m.organization_id and p.id=m.person_id
+      where m.household_id=${quote(episode.householdId)} and p.email=${quote(who.email)};`);
+    assert.ok(personId);
+    inviteRelationship(who, "resident_person", personId, "crecy_living");
+  }
   function createOwner(who, label) {
     const { ownerEntityId } = command(admin, `create_owner_entity(${org},${quote(`Fixture owner ${label}`)},'person',
       ${quote(who.email)},null,${quote(randomUUID())})`);
@@ -106,5 +114,5 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
   }
 
   return { sql, actor, command, org, book, property, primaryProperty, separateProperty, periodStart, periodEnd, episode, today,
-    admin, predecessor, successor, ownerA, ownerB, resident, owners, previousStaff, nextStaff, createOrder, transition };
+    admin, predecessor, successor, ownerA, ownerB, resident, coResident, owners, previousStaff, nextStaff, createOrder, transition };
 }
