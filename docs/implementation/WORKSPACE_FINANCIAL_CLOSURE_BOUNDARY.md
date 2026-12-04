@@ -33,11 +33,13 @@ transactions. Keep the staff authority and closure advisory order, then lock the
 with `FOR NO KEY UPDATE` before the admission row exclusively. Read the domain blockers after the
 wait without locking charges, tenancies, books, work orders or the provider inbox under that
 exclusive lock. An existing writer may already hold one of those domain locks while waiting for
-admission. A final-status fence also needs its own state or revision. The current trigger only
-updates the shared admission row when the workspace enters or leaves the set of closing and closed
-statuses. A future closing-to-closed transition therefore would not advance that row for older
+admission. A final-status fence also needs its own state or revision. At the reviewed revision the
+trigger updated the shared admission row only when the workspace entered or left the set of closing
+and closed statuses. A closing-to-closed transition at that revision would leave the row unchanged for older
 transactions. Require a Read Committed transition and test physical revision checks for any
-settlement writers allowed under older snapshots. [Current admission marker](../../supabase/migrations/20261204020330_fence_workspace_public_leasing_admission.sql#L12)
+settlement writers allowed under older snapshots. The later terminal maintenance fence adds the
+separate final-state marker and verifies both orders for that operation. Financial writers retain
+their existing rules. [Final-state marker](../../supabase/migrations/20261204022270_fence_terminal_maintenance_assignment_after_workspace_closure.sql)
 
 Provider drain and late-event custody need a separate decision before final close. The readiness
 query observes known inbox rows with an assigned workspace. It cannot prove future Stripe delivery
