@@ -1,0 +1,184 @@
+import { spawnSync } from "node:child_process";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { strFromU8, unzipSync } from "fflate";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { signIn } from "./maintenance-fixture";
+
+const origin = "http://localhost:3253";
+const readinessPath = "/settings/organization-closure";
+const exportPath = "/api/v1/portfolio-export";
+const filename = "synthetic-portfolio-source.csv";
+const source = Buffer.from("Synthetic Property,Unit\nLocal Archive Sample,A1\n");
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+function nativeSql<T>(api: string, sql: string) {
+  const database = new URL(process.env.CRECY_PORTFOLIO_ARCHIVE_E2E_DB_URL ?? "postgresql://invalid.local/postgres");
+  if (new URL(api).hostname !== "127.0.0.1" || new URL(api).origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN
+    || database.hostname !== "127.0.0.1" || database.pathname !== "/postgres") {
+    throw new Error("Portfolio archive verification requires a disposable loopback stack.");
+  }
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith("PG")) delete env[key];
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database.href, "-f", "-"], {
+    env, input: sql, encoding: "utf8", timeout: 15_000,
+  });
+  if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || "no response"}`);
+  return JSON.parse(result.stdout.trim() || "null") as T;
+}
+
+function authenticatorCode(secret: string) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const value = secret.trim().toUpperCase().replace(/=+$/, "");
+  if (!/^[A-Z2-7]{16,}$/.test(value)) throw new Error("Invalid disposable factor.");
+  const key = Buffer.alloc(Math.floor(value.length * 5 / 8));
+  let bits = 0;
+  let pending = 0;
+  let position = 0;
+  for (const character of value) {
+    pending = (pending << 5) | alphabet.indexOf(character);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      key[position++] = pending >>> bits;
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const digest = createHmac("sha1", key).update(counter).digest();
+  return String((digest.readUInt32BE(digest[digest.length - 1] & 15) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
+}
+
+type Manifest = {
+  formatVersion: number;
+  exportId: string;
+  organizationId: string;
+  records: { file: string; sizeBytes: number; sha256: string; datasets: Record<string, number> };
+  originals: { file: string; versionId: string; originalFilename: string; sizeBytes: number; sha256: string }[];
+};
+
+test("an MFA owner downloads the exact generated archive with one scoped manifest receipt", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe(origin);
+  const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const read = <T>(sql: string) => nativeSql<T>(api, sql);
+  expect(read<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  const service = createClient(api, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const password = `archive-fixture-${randomUUID()}`;
+  const createWorkspace = async (label: string) => {
+    const email = `${label}-${randomUUID().slice(0, 12)}@example.invalid`;
+    const user = await service.auth.admin.createUser({ email, password, email_confirm: true });
+    if (user.error || !user.data.user?.email_confirmed_at) throw new Error("Could not create the disposable owner.");
+    const owner = user.data.user.id;
+    const { organizationId } = read<{ organizationId: string }>(`set role service_role;
+      select public.create_organization_as_actor(${quote(owner)},'Synthetic portfolio archive',${quote(`${label}-${owner.slice(0, 12)}`)},
+        'property_manager','US','en-US','UTC','operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())});`);
+    return { owner, email, organizationId };
+  };
+
+  const owner = await createWorkspace("archive-owner");
+  const other = await createWorkspace("archive-other");
+  const org = quote(owner.organizationId);
+  const status = () => read<string>(`select to_json(status) from public.organizations where id=${org};`);
+  const beforeStatus = status();
+  const requestData = { organizationId: owner.organizationId, includeOriginals: true };
+  const countExportEvents = () => read<number>(`select to_json(count(*)) from audit.audit_events where organization_id=${org}
+    and action_code in ('portfolio_export.snapshot_prepared','portfolio_export.archive_generated');`);
+
+  await test.step("deny the other workspace and low MFA before recording an export", async () => {
+    const context = await browser.newContext({ baseURL });
+    try {
+      const outside = await context.newPage();
+      await signIn(outside, other.email, password, "/app");
+      const denied = await outside.request.post(exportPath, { data: requestData, headers: { Origin: origin } });
+      expect(denied.status(), await denied.text()).toBe(409);
+    } finally {
+      await context.close();
+    }
+    await signIn(page, owner.email, password, readinessPath);
+    const denied = await page.request.post(exportPath, { data: requestData, headers: { Origin: origin } });
+    expect(denied.status(), await denied.text()).toBe(403);
+    expect(await denied.json()).toEqual({ error: "Verify with your authenticator to export the portfolio." });
+    expect(countExportEvents()).toBe(0);
+  });
+
+  const versionId = await test.step("verify a live authenticator and upload one private source", async () => {
+    await expect(page.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Continue to security check" }).click();
+    await page.getByRole("button", { name: "Set up authenticator" }).click();
+    await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
+    const factor = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
+    if (!factor) throw new Error("Disposable enrollment is unavailable.");
+    await page.getByLabel("Six-digit code").fill(authenticatorCode(factor));
+    await page.getByRole("button", { name: "Verify and continue" }).click();
+    await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(url => url.pathname === readinessPath);
+
+    await page.goto("/app/documents");
+    await page.getByLabel("Title").fill("Synthetic portfolio audit source");
+    await page.getByLabel("Document type").selectOption("portfolio_import");
+    await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "text/csv", buffer: source });
+    const pending = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+    await page.getByRole("button", { name: "Upload securely" }).click();
+    const upload = await pending;
+    expect(upload.status()).toBe(201);
+    const { versionId } = await upload.json() as { versionId: string };
+    await expect(page.getByText(/The document is quarantined/)).toBeVisible();
+    const run = `portfolio-archive-${randomUUID()}`;
+    const claimed = read<{ jobs: { documentScanJobId: string; documentVersionId: string }[] }>(
+      `set role service_role; select public.claim_document_scan_jobs(1,${quote(run)});`);
+    expect(claimed.jobs[0]?.documentVersionId).toBe(versionId);
+    read(`set role service_role; select public.complete_document_scan_attempt(${quote(claimed.jobs[0].documentScanJobId)},
+      ${quote(run)},'clean',${quote(hash(source))},'connected_fixture',${quote(randomUUID())});`);
+    return versionId;
+  });
+
+  await test.step("download from owner settings and compare the exact manifest to the durable receipt", async () => {
+    await page.goto(readinessPath);
+    await page.getByRole("button", { name: "Request closure review" }).click();
+    const button = page.getByRole("button", { name: "Download portfolio export" });
+    await expect(button).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Include scanned document originals" })).toBeChecked();
+    const responseEvent = page.waitForResponse(response => new URL(response.url()).pathname === exportPath);
+    const downloadEvent = page.waitForEvent("download");
+    await button.click();
+    const response = await responseEvent;
+    expect(response.status(), response.ok() ? undefined : await response.text()).toBe(200);
+    expect((await response.allHeaders())["cache-control"]).toBe("private, no-store");
+    const download = await downloadEvent;
+    const entries = unzipSync(await readFile(await download.path()));
+    const manifest = JSON.parse(strFromU8(entries["manifest.json"])) as Manifest;
+    const snapshot = JSON.parse(strFromU8(entries["records.json"])) as { exportId: string; organizationId: string; datasets: Record<string, unknown[]> };
+    const manifestSha256 = hash(entries["manifest.json"]);
+    const snapshotSha256 = hash(entries["records.json"]);
+    const datasetCounts = Object.fromEntries(Object.entries(snapshot.datasets).map(([dataset, rows]) => [dataset, rows.length]));
+    const recordCount = Object.values(datasetCounts).reduce((total, count) => total + count, 0);
+    const originalPath = `documents/${versionId}/${filename}`;
+
+    expect(download.suggestedFilename()).toBe(`crecy-portfolio-${manifest.exportId}.zip`);
+    expect(manifest).toMatchObject({ formatVersion: 1, organizationId: owner.organizationId,
+      records: { file: "records.json", sizeBytes: entries["records.json"].byteLength, sha256: snapshotSha256, datasets: datasetCounts } });
+    expect(snapshot).toMatchObject({ exportId: manifest.exportId, organizationId: owner.organizationId });
+    expect(manifest.originals).toEqual([{ file: originalPath, versionId, originalFilename: filename, sizeBytes: source.length, sha256: hash(source) }]);
+    expect(Buffer.from(entries[originalPath])).toEqual(source);
+    expect(strFromU8(entries["SHA256SUMS.txt"])).toBe(`${manifestSha256}  manifest.json\n${snapshotSha256}  records.json\n${hash(source)}  ${originalPath}\n`);
+    expect(strFromU8(entries["records.json"])).not.toContain(other.organizationId);
+    expect(countExportEvents()).toBe(2);
+    const generated = read(`select jsonb_build_object('id',p.id,'actor',a.actor_user_id,'metadata',a.after_data)
+      from audit.audit_events a join audit.audit_events p on p.id=(a.after_data->>'snapshotAuditId')::uuid
+        and p.action_code='portfolio_export.snapshot_prepared' and p.correlation_id=a.correlation_id
+        and p.resource_id=a.resource_id and p.organization_id=a.organization_id and p.actor_user_id=a.actor_user_id
+      where a.organization_id=${org} and a.resource_id=${quote(manifest.exportId)} and a.correlation_id=${quote(manifest.exportId)}
+        and a.action_code='portfolio_export.archive_generated';`) as { id: string; actor: string; metadata: unknown };
+    expect(generated.actor).toBe(owner.owner);
+    expect(generated.metadata).toEqual({ snapshotAuditId: generated.id, snapshotSha256, manifestSha256, recordCount, originalCount: 1 });
+    expect(status()).toBe(beforeStatus);
+    await expect(page.getByText("Your export is ready in browser downloads.")).toBeVisible();
+    await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
+      snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true }) + "\n");
+  });
+});
