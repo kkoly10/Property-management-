@@ -2,6 +2,26 @@
 
 ## Disposable native qualification — December 4, 2026
 
+The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
+or skips, using application revision `6d74d98805db93231c6f740b76dfa5d54c9708f1` and the updated
+lease-activation harness. The native local Supabase stack ran on PostgreSQL 17.12 with 168 expand
+and seven contract migrations. Its ordered migration SHA-256 was
+`541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+
+The fresh synthetic fixture included the optional move-out deposit and TOTP enrollment journeys.
+Database readback confirmed one completed import, four active tenancies, one acknowledged document,
+one finalized owner statement, one finalized inspection disagreement, a repair cost of 25,000 minor
+units, and balanced journals. It also confirmed the exact signed lease version on the new lease,
+activation receipt, and audit event. Both deposit notices went to the selected resident, and the
+correction referenced the original entry. The synthetic support session was opened and ended with
+matching audit events, and zero active support sessions remained.
+
+Separate release qualifications cover hosted Stripe payments, refunds, payouts and payout
+reconciliation, staff invitation mail delivery, hosted support MFA, scanner provider behavior,
+hosted restore, and production cutover.
+
+## Earlier strict connected checkpoints — December 4, 2026
+
 The strict connected browser suite passed **22 of 22 tests across 13 spec files**, with zero failures
 or skips, using application revision `fbe36b695517ba96f8b526cc6340bcb1829277f1`. The run used
 Supabase's native local stack on PostgreSQL 17.12 with 160 expand and seven contract migrations.
@@ -55,6 +75,19 @@ Database readback confirmed one finalized report, two deliveries, the exact evid
 and two notice audit events. Both notices went to the selected delivery, the correction targeted
 the original deduction, and the external deposit register generated zero ledger journals.
 
+## Existing lease version qualification — December 4, 2026
+
+The focused connected activation test passed on application revision
+`6d74d98805db93231c6f740b76dfa5d54c9708f1` with 168 expand and seven contract migrations on the
+native local PostgreSQL 17.12 stack. The ordered migration SHA-256 was
+`541ceb0df190d4aa2801a7e076da91822ff1efa8545c583cadf705c15a1053b2`.
+
+The operator selected the exact scoped, scanned-clean PDF version. The download link and final
+review identified the same version, which the browser submitted and the activation receipt confirmed.
+A separate fresh fixture supplied only the document ID and passed by resolving the current version
+through the scoped PDF choices. Both database readbacks confirmed the exact version on the lease,
+the document attachment, the activation audit and receipt, one active tenancy, and one rent schedule.
+
 ## Reproduce the strict suite locally
 
 Start a fresh local Supabase project with the repository configuration and all expand migrations.
@@ -78,6 +111,10 @@ claim and settlement commands with deterministic scan verdicts for the synthetic
 payable rent, a payment for reversal, and an occupied portfolio CSV through the same data contracts
 as the application. Seed a new fixture for each run because the browser suite changes the records
 and consumes the import source. Stop the local stack after testing.
+
+The fixture exports `E2E_ACTIVATION_DOCUMENT_VERSION_ID` for the exact reviewed signed PDF. An older
+fixture can still use `E2E_ACTIVATION_DOCUMENT_ID` with the updated wizard when the document has a
+scanned version available for the selected property and unit.
 
 To include local support enrollment, enable `enroll_enabled` and `verify_enabled` under
 `[auth.mfa.totp]` in the disposable stack's `supabase/config.toml` before startup. Set

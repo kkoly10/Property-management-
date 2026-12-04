@@ -237,6 +237,7 @@ const env = {
   E2E_PROPERTY_ID: propertyId,
   E2E_ACTIVATION_UNIT_ID: spareUnitId,
   E2E_ACTIVATION_DOCUMENT_ID: activationAgreement.documentId,
+  E2E_ACTIVATION_DOCUMENT_VERSION_ID: activationAgreement.versionId,
   E2E_DELIVER_VERSION_ID: notice.versionId,
   E2E_RESIDENT_PERSON_ID: residentPersonId,
   E2E_PAYMENT_ID: payment.paymentId,
