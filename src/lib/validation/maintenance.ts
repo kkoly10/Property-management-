@@ -106,6 +106,11 @@ export const workOrderCostApprovalSchema = recordWorkOrderCostSchema.extend({
   expectedVersion: z.number().int().positive(),
 });
 
+export const workOrderEstimateApprovalSchema = recordWorkOrderCostSchema.extend({
+  memo: z.string().trim().min(3).max(240),
+  expectedVersion: z.number().int().positive(),
+});
+
 export type CreateVendorInput = z.infer<typeof createVendorSchema>;
 export type UpdateVendorInput = z.infer<typeof updateVendorSchema>;
 export type CreateAndAssignWorkOrderInput = z.infer<typeof createAndAssignWorkOrderSchema>;

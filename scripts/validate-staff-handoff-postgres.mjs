@@ -1,112 +1,24 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
-const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
-const json = (value) => quote(JSON.stringify(value)) + "::jsonb";
 const database = "crecy_staff_handoff_fixture";
-const binding = "operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef";
 
 await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
-  const sql = (statement) => psql(database, statement, { script: true });
-  const actor = (person, statement, level = "aal2") => sql(
-    `set role authenticated; set request.jwt.claim.sub=${quote(person.id)}; set request.jwt.claim.aal=${quote(level)}; ${statement}`,
-  );
-  const person = (label) => ({ id: randomUUID(), email: `${label}@handoff-fixture.example.invalid` });
-  const [admin, predecessor, successor, ownerA, ownerB, resident] =
-    ["admin", "predecessor", "successor", "owner-a", "owner-b", "resident"].map(person);
-  sql(`insert into auth.users(id,email,email_confirmed_at) values ${[admin, predecessor, successor, ownerA, ownerB, resident]
-    .map((identity) => `(${quote(identity.id)},${quote(identity.email)},now())`).join(",")};`);
-  const command = (who, call, level) => JSON.parse(actor(who, `select public.${call};`, level) || "null");
-  const { organizationId } = JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(
-    ${quote(admin.id)},'Handoff Fixture','staff-handoff-fixture','property_manager','US','en-US','America/New_York',
-    ${quote(binding)},'staff-handoff-organization');`));
-  const org = quote(organizationId);
-  // Use the published Pro feature set in the disposable tenant.
-  sql(`update public.organization_subscriptions set plan_code='pro',status='active' where organization_id=${org};
-    update public.organizations set settings=settings||'{"work_order_completion_evidence_required":"false"}' where id=${org};`);
-  const { operatingEntityId, accountingBookId } = command(admin, `create_operating_entity_and_book(
-    ${org},'Handoff Fixture LLC','Handoff Fixture','US','company','USD','Handoff Fixture Book','staff-handoff-book')`);
-  const book = quote(accountingBookId);
-  const { today, startedOn, periodStart, periodEnd } = JSON.parse(sql(`select jsonb_build_object(
-    'today',current_date,'startedOn',current_date-14,'periodStart',date_trunc('month',current_date)::date,
-    'periodEnd',(date_trunc('month',current_date)+interval '1 month - 1 day')::date);`));
-
-  function createProperty(slug, street) {
-    return command(admin, `create_property(${org},${quote(operatingEntityId)},${book},'US_NATIONAL',
-      ${quote(`Handoff fixture ${slug}`)},'multifamily',${quote(street)},null,'Richmond','VA','23220','US','America/New_York',
-      ${quote(`staff-handoff-property-${slug}`)})`).propertyId;
-  }
-  const primaryProperty = createProperty("primary", "10 Fixture Street");
-  const separateProperty = createProperty("separate", "20 Fixture Street");
-  const property = quote(primaryProperty);
-  const unitId = command(admin, `create_unit(${org},${property},null,'101','Apartment',2,1,850,'staff-handoff-unit')`).unitId;
-  const unit = quote(unitId);
-  const hash = (value) => createHash("sha256").update(value).digest("hex");
-  const documentId = randomUUID();
-  // Only synthetic signed-file metadata is needed to create the active tenancy fixture.
-  sql(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
-      values (${quote(documentId)},${org},${property},${unit},'signed_lease','Synthetic signed agreement',${quote(admin.id)});
-    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
-      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-      values (${quote(randomUUID())},${org},${quote(documentId)},1,'private-documents','fixtures/staff-handoff-agreement.pdf',
-        'application/pdf',128,${quote(hash("Synthetic signed file"))},'staff-handoff-agreement.pdf',${quote(admin.id)},'clean');`);
-  const household = { displayName: "Fixture resident household", members: [{ firstName: "Fixture", lastName: "Resident",
-    email: resident.email, primaryContact: true, financiallyResponsible: true }] };
-  const lease = { source: "operator_supplied", startDate: startedOn, endDate: "", rentAmountMinor: 110000,
-    currencyCode: "USD", rentFrequency: "monthly", signedDocumentId: documentId };
-  const episode = command(admin, `activate_existing_lease(${org},${property},${unit},${json(household)},${json(lease)},
-    0,${quote(today)},'staff-handoff-activate')`);
-  assert.equal(episode.possessionStatus, "active");
-  const tenancy = quote(episode.tenancyId);
-  const residentPerson = sql(`select person_id from public.household_members where household_id=${quote(episode.householdId)};`);
-
-  function inviteRelationship(who, kind, relationId, surface) {
-    const token = hash(randomUUID());
-    const invitation = command(admin, `invite_relationship_user(${org},${quote(who.id)},${quote(kind)},${quote(relationId)},
-      ${quote(who.email)},'en-US',${quote(surface)},${quote(token)},${quote(token.slice(0, 10))},${quote(randomUUID())})`);
-    assert.ok(invitation.invitationId);
-    command(who, `accept_relationship_invitation(${quote(token)})`);
-  }
-  inviteRelationship(resident, "resident_person", residentPerson, "crecy_living");
-  function createOwner(who, label) {
-    const { ownerEntityId } = command(admin, `create_owner_entity(${org},${quote(`Fixture owner ${label}`)},'person',
-      ${quote(who.email)},null,${quote(randomUUID())})`);
-    command(admin, `create_ownership_interest(${org},${property},${quote(ownerEntityId)},0.5,${quote(startedOn)},null,${quote(randomUUID())})`);
-    inviteRelationship(who, "owner_entity", ownerEntityId, "crecy_owner");
-    return { who, ownerEntityId };
-  }
-  const owners = [createOwner(ownerA, "A"), createOwner(ownerB, "B")];
-
-  function inviteStaff(who, propertyId) {
-    const token = hash(randomUUID());
-    const invited = command(admin, `invite_staff_member(${org},${quote(who.id)},${quote(who.email)},'property_manager',
-      array[${quote(propertyId)}]::uuid[],now(),null,false,'en-US',${quote(token)},${quote(token.slice(0, 10))},
-      'Disposable property operations handoff',${quote(randomUUID())})`);
-    const accepted = command(who, `accept_staff_invitation(${quote(token)})`);
-    assert.equal(accepted.membershipId, invited.membershipId);
-    assert.equal(accepted.status, "active");
-    return accepted;
-  }
-  const previousStaff = inviteStaff(predecessor, primaryProperty);
-  const nextStaff = inviteStaff(successor, separateProperty);
-  const vendor = command(admin, `create_vendor(${org},'Handoff fixture vendor',null,null,'staff-handoff-vendor')`).vendorId;
-  const transition = (who, order, version, action, actual = "null", key = randomUUID()) => command(who,
-    `transition_work_order(${quote(order)},${version},${quote(action)},null,now()-interval '2 hours',now()-interval '1 hour',
-      ${actual},'Synthetic fixture repair completed',null,${quote(key)})`);
+  const { sql, actor, command, org, book, property, primaryProperty, separateProperty, periodStart, periodEnd, admin,
+    predecessor, successor, ownerA, ownerB, owners, previousStaff, nextStaff, createOrder, transition } =
+    prepareMaintenancePostgresFixture(psql, database);
 
   function startReview(label, amount) {
-    const request = command(resident, `submit_maintenance_request(${tenancy},'plumbing',${quote(`Fixture repair ${label}`)},
-      'Synthetic repair used to check operational and approval history.',null,null,'[]'::jsonb,array[]::uuid[],${quote(randomUUID())})`);
-    const order = command(predecessor, `create_and_assign_work_order(${org},${quote(request.maintenanceRequestId)},${quote(vendor)},
-      'Replace fixture valve',null,null,${amount},'USD',true,null,${quote(randomUUID())})`);
+    const order = createOrder(predecessor, label, amount);
     transition(predecessor, order.workOrderId, 1, "accept");
     transition(predecessor, order.workOrderId, 2, "schedule");
     transition(predecessor, order.workOrderId, 3, "start");
     assert.equal(transition(predecessor, order.workOrderId, 4, "complete", amount).status, "awaiting_approval");
-    return { requestId: request.maintenanceRequestId, orderId: order.workOrderId, amount };
+    return { requestId: order.requestId, orderId: order.workOrderId, amount };
   }
   const approvalList = (who, order) => command(who, `get_operator_work_order_approvals(${org},${quote(order)},null,25)`).items;
   const ownerRead = (who, approval) => command(who, `get_owner_approval_detail(${quote(approval)})`).items;

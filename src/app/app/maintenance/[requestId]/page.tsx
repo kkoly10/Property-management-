@@ -289,12 +289,24 @@ export default async function OperatorMaintenanceDetailPage({
               {detail.mode === "ready" && organizationId && workOrder.cost ? (
                 <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />
               ) : null}
+              {workOrder.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status) ? (
+                <RecordCostForm
+                  key={`${workOrder.workOrderId}:estimate:${workOrder.version}`}
+                  workOrderId={workOrder.workOrderId}
+                  organizationId={item.organizationId}
+                  version={workOrder.version}
+                  mode="estimate"
+                  defaultCurrencyCode={workOrder.currencyCode}
+                  suggestedAmountMinor={workOrder.estimatedCostMinor}
+                  disabled={detail.mode !== "ready"}
+                />
+              ) : null}
               {["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost ? (
                 <RecordCostForm
                   workOrderId={workOrder.workOrderId}
                   organizationId={item.organizationId}
                   version={workOrder.version}
-                  approvalOnly={workOrder.status === "awaiting_approval"}
+                  mode={workOrder.status === "awaiting_approval" ? "cost-approval" : "cost"}
                   defaultCurrencyCode={workOrder.currencyCode}
                   suggestedAmountMinor={workOrder.actualCostMinor ?? workOrder.estimatedCostMinor}
                   disabled={detail.mode !== "ready"}

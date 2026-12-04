@@ -16,10 +16,12 @@ type Action = "post" | "request";
 const toMinor = (value: string) => { if (!value.trim()) return null; const number = Number(value); return Number.isFinite(number) && number >= 0 && Number.isSafeInteger(Math.round(number * 100)) ? Math.round(number * 100) : null; };
 const fromMinor = (amountMinor: number | null) => amountMinor !== null ? (amountMinor / 100).toFixed(2) : "";
 
-export function RecordCostForm({ workOrderId, organizationId, version, approvalOnly, defaultCurrencyCode, suggestedAmountMinor, disabled }: {
-  workOrderId: string; organizationId: string; version: number; approvalOnly: boolean;
+export function RecordCostForm({ workOrderId, organizationId, version, mode, defaultCurrencyCode, suggestedAmountMinor, disabled }: {
+  workOrderId: string; organizationId: string; version: number; mode: "estimate" | "cost-approval" | "cost";
   defaultCurrencyCode: string | null; suggestedAmountMinor: number | null; disabled: boolean;
 }) {
+  const estimateOnly = mode === "estimate";
+  const approvalOnly = mode !== "cost";
   const router = useRouter();
   const [amount, setAmount] = useState(fromMinor(suggestedAmountMinor));
   const [currencyCode, setCurrencyCode] = useState(defaultCurrencyCode ?? "USD");
@@ -36,15 +38,15 @@ export function RecordCostForm({ workOrderId, organizationId, version, approvalO
   async function submit(action: Action) {
     if (disabled || pending) return;
     const amountMinor = toMinor(amount);
-    const allowScopeOnly = action === "request" && approvalOnly;
-    if (amount.trim() && amountMinor === null) { setError("Enter a valid cost amount."); return; }
-    if (!allowScopeOnly && (amountMinor === null || amountMinor <= 0)) { setError("Enter a cost amount greater than zero."); return; }
+    const allowScopeOnly = action === "request" && mode === "cost-approval";
+    if (amount.trim() && amountMinor === null) { setError("Enter a valid amount."); return; }
+    if (!allowScopeOnly && (amountMinor === null || amountMinor <= 0)) { setError("Enter an amount greater than zero."); return; }
+    if (estimateOnly && memo.trim().length < 3) { setError("Enter a reason for the revised estimate."); return; }
     setPending(action); setError(null);
     idempotencyKeys.current[action] ??= crypto.randomUUID();
     try {
-      const endpoint = action === "request"
-        ? `/api/v1/work-orders/${workOrderId}/cost-approval`
-        : `/api/v1/work-orders/${workOrderId}/cost`;
+      const operation = action === "post" ? "cost" : estimateOnly ? "estimate-approval" : "cost-approval";
+      const endpoint = `/api/v1/work-orders/${workOrderId}/${operation}`;
       const response = await fetch(endpoint, {
         method: "POST", headers: { "content-type": "application/json", "idempotency-key": idempotencyKeys.current[action] },
         body: JSON.stringify({ organizationId, amountMinor: amountMinor ?? undefined, currencyCode, memo: memo.trim() || undefined, expectedVersion: version }),
@@ -79,17 +81,17 @@ export function RecordCostForm({ workOrderId, organizationId, version, approvalO
   const busy = disabled || pending !== null;
   return <form onSubmit={(event) => { event.preventDefault(); void submit(approvalOnly ? "request" : "post"); }} className="space-y-5">
     <WorkspacePanel
-      title={approvalOnly ? "Owner cost approval" : "Record maintenance cost"}
-      description={approvalOnly
+      title={estimateOnly ? "Revise estimate" : approvalOnly ? "Owner cost approval" : "Record maintenance cost"}
+      description={estimateOnly ? "Send the updated estimate to the property owners for review." : approvalOnly
         ? "Request review again if the actual cost or property ownership changed."
         : "Post the cost as a repairs expense and accounts payable. The posting flows onto the owner statement."}
       bodyClassName="space-y-4 p-5 sm:p-6"
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2"><Label htmlFor="wo-cost-amount">Cost amount</Label><Input id="wo-cost-amount" inputMode="decimal" required={!approvalOnly} placeholder="0.00" value={amount} disabled={busy} onChange={(event) => { setAmount(event.target.value); changed(); }} /></div>
+        <div className="space-y-2"><Label htmlFor="wo-cost-amount">{estimateOnly ? "New estimate" : "Cost amount"}</Label><Input id="wo-cost-amount" inputMode="decimal" required={estimateOnly || !approvalOnly} placeholder="0.00" value={amount} disabled={busy} onChange={(event) => { setAmount(event.target.value); changed(); }} /></div>
         <div className="space-y-2"><Label htmlFor="wo-cost-currency">Currency</Label><NativeSelect id="wo-cost-currency" value={currencyCode} disabled={busy} onChange={(event) => { setCurrencyCode(event.target.value); changed(); }}><option value="USD">USD</option><option value="CAD">CAD</option><option value="MXN">MXN</option></NativeSelect></div>
       </div>
-      <div className="space-y-2"><Label htmlFor="wo-cost-memo">Memo (optional)</Label><Input id="wo-cost-memo" maxLength={240} placeholder="Replaced the trap and gasket." value={memo} disabled={busy} onChange={(event) => { setMemo(event.target.value); changed(); }} /></div>
+      <div className="space-y-2"><Label htmlFor="wo-cost-memo">{estimateOnly ? "Reason for revision" : "Memo (optional)"}</Label><Input id="wo-cost-memo" maxLength={240} required={estimateOnly} placeholder={estimateOnly ? "Vendor supplied an updated quote." : "Replaced the trap and gasket."} value={memo} disabled={busy} onChange={(event) => { setMemo(event.target.value); changed(); }} /></div>
       {error ? <Alert variant="destructive"><AlertTitle>Cost update needs attention</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
       {approval ? (
         <Alert variant={approval.approvalStatus === "pending" ? "info" : "success"}>
@@ -102,7 +104,7 @@ export function RecordCostForm({ workOrderId, organizationId, version, approvalO
       {!approvalOnly ? <Button className="w-full" size="lg" disabled={busy || !amount.trim()}>{pending === "post" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Receipt className="h-4 w-4" />}{pending === "post" ? "Posting…" : "Post cost to ledger"}</Button> : null}
       {approvalOnly || approvalRequired ? (
         <Button type="button" variant={approvalOnly ? "default" : "outline"} className="w-full" disabled={busy} onClick={() => void submit("request")}>
-          {pending === "request" ? "Requesting…" : "Request owner approval"}
+          {pending === "request" ? "Requesting…" : estimateOnly ? "Request estimate approval" : "Request owner approval"}
         </Button>
       ) : null}
     </WorkspacePanel>
