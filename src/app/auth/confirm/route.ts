@@ -53,14 +53,34 @@ function privateRedirect(destination: URL) {
   });
 }
 
+const loopbackHostname = /^(?:localhost|127\.0\.0\.1|\[::1\])$/i;
+const loopbackAuthority = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i;
+
+function confirmationOrigin(request: NextRequest): string {
+  const resolved = request.nextUrl;
+  const requestHost = request.headers.get("host");
+  if (!loopbackHostname.test(resolved.hostname) || !requestHost || !loopbackAuthority.test(requestHost)) return resolved.origin;
+
+  // Next can report localhost internally for a browser request to 127.0.0.1. Both must be
+  // loopback on the same port before we preserve the browser's host-only session cookie.
+  try {
+    const browser = new URL(`${resolved.protocol}//${requestHost}`);
+    if (browser.port === resolved.port) return browser.origin;
+  } catch {
+    // An invalid authority cannot change the existing redirect origin.
+  }
+  return resolved.origin;
+}
+
 export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type");
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "/");
+  const origin = confirmationOrigin(request);
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
   // someone probing the endpoint. One destination for every rejection.
-  const failureUrl = new URL("/login?auth_error=1", request.url);
+  const failureUrl = new URL("/login?auth_error=1", origin);
   const signupResume = signupResumeFrom(next);
   if (signupResume) failureUrl.searchParams.set("next", signupResume);
   const failure = privateRedirect(failureUrl);
@@ -76,7 +96,7 @@ export async function GET(request: NextRequest) {
     // redeem it only when submitting a new password. The flow ID stops a second link silently
     // changing which account an already-open reset form will update.
     const secure = host.kind !== "development" || request.nextUrl.protocol === "https:";
-    const response = privateRedirect(new URL("/reset-password", request.nextUrl.origin));
+    const response = privateRedirect(new URL("/reset-password", origin));
     const cookieName = PASSWORD_RECOVERY_COOKIES[secure ? 0 : 1];
     response.cookies.set(cookieName, `${crypto.randomUUID()}.${tokenHash}.${proof}`, {
       ...passwordRecoveryCookieOptions(cookieName), maxAge: PASSWORD_RECOVERY_TTL_SECONDS,
@@ -90,5 +110,5 @@ export async function GET(request: NextRequest) {
 
   // Built from the validated relative path and this request's ORIGIN only. The incoming query string —
   // which still holds the token hash — is deliberately not carried over.
-  return privateRedirect(new URL(next, request.nextUrl.origin));
+  return privateRedirect(new URL(next, origin));
 }

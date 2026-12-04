@@ -22,9 +22,11 @@ vi.mock("@/lib/supabase/server", () => ({
 const { GET } = await import("./route");
 
 /** The route reads `request.nextUrl`, which a plain Request does not carry. */
-function confirmRequest(query: string) {
-  const url = `https://app.crecyos.com/auth/confirm${query}`;
-  return { nextUrl: new URL(url), url } as unknown as Parameters<typeof GET>[0];
+function confirmRequest(query: string, origin = "https://app.crecyos.com", browserHost?: string) {
+  const url = `${origin}/auth/confirm${query}`;
+  const nextUrl = new URL(url);
+  const headers = new Headers({ host: browserHost ?? nextUrl.host });
+  return { nextUrl, url, headers } as unknown as Parameters<typeof GET>[0];
 }
 
 const GOOD_HASH = "abcdef0123456789abcdef0123456789";
@@ -149,6 +151,23 @@ describe("the token-hash confirmation route", () => {
   it("lands a link with no destination on the root rather than nowhere", async () => {
     const response = await GET(confirmRequest(`?token_hash=${GOOD_HASH}&type=invite`));
     expect(response.headers.get("location")).toBe("https://app.crecyos.com/");
+  });
+
+  it("keeps the browser loopback origin when Next internally resolves another loopback alias", async () => {
+    const response = await GET(confirmRequest(
+      `?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fonboarding%2Flandlord`,
+      "http://localhost:3227",
+      "127.0.0.1:3227",
+    ));
+    expect(response.headers.get("location")).toBe("http://127.0.0.1:3227/onboarding/landlord");
+  });
+
+  it("does not use an unrelated Host header or a different loopback port as the confirmation origin", async () => {
+    const query = `?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fapp`;
+    for (const wrongHost of ["example.invalid:3227", "127.0.0.1:3228", "127.0.0.1:3227@elsewhere.invalid"]) {
+      const response = await GET(confirmRequest(query, "http://localhost:3227", wrongHost));
+      expect(response.headers.get("location")).toBe("http://localhost:3227/app");
+    }
   });
 
   it("completes the invitation journey a template actually builds", async () => {

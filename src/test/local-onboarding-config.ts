@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 
 export const localOnboardingOrigin = "http://127.0.0.1:3227";
 
-export function localOnboardingConfig(testMatch: string, databaseVariable: string) {
+export function localOnboardingConfig(testMatch: string | string[], databaseVariable: string) {
   const api = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://invalid.local");
   const database = new URL(process.env[databaseVariable] ?? "postgresql://invalid.local/test");
   if (api.hostname !== "127.0.0.1" || api.protocol !== "http:" || !api.port || api.pathname !== "/"
