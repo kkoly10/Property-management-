@@ -12,7 +12,7 @@ const args = (...values) => values.map(sqlValue).join(",");
 const userContext = (user) => `set role authenticated; set request.jwt.claim.sub=${sqlValue(user)}; set request.jwt.claim.aal='aal2';`;
 const elapsed = (start) => Math.round(Number(process.hrtime.bigint() - start) / 1e6);
 
-function openSession(connect, database, user) {
+function openSession(connect, database, user, isolation = "read committed") {
   const child = connect(database);
   let stdout = "", stderr = "", exited = false;
   child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
@@ -32,13 +32,14 @@ function openSession(connect, database, user) {
     get output() { return stdout; },
     close() { if (!exited) child.stdin.end("rollback;\n\\q\n"); },
   };
-  session.send(`${userContext(user)} begin; set local statement_timeout='12s'; select 'PID:' || pg_backend_pid();`);
+  session.send(`${userContext(user)} begin isolation level ${isolation}; set local statement_timeout='12s';
+    select 'PID:' || pg_backend_pid() from (select count(*) from public.charges) snapshot;`);
   return session;
 }
 
-async function contend({ connect, psql, database, winner, contender, expected }) {
+async function contend({ connect, psql, database, winner, contender, expected, isolation }) {
   const leading = openSession(connect, database, winner.user);
-  const waiting = openSession(connect, database, contender.user);
+  const waiting = openSession(connect, database, contender.user, isolation);
   try {
     const [firstPid, secondPid] = await Promise.all([leading.until(/PID:(\d+)/), waiting.until(/PID:(\d+)/)]).then(
       (matches) => matches.map((match) => Number(match[1])),
@@ -98,7 +99,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     values(${args(org.organizationId, entity.operatingEntityId, "stripe", "acct_W2NativeRace", "standard", "full",
       "connected_account", "stripe", "enabled", { us_bank_account_ach_payments: "active" }, true)})`);
   const amount = 185000;
-  function seed(index, resident) {
+  function seed(index, resident, secondPayer = null) {
     const unit = rpc("create_unit", [org.organizationId, prop.propertyId, null, `${index}01`, "Apartment", 2, 1, 850,
       `w2-race-unit-${index}`], ownerContext);
     const doc = randomUUID();
@@ -108,9 +109,10 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
         mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
       values(${args(randomUUID(), org.organizationId, doc, 1, "private-documents", `w2-race-${index}.pdf`, "application/pdf",
         100, "a".repeat(64), `w2-race-${index}.pdf`, owner, "clean")})`);
+    const members = [{ firstName: "Fixture", lastName: `Resident ${index}`, primaryContact: true, financiallyResponsible: true }];
+    if (secondPayer) members.push({ firstName: "Second", lastName: `Resident ${index}`, primaryContact: false, financiallyResponsible: true });
     const activated = rpc("activate_existing_lease", [org.organizationId, prop.propertyId, unit.unitId,
-      { displayName: `W2 Race ${index}`, members: [{ firstName: "Fixture", lastName: `Resident ${index}`,
-        primaryContact: true, financiallyResponsible: true }] },
+      { displayName: `W2 Race ${index}`, members },
       { source: "operator_supplied", startDate: starts, endDate: ends, rentAmountMinor: amount, currencyCode: "USD",
         rentFrequency: "monthly", signedDocumentId: doc }, 0, today, `w2-race-activation-${index}`], ownerContext);
     const { tenancyId, chargeScheduleId } = activated;
@@ -119,15 +121,18 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     assert.equal(generated.generatedCount, 1);
     const charge = generated.chargeIds[0];
     query(`insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
-      select ${sqlValue(resident)},t.organization_id,'resident_person',hm.person_id,'active'
+      select case when hm.is_primary_contact then ${sqlValue(resident)}::uuid else ${sqlValue(secondPayer)}::uuid end,
+        t.organization_id,'resident_person',hm.person_id,'active'
       from public.tenancies t join public.household_members hm on hm.household_id=t.household_id
       where t.id=${sqlValue(tenancyId)}`);
     rpc("transition_tenancy_closeout", [org.organizationId, tenancyId, "record_return", 0, today, true, randomUUID()], ownerContext);
     const allocation = [{ chargeId: charge, amountMinor: amount }];
+    const checkout = (user, key) => ({ user, sql: `select public.prepare_resident_payment_session(${args(tenancyId, amount, "USD",
+      allocation, "bank", "https://crecyliving.com/payments/new?payment=returned", key)})` });
     return {
       charge, tenancyId,
-      checkout: { user: resident, sql: `select public.prepare_resident_payment_session(${args(tenancyId, amount, "USD",
-        allocation, "bank", "https://crecyliving.com/payments/new?payment=returned", `w2-race-checkout-${index}`)})` },
+      checkout: checkout(resident, `w2-race-checkout-${index}`),
+      secondCheckout: secondPayer && checkout(secondPayer, `w2-race-second-checkout-${index}`),
       manual: { user: owner, sql: `select public.record_manual_payment(${args(org.organizationId, tenancyId, "check",
         amount, "USD")},now(),${args("Synthetic payment after handback", doc, allocation, `W2-${index}`, `w2-race-manual-${index}`)})` },
     };
@@ -139,6 +144,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       (select count(*)::int from public.payments where tenancy_id=${sqlValue(fixture.tenancyId)}) as "paymentRows",
       (select count(*)::int from public.payment_attempts a join public.payments p on p.id=a.payment_id
         where p.tenancy_id=${sqlValue(fixture.tenancyId)}) as "attemptRows",
+      (select allocation_revision::int from public.charges where id=${sqlValue(fixture.charge)}) as "allocationRevision",
       (select coalesce(sum(amount_minor),0)::int from public.payment_allocations
         where charge_id=${sqlValue(fixture.charge)} and reversed_at is null) as "allocatedMinor",
       private.reserved_rent_minor(${args(org.organizationId, fixture.charge)})::int as "reservedMinor",
@@ -150,17 +156,34 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   }
   const prepareFirst = seed(1, resident1);
   const manualFirst = seed(2, resident2);
+  const staleSnapshot = seed(3, resident1);
+  const multiplePayers = seed(4, resident1, resident2);
   const prepared = await contend({ connect, psql, database, winner: prepareFirst.checkout, contender: prepareFirst.manual,
     expected: "PAYMENT_RESERVATION_CONFLICT" });
   const recorded = await contend({ connect, psql, database, winner: manualFirst.manual, contender: manualFirst.checkout,
     expected: "CHARGE_NOT_AVAILABLE" });
+  const fenced = await contend({ connect, psql, database, winner: staleSnapshot.checkout, contender: staleSnapshot.manual,
+    expected: "could not serialize access due to concurrent update", isolation: "repeatable read" });
+  const payer = await contend({ connect, psql, database, winner: multiplePayers.checkout, contender: multiplePayers.secondCheckout,
+    expected: "ALLOCATION_EXCEEDS_AVAILABLE" });
+  const payerReplay = JSON.parse(query(multiplePayers.checkout.sql, userContext(resident1)));
+  assert.equal(payerReplay.paymentId, payer.winnerPaymentId);
   const checkoutState = inspect(prepareFirst);
   const manualState = inspect(manualFirst);
-  assert.deepEqual(checkoutState, { episodeStatus: "closed", chargeStatus: "open", paymentRows: 1, attemptRows: 1,
+  const staleSnapshotState = inspect(staleSnapshot);
+  assert.deepEqual(checkoutState, { episodeStatus: "closed", chargeStatus: "open", paymentRows: 1, attemptRows: 1, allocationRevision: 1,
     allocatedMinor: 0, reservedMinor: amount, postedPaymentReceipts: 0, paymentJournalNetMinor: 0 });
-  assert.deepEqual(manualState, { episodeStatus: "closed", chargeStatus: "paid", paymentRows: 1, attemptRows: 0,
+  assert.deepEqual(manualState, { episodeStatus: "closed", chargeStatus: "paid", paymentRows: 1, attemptRows: 0, allocationRevision: 0,
     allocatedMinor: amount, reservedMinor: 0, postedPaymentReceipts: 1, paymentJournalNetMinor: 0 });
-  console.log(JSON.stringify({ postgres, migrations, independentSessions: 2, observedScheduleCount: 2,
+  assert.deepEqual(staleSnapshotState, checkoutState);
+  const payerState = inspect(multiplePayers);
+  assert.deepEqual(payerState, checkoutState);
+  assert.equal(query(`select bool_or(has_function_privilege(r,
+    'private.lock_charge_allocation_preflight(uuid,uuid,uuid,uuid,character,jsonb,boolean)','execute'))
+    from unnest(array['anon','authenticated','service_role']) r`), "f");
+  console.log(JSON.stringify({ postgres, migrations, independentSessions: 2, observedScheduleCount: 4,
     chargeAmountMinor: amount, currencyCode: "USD", providerCalls: 0,
-    checkoutWins: { ...prepared, ...checkoutState }, manualWins: { ...recorded, ...manualState } }));
+    checkoutWins: { ...prepared, ...checkoutState }, manualWins: { ...recorded, ...manualState },
+    repeatableReadCheckoutWins: { ...fenced, ...staleSnapshotState },
+    twoResponsiblePayers: { ...payer, ...payerState, idempotentReplay: true } }));
 });
