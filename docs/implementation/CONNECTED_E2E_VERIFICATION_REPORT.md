@@ -2,6 +2,41 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `e8b97c0462710df9ae494017dc8bba66ee44074d` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. The PostgreSQL probes verified the
+committed import, active tenancies, nine balanced journals, exact lease and deposit evidence,
+and closure of the audited support session. Five hosted workflows remain open.
+
+At 390px, an operator browsed 34 inspection scans with identical titles across pages of 25 and
+nine. Filename search and reload recovered the exact off-page version. The normal draft action
+linked the selected private file, and its hash matched the downloaded bytes before and after
+finalization. Other-unit and other-tenancy versions were excluded, and finalized attachment
+writes were denied. [Inspection picker case](../../e2e-local/inspection-evidence-picker.spec.ts)
+
+An operator recovered superseded and zero-payable finalized statements through the ordinary
+statement workspace while the plan was restricted. Both CSVs carried their original integrity
+digests. A different property's detail and cursor were denied. The same test retained the existing
+MFA flow and recorded and replayed the $1,100 external fixture remittance.
+[Owner statement and remittance case](../../e2e-local/owner-remittance-series.spec.ts)
+
+The full inspection continuity replay again verified a private upload through quarantine and a
+synthetic scan, independent resident responses, the repair, and the recipient-specific $25
+external deposit notice. The 390px browser captured the final inspection. The three focused cases
+used the same build and archived tests as the strict suite, without retries or source overlays.
+All five provider counters stayed at zero and the disposable services stopped.
+[Inspection continuity case](../../e2e-local/inspection-continuity.spec.ts)
+
+All 1,535 archived source files matched. PostgreSQL 17.12 replayed 227 expand and seven contract
+migrations with ordered SHA-256 `a84086307d24b1be8bf88a59531d0f7e82e22f423bcdde272a11678d44376315`.
+The disposable Supabase catalog SHA-256 was `b31161f7e0c86ab1607d835a6e4dcad90721ff77dca811bbffc765b7ffd2b562`.
+All 1,237 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+The separate Cloud preview passed five browser cases and 14 endpoint checks. The browser cases
+covered mobile property navigation, English and Mexican Spanish signup validation with a revealed
+password, and Spanish keyboard navigation through Canadian annual pricing.
+[Signup and pricing cases](../../e2e/signup-recovery.spec.ts)
+
+### Earlier 225-migration checkpoint
+
 The production build at `f9006d0ed2d0c184cd35aa66295480b7d031a6c0` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified the
 committed import, active tenancies, nine balanced journals, exact lease and deposit evidence, and

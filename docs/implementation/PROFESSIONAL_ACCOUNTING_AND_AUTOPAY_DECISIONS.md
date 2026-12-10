@@ -89,6 +89,25 @@ provider was contacted. PostgreSQL 17.12 used 225 expand and seven contract migr
 ordered SHA-256 `e0825881c51e4410343dcb50e25a9e5fd4a8414df3ae9babbc4f010b564bf903`.
 [Native fixture](../../scripts/validate-vendor-settlement-history-postgres.mjs)
 
+## Finalized owner statement history
+
+Operators can open the finalized history for the selected owner, property, and accounting book.
+The history includes superseded and zero-payable snapshots, and each row links to its original
+CSV. The reader uses existing owner and finance authority and the historical settlement entitlement
+fallback. Statement finalization, correction, and remittance stay in their existing operator actions.
+[History migration](../../supabase/migrations/20261204022690_page_operator_finalized_owner_statements.sql)
+
+The 227-migration PostgreSQL fixture traversed all four snapshots across two bounded pages.
+Exact detail returned the original digests of superseded and zero-payable snapshots. Other owner, property, book,
+workspace, and cursor scopes were refused. The historical Free read remained available, and a
+suspended Free workspace was refused. Reading the list created no receipt, journal, audit, or
+outbox row. [Native fixture](../../scripts/validate-owner-remittance-series-postgres.mjs)
+
+Chromium at `e8b97c0` used the regular statement workspace during a synthetic plan restriction.
+The superseded and zero-payable CSVs carried their original integrity digests. The reader refused
+the different property and cursor. The existing flow returned through MFA and recorded and replayed
+one $1,100 external fixture remittance with balanced journal entries. The original snapshots
+stayed intact. [Connected case](../../e2e-local/owner-remittance-series.spec.ts)
 
 ## Approval and acceptance
 

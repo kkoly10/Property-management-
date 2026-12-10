@@ -196,3 +196,11 @@ standalone signing context helper, its authenticated picker, the authenticated v
 and the private vendor settlement paging index. All existing catalog entries matched their 223
 inventories. The disposable Supabase inventory SHA-256 was
 `a366fb5ee53497badb33b77f91dc14daa1712fcef80f26c2583dc910df9bffc3`.
+
+The `e8b97c0` catalog ran 227 expand and seven contract migrations. Ordered SHA-256 was
+`a84086307d24b1be8bf88a59531d0f7e82e22f423bcdde272a11678d44376315`. Clean PostgreSQL 17.12 observed
+647 functions, 75 policies and 616 indexes, with inventory SHA-256
+`e3420f1a13e8ff4fea0ffd6fd5a37755c489bdcd93b6a082bf651725c8ec3856`. The disposable Supabase inventory SHA-256
+was `b31161f7e0c86ab1607d835a6e4dcad90721ff77dca811bbffc765b7ffd2b562`. Both catalogs added only the
+authenticated draft inspection evidence and finalized owner statement readers. Existing definitions,
+grants and policies matched the corresponding 225-migration inventories.

@@ -9,6 +9,27 @@ This local qualification drives one finalized move-out report through operator u
 
 Use a disposable loopback Supabase stack with private Storage enabled and the same local database and API variables as the maintenance estimate qualification. Build the application with those variables, then run `pnpm exec playwright test --config=playwright.inspection-continuity-local.config.ts`. The app runs on port 3129. The scanner outcome and external deposit activity are synthetic, and the test uses no external transport. [Local configuration](../../playwright.inspection-continuity-local.config.ts) · [Shared environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
 
+## Exact draft attachment options
+
+The draft inspection picker pages scoped clean versions and searches their titles and filenames.
+An exact eligible version can be restored independently of the current filter. Candidate rows
+show version metadata. The existing attachment command validates the selection again and pins its
+content hash, and the linked evidence section opens that exact version.
+[Draft evidence migration](../../supabase/migrations/20261204022680_page_condition_inspection_evidence.sql)
+
+The PostgreSQL 17.12 fixture reproduced the previous 30-row ceiling with 53 eligible versions whose
+titles were identical. The new reader returned all 53 in three pages and recovered the exact
+off-page version by filename. It checked current draft and tenancy scope, a cursor invalidated by
+attachment, exact older clean revisions, and read-only access to the finalized links. The existing
+command replayed the same attachment, refused a thirteenth file and retained all 12 pinned versions
+on finalization. [Native fixture](../../scripts/validate-inspection-evidence-picker-postgres.mjs)
+
+At `e8b97c0`, the 390px connected case browsed 34 tied choices in pages of 25 and nine, reopened an
+exact off-page version on reload, and found it by mixed-case filename. Other-unit and other-tenancy
+choices were excluded and refused by the attachment command. The normal draft action pinned the
+same private PDF bytes before and after finalization. The original continuity case also passed
+on this build. [Browser picker case](../../e2e-local/inspection-evidence-picker.spec.ts) · [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md)
+
 ## Professional inspection appointments
 
 The tenancy inspection register supports one open appointment per purpose for the exact professional tenancy episode. The operator selects a property-local time and may name a staff member with current lease-management authority for the property. The command stores the local time, its time zone and the resolved instant, and refuses nonexistent and ambiguous wall times. The operator can reschedule, cancel, or link an exact finalized report of the same episode and purpose. Existing possession, observation, and payment commands retain their own rules.
