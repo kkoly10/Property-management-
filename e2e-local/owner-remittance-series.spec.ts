@@ -1,0 +1,114 @@
+import { createHash, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
+import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
+
+const remittances = "/api/v1/owner-remittances";
+const key = () => quote(randomUUID());
+
+test("records an external owner remittance on a selected earlier finalized series", async ({ page }, testInfo) => {
+  const { sql, read, command, admin, password, org, book, property, primaryProperty, owners, episode, today } = await prepareLocalMaintenance();
+  const [{ ownerEntityId }, sibling] = owners;
+  const schedule = quote(episode.chargeScheduleId);
+  const [start, end] = sql("select current_date-12,current_date-11;").split("|");
+  // Set dates in this isolated fixture. The existing recurring and statement commands post all entries.
+  sql(`update public.charge_schedules set starts_on=${quote(start)} where organization_id=${org} and id=${schedule};`);
+  function postRent(on: string) {
+    sql(`update public.charge_schedules set next_run_on=${quote(on)} where organization_id=${org} and id=${schedule};`);
+    const posted = read<{ generatedCount: number }>(`set role service_role; select public.generate_recurring_charges(
+      ${quote(on)},array[${schedule}]::uuid[],${key()});`);
+    expect(posted.generatedCount).toBe(1);
+  }
+  function finalize(from: string, to: string, entity = ownerEntityId, reason = "null") {
+    const args = [org, book, quote(entity), property, quote(from), quote(to)].join(",");
+    const draft = command(admin, `get_owner_statement_draft(${args})`);
+    return command(admin, `finalize_owner_statement(${args},${quote(draft.sha256Hex)},${key()},${reason})`);
+  }
+  postRent(start);
+  const prior = finalize(start, end);
+  postRent(end);
+  const earlier = finalize(start, end, ownerEntityId, quote("Include the second posted rent charge"));
+  const newest = finalize(today, today);
+  const siblingStatement = finalize(start, end, sibling.ownerEntityId);
+  expect(earlier).toMatchObject({ versionNumber: 2, netOwnerPositionMinor: 110000, statementSeriesId: prior.statementSeriesId });
+  expect(newest.netOwnerPositionMinor).toBe(0);
+  const snapshots = () => sql(`select jsonb_agg(to_jsonb(s) order by id) from reporting.owner_statement_snapshots s where organization_id=${org};`);
+  const original = snapshots();
+
+  await signIn(page, admin.email, password, "/app/documents");
+  const bytes = syntheticPdf("Synthetic external receipt for the earlier statement");
+  await page.getByLabel("Document type").selectOption({ label: "Owner remittance evidence" });
+  await page.getByLabel("Location").selectOption(primaryProperty);
+  await page.getByLabel("Title").fill("Synthetic earlier owner receipt");
+  await page.locator("#document-file").setInputFiles({ name: "earlier-owner-receipt.pdf", mimeType: "application/pdf", buffer: bytes });
+  const finalizing = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+  await page.getByRole("button", { name: "Upload securely" }).click();
+  const uploaded = await finalizing;
+  expect(uploaded.status()).toBe(201);
+  const { documentId, versionId } = await uploaded.json() as { documentId: string; versionId: string };
+  const scan = key();
+  const { jobs } = read<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(
+    `set role service_role; select public.claim_document_scan_jobs(15,${scan});`);
+  const job = jobs.find(({ documentVersionId }) => documentVersionId === versionId);
+  if (!job) throw new Error("The synthetic remittance evidence was not available for scanning.");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  sql(`set role service_role; select public.complete_document_scan_attempt(${quote(job.documentScanJobId)},${scan},
+    'clean',${quote(digest)},'connected_fixture',${key()});`);
+
+  sql(`update public.organization_subscriptions set status='restricted' where organization_id=${org} and plan_code='pro';`);
+  const path = `/app/owner-statements/${ownerEntityId}?propertyId=${primaryProperty}`;
+  const selected = `${path}&statementId=${earlier.statementSnapshotId}`;
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Owner settlement" })).toBeVisible();
+  await expect(page.getByText(`${today} – ${today} · v1`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Total owner payable", { exact: true }).locator("..").getByText("$1,100.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("Available on selected statement", { exact: true }).locator("..").getByText("$0.00", { exact: true })).toBeVisible();
+  for (const inaccessible of [prior.statementSnapshotId, siblingStatement.statementSnapshotId]) {
+    await page.goto(`${path}&statementId=${inaccessible}`);
+    await expect(page.getByText("Selected statement unavailable", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record funds paid outside Crecy" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Use newest statement" }).click();
+  }
+  await page.getByRole("link", { name: `Select statement for ${start} – ${end}, version 2` }).click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === selected);
+  await expect(page.getByLabel("Amount (USD)")).toBeDisabled();
+  await page.getByRole("link", { name: "Verify with your authenticator" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === selected);
+  await enrollLocalAuthenticator(page);
+  await expect(page).toHaveURL((url) => url.pathname + url.search === selected);
+
+  await page.getByLabel("Amount (USD)").fill("1100.00");
+  await page.getByLabel("Paid date").fill(today);
+  await page.getByLabel("External reference").fill("SYNTHETIC-EARLIER-SERIES-FULL");
+  await page.getByLabel("Payment evidence").selectOption(documentId);
+  const posting = page.waitForResponse((response) => new URL(response.url()).pathname === remittances && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Record funds paid outside Crecy" }).click();
+  const response = await posting;
+  expect(response.status(), await response.text()).toBe(201);
+  const body = response.request().postDataJSON();
+  expect(body).toEqual({ organizationId: org.slice(1, -1), ownerEntityId, propertyId: primaryProperty,
+    statementSnapshotId: earlier.statementSnapshotId, amountMinor: 110000, currencyCode: "USD", paidOn: today,
+    evidenceDocumentId: documentId, externalReference: "SYNTHETIC-EARLIER-SERIES-FULL" });
+  const receipt = await response.json();
+  const replay = await page.request.post(remittances, { data: body,
+    headers: { "idempotency-key": response.request().headers()["idempotency-key"] } });
+  expect(replay.status()).toBe(201);
+  expect(await replay.json()).toEqual(receipt);
+  await expect(page.getByText("External remittance recorded", { exact: true })).toBeVisible();
+  await expect(page.getByText(`${start} – ${end} · v2`, { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Available on selected statement", { exact: true }).locator("..").getByText("$0.00", { exact: true })).toBeVisible();
+  expect(snapshots()).toBe(original);
+  const ledger = read(`select jsonb_object_agg(a.account_code,e.debit_minor-e.credit_minor) from public.journal_entries e
+    join public.ledger_accounts a on a.organization_id=e.organization_id and a.accounting_book_id=e.accounting_book_id and a.id=e.ledger_account_id
+    where e.organization_id=${org} and e.accounting_book_id=${book} and e.property_id=${property} and e.owner_entity_id=${quote(ownerEntityId)}
+      and e.journal_transaction_id=${quote(receipt.journalTransactionId)};`);
+  expect(ledger).toEqual({ 1040: -110000, 2100: 110000 });
+  expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
+  expect(sql(`select count(*) from public.payment_attempts where organization_id=${org};`)).toBe("0");
+  const report = testInfo.outputPath("older-owner-remittance-evidence.json");
+  await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
+    exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true, providerCalls: 0 }, null, 2) + "\n");
+  await testInfo.attach("older owner remittance evidence", { path: report, contentType: "application/json" });
+});
