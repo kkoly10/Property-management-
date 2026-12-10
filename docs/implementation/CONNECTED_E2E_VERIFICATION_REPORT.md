@@ -16,6 +16,13 @@ intake was paused. The existing hold and the separately generated owner archive 
 scopes. All five provider counters remained zero throughout these runs.
 [Password recovery](../../e2e-local/account-entry-locale.spec.ts) · [Deduction history](../../e2e-local/inspection-continuity.spec.ts) · [Former-resident privacy](../../e2e-local/portfolio-archive.spec.ts)
 
+The standalone build at the same source revision passed all **363 browser cases** and eight
+focused checks without failures, skips or retries. The active Cloud preview now uses that build.
+The preview proxy passed 25 route, content and scope checks and four anonymous GET probes for
+password recovery. A valid Spanish setup target survived, duplicate and external targets were
+discarded, and an unstaged reset rendered its recovery link.
+[Standalone browser configuration](../../playwright.config.ts)
+
 ## Integrated 235-migration check — December 10, 2026
 
 The exact `46beadc7b5b521c330d5447912efe37252bb8891` production build passed **25 required connected
