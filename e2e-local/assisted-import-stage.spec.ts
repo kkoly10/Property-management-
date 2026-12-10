@@ -384,10 +384,69 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     ${json({ dedupeMode: "strict", dateLocale: "en-US" })})`);
   expect(validated.status).toBe("ready");
   const validationHash = literal(validated.validationHash);
-  asOwner(`record_assisted_import_validation(${org},${assessmentId},0,${job},${validationHash},${literal(randomUUID())})`);
-  expect(asOwner(`commit_combined_import(${job},${validationHash})`)).toMatchObject({ status: "completed", committed: {
-    properties: 2, tenancies: 3, openingBalances: 1,
-  } });
+  const { receiptId } = asOwner<{ receiptId: string }>(`record_assisted_import_validation(${org},${assessmentId},0,${job},${validationHash},${literal(randomUUID())})`);
+  await test.step("keep the approved validation available when the plan blocks the exact browser commit", async () => {
+    const readStage = () => asOwner<{
+      importStatus: string;
+      proof: { proofHash: string; validationReceiptId: string; validationHash: string; sourceVersionId: string; sourceSha256: string };
+      latest: { actionId: string; state: string; current: boolean } | null;
+    }>(`get_assisted_import_stage(${org},${job})`);
+    const { proof: awaitingApproval } = readStage();
+    for (const [version, state] of ["held", "approved"].entries()) {
+      asOwner(`record_assisted_import_stage(${org},${assessmentId},${job},${version},${literal(awaitingApproval.proofHash)},
+        ${literal(state)},true,${literal(randomUUID())})`);
+    }
+    const approved = readStage();
+    expect(approved).toMatchObject({ importStatus: "ready", latest: { state: "approved", current: true },
+      proof: { validationReceiptId: receiptId, validationHash: validated.validationHash, sourceVersionId: versionId, sourceSha256 } });
+    const commitPath = `/api/v1/imports/${importJobId}/commit`;
+    await page.goto(`/app/imports/${importJobId}?lang=es-MX`);
+    const commit = page.getByRole("button", { name: "Guarda todo el lote", exact: true });
+    const submit = async () => {
+      const pending = page.waitForResponse((response) => new URL(response.url()).pathname === commitPath && response.request().method() === "POST");
+      await commit.click();
+      const response = await pending;
+      expect(response.request().postDataJSON()).toEqual({ expectedValidationHash: validated.validationHash });
+      return response;
+    };
+    const setLocalPlanStatus = (from: "active" | "restricted", to: "active" | "restricted") => nativeSql<string>(`
+      with changed as (update public.organization_subscriptions set status=${literal(to)}
+        where organization_id=${org} and plan_code='growth' and status=${literal(from)} returning status)
+      select to_json(status) from changed;`);
+    const commitCounts = () => nativeSql<number[]>(`select jsonb_build_array(
+      (select count(*) from public.properties where organization_id=${org}),
+      (select count(*) from public.tenancies where organization_id=${org}),
+      (select count(*) from public.journal_transactions where organization_id=${org}),
+      (select count(*) from audit.audit_events where organization_id=${org} and resource_id=${job}
+        and action_code in ('import.committed','import.failed')));`);
+
+    expect(commitCounts()).toEqual([0, 0, 0, 0]);
+    expect(setLocalPlanStatus("active", "restricted")).toBe("restricted");
+    try {
+      const blocked = await submit();
+      expect(blocked.status()).toBe(402);
+      expect(await blocked.json()).toEqual({ error: "A current plan with full import is required. The validation receipt is still available." });
+      await expect(page.getByText("Necesitas un plan vigente que incluya la importación completa. El comprobante de validación sigue disponible.")).toBeVisible();
+      await expect(page.getByText(validated.validationHash, { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Descarga la versión original", exact: true }))
+        .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+      expect(readStage()).toEqual(approved);
+      expect(commitCounts()).toEqual([0, 0, 0, 0]);
+    } finally {
+      expect(setLocalPlanStatus("restricted", "active")).toBe("active");
+    }
+
+    const retried = await submit();
+    expect(retried.ok()).toBe(true);
+    const committed = await retried.json();
+    expect(committed).toMatchObject({ status: "completed", committed: { properties: 2, tenancies: 3, openingBalances: 1 } });
+    await expect(page.getByText("Importación completada", { exact: true })).toBeVisible();
+    expect(commitCounts()).toEqual([2, 3, 1, 1]);
+    await testInfo.attach("retained assisted approval across plan denial", {
+      body: JSON.stringify({ importJobId, approved, blockedStatus: 402, exactRetry: committed }, null, 2),
+      contentType: "application/json",
+    });
+  });
   const proof = nativeSql<{ proofHash: string; reportDocumentId: string }>(`select private.assisted_cutover_proof(${org},${assessmentId});`);
   const readLedger = () => nativeSql<{ id: string; tenancy: string; source: string; account: string; debit: number; credit: number }[]>(`
     select jsonb_agg(jsonb_build_object('id',e.id,'tenancy',e.tenancy_id,'source',j.source_id,
