@@ -78,6 +78,8 @@ Platform Operations reports restricted rental evidence separately from the ordin
 
 An item ready for more than 25 minutes changes the dashboard's health to **Needs attention**. If the database has yet to return the measurement, the dashboard shows it as unavailable. The existing MFA-protected download includes the same count and oldest ready time with the database capture time. Those fields contain no file, renter or workspace identifiers. [Queue observation migration](../../supabase/migrations/20261204022400_observe_restricted_evidence_queue.sql) · [Native queue fixture](../../scripts/validate-platform-restricted-evidence-queue-postgres.mjs)
 
+Exact revision `68865831d5b644b057139b0fd6957fc8deea26ad` passed the fixture on PostgreSQL 17.12 with 206 expand and seven contract migrations. The ordered migration SHA-256 was `8d6b913c28c3e6cccbf83a2ffbab0523599e81257cec295997b6497e579bca04`. The fixture measured due work across two active workspaces, including an exhausted attempt awaiting a result. A live claim remained outside the ready count, then the real worker claim and clean settlement removed the oldest eligible file. The platform-role and AAL2 checks held. The observation and rendering tests verified aggregate fields, delayed status and older responses with no measurement. No scanner provider ran.
+
 ## Deployment order
 
 1. Apply `20261122144012_queue_attempt_and_runtime_health.sql` to a disposable database and other approved targets before their worker deployment. The existing settlement RPC grants remain active during this step.
