@@ -34,12 +34,17 @@ export function deviceVisitWindow(start: string, end: string) {
 
 const timestamp = z.iso.datetime({ offset: true });
 
+export const scheduledResidentVisitSchema = z.object({ start: timestamp, end: timestamp })
+  .refine(({ start, end }) => Date.parse(end) > Date.parse(start));
+export type ScheduledResidentVisit = z.infer<typeof scheduledResidentVisitSchema>;
+
 export const visitUpdateSchema = z.object({
   action: visitAction,
   recordedAt: timestamp,
   scheduledStart: timestamp.nullable(),
   scheduledEnd: timestamp.nullable(),
 });
+export type VisitUpdate = z.infer<typeof visitUpdateSchema>;
 
 export const visitHistorySchema = z.object({
   version: z.number().int().positive(), availableActions: z.array(visitAction).max(2), latestAction: visitAction.nullable(),

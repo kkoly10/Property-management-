@@ -104,6 +104,10 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     await signIn(formerPage, predecessor.email, password, operatorPath);
     await signIn(nextPage, successor.email, password, "/app/follow-ups");
     await signIn(residentPage, resident.email, password, residentPath);
+    const currentVisit = residentPage.getByRole("region", { name: "Scheduled visit" });
+    const initialWindow = [previousWindow.scheduled_start, previousWindow.scheduled_end].map((value) => propertyTime.format(new Date(value)));
+    await expect(currentVisit.locator("time")).toHaveText(initialWindow);
+    await expect(residentPage.getByRole("region", { name: "Visit update" })).toHaveCount(0);
     const requestedTimes = residentPage.getByText("Preferred visits", { exact: true }).locator("..").getByRole("listitem");
     await expect(requestedTimes).toHaveCount(preferences.length);
     for (const [index, { start, end }] of preferences.entries()) {
@@ -122,6 +126,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       const missed = await recordVisit(formerPage, "no_show", original.version);
       expect(missed.status).toBe("accepted");
       await expectResidentUpdate("Missed vendor appointment");
+      await expect(currentVisit).toHaveCount(0);
       const replacement = await recordVisit(formerPage, "reschedule", missed.version, window);
       expect(replacement.status).toBe("scheduled");
       expect(replacement.request.scheduledStart).toBe(`${window.start}:00.000Z`);
@@ -129,8 +134,9 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       const endsAt = propertyTime.format(new Date(`${window.end}:00Z`));
       await expect(formerPage.locator("#visit-updates").getByText("New visit", { exact: false })).toContainText(startsAt);
       await expect(formerPage.locator("dt", { hasText: /^Schedule$/ }).locator("..")).toContainText(startsAt);
-      const residentVisit = (await expectResidentUpdate("Rescheduled visit")).getByText("New visit", { exact: false });
-      await expect(residentVisit.locator("time")).toHaveText([startsAt, endsAt]);
+      const residentVisit = await expectResidentUpdate("Rescheduled visit");
+      await expect(currentVisit.locator("time")).toHaveText([startsAt, endsAt]);
+      await expect(residentVisit.locator("time")).toHaveCount(1);
 
       // The operator records the vendor arriving before the replacement window in this fixture.
       const began = waitForPost(formerPage, transitionPath);
@@ -139,6 +145,9 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       expect(response.status(), await response.text()).toBe(200);
       const started = await response.json();
       expect(started).toMatchObject({ version: replacement.version + 1, status: "in_progress" });
+      const recordedVisit = await expectResidentUpdate("Rescheduled visit");
+      await expect(currentVisit).toHaveCount(0);
+      await expect(recordedVisit.getByText("Recorded replacement window", { exact: false }).locator("time")).toHaveText([startsAt, endsAt]);
       const waiting = await recordVisit(formerPage, "parts_delay", started.version);
       expect(waiting.status).toBe("in_progress");
       await expectResidentUpdate("Waiting for parts");

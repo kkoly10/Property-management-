@@ -93,14 +93,15 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const queue = command(predecessor, `get_operator_maintenance_page(${org},'open',null,25)`).items;
   assert.equal(queue.find((item) => item.maintenanceRequestId === fixture.requestId)?.propertyTimeZone, "America/New_York");
   assert.deepEqual(details(successor), []);
-  const residentDetails = (who) => command(who, `get_resident_maintenance_detail(${request})`).items;
-  const residentRequest = residentDetails(resident)[0];
+  const residentDetail = (who = resident) => command(who, `get_resident_maintenance_detail(${request})`);
+  const residentRequest = residentDetail().items[0];
   assert.equal(residentRequest.propertyTimeZone, "America/New_York");
   assert.deepEqual(residentRequest.preferredTimes, preferredTimes);
   assert.equal(command(resident, "get_resident_maintenance_page('open',null,25)").items.find((item) =>
     item.maintenanceRequestId === fixture.requestId)?.propertyTimeZone, "America/New_York");
-  assert.deepEqual(residentDetails(ownerA), []);
-  assert.deepEqual(residentDetails(successor), []);
+  const deniedDetail = { items: [], scheduledVisit: null, latestVisitUpdate: null };
+  assert.deepEqual(residentDetail(ownerA), deniedDetail);
+  assert.deepEqual(residentDetail(successor), deniedDetail);
 
   const initial = approvals(predecessor);
   assert.equal(initial.length, 2);
@@ -124,6 +125,11 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const scheduled = transition(predecessor, fixture.workOrderId, accepted.version, "schedule");
   const missedSchedule = detail();
   assert.ok(missedSchedule.scheduledStart && missedSchedule.scheduledEnd);
+  const initialVisit = residentDetail();
+  assert.deepEqual(initialVisit.scheduledVisit, { start: missedSchedule.scheduledStart, end: missedSchedule.scheduledEnd });
+  assert.equal(initialVisit.latestVisitUpdate, null);
+  assert.deepEqual(residentDetail(ownerA), deniedDetail);
+  assert.deepEqual(residentDetail(successor), deniedDetail);
   const missedNote = "Vendor did not attend the confirmed window";
   const missedKey = randomUUID();
   const noShow = visit(predecessor, scheduled.version, "no_show", missedNote, missedKey);
@@ -134,10 +140,14 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   assert.equal(history().events[0].previousStart, missedSchedule.scheduledStart);
   assert.equal(history().events[0].previousEnd, missedSchedule.scheduledEnd);
   assert.equal(residentVisit().action, "no_show");
+  assert.equal(residentDetail().scheduledVisit, null);
+  assert.deepEqual(residentDetail().latestVisitUpdate, residentVisit());
 
   const rescheduled = visit(predecessor, noShow.version, "reschedule", "Vendor confirmed a replacement window", randomUUID(),
     "now()+interval '1 day',now()+interval '25 hours'");
   assert.equal(rescheduled.status, "scheduled");
+  const newVisit = residentDetail();
+  assert.deepEqual(newVisit.scheduledVisit, { start: newVisit.latestVisitUpdate.scheduledStart, end: newVisit.latestVisitUpdate.scheduledEnd });
   assert.throws(() => visit(predecessor, rescheduled.version, "no_show", "The future visit cannot have been missed yet"),
     /WORK_ORDER_NO_SHOW_UNAVAILABLE/);
   const newEstimateKey = randomUUID();
@@ -163,6 +173,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   assert.equal(detail().ownerApprovalStatus, "approved");
   assert.equal(requestEstimate(predecessor, approvedEstimate.workOrderVersion).approvalRound, estimateReview.approvalRound);
   const started = transition(predecessor, fixture.workOrderId, approvedEstimate.workOrderVersion, "start");
+  assert.equal(residentDetail().scheduledVisit, null);
+  assert.deepEqual(residentDetail().latestVisitUpdate, newVisit.latestVisitUpdate);
   assert.throws(() => requestEstimate(predecessor, started.version), /WORK_ORDER_ESTIMATE_REVIEW_UNAVAILABLE/);
   const waitingNote = "Private vendor explanation for part delay";
   const waiting = visit(predecessor, started.version, "parts_delay", waitingNote);
@@ -228,7 +240,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   console.log(JSON.stringify({ postgres, migrations, estimateRejection: true, revisedPostWorkCostApproved: true,
     vendorNoShowRecovered: true, partsDelayResumedBySuccessor: true, revokedStaffDenied: true, residentUpdateRedacted: true,
     residentPropertyTimeZone: residentRequest.propertyTimeZone, preferredWindows: residentRequest.preferredTimes.length,
-    residentDetailUnrelatedRolesDenied: true,
+    residentDetailUnrelatedRolesDenied: true, residentInitialScheduleBeforeEvent: true,
+    residentScheduledWindowClearsAfterNoShowAndStart: true, latestVisitUpdateOnSameDetail: true,
     noFinancialPosting: true, preWorkRevisedEstimateApproved: true, concurrentStaleEstimateDenied: true,
     approvalRounds: trace.approvalRounds }));
 });

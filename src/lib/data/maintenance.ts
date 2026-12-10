@@ -3,6 +3,7 @@ import "server-only";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { queueRecordId } from "@/lib/data/queue-cursor";
+import { scheduledResidentVisitSchema, visitUpdateSchema, type ScheduledResidentVisit, type VisitUpdate } from "@/lib/operations/work-order-visits";
 import { unassignedMaintenanceDispositionSchema } from "@/lib/validation/maintenance";
 
 export async function getUnassignedMaintenanceDisposition(organizationId: string, requestId: string) {
@@ -180,8 +181,12 @@ export async function getResidentMaintenanceWorkspace(
 }
 
 type MaintenanceDetail<Item> = { mode: DataMode; item?: Item; requestId?: string };
+type ResidentMaintenanceDetail = MaintenanceDetail<ResidentMaintenanceItem> & {
+  scheduledVisit?: ScheduledResidentVisit;
+  latestVisitUpdate?: VisitUpdate;
+};
 
-export async function getResidentMaintenanceDetail(requestId: string): Promise<MaintenanceDetail<ResidentMaintenanceItem>> {
+export async function getResidentMaintenanceDetail(requestId: string): Promise<ResidentMaintenanceDetail> {
   if (!getPublicSupabaseConfig()) return {
     mode: "setup", item: requestId === previewResidentItem.maintenanceRequestId ? previewResidentItem : undefined,
   };
@@ -190,7 +195,16 @@ export async function getResidentMaintenanceDetail(requestId: string): Promise<M
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_resident_maintenance_detail", { p_request_id: requestId });
     if (error || !data) throw error ?? new Error("Maintenance is unavailable.");
-    return { mode: "ready", item: normalizeResidentItems(data)[0] };
+    const item = normalizeResidentItems(data)[0];
+    if (!item) return { mode: "ready" };
+    // Retain the recorded update if the app is still paired with the earlier detail projection.
+    const latest = Object.hasOwn(data, "latestVisitUpdate") ? data.latestVisitUpdate
+      : (await supabase.rpc("get_resident_work_order_visit_update", { p_request_id: requestId })).data;
+    return {
+      mode: "ready", item,
+      scheduledVisit: scheduledResidentVisitSchema.safeParse(data.scheduledVisit).data,
+      latestVisitUpdate: visitUpdateSchema.safeParse(latest).data,
+    };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };
   }

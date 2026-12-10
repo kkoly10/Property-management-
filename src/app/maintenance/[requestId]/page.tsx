@@ -6,8 +6,7 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getResidentMaintenanceDetail } from "@/lib/data/maintenance";
-import { formatWorkOrderVisitTime, visitLabels, visitUpdateSchema } from "@/lib/operations/work-order-visits";
-import { createClient } from "@/lib/supabase/server";
+import { formatWorkOrderVisitTime, visitLabels } from "@/lib/operations/work-order-visits";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +21,11 @@ const statusLabel: Record<string, string> = {
   canceled: "Canceled",
 };
 
+function VisitWindow({ start, end, timeZone }: { start: string; end: string; timeZone?: string }) {
+  return <><time dateTime={start}>{formatWorkOrderVisitTime(start, timeZone)}</time>
+    {" to "}<time dateTime={end}>{formatWorkOrderVisitTime(end, timeZone)}</time></>;
+}
+
 export default async function ResidentMaintenanceDetailPage({
   params,
 }: {
@@ -30,10 +34,11 @@ export default async function ResidentMaintenanceDetailPage({
   const { requestId } = await params;
   const result = await getResidentMaintenanceDetail(requestId);
   if (!result.item && result.mode !== "error") notFound();
-  const item = result.item;
-  const visitData = result.mode === "ready" && item
-    ? await (await createClient()).rpc("get_resident_work_order_visit_update", { p_request_id: requestId }) : null;
-  const visit = visitUpdateSchema.safeParse(visitData?.data);
+  const { item, scheduledVisit, latestVisitUpdate: visit } = result;
+  const replacement = visit?.action === "reschedule" && visit.scheduledStart && visit.scheduledEnd
+    ? { start: visit.scheduledStart, end: visit.scheduledEnd } : null;
+  const recordedReplacement = replacement && (replacement.start !== scheduledVisit?.start || replacement.end !== scheduledVisit?.end)
+    ? replacement : null;
   const formatPropertyTime = (value: string) => formatWorkOrderVisitTime(value, item?.propertyTimeZone);
 
   return (
@@ -70,13 +75,17 @@ export default async function ResidentMaintenanceDetailPage({
 
             <LivingRequestProgress status={item.residentVisibleStatus} />
 
-            {visit.success ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Visit update">
+            {scheduledVisit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Scheduled visit">
+              <h2 className="font-semibold">Scheduled visit</h2>
+              <p className="text-sm"><VisitWindow {...scheduledVisit} timeZone={item.propertyTimeZone} /></p>
+            </section> : null}
+
+            {visit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Visit update">
               <h2 className="font-semibold">Latest recorded visit update</h2>
-              <p className="text-sm">{visitLabels[visit.data.action]} · <time dateTime={visit.data.recordedAt}>{formatPropertyTime(visit.data.recordedAt)}</time></p>
-              {visit.data.action === "reschedule" && visit.data.scheduledStart && visit.data.scheduledEnd ? (
+              <p className="text-sm">{visitLabels[visit.action]} · <time dateTime={visit.recordedAt}>{formatPropertyTime(visit.recordedAt)}</time></p>
+              {recordedReplacement ? (
                 <p className="text-sm">
-                  New visit <time dateTime={visit.data.scheduledStart}>{formatPropertyTime(visit.data.scheduledStart)}</time>
-                  {" to "}<time dateTime={visit.data.scheduledEnd}>{formatPropertyTime(visit.data.scheduledEnd)}</time>
+                  Recorded replacement window <VisitWindow {...recordedReplacement} timeZone={item.propertyTimeZone} />
                 </p>
               ) : null}
             </section> : null}
@@ -105,9 +114,7 @@ export default async function ResidentMaintenanceDetailPage({
                       {item.preferredTimes.length ? (
                         <ul className="space-y-1">
                           {item.preferredTimes.map(({ start, end }, index) => (
-                            <li key={`${start}/${end}/${index}`}>
-                              <time dateTime={start}>{formatPropertyTime(start)}</time>{" to "}<time dateTime={end}>{formatPropertyTime(end)}</time>
-                            </li>
+                            <li key={`${start}/${end}/${index}`}><VisitWindow start={start} end={end} timeZone={item.propertyTimeZone} /></li>
                           ))}
                         </ul>
                       ) : "No preferred window recorded"}
