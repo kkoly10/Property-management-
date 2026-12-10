@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
+import { professionalSignupSignInPath } from "../src/lib/auth/entry-locale";
 import { resolveOrganizationConsent } from "../src/lib/legal/registry";
 import { signupResumePath } from "../src/lib/marketing/acquisition";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
@@ -17,7 +18,7 @@ async function identity() {
   const password = `local-original-${randomUUID()}`;
   const result = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (result.error || !result.data.user?.email_confirmed_at) throw new Error("Could not seed confirmed synthetic account.");
-  return { admin, email, password };
+  return { admin, email, password, actor: result.data.user.id };
 }
 
 test("English is the fallback and the verified operator keeps the existing sign-in destination", async ({ page, baseURL }) => {
@@ -42,6 +43,88 @@ test("English is the fallback and the verified operator keeps the existing sign-
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/onboarding\/organization$/);
+});
+
+test("an unpriced professional can sign in from Spanish signup and continue localized setup", async ({ page, baseURL }) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const { email, password } = await identity();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto("/signup?lang=es-MX");
+  const signIn = page.getByRole("link", { name: "Iniciar sesión", exact: true });
+  await expect(signIn).toHaveAttribute("href", "/login?lang=es-MX");
+  await page.getByLabel("¿Qué te gustaría administrar?").selectOption("property_manager");
+  await signIn.press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === professionalSignupSignInPath
+    && url.searchParams.get("lang") === "es-MX");
+  await page.getByLabel("Correo de trabajo").fill(email);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}/onboarding/organization?path=property_manager&lang=es-MX`);
+  await expect(page.getByRole("heading", { name: "Crea tu espacio de trabajo", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Cómo administras las propiedades")).toHaveValue("property_manager");
+  await expect(page.getByText(/Plan preferido/)).toHaveCount(0);
+  const consent = page.getByRole("checkbox", { name: /Acepto los documentos/ });
+  await expect(consent).not.toBeChecked();
+  await expect(consent).toHaveAccessibleDescription("Los documentos enlazados están en inglés.");
+  const legal = resolveOrganizationConsent({ requirePublished: true });
+  if (!legal.ok) throw new Error("Could not resolve the current published legal binding.");
+  await expect(page.locator('input[name="consentVersion"]')).toHaveValue(legal.binding.version);
+});
+
+test("a local Spanish professional sign-in link preserves a returning operator's selected workspace", async ({ page, baseURL }) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const { admin, email, actor } = await identity();
+  const nonce = randomUUID().slice(0, 8);
+  const legal = resolveOrganizationConsent({ requirePublished: true });
+  if (!legal.ok) throw new Error("Could not resolve the current published legal binding.");
+  const workspaces = [];
+  for (const name of ["Original", "Selected"]) {
+    const slug = `professional-sign-in-${name.toLowerCase()}-${nonce}`;
+    const workspace = await admin.rpc("create_organization_as_actor", {
+      p_actor_user_id: actor, p_display_name: `${name} synthetic workspace ${nonce}`, p_slug: slug,
+      p_customer_path: "property_manager", p_headquarters_country_code: "US", p_default_locale: "en-US",
+      p_default_time_zone: "America/New_York", p_terms_version: legal.binding.version, p_idempotency_key: randomUUID(),
+    });
+    if (workspace.error || !workspace.data?.organizationId) throw new Error("Could not prepare the exact local workspace fixture.");
+    workspaces.push({ slug, id: String(workspace.data.organizationId) });
+  }
+  await page.goto("/signup?check_email=1&path=property_manager&lang=es-MX");
+  await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true })).toHaveAttribute(
+    "href", `/login?${new URLSearchParams({ next: professionalSignupSignInPath, lang: "es-MX" })}`,
+  );
+  await page.getByRole("button", { name: "Solicitar un nuevo enlace", exact: true }).click();
+  const destination = page.locator('input[name="next"]');
+  await expect(destination).toHaveValue(professionalSignupSignInPath);
+  const next = await destination.inputValue();
+  const expired = new URLSearchParams({ type: "magiclink", token_hash: "invalid", next, lang: "es-MX" });
+  await page.goto(`/auth/confirm?${expired}`);
+  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === next
+    && url.searchParams.get("auth_error") === "1" && !url.searchParams.has("token_hash"));
+  await expect(page.getByText("Usa el correo electrónico que ingresaste al registrarte.", { exact: true })).toBeVisible();
+  const followLocalLink = async () => {
+    // Mint only inside disposable Auth. No transport sends a message.
+    const minted = await admin.auth.admin.generateLink({ type: "magiclink", email });
+    const token = minted.data.properties?.hashed_token;
+    if (minted.error || !token || minted.data.user?.id !== actor) throw new Error("Could not mint the exact local sign-in link.");
+    const confirmation = new URLSearchParams({ type: "magiclink", token_hash: token, next, lang: "es-MX" });
+    const response = await page.request.get(`/auth/confirm?${confirmation}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(307);
+    const continuation = `${baseURL}${professionalSignupSignInPath}&lang=es-MX`;
+    expect(response.headers().location).toBe(continuation);
+    expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+    await page.goto(continuation);
+    await expect(page).toHaveURL(`${baseURL}/app?lang=es-MX`);
+  };
+
+  await followLocalLink();
+  await expect(page.getByTestId("organization-context-unselected")).toBeVisible();
+  await page.getByTestId(`organization-choice-${workspaces[1].slug}`).click();
+  const switcher = page.getByTestId("organization-switcher");
+  await expect(switcher).toHaveAttribute("data-active-organization-id", workspaces[1].id);
+  await followLocalLink();
+  await expect(switcher).toHaveAttribute("data-active-organization-id", workspaces[1].id);
+  expect(await admin.from("organizations").select("id", { count: "exact", head: true }).eq("created_by", actor))
+    .toMatchObject({ error: null, count: 2 });
 });
 
 test("English manual property setup focuses the error summary at 1440px", async ({ page, baseURL }) => {
