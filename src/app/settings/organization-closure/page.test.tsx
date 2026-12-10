@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ClosureCounts } from "@/lib/data/organization-closure";
 import OrganizationClosurePage from "./page";
 
 const { readReadiness } = vi.hoisted(() => ({ readReadiness: vi.fn() }));
@@ -47,4 +48,37 @@ it("keeps the same live counts visible when the review action is unavailable", a
   expect(screen.getByText("Active privacy requests")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Resident payments awaiting allocation" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Active privacy requests" })).not.toBeInTheDocument();
+});
+
+it("shows unavailable live checks separately from completed checks returning zero", async () => {
+  const zeroCounts: Required<ClosureCounts> = {
+    occupiedTenancies: 0, scheduledTenancies: 0, scheduledRenewals: 0,
+    pendingAgreements: 0, pendingDocumentSignatures: 0,
+    residentLedgerPositions: 0, unappliedResidentPayments: 0, openVendorPayables: 0,
+    openCharges: 0, pendingPayments: 0, unreconciledProviderPayments: 0, pendingRefunds: 0,
+    openDisputes: 0, pendingSettlements: 0, reconciliationExceptions: 0,
+    unresolvedDepositTenancies: 0, ownerLedgerPositions: 0,
+    openMaintenanceRequests: 0, openInspectionAppointments: 0, openWorkOrders: 0,
+    pendingOwnerApprovals: 0, unfinishedImportJobs: 0, publishedListings: 0,
+    openRentalInquiries: 0, openRentalTours: 0, openRentalApplications: 0,
+    queuedOrClaimedNotifications: 0, notificationsRequiringReview: 0,
+    queuedOrClaimedScans: 0, scansRequiringReview: 0, queuedOrClaimedRentalEvidenceScans: 0,
+    rentalEvidenceScansRequiringReview: 0, providerEventsRequiringReview: 0,
+    openPrivacyRequests: 0, privacyCasesWithHolds: 0,
+  };
+  const partialCounts = { ...zeroCounts, queuedOrClaimedRentalEvidenceScans: undefined };
+  readReadiness.mockResolvedValueOnce({
+    state: "ready", workspaceName: "Selected workspace", readiness: { ...readiness, counts: partialCounts },
+  });
+  const page = render(await OrganizationClosurePage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText("Some readiness checks are unavailable")).toBeVisible();
+  expect(screen.getByText("Awaiting current check")).toBeVisible();
+  expect(screen.queryByText("No blockers found in tracked records")).not.toBeInTheDocument();
+
+  readReadiness.mockResolvedValueOnce({
+    state: "ready", workspaceName: "Selected workspace", readiness: { ...readiness, counts: zeroCounts },
+  });
+  page.rerender(await OrganizationClosurePage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText("No blockers found in tracked records")).toBeVisible();
+  expect(screen.queryByText("Awaiting current check")).not.toBeInTheDocument();
 });

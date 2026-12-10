@@ -77,6 +77,14 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
 };
 const reviewStates = { requested: "Review requested", reviewed: "Readiness reviewed", canceled: "Review canceled" };
 const reviewActions = { request: "Request closure review", review: "Record current readiness", cancel: "Cancel closure review" };
+const readinessItems = sections.flatMap(({ items }) => items);
+
+function readinessCoverage(counts: ClosureCounts) {
+  return {
+    missingChecks: readinessItems.some(([key]) => counts[key] === undefined),
+    blockers: readinessItems.filter(([key]) => (counts[key] ?? 0) > 0),
+  };
+}
 
 function ClosureTime({ date }: { date: string }) {
   return <time dateTime={date}>{new Date(date).toISOString().slice(0, 16).replace("T", " ")} UTC</time>;
@@ -102,9 +110,7 @@ function WorkspaceClosureReviewCard({
   const active = record && record.status !== "canceled";
   const receipt = record?.reviewedReadiness;
   const snapshotCounts = receipt?.readiness.counts;
-  const trackedFindings = snapshotCounts
-    ? sections.flatMap(({ items }) => items.filter(([key]) => (snapshotCounts[key] ?? 0) > 0))
-    : [];
+  const coverage = snapshotCounts && readinessCoverage(snapshotCounts);
 
   return <Card>
     <CardHeader><CardTitle>Workspace closure review</CardTitle></CardHeader>
@@ -115,19 +121,19 @@ function WorkspaceClosureReviewCard({
       {record && <p className="text-sm">
         {reviewStates[record.status]} · <ClosureTime date={record.recordedAt} />
       </p>}
-      {receipt && snapshotCounts && <details className="rounded-md border p-3 text-sm">
+      {receipt && snapshotCounts && coverage && <details className="rounded-md border p-3 text-sm">
         <summary className="cursor-pointer font-medium">Saved readiness receipt</summary>
         <p className="mt-2 text-muted-foreground">
           Checked <ClosureTime date={receipt.readiness.checkedAt} /> · Version {receipt.caseVersion}
         </p>
         <p className="mt-1 break-all text-xs text-muted-foreground">Reference {record.caseId}</p>
-        {sections.some(({ items }) => items.some(([key]) => snapshotCounts[key] === undefined)) ? (
+        {coverage.missingChecks ? (
           <p className="mt-2 text-muted-foreground">This receipt predates some current checks. Record a fresh review to include them.</p>
         ) : null}
-        {trackedFindings.length === 0
-          ? <p className="mt-2">No blockers found in tracked records at the time of review.</p>
+        {coverage.blockers.length === 0
+          ? <p className="mt-2">No blockers found among the checks recorded at the time of review.</p>
           : <dl className="mt-2 divide-y">
-            {trackedFindings.map(([key, label]) => <div key={key} className="flex justify-between gap-3 py-1">
+            {coverage.blockers.map(([key, label]) => <div key={key} className="flex justify-between gap-3 py-1">
               <dt>{label}</dt><dd className="font-medium tabular-nums">{snapshotCounts[key]?.toLocaleString("en-US")}</dd>
             </div>)}
           </dl>}
@@ -149,6 +155,7 @@ export default async function OrganizationClosurePage({
   const workspace = await getOrganizationClosureReadiness();
   if (workspace.state === "workspace_required") redirect("/app");
   if (workspace.state === "sign_in_required") redirect("/login?next=%2Fsettings%2Forganization-closure");
+  const liveCoverage = workspace.state === "ready" ? readinessCoverage(workspace.readiness.counts) : undefined;
   const { reviewError, intakeError, archiveError } = await searchParams;
   const reviewMessage = reviewError === "changed"
     ? "The workspace or review changed. Check the current details before taking another action."
@@ -180,7 +187,7 @@ export default async function OrganizationClosurePage({
         <AlertTitle>Closure readiness is temporarily unavailable</AlertTitle>
         <AlertDescription>Refresh to try again.</AlertDescription>
       </Alert>}
-      {workspace.state === "ready" && <>
+      {workspace.state === "ready" && liveCoverage && <>
         {intakeError && <Alert variant="destructive"><AlertTitle>Workspace intake action unavailable</AlertTitle>
           <AlertDescription>{intakeMessage}</AlertDescription></Alert>}
         {(workspace.reviewUnavailable || reviewError) && <Alert variant="destructive">
@@ -188,9 +195,12 @@ export default async function OrganizationClosurePage({
           <AlertDescription>{workspace.reviewUnavailable ? "Refresh to try again." : reviewMessage}</AlertDescription>
         </Alert>}
         <Alert variant="info">
-          <AlertTitle>{Object.values(workspace.readiness.counts).some((value) => value > 0)
-            ? "Tracked items still need review" : "No blockers found in tracked records"}</AlertTitle>
-          <AlertDescription>Review external financial obligations, retention requirements, and legal holds before closing an organization.</AlertDescription>
+          <AlertTitle>{liveCoverage.blockers.length > 0 ? "Tracked items still need review"
+            : liveCoverage.missingChecks ? "Some readiness checks are unavailable" : "No blockers found in tracked records"}</AlertTitle>
+          <AlertDescription>
+            {liveCoverage.missingChecks && <p>Counts marked “Awaiting current check” still need to be measured.</p>}
+            <p>Review external financial obligations, retention requirements, and legal holds before closing an organization.</p>
+          </AlertDescription>
         </Alert>
         <p className="text-sm text-muted-foreground">
           Workspace status {statusLabels[workspace.readiness.organizationStatus]} · Checked{" "}
