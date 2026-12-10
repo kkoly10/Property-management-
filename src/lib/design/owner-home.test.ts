@@ -11,6 +11,7 @@ describe("Crecy Owner home design contract", () => {
     expect(home).toContain("<OwnerFinancialBand");
     expect(home).toContain("Finalized statements");
     expect(home).toContain("Recorded distributions");
+    expect(home).toContain('href="/owner/distributions"');
     expect(home).toContain("Needs your decision");
     expect(home).not.toMatch(/from ["']@\/components\/ui\/card["']/);
   });
@@ -28,7 +29,7 @@ describe("Crecy Owner home design contract", () => {
     for (const href of [
       "/owner",
       "/owner/statements",
-      "/owner#remittances",
+      "/owner/distributions",
       "/owner/approvals",
       "/owner/documents",
       "/owner/messages",
@@ -37,6 +38,5 @@ describe("Crecy Owner home design contract", () => {
       expect(navigation).toContain(`href: "${href}"`);
     }
     expect(navigation).not.toContain("/owner/properties");
-    expect(navigation).not.toContain("/owner/distributions");
   });
 });

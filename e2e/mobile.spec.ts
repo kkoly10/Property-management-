@@ -290,9 +290,15 @@ test.describe("owner navigation on a phone", () => {
     await nav.getByRole("button", { name: "More", exact: true }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("link", { name: "Distributions", exact: true })).toHaveAttribute("href", "/owner#remittances");
+    const distributions = sheet.getByRole("link", { name: "Distributions", exact: true });
+    await expect(distributions).toHaveAttribute("href", "/owner/distributions");
     await expect(sheet.getByRole("link", { name: "Documents", exact: true })).toHaveAttribute("href", "/owner/documents");
     await expect(sheet.getByRole("link", { name: "Preferences", exact: true })).toHaveAttribute("href", "/owner/preferences");
+    await distributions.click();
+    await expect(page.getByRole("heading", { name: "Distribution history" })).toBeVisible();
+    const recorded = page.getByRole("list", { name: "Recorded distributions" });
+    await expect(recorded.getByText("REM-EXAMPLE00001", { exact: true })).toBeVisible();
+    await expect(recorded.getByRole("link", { name: "View linked statement" })).toHaveAttribute("href", "/owner/statements/e0000000-0000-4000-8000-000000000001");
   });
 
   test("the owner bottom bar does not cover the end of the page", async ({ page }) => {

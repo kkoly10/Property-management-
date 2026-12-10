@@ -280,6 +280,11 @@ export default async function OwnerHomePage() {
           <WorkspacePanel
             title="Recorded distributions"
             description="Evidence-backed remittances your operator recorded as paid outside Crecy."
+            actions={
+              <Button asChild size="sm" variant="outline">
+                <Link href="/owner/distributions">Distribution history</Link>
+              </Button>
+            }
             bodyClassName="p-0"
             className="scroll-mt-28"
           >

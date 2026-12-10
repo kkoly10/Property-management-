@@ -350,6 +350,21 @@ test("historical settlement and resident receipts survive canceled and recovered
         expect(residentReceipt()).toEqual(originalResidentReceipt);
         expect(residentBalance()).toBe(87500);
       }
+      async function verifyOwnerDistributionHistory() {
+        await Promise.all([ownerPage.goto("/owner"), siblingOwnerPage.goto("/owner/distributions")]);
+        await ownerPage.getByRole("link", { name: "Distribution history", exact: true }).click();
+        await expect(ownerPage.getByRole("heading", { name: "Distribution history" })).toBeVisible();
+        const distributions = ownerPage.getByRole("list", { name: "Recorded distributions" });
+        const receipt = distributions.getByRole("listitem").filter({ hasText: `Receipt ${settled.receipt.publicReference}` });
+        await expect(receipt.getByText(`External reference ${remittance.externalReference}`, { exact: true })).toBeVisible();
+        await expect(receipt.getByText("$125.25", { exact: true })).toBeVisible();
+        const statement = receipt.getByRole("link", { name: "View linked statement" });
+        await expect(statement).toHaveAttribute("href", `/owner/statements/${original.id}`);
+        await statement.click();
+        await expect(ownerPage.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", exportPath(original.id));
+        await expect(siblingOwnerPage.getByText("No recorded distributions", { exact: true })).toBeVisible();
+        await expect(siblingOwnerPage.getByText(remittance.externalReference, { exact: false })).toHaveCount(0);
+      }
       async function submitUnit() {
         await page.goto(propertyPath);
         await page.getByLabel("Unit code", { exact: true }).fill(newUnitCode);
@@ -375,6 +390,7 @@ test("historical settlement and resident receipts survive canceled and recovered
       expect(ownerRow()).toMatchObject({ settlementOnly: true, ownerPayableMinor: 42475 });
       await expectInventoryDenied();
       await verifyResidentHistory();
+      await verifyOwnerDistributionHistory();
 
       applyBillingEvent("invoice.paid", "replacementPaid", replacementSubscription, "active", true);
       expect(billingWorkspace()).toMatchObject({ status: "active", plan: "pro", hasSubscription: true });
@@ -390,6 +406,7 @@ test("historical settlement and resident receipts survive canceled and recovered
       expect(await otherPropertyPage.content()).not.toContain(newUnitCode);
       expect(command(successor, `get_operator_property_workspace(${org},${property},null,'current',null,25)`, "aal1")).toBeNull();
       await verifyResidentHistory();
+      await verifyOwnerDistributionHistory();
 
       const remittanceReplay = await post(page, {}, settled.idempotencyKey);
       expect(remittanceReplay.status()).toBe(201);
@@ -405,6 +422,7 @@ test("historical settlement and resident receipts survive canceled and recovered
         originalStatementSha256: original.sha256, recoveredOwnerCsvSha256: digest(Buffer.from(settled.ownerCsv)),
         residentReceiptSha256: digest(Buffer.from(JSON.stringify(originalResidentReceipt))), residentBalanceMinor: 87500,
         remainingOwnerPayableMinor: 42475, billingStates: ["canceled", "restricted", "active"], exactInventoryCreated: 1,
+        ownerDistributionHistory: { restrictedAndActive: true, samePropertySiblingDenied: true },
         rentPaymentAttempts: remainingFinances.attempts, mailDeliveries: remainingFinances.mailDeliveries,
       }) });
     });
