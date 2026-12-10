@@ -1,0 +1,210 @@
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { strFromU8, unzipSync } from "fflate";
+import { signIn } from "./maintenance-fixture";
+import { prepareReservationRelease, type ScheduledReservation } from "./reservation-release-fixture";
+
+const activationPath = "/api/v1/tenancies/activate-existing-lease";
+const recordLease = "/app/leases/record";
+const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const capturePost = (page: Page, path: string) => page.waitForResponse(
+  (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
+);
+
+function authenticatorCode(secret: string) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const normalized = secret.trim().toUpperCase().replace(/=+$/, "");
+  if (!/^[A-Z2-7]{16,}$/.test(normalized)) throw new Error("Invalid synthetic authenticator enrollment secret.");
+  const bits = [...normalized].map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const hmac = createHmac("sha1", key).update(counter).digest();
+  return String((hmac.readUInt32BE(hmac[hmac.length - 1] & 15) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
+}
+
+async function enterMfa(page: Page, next: string) {
+  await page.getByRole("link", { name: "Verify with MFA", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === next);
+  await page.getByRole("button", { name: "Set up authenticator" }).click();
+  await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
+  const secret = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
+  if (!secret) throw new Error("Synthetic authenticator enrollment secret is unavailable.");
+  const remaining = 30_000 - Date.now() % 30_000;
+  if (remaining < 1_500) await sleep(remaining + 150);
+  await page.getByLabel("Six-digit code").fill(authenticatorCode(secret));
+  await page.getByRole("button", { name: "Verify and continue" }).click();
+  await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page).toHaveURL(next);
+}
+
+test("an owner releases an unfunded no-show with MFA and retains the signed package", async ({ page, browser, baseURL }, testInfo) => {
+  const fixture = await prepareReservationRelease();
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  const [visitor, participant] = await Promise.all(contexts.map((context) => context.newPage()));
+  const publicPath = `/l/${fixture.listing.publicId}`;
+  const agreementPath = `/documents/agreements/${fixture.agreement}`;
+  const bundlePath = `/api/v1/rental-agreements/${fixture.agreement}/artifacts?surface=participant&kind=bundle`;
+  const evidence = "Synthetic authorization record for the reservation no-show";
+  const listingStatuses: number[] = [];
+
+  async function publicListing(status: number, availableOn?: string) {
+    const response = await visitor.goto(publicPath);
+    expect(response?.status()).toBe(status);
+    listingStatuses.push(status);
+    const heading = visitor.getByRole("heading", { name: fixture.listing.title, exact: true });
+    if (status === 200) {
+      await expect(heading).toBeVisible();
+      if (availableOn) await expect(visitor.locator(`time[datetime="${availableOn}"]`)).toBeVisible();
+    } else {
+      await expect(heading).toHaveCount(0);
+    }
+  }
+
+  async function signedPackage() {
+    const bundle = await participant.request.get(bundlePath);
+    expect(bundle.status(), bundle.status() === 200 ? undefined : await bundle.text()).toBe(200);
+    const entries = unzipSync(await bundle.body());
+    const signedPdf = digest(entries["rental-agreement.pdf"]);
+    const signatureRecord = digest(entries["signature-record.json"]);
+    expect(signedPdf).toBe(fixture.pdf.digest);
+    const record = JSON.parse(strFromU8(entries["signature-record.json"]));
+    expect(record).toMatchObject({ sourceVersionId: fixture.pdf.versionId, sourceSha256: signedPdf, signatures: expect.any(Array) });
+    expect(record.signatures).toHaveLength(2);
+    expect(strFromU8(entries["SHA256SUMS.txt"])).toBe(`${signedPdf}  rental-agreement.pdf\n${signatureRecord}  signature-record.json\n`);
+    return { signedPdf, signatureRecord };
+  }
+
+  try {
+    const recorded = await test.step("record the exact signed lease as a future reservation", async () => {
+      await publicListing(200, fixture.start);
+      await signIn(page, fixture.owner.email, fixture.owner.password, recordLease);
+      await page.getByLabel("Property", { exact: true }).selectOption(fixture.propertyId);
+      await page.getByLabel("Unit", { exact: true }).selectOption(fixture.unitId);
+      await page.locator("#household-name").fill("Synthetic reservation household");
+      await page.getByLabel("First name", { exact: true }).fill("Synthetic");
+      await page.getByLabel("Last name", { exact: true }).fill("Renter");
+      await page.getByLabel("Email", { exact: true }).fill(fixture.renter.email);
+      await page.locator("#rent-amount").fill("1200.00");
+      await page.getByLabel("Start date", { exact: true }).fill(fixture.start);
+      await page.getByLabel("First recurring charge date").fill(fixture.start);
+      await page.locator("#signed-document").selectOption(fixture.pdf.versionId);
+      const source = `/api/v1/documents/${fixture.pdf.documentId}/download?versionId=${fixture.pdf.versionId}`;
+      await expect(page.getByRole("link", { name: "Download selected PDF" })).toHaveAttribute("href", source);
+      const preview = await page.request.get(source);
+      expect(preview.ok()).toBe(true);
+      expect(digest(await preview.body())).toBe(fixture.pdf.digest);
+      await page.getByRole("button", { name: "Review tenancy", exact: true }).click();
+      await expect(page.getByText("Final review", { exact: true })).toBeVisible();
+      const pending = capturePost(page, activationPath);
+      await page.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
+      const activated = await pending;
+      expect(activated.status(), await activated.text()).toBe(201);
+      expect(activated.request().postDataJSON()).toMatchObject({ lease: { startDate: fixture.start,
+        signedDocumentId: fixture.pdf.documentId, signedDocumentVersionId: fixture.pdf.versionId }, openingBalanceMinor: 0 });
+      const receipt: ScheduledReservation = await activated.json();
+      expect(receipt).toMatchObject({ possessionStatus: "scheduled", signedDocumentVersionId: fixture.pdf.versionId });
+      await expect(page.getByText("Tenancy scheduled", { exact: true })).toBeVisible();
+      await publicListing(404);
+      await page.getByRole("link", { name: "Tenancy closeout" }).click();
+      await page.getByRole("link", { name: "Move-in handover" }).click();
+      await expect(page).toHaveURL(`/app/tenancies/${receipt.tenancyId}/move-in`);
+      return receipt;
+    });
+
+    const moveIn = `/app/tenancies/${recorded.tenancyId}/move-in`;
+    const signedBefore = await test.step("retain the signed evidence and record the no-show without handover", async () => {
+      await signIn(participant, fixture.renter.email, fixture.renter.password, agreementPath);
+      await expect(participant.getByRole("link", { name: "Download signed package", exact: true })).toHaveAttribute("href", bundlePath);
+      const bundle = await signedPackage();
+      await page.getByLabel("Appointment date").fill(fixture.start);
+      await page.getByRole("button", { name: "Plan or reschedule handover", exact: true }).click();
+      await expect(page.getByText("Handover planned", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Record a no-show", exact: true })).toHaveCount(0);
+      fixture.advancePropertyDay();
+      await page.reload();
+      await page.getByRole("button", { name: "Record a no-show", exact: true }).click();
+      await expect(page.getByText("No-show recorded", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Release this reservation", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
+      return bundle;
+    });
+
+    const prior = fixture.snapshot(recorded);
+    expect(prior).toMatchObject({ tenancyStatus: "scheduled", termStart: fixture.start, termEnd: null,
+      signedVersion: fixture.pdf.versionId, filedTenancy: recorded.tenancyId,
+      schedule: { status: "active", firstDue: fixture.start, nextRun: fixture.start },
+      moveIn: { state: "no_show", version: 2, handedOverOn: null },
+      financial: { charges: 0, attempts: 0, payments: 0, journals: 0, deposits: 0 },
+      closeoutRows: 0, receipt: null, auditRows: 0, eventRows: 0 });
+
+    await test.step("require genuine MFA and record the exact authorized release", async () => {
+      const aalOne = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+      expect((await aalOne.auth.signInWithPassword({ email: fixture.owner.email, password: fixture.owner.password })).error).toBeNull();
+      const denied = await aalOne.rpc("release_unstarted_tenancy_reservation", { p_organization_id: fixture.organizationId,
+        p_tenancy_id: recorded.tenancyId, p_expected_move_in_version: 2, p_operation_id: randomUUID(),
+        p_evidence_reference: evidence, p_confirmed: true });
+      expect(denied.error?.message).toBe("MFA_REQUIRED");
+      expect(fixture.snapshot(recorded)).toEqual(prior);
+
+      await enterMfa(page, moveIn);
+      const release = page.locator("form").filter({ has: page.getByRole("button", { name: "Release reservation", exact: true }) });
+      const operationId = await release.locator('input[name="operationId"]').inputValue();
+      await expect(release.locator('input[name="expectedVersion"]')).toHaveValue("2");
+      await release.getByLabel("Cancellation record reference").fill(evidence);
+      await release.getByRole("checkbox", { name: "I have authority to record this cancellation, and the household never received possession." }).check();
+      await release.getByRole("button", { name: "Release reservation", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Reservation released", exact: true })).toBeVisible();
+      await expect(page.getByText(`Cancellation record ${evidence}`, { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
+      expect(fixture.snapshot(recorded)).toEqual({ ...prior, tenancyStatus: "closed", leaseStatus: "terminated",
+        schedule: { ...prior.schedule, status: "ended", nextRun: null },
+        receipt: { version: 2, reference: evidence, operationId, exactOwner: true }, auditRows: 1, eventRows: 1 });
+      await page.getByRole("link", { name: "Back to tenancy" }).click();
+      await expect(page.getByText("Reservation released", { exact: true })).toBeVisible();
+    });
+
+    await test.step("verify stopped rent, preserved evidence and permitted future publication", async () => {
+      const completed = fixture.snapshot(recorded);
+      expect(fixture.generateAfterRelease(recorded).generatedCount).toBe(0);
+      expect(await signedPackage()).toEqual(signedBefore);
+      await publicListing(404);
+      await page.goto(`/app/rentals/${fixture.unitId}/listing`);
+      const available = page.getByLabel("Available on");
+      const oldDate = await available.inputValue();
+      const publish = page.getByRole("button", { name: "Publish share link" });
+      await expect(publish).toBeEnabled();
+      await expect(async () => {
+        await available.fill(oldDate);
+        await available.fill(fixture.availableAfter);
+        await expect(publish).toBeDisabled({ timeout: 1_000 });
+      }).toPass({ timeout: 10_000 });
+      const saving = capturePost(page, "/api/v1/rental-listings");
+      await page.getByRole("button", { name: "Save draft" }).click();
+      const saved = await saving;
+      expect(saved.status()).toBe(200);
+      expect(saved.request().postDataJSON()).toMatchObject({ details: { availableOn: fixture.availableAfter } });
+      await expect(page.getByText(/^Listing draft saved/)).toBeVisible();
+      const publishing = capturePost(page, "/api/v1/rental-listings/status");
+      await publish.click();
+      const publication = await publishing;
+      expect(publication.ok()).toBe(true);
+      expect(await publication.json()).toMatchObject({ publicId: fixture.listing.publicId, status: "published" });
+      await publicListing(200, fixture.availableAfter);
+      expect(fixture.snapshot(recorded)).toEqual(completed);
+    });
+
+    const path = testInfo.outputPath("reservation-release-evidence.json");
+    await writeFile(path, JSON.stringify({ postgres: fixture.postgres, realOwnerMfa: true, aalOneWriteDenied: true,
+      moveInVersion: 2, physicalHandover: false, recordedHandback: false, chargeScheduleEnded: true, futureChargesGenerated: 0,
+      signedPdfAndEvidencePreserved: true, releaseAuditEvents: 1, releaseOutboxEvents: 1, financialRecords: prior.financial,
+      listingStatuses, futureAvailableOn: fixture.availableAfter }, null, 2) + "\n");
+    await testInfo.attach("reservation release readback", { path, contentType: "application/json" });
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
