@@ -386,6 +386,8 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
 
   const phone = await browser.newContext({ baseURL, viewport: { width: 320, height: 780 } });
   const desktop = await browser.newContext({ baseURL, viewport: { width: 1440, height: 920 } });
+  const entityDevice = await browser.newContext({ baseURL, viewport: { width: 320, height: 780 } });
+  const portfolioDevice = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const first = await phone.newPage();
     const confirmation = new URLSearchParams({ type: "signup", token_hash: token, next: resume, lang: "es-MX" });
@@ -493,6 +495,21 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await second.reload();
     await expect(legalName).toHaveValue("Synthetic Maple Management Inc");
     await expect(currency).toHaveValue("CAD");
+    await test.step("Resume the saved Spanish book draft after password sign-in on a fresh device", async () => {
+      const returned = await entityDevice.newPage();
+      const next = "/onboarding/entity";
+      await returned.goto(`${next}?lang=es-MX&intent=${intent}&org=${randomUUID()}`);
+      await expect(returned).toHaveURL(`${baseURL}/login?${new URLSearchParams({ next, lang: "es-MX" })}`);
+      await returned.getByLabel("Correo de trabajo").fill(email);
+      await returned.getByLabel("Contraseña", { exact: true }).fill(password);
+      await returned.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+      await expect(returned).toHaveURL(`${baseURL}${next}?lang=es-MX`);
+      await expect(returned.getByLabel("Nombre legal", { exact: true })).toHaveValue("Synthetic Maple Management Inc");
+      await expect(returned.getByLabel("Nombre del libro contable", { exact: true })).toHaveValue("Synthetic Ontario book");
+      await expect(returned.getByLabel("País", { exact: true })).toHaveValue("CA");
+      await expect(returned.getByLabel("Moneda funcional", { exact: true })).toHaveValue("CAD");
+      await expect(returned.locator('input[name="organizationId"]')).toHaveValue(receipt.data!.organization_id);
+    });
     await createBook.click();
     const portfolioSetup = `${baseURL}/onboarding/property?lang=es-MX`;
     await expect(second).toHaveURL(portfolioSetup);
@@ -559,6 +576,33 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await street.fill("34 Synthetic Avenue");
     await manualForm.getByRole("button", { name: "Guarda el borrador de la propiedad", exact: true }).click();
     await expect(manualForm.getByRole("status")).toHaveText("Borrador guardado. Puedes continuar en otro dispositivo.");
+    await test.step("Resume the saved Spanish property draft with a fresh local sign-in link", async () => {
+      const returned = await portfolioDevice.newPage();
+      const next = "/onboarding/property";
+      await returned.goto(portfolioSetup);
+      await expect(returned).toHaveURL(`${baseURL}/login?${new URLSearchParams({ next, lang: "es-MX" })}`);
+      const confirmation = new URLSearchParams({ type: "magiclink", token_hash: "invalid", next, lang: "es-MX" });
+      await returned.goto(`/auth/confirm?${confirmation}`);
+      await expect(returned).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === next
+        && url.searchParams.get("lang") === "es-MX" && url.searchParams.get("auth_error") === "1" && !url.searchParams.has("token_hash"));
+
+      // Mint a verified link through disposable Auth without using email transport.
+      const link = await admin.auth.admin.generateLink({ type: "magiclink", email });
+      const token = link.data.properties?.hashed_token;
+      if (link.error || !token || link.data.user?.id !== actor) throw new Error("Could not mint the exact local property draft link.");
+      confirmation.set("token_hash", token);
+      const redeemed = await returned.request.get(`/auth/confirm?${confirmation}`, { maxRedirects: 0 });
+      expect(redeemed.status()).toBe(307);
+      expect(redeemed.headers().location).toBe(portfolioSetup);
+      expect(redeemed.headers()["referrer-policy"]).toBe("no-referrer");
+      await returned.goto(portfolioSetup);
+      const resumed = returned.locator("#manual-property-setup");
+      await expect(resumed.getByLabel("Nombre de la propiedad")).toHaveValue("Synthetic Ontario Property");
+      await expect(resumed.getByLabel("Calle y número")).toHaveValue("34 Synthetic Avenue");
+      await expect(resumed.getByLabel("Zona horaria")).toHaveValue("America/Vancouver");
+      await expect(resumed.getByLabel("Entidad operativa y libro contable")).toHaveValue(book.data!.id);
+      await expect(resumed.locator('input[name="organizationId"]')).toHaveValue(receipt.data!.organization_id);
+    });
 
     await later.press("Enter");
     await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
@@ -578,5 +622,7 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
   } finally {
     await phone.close();
     await desktop.close();
+    await entityDevice.close();
+    await portfolioDevice.close();
   }
 });

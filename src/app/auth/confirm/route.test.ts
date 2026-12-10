@@ -86,6 +86,22 @@ describe("the token-hash confirmation route", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
+  it.each(["/onboarding/entity", "/onboarding/property"])("keeps the exact Spanish draft destination across link redemption and retry for %s", async (path) => {
+    const next = `${path}?intent=unverified&org=unverified&lang=en-US`;
+    const query = new URLSearchParams({ type: "magiclink", token_hash: "bad", next, lang: "es-MX" });
+    const failure = await GET(confirmRequest(`?${query}`));
+    const fallback = new URL(failure.headers.get("location")!);
+    expect(fallback.pathname).toBe("/login");
+    expect(Object.fromEntries(fallback.searchParams)).toEqual({ next: path, auth_error: "1", lang: "es-MX" });
+    expect(verifyOtp).not.toHaveBeenCalled();
+
+    query.set("token_hash", GOOD_HASH);
+    const success = await GET(confirmRequest(`?${query}`));
+    expect(verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "magiclink", token_hash: GOOD_HASH });
+    expect(success.headers.get("location")).toBe(`https://app.crecyos.com${path}?lang=es-MX`);
+    expect(success.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
   it("redeems a well-formed link and lands on the requested path", async () => {
     const response = await GET(confirmRequest(`?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fsettings%2Fteam%2Faccept`));
     expect(verifyOtp).toHaveBeenCalledWith({ type: "magiclink", token_hash: GOOD_HASH });

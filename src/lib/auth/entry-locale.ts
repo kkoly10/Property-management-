@@ -35,6 +35,9 @@ export function authEntryQueryLocale(search: URLSearchParams) {
 export function onboardingEntryPath(next: string, locale: AuthEntryLocale): string | null {
   const safe = safeRedirectPath(next, "");
   const pathname = safe.split(/[?#]/, 1)[0];
+  if (pathname === "/onboarding/entity" || pathname === "/onboarding/property") {
+    return locale === "es-MX" ? `${pathname}?lang=es-MX` : pathname;
+  }
   if (pathname !== "/onboarding/continue" && pathname !== "/onboarding/landlord" && pathname !== "/onboarding/organization") return null;
 
   const input = new URL(safe, "https://crecy.invalid").searchParams;

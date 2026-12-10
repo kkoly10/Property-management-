@@ -85,6 +85,16 @@ describe("the session proxy, with Supabase configured", () => {
       lang: "es-MX",
     });
 
+    for (const path of ["/onboarding/entity", "/onboarding/property"]) {
+      const bookmark = await gated(request(`${path}?lang=es-MX&intent=${intent}&org=unverified`));
+      const login = new URL(bookmark.headers.get("location")!);
+      expect(login.pathname).toBe("/login");
+      expect([...login.searchParams]).toEqual([["next", path], ["lang", "es-MX"]]);
+
+      const ambiguous = await gated(request(`${path}?lang=es-MX&lang=es-MX`));
+      expect([...new URL(ambiguous.headers.get("location")!).searchParams]).toEqual([["next", path]]);
+    }
+
     // The way in must stay open, or nobody can ever authenticate.
     for (const path of ["/login", "/signup", "/invitations/accept", "/documents/secure/token-abc"]) {
       const open = await gated(request(path));

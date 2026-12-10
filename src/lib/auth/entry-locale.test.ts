@@ -29,7 +29,7 @@ describe("account entry locale continuity", () => {
     expect(pricingReviewPath("en-US", null, current)).toBe("/pricing?country=CA&period=annual");
   });
 
-  it("carries only validated setup parameters on the three exact destinations", () => {
+  it("preserves the validated signup context on the three signup destinations", () => {
     const intent = "20000000-0000-4000-8000-000000000001";
     expect(onboardingEntryPath(`/onboarding/continue?path=property_manager&intent=${intent}&token_hash=discard#other`, "es-MX"))
       .toBe(`/onboarding/continue?intent=${intent}&path=property_manager&lang=es-MX`);
@@ -37,10 +37,20 @@ describe("account entry locale continuity", () => {
       .toBe("/onboarding/landlord?lang=es-MX");
     expect(onboardingEntryPath("/onboarding/organization?path=self_managing&path=property_manager&lang=es-MX", "en-US"))
       .toBe("/onboarding/organization");
-    for (const next of ["//others.invalid/onboarding/organization", "/onboarding/organization/extra", "/onboarding/entity", "/app", "/auth/../onboarding/organization"]) {
+    for (const next of ["//others.invalid/onboarding/organization", "/onboarding/organization/extra", "/app", "/auth/../onboarding/organization"]) {
       expect(onboardingEntryPath(next, "es-MX")).toBeNull();
     }
     expect(authEntryQueryLocale(new URLSearchParams("lang=es-MX&lang=es-MX"))).toBe("en-US");
+  });
+
+  it.each(["/onboarding/entity", "/onboarding/property"])("takes only the chosen sign-in language to the exact draft destination %s", (path) => {
+    const next = `${path}?lang=es-MX&lang=fr-CA&org=unverified&intent=20000000-0000-4000-8000-000000000001&path=property_manager&entry=sign-in&plan=pro&token_hash=discard#discard`;
+    expect(onboardingEntryPath(next, "es-MX")).toBe(`${path}?lang=es-MX`);
+    expect(onboardingEntryPath(next, "en-US")).toBe(path);
+    expect(onboardingEntryPath(`${path}/extra`, "es-MX")).toBeNull();
+    expect(onboardingEntryPath(`/app/../${path.slice(1)}`, "es-MX")).toBeNull();
+    expect(onboardingEntryPath(`https://outside.invalid${path}`, "es-MX")).toBeNull();
+    expect(onboardingEntryPath(`//outside.invalid${path}`, "es-MX")).toBeNull();
   });
 
   it("keeps the unpriced sign-in marker only on the exact professional continuation", () => {
