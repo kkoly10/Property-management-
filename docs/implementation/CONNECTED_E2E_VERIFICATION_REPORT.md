@@ -2,6 +2,28 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `25a9e64f260bd35e5bfc72563a1bab0d4d83a31d` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. Native readback verified one committed
+import, four active tenancies, nine balanced journals, exact lease and deposit evidence, and closure
+of the audited MFA support session. Five hosted workflows require a separate environment.
+
+The same exact build passed the connected property workspace case on its first run, using its
+checked-in test files. The scoped manager retained the lease, unit and portal controls. The
+inventory-only coordinator retained the permitted property and portal profile with the tenancy data
+restricted and write controls hidden. The browser also reached the exact historical closeout,
+verified authorized Storage bytes and checked sibling property and document denial. All five
+provider counters stayed at zero, and the disposable services stopped. [Property workspace case](../../e2e-local/operator-property-workspace.spec.ts)
+
+All 1,459 source files matched the archive. Native Supabase used PostgreSQL 17.12, 217 expand and
+seven contract migrations, ordered SHA-256
+`b578856cbfb8d60b6d74599cac0f17483daee0764bfcacef8e7f8167744235c2` and managed catalog SHA-256
+`8368c2583a4a04683e6d02af6909c9157168d4a6ef59abf6d205a183790f102f`. All 1,105 unit tests passed with
+the embedded schema, migration, schedule and lint checks. The separate preview build and mobile
+property layout case passed. Preview smoke verified the home, dashboard, property register and
+detail, import center, Spanish import setup and document register routes.
+
+### Earlier 215-migration checkpoint
+
 The Cloud preview revision `2cc5d6f7497426f4cfe3c7072f5f18ad2e68a1a9` passed all **25 strict connected
 cases** across 15 specs, with zero failures or required skips. Native readback verified one committed
 import, four active tenancies, nine balanced journals, exact lease and deposit evidence, and closure
@@ -24,7 +46,8 @@ released only the held property. Native readback retained the original hold and 
 the exact release receipt, kept both leases scheduled with their distinct document versions, and
 preserved the separate sibling stage, original import source and balanced $900 opening receivable.
 No invitation, charge, payment, or provider delivery was added by release. All five provider
-counters stayed at zero. [Assisted property case](../../e2e-local/assisted-import-stage.spec.ts)
+counters stayed at zero. A prior test fixture timed out locating the release form. The retry used
+the visible release control on the same compiled product. [Assisted property case](../../e2e-local/assisted-import-stage.spec.ts)
 
 All 1,454 source files matched the archive. Native Supabase used PostgreSQL 17.12, 215 expand and
 seven contract migrations, ordered SHA-256

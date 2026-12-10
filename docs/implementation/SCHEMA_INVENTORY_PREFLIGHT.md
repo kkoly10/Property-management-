@@ -154,3 +154,12 @@ The `2cc5d6f` catalog ran 215 expand and seven contract migrations. Ordered SHA-
 `813df284a008c11f3a9c2dcd78c8d4ff3b6e92ad9dce35becaa5a1714e23dc2a`. Both local catalogs added only
 the authenticated property workspace reader. The disposable native Supabase catalog SHA-256 was
 `5aa4332fc94a1965608f978e053c8d9cd5a997bf7e0a34acd677dbfc9354a7a0`.
+
+The `25a9e64` catalog ran 217 expand and seven contract migrations. Ordered SHA-256 was
+`b578856cbfb8d60b6d74599cac0f17483daee0764bfcacef8e7f8167744235c2`. Clean PostgreSQL 17.12 observed
+634 functions, 75 policies and 614 indexes, with inventory SHA-256
+`ac3b1fe5f8473e05aa69e4e633fe274f49cd1193bd3a63d7f702698222a29586`. The clean and disposable Supabase
+catalogs reported exactly three definition changes, for the property workspace projection, owner
+statement finalization and owner remittance. Signatures, grants and other inventory entries matched
+the 215 checkpoint. The disposable Supabase catalog SHA-256 was
+`8368c2583a4a04683e6d02af6909c9157168d4a6ef59abf6d205a183790f102f`.
