@@ -52,6 +52,6 @@ handback, then recorded a $75 external refund against the original receipt throu
 register. It showed zero still held. The designated former resident reopened the same finalized
 report in the portal and saw both the prior $25 deduction and refund notices. The other resident
 could still see their report and their own response. The other resident was denied the first
-recipient’s link. The original evidence and three prior deposit entries survived byte and row
-readback, and neither the refund nor the notice changed the journal.
+recipient’s link. The report retained its original evidence link, and row readback matched all
+three prior deposit entries. Neither the refund nor the notice changed the journal.
 [Former resident browser fixture](../../e2e-local/inspection-continuity.spec.ts)

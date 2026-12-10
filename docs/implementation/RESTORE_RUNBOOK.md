@@ -22,9 +22,28 @@ The September observation showed no hosted backups. Current backup availability 
 
 Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
+## Cloud 235-migration upgrade and restore on December 10, 2026
+
+A clean PostgreSQL 17.12 replay at `d04a8fbc67975939cdd39d5b2c676278ba9f447e` applied 235 expand
+and seven contract migrations. The ordered migration SHA-256 was
+`63613553dc6cceaa6c1cbe8a04b94a2a3c59b2afdfe061b3adc245235f731742`. The populated replay
+started from the sealed 232-migration cold archive and applied exactly `22750`, `22760` and
+`22770` before taking and restoring another compressed archive.
+
+The upgraded and restored catalogs matched the clean replay across all six reviewed sections
+except the synthetic fixture identity table. Both workspace foreign keys validated. Readback
+matched 29 selected row sets, including the tenancy, payment allocations and three balanced
+journals. The exact allowed payment read and outsider denial survived restore. Both fixture
+Storage files matched their recorded sizes and SHA-256 digests. Local restoration and verification
+took 1,489 ms. Representative hosted recovery remains a separate drill.
+
+The cold fixture populated no agreement envelopes, application bindings, claims or remittances.
+Their populated upgrade and exact record checks use dedicated domain fixtures.
+[Agreement workspace upgrade](../../scripts/validate-rental-agreement-workspace-bindings.mjs) · [Fresh source and replay](../../scripts/validate-standalone-agreement-options-postgres.mjs) · [Remittance history](../../scripts/validate-operator-owner-remittance-history-postgres.mjs)
+
 ## Cloud populated upgrade and restore on December 10, 2026
 
-The latest disposable PostgreSQL 17.12 run used `962c712a92527ecd4de9e76f665be478142bcdc9` with 232 expand and seven contract migrations. The ordered migration SHA-256 was `a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`.
+The earlier disposable PostgreSQL 17.12 run used `962c712a92527ecd4de9e76f665be478142bcdc9` with 232 expand and seven contract migrations. The ordered migration SHA-256 was `a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`.
 
 The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. Restoring from the compressed archive through verification took 1,158 ms in this isolated drill, from `17:16:47.604Z` to `17:16:48.762Z`. An independent verifier matched both archive checksums and sizes, the PostgreSQL system identity, the snapshot control-file hash and the separate Storage copies.
 
