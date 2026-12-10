@@ -20,15 +20,15 @@ export const assistedImplementationPath = "/settings/assisted-implementation";
 
 export function possessionRecoveryHref(propertyId: string, importJobId?: string, after?: string) {
   const search = new URLSearchParams({ possessionProperty: propertyId });
-  if (importJobId) search.set("importJob", importJobId);
-  if (after) search.set("possessionAfter", after);
+  if (importJobId !== undefined) search.set("importJob", importJobId);
+  if (after !== undefined) search.set("possessionAfter", after);
   return `${assistedImplementationPath}?${search}#scheduled-possession`;
 }
 
 export function PossessionRecovery({ detail, propertyId, importJobId, after }: {
   detail: Awaited<ReturnType<typeof getAssistedPossessionPropertyDetail>>;
   propertyId: string;
-  importJobId?: string;
+  importJobId: string;
   after?: string;
 }) {
   if (detail.mode === "unavailable") return <p role="status" className="text-sm">Imported tenancy details are unavailable.</p>;

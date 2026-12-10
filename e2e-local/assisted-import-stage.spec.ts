@@ -372,6 +372,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   expect(first).toMatchObject({ tenancyId: tenancy, unitCode: "1A" });
   const assistedPath = "/settings/assisted-implementation";
   const recoveryPath = `${assistedPath}?possessionProperty=${first.propertyId}`;
+  const exactRecoveryPath = `${recoveryPath}&importJob=${importJobId}#scheduled-possession`;
   const held = page.getByRole("heading", { name: "Held recovery property" }).locator("..");
   const recordCutoverReview = async () => {
     const button = page.getByRole("button", { name: "Record cutover review", exact: true });
@@ -449,6 +450,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await held.getByRole("button", { name: "Hold scheduled possession" }).click();
     await expect(held.getByText(/Hold recorded.*2 of 2 scheduled/)).toBeVisible();
     asOwner(`record_tenancy_move_in(${org},${literal(second.tenancyId)},0,${literal(randomUUID())},'plan',${literal(start)},null,null,false)`);
+    await expect(held.getByRole("link", { name: "Review imported tenancies" })).toHaveAttribute("href", exactRecoveryPath);
     await held.getByRole("link", { name: "Review imported tenancies" }).click();
     const openingUnit = held.getByRole("heading", { name: "Unit 1A" }).locator("..");
     const plannedUnit = held.getByRole("heading", { name: "Unit 2B" }).locator("..");
@@ -465,7 +467,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(page).toHaveURL(new RegExp(`/app/tenancies/${tenancy}/closeout#tenancy-accounting$`));
     await expect(page.getByText("$900.00 owed", { exact: true })).toBeVisible();
     await page.goto(`${recoveryPath}&possessionAfter=${separate.tenancyId}#scheduled-possession`);
-    await expect(held.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", `${recoveryPath}#scheduled-possession`);
+    await expect(held.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", exactRecoveryPath);
     await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
     expect(readLedger()).toEqual(originalLedger);
   });
@@ -515,6 +517,14 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(refreshed.reviews[1].proofHash).not.toBe(proof.proofHash);
     expect(refreshed.actions).toEqual(heldEvidence.actions);
 
+    await page.goto(`${recoveryPath}&importJob=${randomUUID()}#scheduled-possession`);
+    await expect(page.getByText("This scheduled possession link is unavailable", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Release possession hold", exact: true })).toHaveCount(0);
+    const recover = page.getByRole("link", { name: "Review the current import", exact: true });
+    await expect(recover).toHaveAttribute("href", exactRecoveryPath);
+    await recover.click();
+    await expect(held.getByRole("heading", { name: "Unit 1A" })).toBeVisible();
     await expect(releaseButton).toBeVisible();
     await held.getByRole("checkbox").check();
     await releaseButton.click();

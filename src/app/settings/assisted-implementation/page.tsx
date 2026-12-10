@@ -15,35 +15,66 @@ import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
 import { assistedImplementationPath as path, PossessionRecovery, possessionRecoveryHref } from "./possession-recovery";
 
+const queryUuid = z.uuid().transform((id) => id.toLowerCase());
+type QueryValue = string | string[];
+
 export default async function AssistedImplementationPage({
   searchParams,
-}: { searchParams: Promise<{ importJob?: string; possessionProperty?: string; possessionAfter?: string }> }) {
+}: { searchParams: Promise<{ importJob?: QueryValue; possessionProperty?: QueryValue; possessionAfter?: QueryValue }> }) {
   const context = await getOrganizationContext();
   if (context.state !== "active") redirect("/app");
   const workspace = context.active;
   const query = await searchParams;
-  const importJob = z.uuid().safeParse(query.importJob);
-  const propertyId = z.uuid().safeParse(query.possessionProperty).data?.toLowerCase();
-  const after = z.uuid().safeParse(query.possessionAfter).data?.toLowerCase();
-  const recoveryHref = propertyId ? possessionRecoveryHref(propertyId, importJob.data, after) : path + (importJob.success ? `?importJob=${importJob.data}` : "");
+  const importJob = queryUuid.safeParse(query.importJob).data;
+  const propertyId = queryUuid.safeParse(query.possessionProperty).data;
+  const after = queryUuid.safeParse(query.possessionAfter).data;
+  const requestsPossession = query.possessionProperty !== undefined || query.possessionAfter !== undefined;
+  // Keep invalid scope invalid through MFA, without echoing its supplied value.
+  const recoveryHref = requestsPossession
+    ? possessionRecoveryHref(propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
+      query.possessionAfter === undefined ? undefined : after ?? "")
+    : path + (importJob ? `?importJob=${importJob}` : "");
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
-  const stageJobId = importJob.success ? importJob.data : item?.latestValidation?.importJobId;
+  const latestValidation = item?.latestValidation;
+  const currentJobId = latestValidation?.importJobId;
+  const currentPossessionHref = currentJobId ? `${path}?importJob=${currentJobId}#scheduled-possession` : path;
+  const header = <PageHeader title="Assisted implementation" description={workspace.displayName}
+    actions={<Button asChild variant="outline"><Link href="/app/imports">Import center</Link></Button>} />;
+
+  if (item && requestsPossession && (!currentJobId || !propertyId || (query.importJob !== undefined && importJob !== currentJobId))) {
+    const next = currentJobId && propertyId ? possessionRecoveryHref(propertyId, currentJobId) : currentPossessionHref;
+    return <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
+      {header}
+      <Alert id="scheduled-possession" variant="info">
+        <AlertTitle>This scheduled possession link is unavailable</AlertTitle>
+        <AlertDescription><Link className="underline" href={next} prefetch={false}>
+          {currentJobId ? "Review the current import" : "Return to assisted implementation"}
+        </Link></AlertDescription>
+      </Alert>
+    </main>;
+  }
+
+  const invalidAfter = query.possessionAfter !== undefined && !after;
+  const requestedValidationJob = requestsPossession ? undefined : importJob;
+  const stageJobId = importJob ?? currentJobId;
   const [cutover, stages, selectedImport, importStage, possessionDetail] = await Promise.all([
-    item?.latestValidation ? getAssistedCutoverReview(workspace.organizationId) : null,
-    item?.latestValidation ? getAssistedPossessionStages(workspace.organizationId, item.latestValidation.importJobId) : null,
-    item?.acceptingValidation && importJob.success ? getImportJobDetail(workspace.organizationId, importJob.data) : null,
+    currentJobId ? getAssistedCutoverReview(workspace.organizationId) : null,
+    currentJobId ? getAssistedPossessionStages(workspace.organizationId, currentJobId) : null,
+    item?.acceptingValidation && requestedValidationJob ? getImportJobDetail(workspace.organizationId, requestedValidationJob) : null,
     item && stageJobId ? getAssistedImportStage(workspace.organizationId, stageJobId) : null,
-    item?.latestValidation && propertyId ? getAssistedPossessionPropertyDetail(workspace.organizationId, item.latestValidation.importJobId, propertyId, after) : null,
+    currentJobId && propertyId && !invalidAfter ? getAssistedPossessionPropertyDetail(workspace.organizationId, currentJobId, propertyId, after) : null,
   ]);
-  const proof = cutover?.proof;
-  const currentReview = cutover?.latestReview?.current ? cutover.latestReview : null;
+  const readProof = cutover?.proof;
+  const proof = readProof && readProof.importJobId === currentJobId && readProof.validationReceiptId === latestValidation?.receiptId
+    ? readProof : null;
+  const latestReview = readProof && !proof ? null : cutover?.latestReview;
+  const currentReview = proof && latestReview?.current ? latestReview : null;
   const readyImport = selectedImport?.mode === "ready" && selectedImport.job?.status === "ready"
     && selectedImport.job.validationHash ? { ...selectedImport.job, validationHash: selectedImport.job.validationHash } : null;
   return (
     <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
-      <PageHeader title="Assisted implementation" description={workspace.displayName}
-        actions={<Button asChild variant="outline"><Link href="/app/imports">Import center</Link></Button>} />
+      {header}
       {state.mode === "mfa" ? (
         <Alert variant="info"><AlertTitle>Verify your authenticator</AlertTitle>
           <AlertDescription>
@@ -61,7 +92,7 @@ export default async function AssistedImplementationPage({
             Use the reference from your assessment receipt after the validation handoff. Sign in with the verified work email on the request.
           </p>
           <ImplementationForm organizationId={workspace.organizationId} operationKey={randomUUID()}
-            requestedImport={importJob.success ? importJob.data : undefined} />
+            requestedImport={importJob} />
         </CardContent></Card>
       ) : null}
       {item ? (
@@ -87,7 +118,8 @@ export default async function AssistedImplementationPage({
                   validationHash: readyImport.validationHash, revision: item.revision }} />
             </>
           ) : null}
-          {item.acceptingValidation && importJob.success && !readyImport && !importStage?.latest ? (
+          {item.acceptingValidation && requestedValidationJob && !readyImport && !importStage?.latest
+            && proof?.importJobId !== requestedValidationJob ? (
             <Alert variant="destructive"><AlertTitle>Import validation unavailable</AlertTitle>
               <AlertDescription>Open the exact ready job in this workspace to continue.</AlertDescription></Alert>
           ) : null}
@@ -96,12 +128,12 @@ export default async function AssistedImplementationPage({
       {item && stageJobId && importStage && (importStage.proof || importStage.latest) ? (
         <ImportStageCard organizationId={workspace.organizationId} assessmentId={item.assessmentId} importJobId={stageJobId} stage={importStage} />
       ) : null}
-      {item && cutover && (proof || cutover.latestReview) ? (
+      {item && (proof || latestReview) ? (
         <Card><CardHeader><CardTitle>Completed import review</CardTitle></CardHeader><CardContent className="space-y-4">
-          {cutover.latestReview ? (
+          {latestReview ? (
             <p className="text-sm">
-              {cutover.latestReview.current ? "Current cutover review recorded" : "Historical cutover review"}
-              {" · "}<time dateTime={cutover.latestReview.recordedAt}>{new Date(cutover.latestReview.recordedAt).toLocaleDateString()}</time>
+              {latestReview.current ? "Current cutover review recorded" : "Historical cutover review"}
+              {" · "}<time dateTime={latestReview.recordedAt}>{new Date(latestReview.recordedAt).toLocaleDateString()}</time>
             </p>
           ) : null}
           {proof ? <>
@@ -128,19 +160,24 @@ export default async function AssistedImplementationPage({
                 Download exact source file
               </a> : null}
             </details>
-            {cutover.latestReview?.current ? null : (
+            {currentReview ? null : (
               <CutoverReviewForm organizationId={workspace.organizationId} assessmentId={item.assessmentId}
                 validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} />
             )}
           </> : null}
         </CardContent></Card>
       ) : null}
-      {stages?.length ? <Card id="scheduled-possession"><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
+      {currentJobId && (stages?.length || propertyId) ? <Card id="scheduled-possession"><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">Hold a property’s imported tenancies while all are scheduled. Before releasing a hold, file each signed agreement and record a current cutover review.</p>
+        {propertyId && !stages?.some((stage) => stage.propertyId === propertyId) ? <p role="status" className="text-sm">
+          This property is unavailable in the current import. {" "}<Link className="underline" href={currentPossessionHref}>View current imported properties</Link>
+        </p> : null}
         <ul className="divide-y">
-          {stages.map(stage => {
+          {stages?.map(stage => {
             const allScheduled = stage.scheduled === stage.tenancies && stage.tenancies <= 100;
             const ready = allScheduled && (stage.state !== "held" || stage.cleanAgreements === stage.tenancies);
+            const detail = stage.propertyId === propertyId
+              ? invalidAfter ? { mode: "invalid_cursor" } as const : possessionDetail : null;
             return <li className="space-y-2 py-3" key={stage.propertyId}>
               <h3 className="font-medium">{stage.propertyName}</h3>
               <p className="text-sm">
@@ -150,11 +187,11 @@ export default async function AssistedImplementationPage({
               {stage.recordedAt ? <time className="block text-xs text-muted-foreground" dateTime={stage.recordedAt}>
                 {new Date(stage.recordedAt).toLocaleDateString()}
               </time> : null}
-              {stage.propertyId === propertyId && possessionDetail ? (
-                <PossessionRecovery detail={possessionDetail} propertyId={stage.propertyId} importJobId={importJob.data} after={after} />
-              ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, importJob.data)}>Review imported tenancies</Link>}
+              {detail ? (
+                <PossessionRecovery detail={detail} propertyId={stage.propertyId} importJobId={currentJobId} after={after} />
+              ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, currentJobId)}>Review imported tenancies</Link>}
               {ready && proof && currentReview ? <PossessionStageForm key={`${stage.version}-${currentReview.reviewId}`}
-                organizationId={workspace.organizationId} importJobId={proof.importJobId} propertyId={stage.propertyId}
+                organizationId={workspace.organizationId} importJobId={currentJobId} propertyId={stage.propertyId}
                 reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
                 state={stage.state === "held" ? "released" : "held"} operationKey={randomUUID()} /> : null}
             </li>;

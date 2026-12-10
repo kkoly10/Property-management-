@@ -9,32 +9,41 @@ const context = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/data/assisted-implementation", () => api);
 vi.mock("@/lib/data/imports", () => ({ getImportJobDetail: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: context }));
-vi.mock("./actions", () => ({}));
+vi.mock("./actions", () => ({ saveAssistedPossessionStage: vi.fn(), saveAssistedImplementation: vi.fn(), saveAssistedImportStage: vi.fn() }));
 
 import AssistedImplementationPage from "./page";
 
-const [org, job, alternateJob, property, alternateProperty, tenancy, assessment, source, version, report] = Array.from({ length: 10 },
+const [org, job, alternateJob, property, alternateProperty, tenancy, assessment, source, version, report,
+  receipt, review, earlierReceipt, earlierTenancy] = Array.from({ length: 14 },
   (_, i) => `ab000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
 const path = "/settings/assisted-implementation";
 const cutoff = "2026-12-10T08:00:00+00:00";
 const validationHash = "a".repeat(64);
 const sourceSha256 = "b".repeat(64);
 const proofHash = "c".repeat(64);
+const proof = {
+  importJobId: job, validationReceiptId: receipt, committedAt: cutoff, properties: 2, units: 2, tenancies: 2,
+  scheduledTenancies: 2, cleanAgreements: 1, openingBalances: 1, reversedOpeningBalances: 0,
+  sourceDocumentId: source, sourceVersionId: version, reportDocumentId: report, validationHash, sourceSha256, proofHash,
+};
+const latestReview = { reviewId: review, current: true, recordedAt: cutoff };
+const heldStage = { propertyId: property, propertyName: "Held property", tenancies: 1, scheduled: 1, cleanAgreements: 0, state: "held", version: 1 };
+const recoveryPath = (importJob: string) => `${path}?possessionProperty=${property}&importJob=${importJob}#scheduled-possession`;
+const readPage = async (href: string) => {
+  const url = new URL(href, "https://crecy.invalid");
+  render(await AssistedImplementationPage({ searchParams: Promise.resolve(Object.fromEntries(url.searchParams)) }));
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
   context.mockResolvedValue({ state: "active", active: { organizationId: org, displayName: "Recovery fixture" } });
   api.getAssistedWorkspaceCase.mockResolvedValue({ mode: "ready", workspaceCase: {
-    assessmentId: assessment, acceptingValidation: true, latestValidation: { importJobId: job, current: true },
+    assessmentId: assessment, acceptingValidation: true, latestValidation: { importJobId: job, receiptId: receipt, current: true },
   } });
-  api.getAssistedCutoverReview.mockResolvedValue({ latestReview: { current: true, recordedAt: cutoff }, proof: {
-    importJobId: job, committedAt: cutoff, properties: 2, units: 2, tenancies: 2, scheduledTenancies: 2, cleanAgreements: 1,
-    openingBalances: 1, reversedOpeningBalances: 0, sourceDocumentId: source, sourceVersionId: version, reportDocumentId: report,
-    validationHash, sourceSha256, proofHash,
-  } });
+  api.getAssistedCutoverReview.mockResolvedValue({ latestReview, proof });
   api.getAssistedPossessionStages.mockResolvedValue([
-    { propertyId: property, propertyName: "Held property", tenancies: 1, scheduled: 1, cleanAgreements: 0, state: "held" },
-    { propertyId: alternateProperty, propertyName: "Ordinary property", tenancies: 1, scheduled: 0, cleanAgreements: 1, state: null },
+    heldStage,
+    { propertyId: alternateProperty, propertyName: "Ordinary property", tenancies: 1, scheduled: 0, cleanAgreements: 1, state: null, version: 0 },
   ]);
 });
 afterEach(cleanup);
@@ -43,7 +52,7 @@ it("shows the exact proof and only reads recovery details for the current valida
   api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "ready", nextId: tenancy, items: [{
     tenancyId: tenancy, unitCode: "12B", status: "scheduled", startsOn: "2026-12-20", stage: "held", cleanAgreement: false, handover: "no_show",
   }] });
-  render(await AssistedImplementationPage({ searchParams: Promise.resolve({ importJob: alternateJob, possessionProperty: property }) }));
+  render(await AssistedImplementationPage({ searchParams: Promise.resolve({ importJob: job.toUpperCase(), possessionProperty: property.toUpperCase() }) }));
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, undefined);
   expect(screen.getByText(validationHash)).toBeInTheDocument();
   expect(screen.getByText(sourceSha256)).toBeInTheDocument();
@@ -56,9 +65,9 @@ it("shows the exact proof and only reads recovery details for the current valida
   expect(held.getByText("Signed agreement needs review · No-show recorded")).toBeVisible();
   expect(held.getByRole("link", { name: "Review agreement and handover" })).toHaveAttribute("href", `/app/tenancies/${tenancy}/move-in`);
   expect(held.getByRole("link", { name: "Review tenancy accounting" })).toHaveAttribute("href", `/app/tenancies/${tenancy}/closeout#tenancy-accounting`);
-  expect(held.getByRole("link", { name: "Next tenancies" })).toHaveAttribute("href", `${path}?possessionProperty=${property}&importJob=${alternateJob}&possessionAfter=${tenancy}#scheduled-possession`);
+  expect(held.getByRole("link", { name: "Next tenancies" })).toHaveAttribute("href", `${path}?possessionProperty=${property}&importJob=${job}&possessionAfter=${tenancy}#scheduled-possession`);
   expect(ordinary.queryByRole("link", { name: "Review agreement and handover" })).not.toBeInTheDocument();
-  expect(ordinary.getByRole("link", { name: "Review imported tenancies" })).toHaveAttribute("href", `${path}?possessionProperty=${alternateProperty}&importJob=${alternateJob}#scheduled-possession`);
+  expect(ordinary.getByRole("link", { name: "Review imported tenancies" })).toHaveAttribute("href", `${path}?possessionProperty=${alternateProperty}&importJob=${job}#scheduled-possession`);
 });
 
 it("keeps the exact property recovery link available when the current proof or cursor has changed", async () => {
@@ -67,7 +76,77 @@ it("keeps the exact property recovery link available when the current proof or c
   render(await AssistedImplementationPage({ searchParams: Promise.resolve({ possessionProperty: property, possessionAfter: tenancy }) }));
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, tenancy);
   expect(screen.getByText(/Historical cutover review/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", `${path}?possessionProperty=${property}#scheduled-possession`);
+  expect(screen.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", recoveryPath(job));
+});
+
+it("keeps a stale link from switching to a later import that reused the same property", async () => {
+  api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "ready", workspaceCase: {
+    assessmentId: assessment, acceptingValidation: true,
+    latestValidation: { importJobId: alternateJob, receiptId: earlierReceipt, current: true },
+  } });
+  api.getAssistedCutoverReview.mockResolvedValueOnce({ latestReview,
+    proof: { ...proof, importJobId: alternateJob, validationReceiptId: earlierReceipt },
+  });
+  api.getAssistedPossessionStages.mockResolvedValueOnce([{ ...heldStage, state: "released", cleanAgreements: 1 }])
+    .mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyDetail.mockImplementation(async (_organizationId, requestedJob) => {
+    const earlier = requestedJob === alternateJob;
+    return { mode: "ready", nextId: null, items: [{ tenancyId: earlier ? earlierTenancy : tenancy,
+      unitCode: earlier ? "4A" : "12B", status: "scheduled", startsOn: "2026-12-20",
+      stage: earlier ? "released" : "held", cleanAgreement: true, handover: "planned" }] };
+  });
+
+  await readPage(recoveryPath(alternateJob));
+  expect(screen.getByRole("heading", { name: "Unit 4A" })).toBeVisible();
+  expect(screen.getByText(/Hold released.*1 of 1 scheduled/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Review agreement and handover" })).toHaveAttribute("href", `/app/tenancies/${earlierTenancy}/move-in`);
+  expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, alternateJob, property, undefined);
+  cleanup();
+  api.getAssistedPossessionPropertyDetail.mockClear();
+  api.getAssistedPossessionStages.mockClear();
+  api.getAssistedCutoverReview.mockClear();
+  api.getAssistedImportStage.mockClear();
+
+  await readPage(recoveryPath(alternateJob));
+  expect(screen.getByText("This scheduled possession link is unavailable")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: /^Unit / })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Download exact source file" })).not.toBeInTheDocument();
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+  expect(api.getAssistedPossessionStages).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+  expect(api.getAssistedImportStage).not.toHaveBeenCalled();
+  const currentHref = screen.getByRole("link", { name: "Review the current import" }).getAttribute("href");
+  expect(currentHref).toBe(recoveryPath(job));
+  cleanup();
+
+  await readPage(currentHref!);
+  expect(screen.getByRole("heading", { name: "Unit 12B" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Unit 4A" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Review agreement and handover" })).toHaveAttribute("href", `/app/tenancies/${tenancy}/move-in`);
+  const release = screen.getByRole("button", { name: "Release possession hold" }).closest("form")!;
+  expect(release.querySelector('input[name="importJobId"]')).toHaveValue(job);
+  expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, undefined);
+});
+
+it.each([
+  { importJobId: alternateJob, validationReceiptId: earlierReceipt },
+  { importJobId: job, validationReceiptId: earlierReceipt },
+])("withholds possession actions when proof and the case snapshot differ ($importJobId)", async (otherProof) => {
+  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedCutoverReview.mockResolvedValue({ latestReview, proof: { ...proof, ...otherProof } });
+  await readPage(recoveryPath(job));
+  expect(screen.getByRole("heading", { name: "Held property" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Download exact source file" })).not.toBeInTheDocument();
+});
+
+it("keeps a malformed cursor from falling back to the first property page", async () => {
+  render(await AssistedImplementationPage({ searchParams: Promise.resolve({
+    importJob: job, possessionProperty: property, possessionAfter: "invalid",
+  }) }));
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", recoveryPath(job));
 });
 
 it("preserves the selected recovery page through owner MFA without reading detail or proof first", async () => {
@@ -77,4 +156,19 @@ it("preserves the selected recovery page through owner MFA without reading detai
   expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
   const returnTo = encodeURIComponent(`${path}?possessionProperty=${property}&possessionAfter=${tenancy}#scheduled-possession`);
   expect(screen.getByRole("link", { name: "Continue to security check" })).toHaveAttribute("href", `/settings/security/mfa?returnTo=${returnTo}`);
+});
+
+it("keeps an explicit invalid import invalid after MFA", async () => {
+  api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "mfa" });
+  render(await AssistedImplementationPage({ searchParams: Promise.resolve({ possessionProperty: property, importJob: [job, alternateJob] }) }));
+  const returnTo = new URL(screen.getByRole("link", { name: "Continue to security check" }).getAttribute("href")!,
+    "https://crecy.invalid").searchParams.get("returnTo")!;
+  expect(returnTo).toBe(`${path}?possessionProperty=${property}&importJob=#scheduled-possession`);
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+  cleanup();
+
+  await readPage(returnTo);
+  expect(screen.getByText("This scheduled possession link is unavailable")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Review the current import" })).toHaveAttribute("href", recoveryPath(job));
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
 });
