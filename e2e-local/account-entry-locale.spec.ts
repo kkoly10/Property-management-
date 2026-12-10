@@ -190,6 +190,7 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
   const resume = signupResumePath(intent, "property_manager");
   const setup = `/onboarding/organization?path=property_manager&intent=${intent}`;
   const workspaceName = `Espacio de prueba ${nonce.slice(0, 8)}`;
+  const workspaceSlug = `spanish-setup-${nonce}`;
   const legal = resolveOrganizationConsent({ requirePublished: true });
   if (!legal.ok) throw new Error("The expected English workspace artifacts did not resolve.");
 
@@ -220,9 +221,27 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await expect(name).toHaveAccessibleDescription("Escribe un nombre de hasta 160 caracteres.");
     await name.fill(workspaceName);
     await locale.selectOption("fr-CA");
-    await first.getByRole("checkbox", { name: /Acepto los documentos/ }).check();
+    await zone.selectOption("America/Halifax");
+    const identifier = first.getByLabel("Identificador del espacio de trabajo");
+    const firstConsent = first.getByRole("checkbox", { name: /Acepto los documentos/ });
+    await identifier.fill("invalid slug");
+    await firstConsent.check();
+    await first.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).press("Enter");
+    await expect(first.locator(":focus")).toContainText("Revisa los campos marcados.");
+    await expect(identifier).toHaveAccessibleDescription("Usa hasta 81 caracteres: letras minúsculas, números y guiones.");
+    await expect(identifier).toHaveValue("invalid slug");
+    await expect(name).toHaveValue(workspaceName);
+    await expect(country).toHaveValue("CA");
+    await expect(locale).toHaveValue("fr-CA");
+    await expect(zone).toHaveValue("America/Halifax");
+    await expect(firstConsent).not.toBeChecked();
+    await identifier.fill(workspaceSlug);
+    await firstConsent.check();
     await first.getByRole("button", { name: "Guarda el borrador" }).click();
     await expect(first.getByRole("status")).toContainText("Borrador guardado.");
+    await expect(firstConsent).not.toBeChecked();
+    expect(await admin.from("consent_records").select("organization_id", { count: "exact", head: true })
+      .eq("user_id", actor).eq("purpose_code", "workspace_creation")).toMatchObject({ error: null, count: 0 });
 
     const second = await desktop.newPage();
     await second.goto(`${setup}&lang=es-MX`);
@@ -232,8 +251,10 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await second.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
     await expect(second).toHaveURL(`${baseURL}${setup}&lang=es-MX`);
     await expect(second.getByLabel("Nombre del espacio de trabajo")).toHaveValue(workspaceName);
+    await expect(second.getByLabel("Identificador del espacio de trabajo")).toHaveValue(workspaceSlug);
     await expect(second.getByLabel("Configuración regional del espacio de trabajo")).toHaveValue("fr-CA");
     await expect(second.getByLabel("País de la oficina principal")).toHaveValue("CA");
+    await expect(second.getByLabel("Zona horaria", { exact: true })).toHaveValue("America/Halifax");
     const checkbox = second.getByRole("checkbox", { name: /Acepto los documentos/ });
     await expect(checkbox).not.toBeChecked();
     await expect(checkbox).toHaveAccessibleDescription("Los documentos enlazados están en inglés.");
@@ -255,10 +276,11 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     expect(receipt.data).toMatchObject({ legal_document_version: legal.binding.version, locale: "fr-CA", status: "granted" });
     expect(receipt.data?.evidence_hash).toMatch(/^[0-9a-f]{64}$/);
     if (!receipt.data?.organization_id) throw new Error("No workspace was linked to the consent receipt.");
-    const organization = await admin.from("organizations").select("display_name,headquarters_country_code,default_locale,default_time_zone")
+    const organization = await admin.from("organizations").select("display_name,slug,headquarters_country_code,default_locale,default_time_zone")
       .eq("id", receipt.data.organization_id).single();
     expect(organization.error).toBeNull();
-    expect(organization.data).toEqual({ display_name: workspaceName, headquarters_country_code: "CA", default_locale: "fr-CA", default_time_zone: "America/Toronto" });
+    expect(organization.data).toEqual({ display_name: workspaceName, slug: workspaceSlug,
+      headquarters_country_code: "CA", default_locale: "fr-CA", default_time_zone: "America/Halifax" });
 
     const entityTitle = second.getByRole("heading", { name: "Entidad operativa y libro contable", exact: true });
     await expect(entityTitle).toBeVisible();
