@@ -191,3 +191,21 @@ test("Spanish signup can review the same Canadian annual prices and choose anoth
   await expect(page.locator('input[name="period"]')).toHaveValue("annual");
   await expect(page.getByRole("link", { name: "Términos para operadores (en inglés)" })).toHaveAttribute("href", "/legal/operator-terms");
 });
+
+test("Spanish pricing recovery from a stale setup link keeps the landlord path for a new selection", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`/onboarding/continue?intent=${intent}&path=self_managing&lang=es-MX&plan=pro&country=MX&period=annual`);
+  await expect(page.getByText(/Este enlace no pudo recuperar tu plan preferido/)).toBeVisible();
+  await page.getByRole("link", { name: "Consulta los precios", exact: true }).press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname + url.search === "/pricing?path=self_managing&lang=es-MX");
+  await expect(page.getByRole("button", { name: "United States", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Canada", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Annual", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Start with Starter", exact: true }).press("Enter");
+
+  await expect(page).toHaveURL((url) => url.pathname + url.search === "/signup?path=self_managing&plan=starter&country=CA&period=annual&lang=es-MX");
+  await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador" })).toBeVisible();
+  await expect(page.getByText("Starter · Canadá", { exact: true })).toBeVisible();
+  await expect(page.getByText(/C\$190 CAD \/ año · Tu plan preferido para después de la prueba/)).toBeVisible();
+});

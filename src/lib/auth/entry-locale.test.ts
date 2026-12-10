@@ -29,6 +29,12 @@ describe("account entry locale continuity", () => {
     expect(pricingReviewPath("en-US", null, current)).toBe("/pricing?country=CA&period=annual");
   });
 
+  it("keeps only explicit workspace choice and language when the earlier price is unavailable", () => {
+    expect(pricingReviewPath("es-MX", "self_managing")).toBe("/pricing?path=self_managing&lang=es-MX");
+    expect(pricingReviewPath("es-MX", null)).toBe("/pricing?lang=es-MX");
+    expect(pricingReviewPath("en-US", null)).toBe("/pricing");
+  });
+
   it("preserves the validated signup context on the three signup destinations", () => {
     const intent = "20000000-0000-4000-8000-000000000001";
     expect(onboardingEntryPath(`/onboarding/continue?path=property_manager&intent=${intent}&token_hash=discard#other`, "es-MX"))

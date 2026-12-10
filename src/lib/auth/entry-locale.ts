@@ -17,11 +17,11 @@ export function authEntryLocale(value: unknown): AuthEntryLocale {
   return value === "es-MX" ? "es-MX" : "en-US";
 }
 
-export function pricingReviewPath(locale: AuthEntryLocale, path: CustomerPath | null, pricing: Pick<PricingIntent, "country" | "period">) {
-  const search = new URLSearchParams({ country: pricing.country, period: pricing.period });
+export function pricingReviewPath(locale: AuthEntryLocale, path: CustomerPath | null, pricing?: Pick<PricingIntent, "country" | "period">) {
+  const search = new URLSearchParams(pricing && { country: pricing.country, period: pricing.period });
   if (path) search.set("path", path);
   if (locale === "es-MX") search.set("lang", locale);
-  return `/pricing?${search}`;
+  return search.size ? `/pricing?${search}` : "/pricing";
 }
 
 function singleQueryValue(search: URLSearchParams, name: string) {

@@ -67,6 +67,29 @@ it("offers recovery without exposing another actor's plan preference", async () 
   render(await ContinueSignupPage(parameters("property_manager")));
   expect(screen.getByText(/This link could not recover a pricing preference/)).toBeVisible();
   expect(screen.queryByText(/Plan preference Pro/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Review pricing" })).toHaveAttribute("href", "/pricing?path=property_manager");
+});
+
+it("offers Spanish pricing recovery for the explicitly selected landlord path", async () => {
+  getContext.mockResolvedValue({ state: "none" });
+  getIntent.mockResolvedValue(null);
+  const searchParams = Promise.resolve({
+    intent: intentId, path: "self_managing", lang: "es-MX", plan: "pro", country: "MX", period: "annual",
+  });
+
+  render(await ContinueSignupPage({ searchParams }));
+
+  expect(screen.getByText(/Este enlace no pudo recuperar tu plan preferido/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Consulta los precios" })).toHaveAttribute("href", "/pricing?path=self_managing&lang=es-MX");
+});
+
+it("offers generic pricing when the return link has ambiguous language and workspace choices", async () => {
+  getContext.mockResolvedValue({ state: "none" });
+  getIntent.mockResolvedValue(null);
+  const searchParams = Promise.resolve({ intent: intentId, path: ["self_managing", "property_manager"], lang: ["es-MX", "en-US"] });
+
+  render(await ContinueSignupPage({ searchParams }));
+
   expect(screen.getByRole("link", { name: "Review pricing" })).toHaveAttribute("href", "/pricing");
 });
 

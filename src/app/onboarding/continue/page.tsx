@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { authEntryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryLocale, onboardingEntryPath, pricingReviewPath } from "@/lib/auth/entry-locale";
 import { customerPathFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { setupPricingLabel, WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { getSetupOrganization, getSignupPricingIntent } from "@/lib/organization/setup";
@@ -20,7 +20,8 @@ export default async function ContinueSignupPage({
   const professionalSignIn = params.path === "property_manager" && params.entry === "sign-in" && params.intent === undefined;
   const intentId = signupIntentIdFrom(params.intent);
   const intent = intentId ? await getSignupPricingIntent(intentId) : null;
-  const path = intent?.customerPath ?? customerPathFrom(params.path) ?? "property_manager";
+  const requestedPath = customerPathFrom(params.path);
+  const path = intent?.customerPath ?? requestedPath ?? "property_manager";
   const selfManaging = path === "self_managing";
   const createParams = new URLSearchParams({ path });
   if (intent) createParams.set("intent", intent.id);
@@ -50,7 +51,9 @@ export default async function ContinueSignupPage({
         ) : context.state === "none" ? (
           <Button asChild><Link href={createPath}>{copy.createWorkspace}</Link></Button>
         ) : null}
-        {!intent && !professionalSignIn ? <Button variant="outline" asChild><Link href="/pricing">{copy.reviewPricing}</Link></Button> : null}
+        {!intent && !professionalSignIn ? (
+          <Button variant="outline" asChild><Link href={pricingReviewPath(locale, requestedPath)}>{copy.reviewPricing}</Link></Button>
+        ) : null}
       </CardContent>
     </Card>
   );
