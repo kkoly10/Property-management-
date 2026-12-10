@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { createPropertyAction } from "@/app/onboarding/property/actions";
 import { FieldError } from "@/components/forms/field-error";
@@ -26,6 +26,14 @@ const addressFields = [
   { name: "postalCode", required: false, wide: false },
 ] as const;
 
+function preserveDraftOnReset(form: HTMLFormElement | null) {
+  if (!form) return;
+  // React resets action forms during commit, when delegated React events are disabled.
+  const keepValues = (event: Event) => event.preventDefault();
+  form.addEventListener("reset", keepValues);
+  return () => form.removeEventListener("reset", keepValues);
+}
+
 export function PropertyForm({
   books, organizationId, workspaceGeography, draft, operationKey, locale = "en-US",
 }: {
@@ -44,6 +52,10 @@ export function PropertyForm({
   const region = operatingGeography[country];
   const timeZone = fields.timeZone ?? suggestedPropertyTimeZone(country, workspaceGeography);
   const copy = PROPERTY_SETUP_COPY[locale];
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state.status === "error") feedback.current?.focus();
+  }, [state]);
 
   function changeBook(id: string) {
     setBookId(id);
@@ -52,14 +64,14 @@ export function PropertyForm({
   }
 
   return (
-    <form action={action} onReset={(event) => event.preventDefault()} className="space-y-6" noValidate>
+    <form ref={preserveDraftOnReset} action={action} className="space-y-6" noValidate>
       <input type="hidden" name="idempotencyKey" value={operationKey} />
       <input type="hidden" name="revision" value={state.revision ?? draft?.revision ?? 0} />
       <input type="hidden" name="countryCode" value={country} />
       <input type="hidden" name="lang" value={locale} />
       {organizationId ? <input type="hidden" name="organizationId" value={organizationId} /> : null}
       {state.status === "error" ? (
-        <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.formError}</AlertTitle>
+        <Alert variant="destructive" ref={feedback} tabIndex={-1}><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.formError}</AlertTitle>
           <AlertDescription>{state.message}</AlertDescription></Alert>
       ) : null}
       {state.status === "success" ? <p role="status" className="text-sm text-muted-foreground">{state.message}</p> : null}
