@@ -54,12 +54,26 @@ test("an owner finds exact older finalized versions and CSV through scoped state
   await page.reload();
   await expect(historyRows(page).getByRole("listitem")).toHaveCount(20);
   expect((await page.request.get(csvLink(original.statementSnapshotId))).status()).toBe(200);
+  await page.goto(earlierLink);
+  await expect(page.getByText("Superseded · v1", { exact: true })).toBeVisible();
+  const latest = page.getByRole("link", { name: "View latest version (v2)" });
+  await expect(latest).toHaveAttribute("href", statementLink(corrected.statementSnapshotId));
+  await latest.click();
+  await expect(page).toHaveURL(statementLink(corrected.statementSnapshotId));
+  await expect(page.getByText(corrected.sha256Hex, { exact: true })).toBeVisible();
+  const previous = page.getByRole("link", { name: "View previous version (v1)" });
+  await expect(previous).toHaveAttribute("href", earlierLink);
+  await previous.click();
+  await expect(page).toHaveURL(earlierLink);
+  await expect(page.getByText(original.sha256Hex, { exact: true })).toBeVisible();
+  expect(await (await page.request.get(csvLink(original.statementSnapshotId))).text()).toBe(contents);
   const otherOwner = await browser.newContext({ baseURL });
   try {
     const otherPage = await otherOwner.newPage();
     await signIn(otherPage, sibling.who.email, fixture.password, history);
     expect(await listed(otherPage)).toEqual([statementLink(siblingStatement.statementSnapshotId)]);
     expect((await otherPage.request.get(earlierLink)).status()).toBe(404);
+    expect((await otherPage.request.get(statementLink(corrected.statementSnapshotId))).status()).toBe(404);
     expect((await otherPage.request.get(csvLink(original.statementSnapshotId))).status()).toBe(404);
   } finally {
     await otherOwner.close();
@@ -68,6 +82,7 @@ test("an owner finds exact older finalized versions and CSV through scoped state
   const output = testInfo.outputPath("owner-statement-history-evidence.json");
   await writeFile(output, JSON.stringify({ ownerSnapshots: statements.length, pageSizes: [20, 3],
     tiedPageBoundary: true, originalCsvMatched: true, zeroValueShown: true, unauthorizedCursorDenied: true,
-    siblingReadDenied: true, restrictedPlanContinuity: true, accountingUnchanged: true }, null, 2) + "\n");
+    siblingReadDenied: true, restrictedPlanContinuity: true, accountingUnchanged: true,
+    exactVersionNavigation: true, originalCsvBytesRetained: true }, null, 2) + "\n");
   await testInfo.attach("owner statement history readback", { path: output, contentType: "application/json" });
 });

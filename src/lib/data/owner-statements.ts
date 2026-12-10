@@ -112,11 +112,18 @@ export type OwnerStatementLine = {
   transactionCount: number;
 };
 
+const ownerStatementVersionLink = z.object({ statementSnapshotId: z.uuid(), versionNumber: z.int().positive() });
+const ownerStatementVersionHistory = z.object({
+  previous: ownerStatementVersionLink.nullable(),
+  latest: ownerStatementVersionLink.nullable(),
+});
+
 export type OwnerStatementDetail = {
   statementSnapshotId: string;
   statementSeriesId: string;
   versionNumber: number;
   supersedesSnapshotId: string | null;
+  versionHistory?: z.infer<typeof ownerStatementVersionHistory>;
   correctionReason: string | null;
   finalizedAt: string;
   sha256Hex: string;
@@ -330,11 +337,13 @@ function normalizeDetail(raw: unknown): OwnerStatementDetail {
   const snapshot = item.snapshot as Record<string, unknown>;
   const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
   const remittances = Array.isArray(item.remittances) ? item.remittances : [];
+  const versionHistory = ownerStatementVersionHistory.safeParse(item.versionHistory);
   return {
     statementSnapshotId: stringValue(item.statementSnapshotId),
     statementSeriesId: stringValue(item.statementSeriesId),
     versionNumber: Number(item.versionNumber),
     supersedesSnapshotId: nullableString(item.supersedesSnapshotId),
+    versionHistory: versionHistory.success ? versionHistory.data : undefined,
     correctionReason: nullableString(item.correctionReason),
     finalizedAt: stringValue(item.finalizedAt),
     sha256Hex: stringValue(item.sha256Hex),

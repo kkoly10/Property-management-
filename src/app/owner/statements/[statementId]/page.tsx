@@ -39,6 +39,8 @@ export default async function OwnerStatementDetailPage({ params }: { params: Pro
   const detail = await getOwnerStatementDetail(statementId);
   if (detail.mode === "ready" && !detail.item) notFound();
   const item = detail.item;
+  const latest = item?.versionHistory?.latest;
+  const previous = item?.versionHistory?.previous;
 
   return (
     <OwnerShell
@@ -87,17 +89,33 @@ export default async function OwnerStatementDetailPage({ params }: { params: Pro
               ) : undefined}
             />
 
+            {latest ? (
+              <Alert variant="warning">
+                <AlertTitle>Superseded statement</AlertTitle>
+                <AlertDescription>
+                  <Link href={`/owner/statements/${latest.statementSnapshotId}`} className="font-semibold underline underline-offset-4">
+                    View latest version (v{latest.versionNumber})
+                  </Link>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             {item.correctionReason ? (
               <Alert variant="warning">
                 <AlertTitle>Corrected statement</AlertTitle>
                 <AlertDescription>{item.correctionReason}</AlertDescription>
               </Alert>
             ) : null}
+            {previous ? (
+              <Button asChild variant="outline" size="sm" className="print:hidden">
+                <Link href={`/owner/statements/${previous.statementSnapshotId}`}>View previous version (v{previous.versionNumber})</Link>
+              </Button>
+            ) : null}
 
             <section aria-label="Statement financial summary" className="overflow-hidden border-y bg-card sm:rounded-[1rem] sm:border">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3 text-xs text-muted-foreground sm:px-6">
                 <span>Finalized financial position</span>
-                <Badge variant={item.correctionReason ? "warning" : "success"}>Finalized · v{item.versionNumber}</Badge>
+                <Badge variant={latest || item.correctionReason ? "warning" : "success"}>{latest ? "Superseded" : "Finalized"} · v{item.versionNumber}</Badge>
               </div>
               <div className="grid lg:grid-cols-[minmax(250px,1.15fr)_repeat(2,minmax(0,1fr))]">
                 <div className="border-b px-5 py-7 sm:px-6 lg:row-span-2 lg:border-r lg:border-b-0 lg:py-8">
