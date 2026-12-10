@@ -125,7 +125,7 @@ test("Spanish guidance and a real local recovery credential complete without sen
   await expect(page).toHaveURL(new RegExp("/onboarding/organization|/app$"));
 });
 
-test("Spanish signup, cross-device setup, first book, and portfolio choice retain the exact workspace", async ({ browser, baseURL }) => {
+test("Spanish signup and cross-device setup reach a property in the selected accounting book", async ({ browser, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const nonce = randomUUID();
   const email = `spanish-setup-${nonce}@example.invalid`;
@@ -238,10 +238,10 @@ test("Spanish signup, cross-device setup, first book, and portfolio choice retai
     await createBook.click();
     const portfolioSetup = `${baseURL}/onboarding/property?lang=es-MX`;
     await expect(second).toHaveURL(portfolioSetup);
-    const book = await admin.from("accounting_books").select("functional_currency_code")
+    const book = await admin.from("accounting_books").select("id,functional_currency_code")
       .eq("organization_id", receipt.data.organization_id).single();
     expect(book.error).toBeNull();
-    expect(book.data).toEqual({ functional_currency_code: "CAD" });
+    expect(book.data).toMatchObject({ functional_currency_code: "CAD" });
 
     await second.setViewportSize({ width: 390, height: 844 });
     const portfolioTitle = second.getByRole("heading", { name: "Agrega propiedades a tu portafolio", exact: true });
@@ -254,7 +254,7 @@ test("Spanish signup, cross-device setup, first book, and portfolio choice retai
     await expect(second).toHaveURL(`${portfolioSetup}#manual-property-setup`);
     const manualForm = second.locator("#manual-property-setup");
     await expect(manualForm.getByRole("heading", { name: "Agrega una propiedad manualmente" })).toBeVisible();
-    await expect(manualForm.getByLabel("Operating entity and accounting book")).toHaveDisplayValue(/Synthetic Ontario book · CAD/);
+    await expect(manualForm.getByLabel("Entidad operativa y libro contable").locator("option:checked")).toHaveText(/Synthetic Ontario book · CAD/);
     await expect(second.getByText(/Verifica tu autenticador en la configuración de implementación/)).toBeVisible();
     await expect(second.getByRole("link", { name: "Abre la configuración de implementación asistida", exact: true }))
       .toHaveAttribute("href", "/settings/assisted-implementation");
@@ -272,6 +272,32 @@ test("Spanish signup, cross-device setup, first book, and portfolio choice retai
     ]);
     expect(properties).toMatchObject({ error: null, count: 0 });
     expect(imports).toMatchObject({ error: null, count: 0 });
+
+    await second.goto(portfolioSetup);
+    const propertyName = manualForm.getByLabel("Nombre de la propiedad");
+    const street = manualForm.getByLabel("Calle y número");
+    const createProperty = manualForm.getByRole("button", { name: "Crea la propiedad", exact: true });
+    await expect(manualForm.getByLabel("País")).toHaveValue("Canadá");
+    await createProperty.click();
+    await expect(propertyName).toHaveAccessibleDescription("Escribe el nombre de la propiedad con un máximo de 160 caracteres.");
+    await expect(street).toHaveAttribute("aria-invalid", "true");
+    await propertyName.fill("Synthetic Ontario Property");
+    await street.fill("34 Synthetic Avenue");
+    await manualForm.getByLabel("Zona horaria").selectOption("America/Vancouver");
+    await manualForm.getByRole("button", { name: "Guarda el borrador de la propiedad", exact: true }).click();
+    await expect(manualForm.getByRole("status")).toHaveText("Borrador guardado. Puedes continuar en otro dispositivo.");
+
+    await second.reload();
+    await expect(propertyName).toHaveValue("Synthetic Ontario Property");
+    await expect(street).toHaveValue("34 Synthetic Avenue");
+    await expect(manualForm.getByLabel("Zona horaria")).toHaveValue("America/Vancouver");
+    await createProperty.click();
+    await expect(second).toHaveURL(new RegExp(`${baseURL}/app/properties/[0-9a-f-]+$`));
+    const property = await admin.from("properties").select("name,country_code,accounting_book_id,time_zone")
+      .eq("organization_id", receipt.data.organization_id).single();
+    expect(property).toMatchObject({ error: null, data: {
+      name: "Synthetic Ontario Property", country_code: "CA", accounting_book_id: book.data?.id, time_zone: "America/Vancouver",
+    } });
   } finally {
     await phone.close();
     await desktop.close();

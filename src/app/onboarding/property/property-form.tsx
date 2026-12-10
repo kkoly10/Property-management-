@@ -11,27 +11,30 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { initialActionState, type ActionState } from "@/lib/actions/state";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { AccountingBookOption } from "@/lib/data/portfolio";
 import type { OperatorOrganization } from "@/lib/organization/context";
 import { operatingGeography, suggestedPropertyTimeZone } from "@/lib/organization/operating-geography";
 import type { PropertySetupDraft } from "@/lib/validation/inventory-setup";
+import { PROPERTY_SETUP_COPY } from "./property-setup-copy";
 
 const addressFields = [
-  { name: "addressLine1", label: "Street address", required: true, wide: true },
-  { name: "addressLine2", label: "Address line 2 (optional)", required: false, wide: true },
-  { name: "locality", label: "City or locality", required: false, wide: false },
-  { name: "subdivisionCode", label: "State or province", required: false, wide: false },
-  { name: "postalCode", label: "Postal code", required: false, wide: false },
+  { name: "addressLine1", required: true, wide: true },
+  { name: "addressLine2", required: false, wide: true },
+  { name: "locality", required: false, wide: false },
+  { name: "subdivisionCode", required: false, wide: false },
+  { name: "postalCode", required: false, wide: false },
 ] as const;
 
 export function PropertyForm({
-  books, organizationId, workspaceGeography, draft, operationKey,
+  books, organizationId, workspaceGeography, draft, operationKey, locale = "en-US",
 }: {
   books: AccountingBookOption[];
   organizationId?: string;
   workspaceGeography?: Pick<OperatorOrganization, "headquartersCountryCode" | "defaultTimeZone">;
   draft?: { revision: number; fields: PropertySetupDraft };
   operationKey: string;
+  locale?: AuthEntryLocale;
 }) {
   const [state, action, pending] = useActionState<ActionState & { revision?: number }, FormData>(createPropertyAction, initialActionState);
   const [fields, setFields] = useState(draft?.fields ?? {});
@@ -40,6 +43,7 @@ export function PropertyForm({
   const country = book?.countryCode === "CA" || book?.countryCode === "MX" ? book.countryCode : "US";
   const region = operatingGeography[country];
   const timeZone = fields.timeZone ?? suggestedPropertyTimeZone(country, workspaceGeography);
+  const copy = PROPERTY_SETUP_COPY[locale];
 
   function changeBook(id: string) {
     setBookId(id);
@@ -52,40 +56,42 @@ export function PropertyForm({
       <input type="hidden" name="idempotencyKey" value={operationKey} />
       <input type="hidden" name="revision" value={state.revision ?? draft?.revision ?? 0} />
       <input type="hidden" name="countryCode" value={country} />
+      <input type="hidden" name="lang" value={locale} />
       {organizationId ? <input type="hidden" name="organizationId" value={organizationId} /> : null}
       {state.status === "error" ? (
-        <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>Property setup could not continue</AlertTitle>
+        <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.formError}</AlertTitle>
           <AlertDescription>{state.message}</AlertDescription></Alert>
       ) : null}
       {state.status === "success" ? <p role="status" className="text-sm text-muted-foreground">{state.message}</p> : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <Label htmlFor="accountingBookId">Operating entity and accounting book</Label>
-          <NativeSelect id="accountingBookId" name="accountingBookId" className="mt-2" required value={book?.id ?? ""} onChange={(event) => changeBook(event.target.value)}>
-            <option value="" disabled>Choose a book</option>
+          <Label htmlFor="accountingBookId">{copy.accountingBook}</Label>
+          <NativeSelect id="accountingBookId" name="accountingBookId" className="mt-2" required value={book?.id ?? ""} onChange={(event) => changeBook(event.target.value)}
+            aria-invalid={Boolean(state.fieldErrors?.accountingBookId)} aria-describedby={state.fieldErrors?.accountingBookId ? "property-book-error" : undefined}>
+            <option value="" disabled>{copy.chooseBook}</option>
             {books.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.currencyCode}</option>)}
           </NativeSelect>
-          <FieldError messages={state.fieldErrors?.accountingBookId} />
+          <FieldError id="property-book-error" messages={state.fieldErrors?.accountingBookId} />
         </div>
         <div>
-          <Label htmlFor="name">Property name</Label>
-          <Input id="name" name="name" className="mt-2" placeholder="Maple Court" required value={fields.name ?? ""}
+          <Label htmlFor="name">{copy.name}</Label>
+          <Input id="name" name="name" className="mt-2" placeholder={copy.nameExample} required value={fields.name ?? ""}
             onChange={(event) => setFields((current) => ({ ...current, name: event.target.value }))}
             aria-invalid={Boolean(state.fieldErrors?.name)} aria-describedby={state.fieldErrors?.name ? "property-name-error" : undefined} />
           <FieldError id="property-name-error" messages={state.fieldErrors?.name} />
         </div>
         <div>
-          <Label htmlFor="propertyType">Property type</Label>
+          <Label htmlFor="propertyType">{copy.type}</Label>
           <NativeSelect id="propertyType" name="propertyType" className="mt-2" value={fields.propertyType ?? "multifamily"}
-            onChange={(event) => setFields((current) => ({ ...current, propertyType: event.target.value as PropertySetupDraft["propertyType"] }))}>
-            <option value="single_family">Single family</option><option value="multifamily">Multifamily</option>
-            <option value="mixed_use">Mixed use</option><option value="student_housing">Student housing</option>
-            <option value="other_residential">Other residential</option>
+            onChange={(event) => setFields((current) => ({ ...current, propertyType: event.target.value as PropertySetupDraft["propertyType"] }))}
+            aria-invalid={Boolean(state.fieldErrors?.propertyType)} aria-describedby={state.fieldErrors?.propertyType ? "property-type-error" : undefined}>
+            {Object.entries(copy.propertyTypes).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </NativeSelect>
+          <FieldError id="property-type-error" messages={state.fieldErrors?.propertyType} />
         </div>
-        {addressFields.map(({ name, label, required, wide }) => (
+        {addressFields.map(({ name, required, wide }) => (
           <div key={name} className={wide ? "sm:col-span-2" : undefined}>
-            <Label htmlFor={name}>{label}</Label>
+            <Label htmlFor={name}>{copy.address[name]}</Label>
             <Input id={name} name={name} className="mt-2" required={required} value={fields[name] ?? ""}
               onChange={(event) => setFields((current) => ({ ...current, [name]: event.target.value }))}
               aria-invalid={Boolean(state.fieldErrors?.[name])} aria-describedby={state.fieldErrors?.[name] ? `property-${name}-error` : undefined} />
@@ -93,21 +99,24 @@ export function PropertyForm({
           </div>
         ))}
         <div>
-          <Label htmlFor="countryCode">Country</Label>
-          <Input id="countryCode" className="mt-2" value={region.label} readOnly />
+          <Label htmlFor="countryCode">{copy.country}</Label>
+          <Input id="countryCode" className="mt-2" value={copy.countries[country]} readOnly
+            aria-invalid={Boolean(state.fieldErrors?.countryCode)} aria-describedby={state.fieldErrors?.countryCode ? "property-country-error" : undefined} />
+          <FieldError id="property-country-error" messages={state.fieldErrors?.countryCode} />
         </div>
         <div className="sm:col-span-2">
-          <Label htmlFor="timeZone">Time zone</Label>
+          <Label htmlFor="timeZone">{copy.timeZone}</Label>
           <NativeSelect id="timeZone" name="timeZone" className="mt-2" value={timeZone}
-            onChange={(event) => setFields((current) => ({ ...current, timeZone: event.target.value }))}>
+            onChange={(event) => setFields((current) => ({ ...current, timeZone: event.target.value }))}
+            aria-invalid={Boolean(state.fieldErrors?.timeZone)} aria-describedby={state.fieldErrors?.timeZone ? "property-time-zone-error" : undefined}>
             {Array.from(new Set([timeZone, ...region.timeZones])).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
           </NativeSelect>
-          <FieldError messages={state.fieldErrors?.timeZone} />
+          <FieldError id="property-time-zone-error" messages={state.fieldErrors?.timeZone} />
         </div>
       </div>
       <div className="flex flex-wrap justify-end gap-3">
-        <SubmitButton>Create property</SubmitButton>
-        {draft ? <Button type="submit" name="saveDraft" value="yes" disabled={pending} variant="outline">Save property draft</Button> : null}
+        <SubmitButton pendingLabel={copy.pending}>{copy.create}</SubmitButton>
+        {draft ? <Button type="submit" name="saveDraft" value="yes" disabled={pending} variant="outline">{copy.save}</Button> : null}
       </div>
     </form>
   );

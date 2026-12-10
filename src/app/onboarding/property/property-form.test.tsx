@@ -38,4 +38,21 @@ describe("property setup geography", () => {
       draft={{ revision: 2, fields: { accountingBookId: "book-ca", timeZone: "America/Moncton" } }} />);
     expect(screen.getByLabelText("Time zone")).toHaveValue("America/Moncton");
   });
+
+  it("presents localized labels without changing draft values or the book's operating geography", () => {
+    render(<PropertyForm locale="es-MX" books={books} organizationId={organizationId} operationKey={operationKey}
+      draft={{ revision: 2, fields: { accountingBookId: "book-ca", timeZone: "America/Moncton", propertyType: "mixed_use" } }} />);
+
+    const book = screen.getByLabelText("Entidad operativa y libro contable");
+    expect(book).toHaveDisplayValue("Canada book · CAD");
+    expect(screen.getByLabelText("País")).toHaveValue("Canadá");
+    expect(screen.getByLabelText("Zona horaria")).toHaveValue("America/Moncton");
+    expect(screen.getByLabelText("Tipo de propiedad")).toHaveDisplayValue("Uso mixto");
+    expect(screen.getByRole("button", { name: "Guarda el borrador de la propiedad" })).toBeVisible();
+
+    fireEvent.change(book, { target: { value: "book-mx" } });
+    expect(book).toHaveDisplayValue("Mexico book · MXN");
+    expect(screen.getByLabelText("País")).toHaveValue("México");
+    expect(screen.getByLabelText("Zona horaria")).toHaveValue("America/Mexico_City");
+  });
 });

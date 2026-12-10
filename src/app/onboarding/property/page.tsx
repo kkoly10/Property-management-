@@ -32,9 +32,8 @@ function AssistedImplementationStatus({ state, copy }: {
     {item?.latestValidation ? <p className="text-sm text-muted-foreground">
       {item.latestValidation.current ? copy.validationCurrent : copy.validationChanged}
     </p> : null}
-    {state.mode !== "forbidden" ? <Button variant="link" className="h-auto whitespace-normal px-0 text-left" asChild>
-      <Link href="/settings/assisted-implementation" prefetch={false}>{copy.assistedSettings}</Link>
-    </Button> : null}
+    {state.mode !== "forbidden" ? <Link href="/settings/assisted-implementation" prefetch={false}
+      className="inline-block text-sm font-semibold text-primary underline underline-offset-4">{copy.assistedSettings}</Link> : null}
   </section>;
 }
 
@@ -74,9 +73,8 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
             {assisted ? <AssistedImplementationStatus state={assisted} copy={copy} /> : null}
             <section id="manual-property-setup" tabIndex={-1} className="space-y-2">
               {professional ? <h2 className="font-semibold">{copy.manualHeading}</h2> : null}
-              {copy.manualFormLanguage ? <p className="text-sm text-muted-foreground">{copy.manualFormLanguage}</p> : null}
-              <div lang="en-US"><PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId} workspaceGeography={active ?? undefined}
-                draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} /></div>
+              <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId} workspaceGeography={active ?? undefined}
+                draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} locale={locale} />
             </section>
           </>
         ) : (

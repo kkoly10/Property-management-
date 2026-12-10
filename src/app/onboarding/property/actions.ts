@@ -2,40 +2,63 @@
 
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
+import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { createClient } from "@/lib/supabase/server";
 import { propertySchema } from "@/lib/validation/portfolio";
 import { inventorySetupContextSchema, propertyDraftSchema } from "@/lib/validation/inventory-setup";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { z } from "zod";
+import { PROPERTY_SETUP_COPY } from "./property-setup-copy";
 
 type PropertySetupState = ActionState & { revision?: number };
 
-function propertySetupError(code?: string) {
-  if (code === "INVENTORY_SETUP_CHANGED") return "This draft changed in another tab or device. Reload to review the saved version.";
-  if (code === "INVENTORY_SETUP_BOOK_UNAVAILABLE") return "That accounting book is not available to your workspace.";
-  if (code === "PLAN_UNAVAILABLE") return "This subscription cannot add properties. Open subscription settings to review your plan.";
-  if (code === "CURRENCY_MISMATCH") return "Choose an accounting book in the property’s currency.";
-  if (code === "IDEMPOTENCY_CONFLICT") return "This setup operation already has a result. Review your portfolio before retrying.";
-  return "The setup result is unavailable. Reload to check your progress.";
+function propertySetupError(copy: (typeof PROPERTY_SETUP_COPY)[AuthEntryLocale]["feedback"], code?: string) {
+  if (code === "INVENTORY_SETUP_CHANGED") return copy.draftChanged;
+  if (code === "INVENTORY_SETUP_BOOK_UNAVAILABLE") return copy.bookUnavailable;
+  if (code === "PLAN_UNAVAILABLE") return copy.planUnavailable;
+  if (code === "CURRENCY_MISMATCH") return copy.currencyMismatch;
+  if (code === "IDEMPOTENCY_CONFLICT") return copy.operationConflict;
+  return copy.unavailable;
 }
+
+const spanishFieldErrors: Record<string, string> = {
+  accountingBookId: "Elige un libro contable.",
+  name: "Escribe el nombre de la propiedad con un máximo de 160 caracteres.",
+  propertyType: "Elige el tipo de propiedad.",
+  addressLine1: "Escribe la calle y el número con un máximo de 200 caracteres.",
+  addressLine2: "Usa un máximo de 200 caracteres para los datos adicionales de la dirección.",
+  locality: "Usa un máximo de 120 caracteres para la ciudad o localidad.",
+  subdivisionCode: "Usa un máximo de 20 caracteres para el estado o provincia.",
+  postalCode: "Usa un máximo de 20 caracteres para el código postal.",
+  countryCode: "El país debe corresponder al libro contable.",
+  timeZone: "Elige una zona horaria disponible.",
+};
 
 export async function createPropertyAction(previous: PropertySetupState, formData: FormData): Promise<PropertySetupState> {
   const fields = Object.fromEntries(formData);
+  const locale = authEntryLocale(fields.lang);
+  const copy = PROPERTY_SETUP_COPY[locale].feedback;
   const context = inventorySetupContextSchema.safeParse(fields);
   const revision = previous.revision;
-  if (!context.success) return { status: "error", revision, message: "Open property setup from your selected workspace." };
+  if (!context.success) return { status: "error", revision, message: copy.invalidContext };
 
   const saving = fields.saveDraft === "yes";
   const draft = saving ? propertyDraftSchema.safeParse(fields) : null;
   const create = saving ? null : propertySchema.safeParse(fields);
   const validation = draft?.error ?? create?.error;
-  if (validation) return { status: "error", revision, message: "Check the highlighted fields.", fieldErrors: validation.flatten().fieldErrors };
+  if (validation) {
+    const errors = validation.flatten().fieldErrors;
+    const fieldErrors = locale === "es-MX"
+      ? Object.fromEntries(Object.keys(errors).map((field) => [field, [spanishFieldErrors[field] ?? copy.checkFields]]))
+      : errors;
+    return { status: "error", revision, message: copy.checkFields, fieldErrors };
+  }
 
   let propertyId: string;
   try {
     const activeOrganizationId = await getActiveOrganizationId();
     if (activeOrganizationId !== context.data.organizationId) {
-      return { status: "error", revision, message: "Your selected workspace changed. Return to property setup and try again." };
+      return { status: "error", revision, message: copy.workspaceChanged };
     }
     const supabase = await createClient();
     const binding = {
@@ -48,19 +71,19 @@ export async function createPropertyAction(previous: PropertySetupState, formDat
       const { data, error } = await supabase.rpc("save_inventory_setup_draft", { ...binding, p_fields: draft.data });
       const saved = z.object({ revision: z.number().int().positive() }).safeParse(data);
       return !error && saved.success
-        ? { status: "success", revision: saved.data.revision, message: "Draft saved. You can continue on another device." }
-        : { status: "error", revision, message: propertySetupError(error?.message) };
+        ? { status: "success", revision: saved.data.revision, message: copy.draftSaved }
+        : { status: "error", revision, message: propertySetupError(copy, error?.message) };
     }
-    if (!create?.success) return { status: "error", revision, message: "Check the property details." };
+    if (!create?.success) return { status: "error", revision, message: copy.checkProperty };
     const details = propertyDraftSchema.parse(create.data);
     const { data, error } = await supabase.rpc("complete_inventory_setup", {
       ...binding, p_details: details, p_first_action: null,
     });
     const receipt = z.object({ propertyId: z.uuid() }).safeParse(data);
-    if (error || !receipt.success) return { status: "error", revision, message: propertySetupError(error?.message) };
+    if (error || !receipt.success) return { status: "error", revision, message: propertySetupError(copy, error?.message) };
     propertyId = receipt.data.propertyId;
   } catch {
-    return { status: "error", revision, message: propertySetupError() };
+    return { status: "error", revision, message: copy.unavailable };
   }
   redirect(`/app/properties/${propertyId}`);
 }
