@@ -147,3 +147,10 @@ identities and definitions matched. Import paging uses the caller's row policies
 checks the operator's existing property permissions before calculating counts. The disposable native
 Supabase catalog observed the same delta with SHA-256
 `df83f849b894264ee5ad00ed91948e52a600c7892ac72ee43fdf250c5e2dc2df`.
+
+The `2cc5d6f` catalog ran 215 expand and seven contract migrations. Ordered SHA-256 was
+`44f8bf8ffba1a133b0032f4841ef93355d1bc4a34e3cc0b2db80c78f882178f3`. Clean PostgreSQL 17.12 observed
+634 functions, 75 policies and 614 indexes, with inventory SHA-256
+`813df284a008c11f3a9c2dcd78c8d4ff3b6e92ad9dce35becaa5a1714e23dc2a`. Both local catalogs added only
+the authenticated property workspace reader. The disposable native Supabase catalog SHA-256 was
+`5aa4332fc94a1965608f978e053c8d9cd5a997bf7e0a34acd677dbfc9354a7a0`.

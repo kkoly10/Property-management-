@@ -2,6 +2,31 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `2cc5d6f7497426f4cfe3c7072f5f18ad2e68a1a9` passed all **25 strict connected
+cases** across 15 specs, with zero failures or required skips. Native readback verified one committed
+import, four active tenancies, nine balanced journals, exact lease and deposit evidence, and closure
+of the audited TOTP support session. Five hosted workflows require a separate environment.
+
+The property workspace supplement passed twice on that compiled product. It used the spec from
+`9796bb4` with the unchanged configuration from `1fd99de`. A scoped property manager saw confirmed
+and missing handover separately, navigated to a scheduled-only unit, opened the exact returned
+tenancy's closeout, and verified the authorized Storage download by SHA-256. The sibling property's
+detail and document stayed unavailable. An inventory-only staff member could see the assigned unit
+with tenancy details restricted. All five provider counters stayed at zero. The initial fixture
+was corrected after the activation guard refused its already-ended term. One post-correction run
+timed out switching to History. Both later runs passed with the same source and test files.
+[Property workspace case](../../e2e-local/operator-property-workspace.spec.ts)
+
+All 1,454 source files matched the archive. Native Supabase used PostgreSQL 17.12, 215 expand and
+seven contract migrations, ordered SHA-256
+`44f8bf8ffba1a133b0032f4841ef93355d1bc4a34e3cc0b2db80c78f882178f3` and managed catalog SHA-256
+`5aa4332fc94a1965608f978e053c8d9cd5a997bf7e0a34acd677dbfc9354a7a0`. Production and preview builds,
+TypeScript, lint, 1,102 unit tests, embedded SQL, migration and schedule checks, and the mobile
+property detail case passed. Preview smoke verified the home, property register and detail, import
+center, Spanish import setup and document register routes.
+
+### Earlier 214-migration checkpoint
+
 The Cloud preview revision `bf4917f6e5d8e18b5b58e98c3f0d1ff17548f247` passed all **25 strict connected
 cases**, with zero failures or required skips. PostgreSQL readback confirmed one completed import,
 four active tenancies, nine balanced journals, exact lease and deposit evidence and the closed
