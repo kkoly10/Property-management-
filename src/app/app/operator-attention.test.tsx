@@ -68,6 +68,62 @@ it("keeps the bounded dashboard alert count distinct from the workspace queue an
   expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
 });
 
+it("describes the recorded tenancy date count and distinguishes zero units in both property layouts", async () => {
+  const label = "Units within recorded tenancy dates";
+  const properties = [
+    { propertyId: requestId, propertyName: "Cedar Court", totalUnits: 8, occupiedUnits: 3, value: "38%", detail: "3 of 8 non-retired units" },
+    { propertyId: unitId, propertyName: "Oak Court", totalUnits: 4, occupiedUnits: 0, value: "0%", detail: "0 of 4 non-retired units" },
+    { propertyId: workOrderId, propertyName: "Elm Court", totalUnits: 0, occupiedUnits: 0, value: "No non-retired units", detail: null },
+    { propertyId: inquiryId, propertyName: "Pine Court", totalUnits: null, occupiedUnits: null, value: "Restricted", detail: null },
+  ];
+  services.dashboard.mockResolvedValueOnce({
+    ...dashboard,
+    metrics: { ...dashboard.metrics, totalUnits: 12, occupiedUnits: 3 },
+    propertyPerformance: properties.map(({ propertyId, propertyName, totalUnits, occupiedUnits }) => ({
+      propertyId, propertyName, totalUnits, occupiedUnits, currencyCode: "USD", overdueMinor: 0, openWorkOrders: 0,
+    })),
+  }).mockResolvedValueOnce({ ...dashboard, metrics: { ...dashboard.metrics, totalUnits: 0, occupiedUnits: 0 } });
+
+  const { rerender } = render(await DashboardPage({ searchParams: noSearch() }));
+  const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
+  const metric = summary.getByRole("link", { name: new RegExp(`^${label}`) });
+  expect(within(metric).getByText("25%")).toBeVisible();
+  expect(within(metric).getByText("3 of 12 non-retired units")).toBeVisible();
+  const region = within(screen.getByRole("region", { name: "Property performance" }));
+  expect(region.getByRole("columnheader", { name: label })).toBeInTheDocument();
+  for (const { propertyName, value, detail } of properties) {
+    const mobile = region.getByRole("link", { name: new RegExp(`^${propertyName} USD ${label}`) });
+    const desktop = within(region.getByRole("row", { name: new RegExp(`^${propertyName} USD`) }));
+    expect(within(mobile).getByText(value, { exact: true })).toBeInTheDocument();
+    expect(desktop.getByText(value, { exact: true })).toBeInTheDocument();
+    if (detail) {
+      expect(within(mobile).getByText(detail)).toBeInTheDocument();
+      expect(desktop.getByText(detail)).toBeInTheDocument();
+    }
+  }
+  expect(metric).not.toHaveTextContent(/occupied|handover|rentable/i);
+  expect(region.queryByText(/occupied|handover|rentable/i)).not.toBeInTheDocument();
+
+  rerender(await DashboardPage({ searchParams: noSearch() }));
+  const emptyMetric = summary.getByRole("link", { name: new RegExp(`^${label}`) });
+  expect(within(emptyMetric).getByText("No non-retired units")).toBeVisible();
+  expect(within(emptyMetric).queryByText("Restricted")).not.toBeInTheDocument();
+});
+
+it("hides the recorded tenancy date summary when portfolio access is restricted", async () => {
+  services.dashboard.mockResolvedValueOnce({
+    ...dashboard,
+    domains: { ...dashboard.domains, portfolio: false },
+    metrics: { ...dashboard.metrics, totalUnits: 14, occupiedUnits: 7 },
+  });
+  render(await DashboardPage({ searchParams: noSearch() }));
+  const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
+  const metric = summary.getByRole("link", { name: /^Units within recorded tenancy dates/ });
+  expect(within(metric).getByText("Restricted")).toBeVisible();
+  expect(within(metric).getByText("Portfolio access required")).toBeVisible();
+  expect(within(metric).queryByText("7 of 14 non-retired units")).not.toBeInTheDocument();
+});
+
 it("shows unassigned undated follow-ups and preserves their exact scope and destination", async () => {
   const undated = { propertyName: "Fixture property", assigneeLabel: null, waitingReason: null, overdue: false, dueOn: null,
     requestId: null, unitId: null };

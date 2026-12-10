@@ -60,6 +60,17 @@ const titleCase = (value: string) => value
   .replaceAll("_", " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
 
+const recordedTenancyDatesLabel = "Units within recorded tenancy dates";
+
+function recordedTenancyDates(totalUnits: number | null, unitsWithinDates: number | null) {
+  if (totalUnits === null || unitsWithinDates === null) return { value: "Restricted", detail: null };
+  if (totalUnits === 0) return { value: "No non-retired units", detail: null };
+  return {
+    value: `${Math.round((unitsWithinDates / totalUnits) * 100)}%`,
+    detail: `${unitsWithinDates} of ${totalUnits} non-retired units`,
+  };
+}
+
 function workspaceHref(path: string, filters: DashboardFilters) {
   const query = new URLSearchParams({ from: filters.fromDate, to: filters.toDate });
   if (filters.propertyId) query.set("propertyId", filters.propertyId);
@@ -87,17 +98,15 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     accountingBookId: dashboard.scope.accountingBookId ?? parsed.filters.accountingBookId,
   };
   const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt) : "Not connected";
-  const occupancy = dashboard.metrics.totalUnits > 0
-    ? Math.round((dashboard.metrics.occupiedUnits / dashboard.metrics.totalUnits) * 100)
-    : null;
+  const { portfolio } = dashboard.domains;
+  const tenancyDates = recordedTenancyDates(portfolio ? dashboard.metrics.totalUnits : null,
+    portfolio ? dashboard.metrics.occupiedUnits : null);
 
   const metrics: MetricStripItem[] = [
     {
-      label: "Occupancy",
-      value: dashboard.domains.portfolio ? (occupancy == null ? "—" : `${occupancy}%`) : "Restricted",
-      detail: dashboard.domains.portfolio
-        ? `${dashboard.metrics.occupiedUnits} of ${dashboard.metrics.totalUnits} rentable units`
-        : "Portfolio access required",
+      label: recordedTenancyDatesLabel,
+      value: tenancyDates.value,
+      detail: portfolio ? tenancyDates.detail : "Portfolio access required",
       href: workspaceHref("/app/properties", filters),
     },
     {
@@ -380,20 +389,10 @@ function PropertyPerformance({
       bodyClassName="p-0"
     >
       {dashboard.propertyPerformance.length ? (
-        /* Overdue is the number this table exists for, so it is the one that stays when the
-           container narrows; occupancy and open work fold under the property name. Preview data
-           happens not to populate this table, so nothing in the demo harness exercises it — which is
-           exactly why it is fixed alongside the registers that do, rather than left to be discovered
-           by the first operator with real portfolio data and a phone. */
         <div role="region" aria-label="Property performance" tabIndex={0} className="@container overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40">
           <div className="divide-y @xl:hidden">
             {dashboard.propertyPerformance.map((property) => {
-              const totalUnits = property.totalUnits;
-              const occupiedUnits = property.occupiedUnits;
-              const propertyRestricted = totalUnits == null || occupiedUnits == null;
-              const propertyOccupancy = totalUnits != null && occupiedUnits != null && totalUnits > 0
-                ? Math.round((occupiedUnits / totalUnits) * 100)
-                : null;
+              const tenancyDates = recordedTenancyDates(property.totalUnits, property.occupiedUnits);
 
               return (
                 <Link
@@ -412,9 +411,10 @@ function PropertyPerformance({
 
                   <dl className="mt-4 grid grid-cols-3 gap-3 border-t pt-3 text-xs">
                     <div>
-                      <dt className="text-muted-foreground">Occupancy</dt>
+                      <dt className="text-muted-foreground">{recordedTenancyDatesLabel}</dt>
                       <dd className="mt-1 font-semibold">
-                        {propertyRestricted || propertyOccupancy == null ? "Restricted" : String(propertyOccupancy) + "%"}
+                        {tenancyDates.value}
+                        {tenancyDates.detail && <span className="mt-1 block font-normal text-muted-foreground">{tenancyDates.detail}</span>}
                       </dd>
                     </div>
                     <div>
@@ -437,7 +437,7 @@ function PropertyPerformance({
             <thead className="border-b bg-[var(--surface-subtle)]/70 text-xs font-medium text-muted-foreground">
               <tr>
                 <th scope="col" className="px-5 py-3 sm:px-6">Property</th>
-                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Occupancy</th>
+                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">{recordedTenancyDatesLabel}</th>
                 <th scope="col" className="px-4 py-3">Overdue</th>
                 <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Open work</th>
                 <th scope="col" className="w-12 px-4 py-3"><span className="sr-only">Open</span></th>
@@ -445,12 +445,7 @@ function PropertyPerformance({
             </thead>
             <tbody className="divide-y">
               {dashboard.propertyPerformance.map((property) => {
-                const totalUnits = property.totalUnits;
-                const occupiedUnits = property.occupiedUnits;
-                const propertyRestricted = totalUnits == null || occupiedUnits == null;
-                const propertyOccupancy = totalUnits != null && occupiedUnits != null && totalUnits > 0
-                  ? Math.round((occupiedUnits / totalUnits) * 100)
-                  : null;
+                const tenancyDates = recordedTenancyDates(property.totalUnits, property.occupiedUnits);
 
                 return (
                   <tr key={property.propertyId} className="group transition-colors hover:bg-[var(--brand-subtle)]">
@@ -459,24 +454,10 @@ function PropertyPerformance({
                         {property.propertyName}
                       </Link>
                       <div className="mt-1 text-xs text-muted-foreground">{property.currencyCode}</div>
-                      <div className="mt-1 text-xs text-muted-foreground @xl:hidden">
-                        {propertyRestricted || propertyOccupancy == null ? "Occupancy restricted" : `${propertyOccupancy}% occupied`}
-                        {property.openWorkOrders == null ? "" : ` · ${property.openWorkOrders} open`}
-                      </div>
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
-                      {propertyRestricted ? (
-                        <span className="text-muted-foreground">Restricted</span>
-                      ) : totalUnits === 0 ? (
-                        <span className="text-muted-foreground">—</span>
-                      ) : (
-                        <span>
-                          <span className="font-semibold">{propertyOccupancy}%</span>
-                          <span className="ml-1.5 text-xs text-muted-foreground">
-                            {occupiedUnits}/{totalUnits}
-                          </span>
-                        </span>
-                      )}
+                      <span className={tenancyDates.detail ? "font-semibold" : "text-muted-foreground"}>{tenancyDates.value}</span>
+                      {tenancyDates.detail && <span className="mt-1 block text-xs text-muted-foreground">{tenancyDates.detail}</span>}
                     </td>
                     <td className="px-4 py-4">
                       {property.overdueMinor == null ? (
