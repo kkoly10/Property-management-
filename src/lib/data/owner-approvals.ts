@@ -78,6 +78,9 @@ function normalizeItems(data: unknown): OwnerApprovalItem[] {
 type ApprovalPage = { mode: DataMode; items: OwnerApprovalItem[]; nextId: string | null; requestId?: string };
 type OwnerApprovalView = "pending" | "history";
 type OwnerApprovalWorkspace = ApprovalPage & { summary: { pending: number; history: number } };
+export type OperatorOwnerApprovalView = "open" | "history";
+type OperatorApprovalWorkspace = ApprovalPage & { summary: { open: number; history: number }; invalidCursor?: boolean };
+type OperatorApprovalDetail = { mode: DataMode; item?: OwnerApprovalItem; maintenanceRequestId?: string | null; requestId?: string };
 const emptyPage = { items: [], nextId: null };
 
 export async function getOwnerApprovalWorkspace(
@@ -135,5 +138,49 @@ export async function getOperatorOwnerApprovalWorkspace(
     return { mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId) };
   } catch {
     return { mode: "error", ...emptyPage, requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOperatorOwnerApprovalPage(
+  organizationId: string | null, view: OperatorOwnerApprovalView, afterId: string | null,
+): Promise<OperatorApprovalWorkspace> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", items: view === "open" && !afterId ? [previewApproval] : [], nextId: null,
+    summary: { open: 1, history: 0 },
+  };
+  const unavailable = () => ({ mode: "error" as const, ...emptyPage, summary: { open: 0, history: 0 }, requestId: crypto.randomUUID() });
+  if (!organizationId) return unavailable();
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_owner_approval_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
+    if (error?.message === "INVALID_APPROVAL_CURSOR") return { ...unavailable(), invalidCursor: true };
+    if (error || !data?.summary) return unavailable();
+    return {
+      mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId),
+      summary: { open: Number(data.summary.open), history: Number(data.summary.history) },
+    };
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function getOperatorOwnerApprovalDetail(
+  organizationId: string | null, approvalRequestId: string,
+): Promise<OperatorApprovalDetail> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewApproval : undefined,
+  };
+  if (!organizationId || !queueRecordId(approvalRequestId)) return { mode: "ready" };
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_owner_approval_detail", {
+      p_organization_id: organizationId, p_approval_id: approvalRequestId,
+    });
+    if (error || !data) return { mode: "error", requestId: crypto.randomUUID() };
+    const item = normalizeItems(data)[0];
+    return item?.approvalRequestId === approvalRequestId.toLowerCase()
+      ? { mode: "ready", item, maintenanceRequestId: queueRecordId(data.maintenanceRequestId) } : { mode: "ready" };
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() };
   }
 }

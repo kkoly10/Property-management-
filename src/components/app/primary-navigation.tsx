@@ -6,6 +6,7 @@ import {
   Building2,
   CircleGauge,
   CreditCard,
+  FileCheck2,
   FileSignature,
   FileText,
   HardHat,
@@ -39,6 +40,7 @@ export const groups: NavigationGroup[] = [
     label: "Operations",
     items: [
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
+      { label: "Owner approvals", href: "/app/owner-approvals", icon: FileCheck2 },
       { label: "Vendors", href: "/app/vendors", icon: HardHat },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
       { label: "Follow-ups", href: "/app/follow-ups", icon: Bell },
@@ -72,6 +74,7 @@ export function navigationFor(experience: WorkspaceExperience) {
       { label: "Agreements", href: "/app/leases", icon: FileSignature },
       { label: "Payments", href: "/app/payments", icon: CreditCard },
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
+      { label: "Owner approvals", href: "/app/owner-approvals", icon: FileCheck2 },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
       { label: "Follow-ups", href: "/app/follow-ups", icon: Bell },
       { label: "Documents", href: "/app/documents", icon: FileText },
