@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { type ImportType, validateImportSchema } from "@/lib/validation/imports";
 
 export type ImportTotals = { rows: number; valid: number; warnings: number; errors: number; creates: number; updates: number; skips: number };
 export type ImportError = { row: number; field?: string; code: string; message: string };
@@ -20,6 +21,7 @@ const importSourceDocument = z.object({
   id: z.uuid(), title: z.string(), filename: z.string(), versionId: z.uuid(), versionNumber: z.int().positive(),
 });
 const importSourcePage = z.object({ items: z.array(importSourceDocument), nextId: z.uuid().nullable(), invalidCursor: z.boolean() });
+const combinedImportColumns = z.record(z.string(), z.string());
 export type ImportSourceDocument = z.infer<typeof importSourceDocument>;
 export type ImportSourcePage = z.infer<typeof importSourcePage> & {
   mode: "setup" | "ready" | "error"; organizationId: string | null;
@@ -130,14 +132,21 @@ export async function getImportJobDetail(organizationId: string | null, importJo
       ? await supabase.rpc("get_import_job_detail", { p_organization_id: organizationId, p_import_job_id: importJobId })
       : await supabase.rpc("get_import_job_detail", { p_import_job_id: importJobId });
     if (detail.error || !detail.data) return { mode: "ready", job: null };
-    const raw = detail.data as Omit<ImportJobDetail, "sourceTitle" | "sourceHeaders" | "sourceDocumentVersionId">;
+    const raw = detail.data as Omit<ImportJobDetail, "importType" | "mapping" | "sourceTitle" | "sourceHeaders" | "sourceDocumentVersionId" | "summary"> & {
+      summary: ImportJobDetail["summary"] & { sourceHeaders?: string[]; options?: unknown };
+    } & ({ importType: "combined"; mapping: unknown } | { importType: Exclude<ImportType, "combined">; mapping: ImportJobDetail["mapping"] });
     const [{ data: source }, sourceDocumentVersionId] = await Promise.all([
       supabase.from("documents").select("title").eq("id", raw.sourceDocumentId).eq("organization_id", raw.organizationId).maybeSingle(),
       getDownloadableImportSourceVersion(supabase, raw),
     ]);
+    // Combined jobs store flat columns and keep their validation options in the summary.
+    const mapping = raw.importType === "combined" ? {
+      columns: combinedImportColumns.safeParse(raw.mapping).data,
+      options: validateImportSchema.shape.options.safeParse(raw.summary.options).data,
+    } : raw.mapping;
     return {
       mode: "ready",
-      job: { ...raw, sourceDocumentVersionId, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: (raw.summary as { sourceHeaders?: string[] }).sourceHeaders ?? [] },
+      job: { ...raw, mapping, sourceDocumentVersionId, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: raw.summary.sourceHeaders ?? [] },
     };
   } catch {
     return { mode: "error", job: null, requestId: crypto.randomUUID() };

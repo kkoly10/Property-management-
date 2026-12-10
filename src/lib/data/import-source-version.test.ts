@@ -43,6 +43,24 @@ it("keeps a readable job without substituting another source when its exact vers
   expect(tables.document_versions.maybeSingle).toHaveBeenCalledTimes(1);
 });
 
+it.each(["combined", "leases"])("returns the saved columns and options for a validated %s job", async (importType) => {
+  const columns = { propertyName: "Building", addressLine1: "Street", countryCode: "Nation" };
+  const options = { dedupeMode: "review", dateLocale: "en-CA" };
+  const stored = importType === "combined"
+    ? { mapping: columns, summary: { options } }
+    : { mapping: { columns, options }, summary: {} };
+  rpc.mockResolvedValue({
+    data: { id: importJobId, organizationId, sourceDocumentId, importType, status: "ready", ...stored }, error: null,
+  });
+  const tables: Record<string, ReturnType<typeof query>> = {
+    documents: query({ title: "Original portfolio" }), import_jobs: query({ source_document_version_id: versionId }), document_versions: query({ id: versionId }),
+  };
+  from.mockImplementation((table: string) => tables[table]);
+
+  const result = await getImportJobDetail(organizationId, importJobId);
+  expect(result.job?.mapping).toEqual({ columns, options });
+});
+
 it("does not query a source for a job the authoritative detail operation denied", async () => {
   rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
   expect(await getImportJobDetail(organizationId, importJobId)).toEqual({ mode: "ready", job: null });
