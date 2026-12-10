@@ -27,7 +27,7 @@ describe("Crecy Owner home design contract", () => {
     expect(shell).toContain('<Wordmark product="Owner"');
     for (const href of [
       "/owner",
-      "/owner#statements",
+      "/owner/statements",
       "/owner#remittances",
       "/owner/approvals",
       "/owner/documents",

@@ -126,6 +126,7 @@ export default async function OwnerHomePage() {
           <WorkspacePanel
             title="Finalized statements"
             description="Immutable owner allocations. Each currency and property remains separate."
+            actions={<Link href="/owner/statements" className="text-sm font-semibold text-primary hover:underline">View statement history</Link>}
             bodyClassName="p-0"
             className="scroll-mt-28"
           >

@@ -53,7 +53,7 @@ export default async function OwnerStatementDetailPage({ params }: { params: Pro
         </div>
 
         <Button asChild variant="ghost" size="sm" className="-ml-2 print:hidden">
-          <Link href="/owner#statements"><ArrowLeft aria-hidden="true" className="h-4 w-4" />Statements</Link>
+          <Link href="/owner/statements"><ArrowLeft aria-hidden="true" className="h-4 w-4" />Statements</Link>
         </Button>
 
         {detail.mode === "setup" ? (

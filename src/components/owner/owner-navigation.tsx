@@ -21,7 +21,7 @@ type Item = { label: string; href: string; icon: LucideIcon };
 
 const items: Item[] = [
   { label: "Overview", href: "/owner", icon: Gauge },
-  { label: "Statements", href: "/owner#statements", icon: FileText },
+  { label: "Statements", href: "/owner/statements", icon: FileText },
   { label: "Distributions", href: "/owner#remittances", icon: CircleDollarSign },
   { label: "Approvals", href: "/owner/approvals", icon: FileCheck2 },
   { label: "Documents", href: "/owner/documents", icon: ShieldCheck },
@@ -31,7 +31,6 @@ const items: Item[] = [
 
 function active(pathname: string, href: string) {
   if (href === "/owner") return pathname === "/owner";
-  if (href === "/owner#statements") return pathname.startsWith("/owner/statements");
   if (href === "/owner#remittances") return false;
   return pathname.startsWith(href);
 }
