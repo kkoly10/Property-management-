@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDocumentScanDispatch } from "./jobs";
-import { SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
+import { SCAN_RELAY_TIMEOUT_MS, SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
 
 /**
  * Partial transport stalls: one job in a batch hangs while the others answer.
@@ -132,6 +133,83 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
     const oneWave = worstCaseScanRunSeconds(SCAN_WORKER_CONCURRENCY, SCAN_WORKER_CONCURRENCY, 12_000, 0);
     const serialized = worstCaseScanRunSeconds(SCAN_WORKER_CONCURRENCY, 1, 12_000, 0);
     expect(oneWave).toBeLessThan(serialized);
+  });
+
+  it("retries a stalled verdict with a fresh claim for the same job and object digest", async () => {
+    process.env.CRECY_VERCEL_SCAN_AUTO_REFRESH = "";
+    const calls: Rpc[] = [];
+    const fixtures = [0, 1].map((index) => {
+      const bytes = Buffer.from(`synthetic scan object ${index}`);
+      const job = { ...jobFixture(index), expectedSha256Hex: createHash("sha256").update(bytes).digest("hex") };
+      return { job, bytes };
+    });
+    const [stalled, healthy] = fixtures.map(({ job }) => job);
+    const due = [stalled, healthy];
+    const client = supabaseDouble(due, calls, {
+      async readBlob(path) {
+        const object = fixtures.find(({ job }) => job.storagePath === path);
+        if (!object) throw new Error("Unexpected synthetic scan object.");
+        return Uint8Array.from(object.bytes).buffer;
+      },
+    });
+    let sawStalledResponse = false;
+    const relay = vi.fn(async (url: string, request: RequestInit) => {
+      expect(url).toBe("https://scanner.example.com/scan");
+      expect(request.method).toBe("POST");
+      const headers = new Headers(request.headers);
+      const jobId = headers.get("idempotency-key");
+      const object = fixtures.find(({ job }) => job.documentScanJobId === jobId);
+      if (!object) throw new Error("Unexpected synthetic scan job.");
+      expect(headers.get("x-crecy-sha256")).toBe(object.job.expectedSha256Hex);
+      expect(request.body).toEqual(Uint8Array.from(object.bytes));
+      if (jobId === stalled.documentScanJobId && !sawStalledResponse) {
+        sawStalledResponse = true;
+        const signal = request.signal;
+        if (!signal) throw new Error("Missing scanner deadline signal.");
+        const body = new ReadableStream({ start(stream) {
+          signal.addEventListener("abort", () => stream.error(signal.reason), { once: true });
+        } });
+        return new Response(body, { status: 200 });
+      }
+      return Response.json({ verdict: "clean", reference: `synthetic:${jobId}` });
+    });
+    vi.stubGlobal("fetch", relay);
+    vi.useFakeTimers();
+
+    const dispatch = () => runDocumentScanDispatch(client, { limit: 2, workerRunId: "verdict-body-stall", stallMinutes: 30 });
+    const first = dispatch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(relay).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(SCAN_RELAY_TIMEOUT_MS);
+    expect(await first).toMatchObject({ ok: true, summary: { claimed: 2, cleaned: 1, rejected: 0, failed: 1, unsettled: 0 } });
+    const claimRuns = () => calls.filter(({ name }) => name === "claim_document_scan_jobs").map(({ args }) => args.p_worker_run_id);
+    const complete = () => calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args);
+    const [firstClaim] = claimRuns();
+    expect(typeof firstClaim).toBe("string");
+    expect(calls.filter(({ name }) => name === "fail_document_scan_attempt")).toEqual([{
+      name: "fail_document_scan_attempt",
+      args: { p_document_scan_job_id: stalled.documentScanJobId, p_worker_run_id: firstClaim,
+        p_error_code: "SCANNER_TIMEOUT", p_retryable: true },
+    }]);
+    expect(complete()).toEqual([{
+      p_document_scan_job_id: healthy.documentScanJobId, p_worker_run_id: firstClaim, p_verdict: "clean",
+      p_observed_sha256_hex: healthy.expectedSha256Hex, p_provider_code: "relay", p_provider_reference: `synthetic:${healthy.documentScanJobId}`,
+    }]);
+
+    // Model the next claim after backoff. The actual retry/backoff and quarantine writes have native SQL coverage.
+    due.splice(0, due.length, { ...stalled, attempt: 2 });
+    expect(await dispatch()).toMatchObject({ ok: true, summary: { claimed: 1, cleaned: 1, rejected: 0, failed: 0, unsettled: 0 } });
+    const [, recoveredClaim] = claimRuns();
+    expect(typeof recoveredClaim).toBe("string");
+    expect(recoveredClaim).not.toBe(firstClaim);
+    const relayKeys = relay.mock.calls.map(([, request]) => new Headers(request.headers).get("idempotency-key"));
+    expect(relayKeys.slice(0, 2)).toEqual(expect.arrayContaining([stalled.documentScanJobId, healthy.documentScanJobId]));
+    expect(relayKeys.slice(2)).toEqual([stalled.documentScanJobId]);
+    expect(complete()).toHaveLength(2);
+    expect(complete()[1]).toEqual({
+      p_document_scan_job_id: stalled.documentScanJobId, p_worker_run_id: recoveredClaim, p_verdict: "clean",
+      p_observed_sha256_hex: stalled.expectedSha256Hex, p_provider_code: "relay", p_provider_reference: `synthetic:${stalled.documentScanJobId}`,
+    });
   });
 
   it("retries a broken storage response while settling the other jobs and the next wave", async () => {

@@ -137,7 +137,9 @@ function relayScanner(config: { url: string; secret: string }): DocumentScanner 
         });
         if (!response.ok) return classifyScannerStatus(response.status);
         const verdict = readScanVerdict(await response.json().catch(() => null));
-        if (!verdict) return { ok: false, errorCode: "UNREADABLE_SCAN_VERDICT", retryable: true };
+        if (!verdict) {
+          return { ok: false, errorCode: controller.signal.aborted ? "SCANNER_TIMEOUT" : "UNREADABLE_SCAN_VERDICT", retryable: true };
+        }
         return {
           ok: true,
           verdict: verdict.verdict,
@@ -177,7 +179,9 @@ function cloudmersiveScanner(config: { url: string; apiKey: string }): DocumentS
         });
         if (!response.ok) return classifyScannerStatus(response.status);
         const verdict = readCloudmersiveVerdict(await response.json().catch(() => null));
-        if (!verdict) return { ok: false, errorCode: "UNREADABLE_SCAN_VERDICT", retryable: true };
+        if (!verdict) {
+          return { ok: false, errorCode: controller.signal.aborted ? "SCANNER_TIMEOUT" : "UNREADABLE_SCAN_VERDICT", retryable: true };
+        }
         return {
           ok: true,
           verdict,
