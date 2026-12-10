@@ -108,3 +108,10 @@ The `08d5270` catalog ran 205 expand and seven contract migrations. Ordered SHA-
 and changed the follow-up attention projection. All earlier catalog identities were present.
 The native Supabase comparison showed the same structural delta, with managed catalog SHA-256
 `0e62ecae539957ca38b96764fd6504ffad7375398d8fe24740c6abe4cd1c2865`.
+
+The `2198a2b` catalog ran 208 expand and seven contract migrations. Ordered SHA-256 was
+`631e5c404503a40735599179cea816510f681a640e5502e99538fe605a03c14a`. Clean PostgreSQL 17.12 observed
+626 functions, 75 policies and 610 indexes, with inventory SHA-256
+`55b4bc08362010e3bc73f274afda7c1d8b49e0ecda939e91a81061ef795d8c6e`. The comparison against 205
+expand migrations found four expected projection changes and one new authenticated-only assisted
+detail RPC. All earlier catalog identities and effective grants remained present.

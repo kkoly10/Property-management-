@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 10, 2026
 
-The latest disposable PostgreSQL 17.12 run used `08d5270acda3ffecdc3dffc7b726f149c350070c` with 205 expand and seven contract migrations. The ordered migration SHA-256 was `0576236f1de2b75ca57e856191aad29991c7c5fd74e6ea6bcdf97e54de99d798`.
+The latest disposable PostgreSQL 17.12 run used `2198a2b7455d0dfcf8aa2ed071475e98bda75b6b` with 208 expand and seven contract migrations. The ordered migration SHA-256 was `631e5c404503a40735599179cea816510f681a640e5502e99538fe605a03c14a`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `12:57:38.239Z` through verification at `12:57:40.415Z`.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. The restore ran from `13:28:29.342Z` through verification at `13:28:32.388Z`.
 
-Earlier checkpoints including `5e237af`, `b88a84a`, `62a86da`, `018a03f`, `4aed410`, `70e3deb`, `f467bde`, `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints including `08d5270`, `5e237af`, `b88a84a`, `62a86da`, `018a03f`, `4aed410`, `70e3deb`, `f467bde`, `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 
