@@ -237,6 +237,7 @@ export async function getAgreementIssueOptions(organizationId: string) {
     if (version.storage_bucket !== "private-documents" || version.upload_status !== "clean" || version.mime_type !== "application/pdf") return [];
     return [{
       id: version.id as string,
+      documentId: source.id as string,
       propertyId: source.property_id as string,
       unitId: source.unit_id as string | null,
       title: source.title as string,

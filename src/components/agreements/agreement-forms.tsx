@@ -10,7 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { initialActionState, type ActionState } from "@/lib/actions/state";
 import { closeAgreementAction, issueAgreementAction, issueApplicationAgreementAction, resendAgreementInvitationAction, signAgreementAction } from "@/lib/agreements/actions";
 import { fileAgreementAction } from "@/lib/agreements/filing-actions";
-import type { AgreementSummary, AgreementSurface, ApplicationSigningSetup, getAgreementIssueOptions } from "@/lib/data/rental-agreements";
+import type {
+  AgreementSummary, AgreementSurface, ApplicationSigningSetup, getAgreementIssueOptions, getRentalApplicationAgreementSources,
+} from "@/lib/data/rental-agreements";
 import type { EsignConsentSummary } from "@/lib/data/signatures";
 
 function ActionMessage({ state }: { state: ActionState }) {
@@ -41,15 +43,17 @@ export function AgreementInvitationResendForm({ agreementId, organizationId, ope
   </form>;
 }
 
-type IssueOptions = NonNullable<Awaited<ReturnType<typeof getAgreementIssueOptions>>>;
+type IssueOptions = NonNullable<Awaited<ReturnType<typeof getAgreementIssueOptions | typeof getRentalApplicationAgreementSources>>>;
 
 export function AgreementIssueForm({ options, organizationId, agreementId, application, returnTo = "/app/agreements" }: {
   options: IssueOptions; organizationId: string; agreementId: string; application?: ApplicationSigningSetup; returnTo?: string;
 }) {
   const [state, action, pending] = useActionState(application ? issueApplicationAgreementAction : issueAgreementAction, initialActionState);
   const [unitId, setUnitId] = useState(application?.unitId ?? "");
+  const [versionId, setVersionId] = useState("");
   const unit = options.units.find((candidate) => candidate.id === unitId);
   const versions = unit ? options.documents.filter((document) => document.propertyId === unit.propertyId && (!document.unitId || document.unitId === unit.id)) : [];
+  const selected = versions.find((document) => document.id === versionId);
 
   if (!options.units.length || !options.documents.length) {
     return <p className="text-sm text-muted-foreground">{application ? "Upload a " : "Add an active rental and upload a "}
@@ -91,17 +95,25 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
       </div>
     </> : <div className="grid gap-2">
       <Label htmlFor="agreement-unit">Rental</Label>
-      <NativeSelect id="agreement-unit" name="unitId" value={unitId} onChange={(event) => setUnitId(event.target.value)} required>
+      <NativeSelect id="agreement-unit" name="unitId" value={unitId} onChange={(event) => {
+        setUnitId(event.target.value);
+        setVersionId("");
+      }} required>
         <option value="">Choose a rental</option>
         {options.units.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.property} · {candidate.code}</option>)}
       </NativeSelect>
     </div>}
     <div className="grid gap-2">
       <Label htmlFor="agreement-version">Agreement PDF version</Label>
-      <NativeSelect key={unitId} id="agreement-version" name="versionId" defaultValue="" required disabled={!versions.length}>
+      <NativeSelect id="agreement-version" name="versionId" value={selected?.id ?? ""}
+        onChange={(event) => setVersionId(event.target.value)} required disabled={!versions.length}>
         <option value="">{unitId && !versions.length ? "No eligible PDFs for this rental" : "Choose the exact version"}</option>
         {versions.map((version) => <option key={version.id} value={version.id}>{version.title} · v{version.version} · {version.filename}</option>)}
       </NativeSelect>
+      {!application && selected && "documentId" in selected && <a className="w-fit text-sm font-medium underline"
+        href={`/api/v1/documents/${selected.documentId}/download?versionId=${selected.id}`}>
+        Download selected PDF
+      </a>}
     </div>
     {application ? null : <div className="grid gap-2">
       <Label htmlFor="agreement-emails">Renter email addresses</Label>

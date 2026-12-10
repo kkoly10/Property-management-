@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { listOperatorRentalAgreements, listRentalAgreements } from "./rental-agreements";
+import { getAgreementIssueOptions, listOperatorRentalAgreements, listRentalAgreements } from "./rental-agreements";
 
-const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
+const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), from: vi.fn(), assurance: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: bindings.activeOrganization }));
 vi.mock("@/lib/supabase/config", () => ({ getPublicSupabaseConfig: () => ({ configured: true }) }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: bindings.getUser }, rpc: bindings.rpc }),
+  createClient: async () => ({ auth: { getUser: bindings.getUser, mfa: { getAuthenticatorAssuranceLevel: bindings.assurance } },
+    rpc: bindings.rpc, from: bindings.from }),
 }));
 
 const organizationId = "10000000-0000-4000-8000-000000000001";
@@ -62,4 +63,36 @@ it("does not load an operator queue without a selected workspace and keeps the n
   bindings.rpc.mockResolvedValueOnce({ data: [agreement], error: null });
   expect(await listRentalAgreements("participant")).toEqual({ mode: "ready", organizationId: null, agreements: [agreement] });
   expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("list_rental_agreements", { p_organization_id: null });
+});
+
+it("provides the exact clean standalone source document and version for pre-issue review", async () => {
+  const propertyId = "10000000-0000-4000-8000-000000000011";
+  const unitId = "10000000-0000-4000-8000-000000000012";
+  const documentId = "10000000-0000-4000-8000-000000000013";
+  const versionId = "10000000-0000-4000-8000-000000000014";
+  const quarantinedDocumentId = "10000000-0000-4000-8000-000000000015";
+  const clean = { id: versionId, document_id: documentId, version_number: 2, original_filename: "lease.pdf",
+    storage_bucket: "private-documents", upload_status: "clean", mime_type: "application/pdf" };
+  const source = { id: documentId, property_id: propertyId, unit_id: unitId, title: "Unit agreement" };
+  const rows = {
+    properties: [{ id: propertyId, name: "Fixture property" }],
+    units: [{ id: unitId, property_id: propertyId, unit_code: "101" }],
+    documents: [source, { ...source, id: quarantinedDocumentId, title: "Quarantined agreement" }],
+    document_versions: [
+      { ...clean, id: afterId, document_id: quarantinedDocumentId, version_number: 3, upload_status: "quarantined" },
+      clean,
+      { ...clean, id: agreementId, document_id: quarantinedDocumentId, version_number: 1 },
+    ],
+  };
+  bindings.from.mockImplementation((table: keyof typeof rows) => ({
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), neq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+    then: (resolve: (result: { data: unknown[]; error: null }) => void) => resolve({ data: rows[table], error: null }),
+  }));
+  bindings.assurance.mockResolvedValueOnce({ data: { currentLevel: "aal2" }, error: null });
+  const options = await getAgreementIssueOptions(organizationId);
+  expect(options).toEqual({
+    mfaVerified: true, units: [{ id: unitId, code: "101", propertyId, property: "Fixture property" }],
+    documents: [{ id: versionId, documentId, propertyId, unitId, title: source.title, version: 2, filename: "lease.pdf" }],
+  });
 });
