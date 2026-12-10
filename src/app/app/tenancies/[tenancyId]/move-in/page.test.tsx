@@ -85,7 +85,8 @@ it("reopens only the clean filed version for the exact imported tenancy", async 
   expect(mocks.select).toHaveBeenCalledExactlyOnceWith("document_id,documents!document_versions_document_id_fkey!inner(id)");
   expect(mocks.eq.mock.calls).toEqual([
     ["organization_id", organizationId], ["id", versionId], ["upload_status", "clean"],
-    ["mime_type", "application/pdf"], ["storage_bucket", "private-documents"], ["documents.tenancy_id", tenancyId], ["documents.unit_id", unitId],
+    ["mime_type", "application/pdf"], ["storage_bucket", "private-documents"], ["documents.organization_id", organizationId],
+    ["documents.tenancy_id", tenancyId], ["documents.unit_id", unitId],
   ]);
 });
 

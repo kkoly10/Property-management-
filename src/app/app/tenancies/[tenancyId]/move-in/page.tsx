@@ -74,7 +74,7 @@ export default async function MoveInPage({ params, searchParams }: {
     .select("document_id,documents!document_versions_document_id_fkey!inner(id)")
     .eq("organization_id", organizationId).eq("id", filedVersionId)
     .eq("upload_status", "clean").eq("mime_type", "application/pdf").eq("storage_bucket", "private-documents")
-    .eq("documents.tenancy_id", tenancyId.data).eq("documents.unit_id", importedFile.data.unitId)
+    .eq("documents.organization_id", organizationId).eq("documents.tenancy_id", tenancyId.data).eq("documents.unit_id", importedFile.data.unitId)
     .maybeSingle() : null;
   const filedDocumentId = z.uuid().safeParse(filedVersion?.error ? null : filedVersion?.data?.document_id);
   const mayEdit = moveIn.canManage && moveIn.state !== "handed_over";
@@ -113,8 +113,8 @@ export default async function MoveInPage({ params, searchParams }: {
       <h2 className="text-lg font-semibold">Signed agreement for this import</h2>
       {filedVersionId ? <div className="mt-2 space-y-2 text-sm">
         <p>The exact signed PDF version is filed on this tenancy.</p>
-        {filedDocumentId.success ? <Link className="font-medium underline"
-          href={`/api/v1/documents/${filedDocumentId.data}/download?versionId=${filedVersionId}`}>Download filed signed PDF</Link>
+        {filedDocumentId.success ? <a className="font-medium underline"
+          href={`/api/v1/documents/${filedDocumentId.data}/download?versionId=${filedVersionId}`}>Download filed signed PDF</a>
           : <p role="status" className="text-muted-foreground">The filed copy is currently unavailable to download.</p>}
       </div>
         : <div className="mt-3 space-y-4">
