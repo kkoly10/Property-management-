@@ -26,6 +26,13 @@ and denied detail reads for an owner and a staff member lacking the resident rel
 legacy workspace and paged history kept the same sanitized detail after the request closed.
 [Native visit and approval fixture](../../scripts/validate-work-order-recovery-postgres.mjs) · [Native closure fixture](../../scripts/validate-unassigned-maintenance-closure-postgres.mjs)
 
+At `a810f68`, a 390px Chromium session in UTC reopened the two preferred windows and the
+replacement visit in the property’s `America/New_York` zone. Both original preferred endpoints
+remained on the rendered `time` elements. The resident view kept the existing redaction of vendor
+identity and internal reasons after the staff handoff. The independent native queue walk exercised
+the same visit transitions against the 150-repair backlog.
+[Connected continuity](../../e2e-local/work-order-continuity.spec.ts) · [Operational queue fixture](../../scripts/validate-operational-queues.mjs)
+
 ## Workspace follow-ups
 
 The command center labels the number of dashboard alerts shown and links to workspace follow-ups. The follow-up queue identifies unassigned items and missing follow-up dates. Maintenance separately identifies open requests that need a target date. A verified tour awaiting scheduling appears in follow-ups as soon as the request is ready for operator attention. The tour keeps the exact link to its authorized rental inbox. Native PostgreSQL checked older requests, property scope, confirmed tours, messages, and cancellation. [Native tour fixture](../../scripts/validate-requested-tour-attention-postgres.mjs) · [Attention route tests](../../src/app/app/operator-attention.test.tsx)

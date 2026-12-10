@@ -1,5 +1,36 @@
 # Connected browser verification
 
+## Integrated 240-migration check on December 10, 2026
+
+The exact `a810f68ead91208e3f4538cbd277e24420a915a7` standalone production build passed all
+**366 browser cases** with zero failures, retries or skips. This includes keyboard recovery
+when switching between password and link sign-in and the Spanish operator trial link. The build
+and browser logs contained none of the missing Supabase configuration errors previously traced
+to the document-download route during demo navigation. Operator, resident and owner document pages returned HTTP
+200. The direct sample download request returned a controlled HTTP 503. All 1,355 unit tests
+across 206 files, lint, TypeScript, migration structure and scheduler checks passed. The standalone
+manifest has SHA-256 `470dd0e6b2f1d4e9e94c3f0efa6eb91f997263967e2fa0dee5502e5d1a24c092`.
+[Standalone configuration](../../playwright.config.ts) · [Sign-in recovery](../../e2e/signup-recovery.spec.ts) · [Document fallback](../../src/app/api/v1/documents/[documentId]/download/route.test.ts)
+
+The same revision passed **25 required connected cases** across 15 specs and four database
+readbacks on 240 expand and seven contract migrations. The work-order continuity case opened
+both saved windows on the resident page and confirmed the replacement time matched the operator’s
+property-local schedule. The assisted import case returned to the exact property after hold and
+release, retained its verified page position, and reopened both filed signed PDFs. Both private
+downloads matched their original bytes. All five provider counters stayed at zero. The connected
+manifest has SHA-256 `9328266ff8401ef3b600c73556e252a9f52ed3acd6bd87b9aa7b200612f2a376`.
+[Connected configuration](../../playwright.connected.full.config.ts) · [Work-order continuity](../../e2e-local/work-order-continuity.spec.ts) · [Assisted import](../../e2e-local/assisted-import-stage.spec.ts)
+
+The native queue fixture on the same revision checked 150 distinct open repairs, 105 scoped
+approvals, 100 historical repairs and 185 prospect messages. One private PostgreSQL session
+exercised the existing tenancy and staff roles and rolled back all fixture rows.
+[Native queue fixture](../../scripts/validate-operational-queues.mjs) · [Restore and schema evidence](./RESTORE_RUNBOOK.md)
+
+The Cloud preview serves the verified standalone build. Its live proxy passed 25 route and
+content checks and 15 GET probes for recovery, receipts, pricing, documents and the Spanish
+trial link. The live manifest has SHA-256
+`dd0c73ee498a58981d26c78b62442194516d952c4e8ea0690fe2d772b10e3ba8`.
+
 ## Integrated Spanish pricing check — December 10, 2026
 
 The exact `b353d12ce831bc21abfda560dfbcb93f993b82f2` production build passed all **25
@@ -19,7 +50,7 @@ billing periods and signup navigation.
 [Spanish signup recovery](../../e2e/signup-recovery.spec.ts) · [English pricing](../../e2e/marketing.spec.ts)
 
 The same revision passed all **365 standalone browser cases** with zero failures, skips or retries.
-The active Cloud preview serves that build. Through the existing proxy, 25 route and content
+The Cloud preview served that build. Through the existing proxy, 25 route and content
 checks and ten GET probes passed. The probes included exact recovery and receipt behavior and
 Spanish and English signup links for the same Canadian annual Starter price. The standalone
 and live verification manifests have respective SHA-256 digests

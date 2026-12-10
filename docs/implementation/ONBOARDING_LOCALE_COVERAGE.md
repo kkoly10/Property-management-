@@ -83,3 +83,9 @@ Six English pricing cases passed on the same offline production build. The exist
 commercial descriptions, trial and savings text, disclosures and legal artifacts are marked as
 English and require review before localized public launch.
 [Spanish recovery](../../e2e/signup-recovery.spec.ts) · [English pricing](../../e2e/marketing.spec.ts) · [Release boundary](../crecy-v4/10_PILOT_MVP_SCOPE_AND_RELEASE_BOUNDARY.md)
+
+At `a810f68`, Chromium verified that switching sign-in methods puts keyboard focus back in the
+email field and retains its value. The checks covered English at 320px and 1440px and Mexican
+Spanish at 320px. The Spanish operator’s trial action opened Spanish signup. The local check
+used browser interactions through the public entry screens. Hosted mail remains a separate gate.
+[Sign-in recovery](../../e2e/signup-recovery.spec.ts) · [Sign-in focus tests](../../src/app/(auth)/login/login-form.test.tsx)
