@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecipientDeliveryRegisterNavigation } from "@/app/documents/recipient-delivery-register-navigation";
 import { ArrowLeft, BadgeCheck, CircleAlert, Download, FileText, PenLine, ShieldCheck } from "lucide-react";
 import { DocumentAcknowledgeForm } from "@/app/documents/document-acknowledge-form";
 import { EmptyState } from "@/components/crecy/empty-state";
@@ -11,13 +12,18 @@ import { getRecipientDocumentDeliveries } from "@/lib/data/documents";
 
 export const dynamic = "force-dynamic";
 
+const documentsPath = "/owner/documents";
+
 const titleCase = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
 const delivered = (value: string | null) => value
   ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value))
   : "Delivery pending";
 
-export default async function OwnerDocumentsPage() {
-  const deliveries = await getRecipientDocumentDeliveries("owner_entity");
+export default async function OwnerDocumentsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const deliveries = await getRecipientDocumentDeliveries("owner_entity", await searchParams);
+  const { total } = deliveries;
 
   return (
     <OwnerShell chromeTitle="Ownership records" chromeDescription="Delivered documents, signatures, and certificates">
@@ -30,7 +36,7 @@ export default async function OwnerDocumentsPage() {
           context="Ownership document register"
           title="Documents delivered to you"
           description="Review the exact versions shared with your ownership, acknowledge receipt, and retain signature certificates as durable evidence."
-          meta={`${deliveries.items.length} ${deliveries.items.length === 1 ? "delivery record" : "delivery records"}`}
+          meta={total === null ? undefined : `${total} delivery record${total === 1 ? "" : "s"}`}
         />
 
         {deliveries.mode === "setup" ? (
@@ -67,7 +73,13 @@ export default async function OwnerDocumentsPage() {
                       <div className="flex items-start gap-3">
                         <FileText aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                         <div className="min-w-0">
-                          <h2 className="font-semibold tracking-[-0.01em]">{item.title}</h2>
+                          <h2 className="font-semibold tracking-[-0.01em]">
+                            {deliveries.mode === "ready" && !deliveries.isExact ? (
+                              <Link className="hover:underline" href={{ pathname: documentsPath, query: { delivery: item.deliveryId } }}>
+                                {item.title}
+                              </Link>
+                            ) : item.title}
+                          </h2>
                           <p className="mt-1 text-xs text-muted-foreground">{titleCase(item.documentType)}{item.versionNumber ? ` · Version ${item.versionNumber}` : ""}</p>
                         </div>
                       </div>
@@ -118,11 +130,12 @@ export default async function OwnerDocumentsPage() {
               })}
             </div>
           </section>
-        ) : deliveries.mode !== "error" ? (
+        ) : deliveries.mode !== "error" && !deliveries.isExact && !deliveries.invalidCursor ? (
           <div className="border-y bg-card sm:rounded-xl sm:border">
             <EmptyState icon={FileText} title="No documents delivered" description="Documents your operator delivers to your exact owner relationship will appear in this register." className="py-14" />
           </div>
         ) : null}
+        <RecipientDeliveryRegisterNavigation path={documentsPath} relationshipType="owner_entity" deliveries={deliveries} />
       </div>
     </OwnerShell>
   );

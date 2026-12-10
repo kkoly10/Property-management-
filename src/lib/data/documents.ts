@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { isDocumentDeliveryAvailable } from "@/lib/documents/signing";
+import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 
 const registerRowSchema = z.object({
   id: z.uuid(), versionId: z.uuid(), title: z.string(), documentType: z.string(), propertyId: z.uuid().nullable(),
@@ -64,21 +65,56 @@ export type RecipientDocumentDelivery = {
   signature: { signatureId: string; verificationCode: string; signedAt: string } | null;
 };
 
+const recipientDeliveryPageSchema = z.object({
+  items: z.array(z.object({
+    deliveryId: z.uuid(),
+    organizationId: z.uuid(),
+    deliveredAt: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    status: z.string(),
+    signatureRequested: z.boolean(),
+    activeRelationship: z.boolean(),
+    title: z.string(),
+    documentType: z.string(),
+    documentStatus: z.string().nullable(),
+    versionNumber: z.number().int().positive().nullable(),
+    sha256Hex: z.string().nullable(),
+    uploadStatus: z.string().nullable(),
+    acknowledgements: z.array(z.object({ type: z.string(), acknowledgedAt: z.string() })),
+    signature: z.object({ signatureId: z.uuid(), verificationCode: z.string(), signedAt: z.string() }).nullable(),
+  })),
+  total: count.nullable(),
+  nextId: z.uuid().nullable(),
+  invalidCursor: z.boolean(),
+});
+
 export type RecipientDocumentDeliveriesState = {
   mode: "setup" | "ready" | "error";
   items: RecipientDocumentDelivery[];
+  total: number | null;
+  afterId: string | null;
+  nextId: string | null;
+  isExact: boolean;
+  invalidCursor: boolean;
   requestId?: string;
 };
 
-function firstOf<T>(value: T | T[] | null | undefined): T | null {
-  if (Array.isArray(value)) return value[0] ?? null;
-  return value ?? null;
-}
+export async function getRecipientDocumentDeliveries(
+  relationshipType: DeliveryRecipient["relationshipType"],
+  query: { after?: string | string[]; delivery?: string | string[] } = {},
+): Promise<RecipientDocumentDeliveriesState> {
+  const isExact = query.delivery !== undefined;
+  const afterId = queueCursorId(query.after, relationshipType);
+  const deliveryId = queueRecordId(query.delivery);
+  const invalidCursor = query.after !== undefined && (!afterId || isExact);
+  const empty = { items: [], total: null, afterId, nextId: null, isExact, invalidCursor };
 
-export async function getRecipientDocumentDeliveries(relationshipType: DeliveryRecipient["relationshipType"]): Promise<RecipientDocumentDeliveriesState> {
   if (!getPublicSupabaseConfig()) {
+    if (isExact || invalidCursor || afterId) return { ...empty, mode: "setup", invalidCursor: invalidCursor || Boolean(afterId) };
     return {
+      ...empty,
       mode: "setup",
+      total: 1,
       items: [{
         deliveryId: "preview-delivery", organizationId: "20000000-0000-4000-8000-000000000002",
         downloadable: false, signatureRequested: true, signable: true,
@@ -88,65 +124,38 @@ export async function getRecipientDocumentDeliveries(relationshipType: DeliveryR
       }],
     };
   }
+  if (invalidCursor || (isExact && !deliveryId)) return { ...empty, mode: "ready" };
 
   try {
     const supabase = await createClient();
     const { data: auth, error: authError } = await supabase.auth.getUser();
-    if (authError || !auth.user) return { mode: "ready", items: [] };
-    const [deliveries, relationships] = await Promise.all([supabase
-      .from("document_deliveries")
-      // document_versions has two FKs to documents (a single-column document_id FK and a
-      // composite organization_id+document_id FK), so the embed must name the FK explicitly
-      // or PostgREST returns PGRST201 ("more than one relationship was found").
-      .select("id,organization_id,recipient_relationship_id,delivered_at,status,expires_at,signature_requested_at,document_version_id,document_versions(version_number,sha256_hex,upload_status,documents!document_versions_document_id_fkey(title,document_type,status)),document_acknowledgements(acknowledgement_type,acknowledged_at),document_signatures(id,verification_code,signed_at)")
-      .eq("recipient_user_id", auth.user.id)
-      .eq("recipient_relationship_type", relationshipType)
-      .order("delivered_at", { ascending: false }), supabase
-      .from("user_relationships")
-      .select("organization_id,relationship_id")
-      .eq("user_id", auth.user.id)
-      .eq("relationship_type", relationshipType)
-      .eq("status", "active")]);
-    const { data, error } = deliveries;
-    if (error) throw error;
-    const activeRelationshipKeys = new Set((relationships.data ?? []).map(
-      (relationship) => `${relationship.organization_id}:${relationship.relationship_id}`,
-    ));
+    if (authError) throw authError;
+    if (!auth.user) return { ...empty, mode: "ready", total: isExact ? null : 0 };
 
-    const items: RecipientDocumentDelivery[] = (data ?? []).map((delivery) => {
-      const version = firstOf(delivery.document_versions as never);
-      const document = version ? firstOf((version as { documents?: unknown }).documents as never) : null;
-      const acknowledgements = (Array.isArray(delivery.document_acknowledgements) ? delivery.document_acknowledgements : [])
-        .map((ack: { acknowledgement_type: string; acknowledged_at: string }) => ({ type: ack.acknowledgement_type, acknowledgedAt: ack.acknowledged_at }));
-      const signatureRow = firstOf(delivery.document_signatures as never) as { id?: string; verification_code?: string; signed_at?: string } | null;
-      const signature = signatureRow?.id
-        ? { signatureId: signatureRow.id, verificationCode: signatureRow.verification_code ?? "", signedAt: signatureRow.signed_at ?? "" }
-        : null;
-      const isClean = (version as { upload_status?: string } | null)?.upload_status === "clean";
-      const downloadableDelivery = isDocumentDeliveryAvailable(delivery.status, delivery.expires_at);
-      const activeRelationship = activeRelationshipKeys.has(`${delivery.organization_id}:${delivery.recipient_relationship_id}`);
-      const signatureRequested = Boolean(delivery.signature_requested_at);
+    const { data, error } = await supabase.rpc("get_recipient_document_delivery_page", {
+      p_relationship_type: relationshipType,
+      p_after_id: afterId,
+      p_delivery_id: deliveryId,
+      p_limit: 25,
+    });
+    if (error) throw error;
+
+    const page = recipientDeliveryPageSchema.parse(data);
+    const items = page.items.map(({
+      expiresAt, activeRelationship, documentStatus, uploadStatus, ...item
+    }): RecipientDocumentDelivery => {
+      const isClean = uploadStatus === "clean";
+      const available = isDocumentDeliveryAvailable(item.status, expiresAt);
       return {
-        deliveryId: delivery.id as string,
-        organizationId: delivery.organization_id as string,
-        downloadable: isClean && (downloadableDelivery || Boolean(signature)),
-        signatureRequested,
-        signable: signatureRequested && downloadableDelivery && isClean && !signature && activeRelationship
-          && (document as { status?: string } | null)?.status === "active"
-          && !acknowledgements.some((ack) => ack.type === "declined"),
-        title: (document as { title?: string } | null)?.title ?? "Delivered document",
-        documentType: (document as { document_type?: string } | null)?.document_type ?? "document",
-        versionNumber: (version as { version_number?: number } | null)?.version_number ?? null,
-        sha256Hex: (version as { sha256_hex?: string } | null)?.sha256_hex ?? null,
-        deliveredAt: (delivery.delivered_at as string | null) ?? null,
-        status: delivery.status as string,
-        acknowledgements,
-        signature,
+        ...item,
+        downloadable: isClean && (available || Boolean(item.signature)),
+        signable: item.signatureRequested && available && isClean && !item.signature && activeRelationship
+          && documentStatus === "active" && !item.acknowledgements.some((ack) => ack.type === "declined"),
       };
     });
-    return { mode: "ready", items };
+    return { ...empty, ...page, mode: "ready", items };
   } catch {
-    return { mode: "error", items: [], requestId: crypto.randomUUID() };
+    return { ...empty, mode: "error", requestId: crypto.randomUUID() };
   }
 }
 

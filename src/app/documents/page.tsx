@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecipientDeliveryRegisterNavigation } from "./recipient-delivery-register-navigation";
 import { BadgeCheck, CircleAlert, Download, FileText, PenLine, ShieldCheck } from "lucide-react";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { PageHeader } from "@/components/crecy/page-header";
@@ -11,8 +12,13 @@ import { DocumentAcknowledgeForm } from "./document-acknowledge-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function ResidentDocumentsPage() {
-  const deliveries = await getRecipientDocumentDeliveries("resident_person");
+const documentsPath = "/documents";
+
+export default async function ResidentDocumentsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const deliveries = await getRecipientDocumentDeliveries("resident_person", await searchParams);
+  const { total } = deliveries;
 
   return (
     <LivingShell maxWidth="max-w-5xl">
@@ -20,7 +26,7 @@ export default async function ResidentDocumentsPage() {
         <PageHeader
           title="Documents"
           description="Leases and notices shared by your property manager. Signed documents keep their electronic-signature certificate with the delivery record."
-          meta={deliveries.mode !== "error" ? `${deliveries.items.length} delivered document${deliveries.items.length === 1 ? "" : "s"}` : undefined}
+          meta={total === null ? undefined : `${total} delivered document${total === 1 ? "" : "s"}`}
         />
 
         <Button asChild variant="outline"><Link href="/documents/agreements">Rental agreements to sign</Link></Button>
@@ -52,7 +58,13 @@ export default async function ResidentDocumentsPage() {
                     <FileText aria-hidden="true" className="mt-0.5 h-5 w-5 text-primary" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate font-semibold tracking-[-0.01em]">{item.title}</h2>
+                        <h2 className="truncate font-semibold tracking-[-0.01em]">
+                          {deliveries.mode === "ready" && !deliveries.isExact ? (
+                            <Link className="hover:underline" href={{ pathname: documentsPath, query: { delivery: item.deliveryId } }}>
+                              {item.title}
+                            </Link>
+                          ) : item.title}
+                        </h2>
                         {signed ? (
                           <Badge variant="success" className="gap-1"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />Signed</Badge>
                         ) : acknowledged ? (
@@ -108,7 +120,7 @@ export default async function ResidentDocumentsPage() {
               })}
             </div>
           </section>
-        ) : deliveries.mode !== "error" ? (
+        ) : deliveries.mode !== "error" && !deliveries.isExact && !deliveries.invalidCursor ? (
           <div className="overflow-hidden rounded-[1.05rem] border bg-card">
             <EmptyState
               icon={FileText}
@@ -117,6 +129,7 @@ export default async function ResidentDocumentsPage() {
             />
           </div>
         ) : null}
+        <RecipientDeliveryRegisterNavigation path={documentsPath} relationshipType="resident_person" deliveries={deliveries} />
       </div>
     </LivingShell>
   );
