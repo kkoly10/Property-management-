@@ -159,7 +159,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
       versionId = receipt.versionId;
       expect(uploadedDocumentId).toMatch(/^[0-9a-f-]{36}$/);
       expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
-      await expect(first.getByRole("alert")).toHaveText(/La hoja de cálculo permanece en cuarentena/);
+      await expect(first.getByRole("alert").filter({ hasText: "La hoja de cálculo permanece en cuarentena" })).toBeVisible();
       await expect(first.getByRole("button", { name: "Inicia la importación", exact: true })).toBeDisabled();
       await recheckSources.click();
       await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
