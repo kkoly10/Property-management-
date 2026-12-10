@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath } from "./entry-locale";
+import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath, professionalSignupSignInPath, signupSignInNext } from "./entry-locale";
 
 describe("account entry locale continuity", () => {
   it("keeps only allowed language and navigation parameters", () => {
@@ -35,5 +35,19 @@ describe("account entry locale continuity", () => {
       expect(onboardingEntryPath(next, "es-MX")).toBeNull();
     }
     expect(authEntryQueryLocale(new URLSearchParams("lang=es-MX&lang=es-MX"))).toBe("en-US");
+  });
+
+  it("keeps the unpriced sign-in marker only on the exact professional continuation", () => {
+    const plain = professionalSignupSignInPath;
+    expect(signupSignInNext("property_manager", null)).toBe(plain);
+    expect(signupSignInNext(null, null)).toBeUndefined();
+    expect(signupSignInNext("self_managing", null)).toBe("/onboarding/landlord");
+    expect(signupSignInNext("property_manager", { plan: "pro", country: "CA", period: "annual" }, "invalid")).toBeUndefined();
+    expect(onboardingEntryPath(`${plain}&token_hash=discard&lang=fr-CA`, "es-MX")).toBe(`${plain}&lang=es-MX`);
+    for (const next of [
+      `${plain}&intent=invalid`, `${plain}&intent=`, `${plain}&entry=sign-in`, `${plain}&path=property_manager`,
+      plain.replace("property_manager", "self_managing"), "/onboarding/organization?path=property_manager&entry=sign-in",
+    ]) expect(onboardingEntryPath(next, "es-MX")).not.toContain("entry=");
+    expect(onboardingEntryPath(`https://outside.invalid${plain}`, "es-MX")).toBeNull();
   });
 });

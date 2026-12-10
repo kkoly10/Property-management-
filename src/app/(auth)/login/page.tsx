@@ -6,7 +6,7 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { LivingCommunityIdentity } from "@/components/crecy/living-community-identity";
 import { classifyHost } from "@/lib/runtime/host";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { authEntryLocale, onboardingEntryPath, professionalSignupSignInPath } from "@/lib/auth/entry-locale";
 import { authSignInCopy, authSurfaceFor } from "@/lib/auth/surface-copy";
 import { getPublicLivingCommunityPresentation } from "@/lib/data/living-community";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +20,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const classification = classifyHost(requestHeaders.get("host"));
   const surface = authSurfaceFor(classification);
   const copy = authSignInCopy(surface, locale);
-  const resumeSignup = params.auth_error === "1" && Boolean(params.next && signupResumeFrom(params.next));
+  const resumeSignup = params.auth_error === "1" && Boolean(params.next && (signupResumeFrom(params.next)
+    || onboardingEntryPath(params.next, "en-US") === professionalSignupSignInPath));
   const community = classification.kind === "living-community"
     ? await getPublicLivingCommunityPresentation(classification.community)
     : null;

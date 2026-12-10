@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderNotification } from "@/lib/notifications/templates";
 import { passwordRecoveryUrl, readPasswordRecovery, PASSWORD_RECOVERY_COOKIES } from "@/lib/auth/password-recovery";
+import { professionalSignupSignInPath } from "@/lib/auth/entry-locale";
 
 /**
  * The token-hash confirmation boundary.
@@ -54,6 +55,34 @@ describe("the token-hash confirmation route", () => {
     const location = new URL(response.headers.get("location")!);
     expect(location.pathname).toBe("/login");
     expect(Object.fromEntries(location.searchParams)).toEqual({ next: "/onboarding/landlord", auth_error: "1", lang: "es-MX" });
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("redeems the unpriced professional link on the canonical Spanish continuation", async () => {
+    const next = `${professionalSignupSignInPath}&token_hash=discard&plan=pro#discard`;
+    const query = new URLSearchParams({ type: "magiclink", token_hash: GOOD_HASH, next, lang: "es-MX" });
+    const response = await GET(confirmRequest(`?${query}`));
+    expect(verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "magiclink", token_hash: GOOD_HASH });
+    expect(response.headers.get("location")).toBe(`https://app.crecyos.com${professionalSignupSignInPath}&lang=es-MX`);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it.each([
+    [`https://outside.invalid${professionalSignupSignInPath}`, "/"],
+    [`${professionalSignupSignInPath}&intent=unverified`, "/onboarding/continue?path=property_manager&lang=es-MX"],
+    [`${professionalSignupSignInPath}&entry=sign-in`, "/onboarding/continue?path=property_manager&lang=es-MX"],
+  ])("keeps a modified professional callback within the existing safe continuation rules", async (next, expected) => {
+    const query = new URLSearchParams({ type: "magiclink", token_hash: GOOD_HASH, next, lang: "es-MX" });
+    const response = await GET(confirmRequest(`?${query}`));
+    expect(response.headers.get("location")).toBe(`https://app.crecyos.com${expected}`);
+  });
+
+  it("keeps the unpriced professional destination on neutral link failure", async () => {
+    const query = new URLSearchParams({ type: "magiclink", token_hash: "bad", next: professionalSignupSignInPath, lang: "es-MX" });
+    const response = await GET(confirmRequest(`?${query}`));
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(Object.fromEntries(location.searchParams)).toEqual({ next: professionalSignupSignInPath, auth_error: "1", lang: "es-MX" });
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 

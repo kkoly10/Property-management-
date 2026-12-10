@@ -58,3 +58,33 @@ it("offers recovery without exposing another actor's plan preference", async () 
   expect(screen.queryByText(/Plan preference Pro/)).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Review pricing" })).toHaveAttribute("href", "/pricing");
 });
+
+const professionalSignIn = { path: "property_manager", entry: "sign-in", lang: "es-MX" };
+
+it("takes a verified unpriced operator without workspaces to Spanish setup", async () => {
+  getContext.mockResolvedValue({ state: "none" });
+  await expect(ContinueSignupPage({ searchParams: Promise.resolve(professionalSignIn) })).rejects.toThrow(
+    "REDIRECT:/onboarding/organization?path=property_manager&lang=es-MX",
+  );
+  expect(getIntent).not.toHaveBeenCalled();
+});
+
+it.each(["active", "unselected", "revoked"])("preserves normal workspace choice for a returning %s operator", async (state) => {
+  getContext.mockResolvedValue({ state });
+  await expect(ContinueSignupPage({ searchParams: Promise.resolve(professionalSignIn) })).rejects.toThrow("REDIRECT:/app?lang=es-MX");
+  expect(getIntent).not.toHaveBeenCalled();
+});
+
+it("does not take the unpriced route for a malformed priced continuation", async () => {
+  getContext.mockResolvedValue({ state: "none" });
+  render(await ContinueSignupPage({ searchParams: Promise.resolve({ ...professionalSignIn, intent: "unverified" }) }));
+  expect(redirect).not.toHaveBeenCalled();
+  expect(screen.getByText(/Este enlace no pudo recuperar tu plan preferido/)).toBeVisible();
+});
+
+it("shows workspace recovery if memberships cannot be verified", async () => {
+  getContext.mockResolvedValue({ state: "error" });
+  render(await ContinueSignupPage({ searchParams: Promise.resolve(professionalSignIn) }));
+  expect(redirect).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "No pudimos cargar tus espacios de trabajo" })).toBeVisible();
+});

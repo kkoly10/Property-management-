@@ -13,9 +13,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { initialActionState } from "@/lib/actions/state";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { authEntryPath, signupSignInNext, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { AUTH_SIGNUP_COPY, signupFeedback } from "@/lib/auth/signup-copy";
-import { type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import { customerPathFrom, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 const maskedEmailKey = "crecy-signup-masked-email";
 const noSubscribe = () => () => {};
@@ -169,7 +169,7 @@ export function SignupForm({
       <SubmitButton className="w-full" pendingLabel={entry.working}>{copy.createAccount}</SubmitButton>
       <p className="text-center text-sm text-muted-foreground">
         {copy.hasAccess}{" "}
-        <Link href={authEntryPath("/login", locale, { next: customerPath === "self_managing" ? "/onboarding/landlord" : undefined })}
+        <Link href={authEntryPath("/login", locale, { next: signupSignInNext(customerPathFrom(customerPath), pricing) })}
           className="font-semibold text-primary hover:underline">
           {entry.signIn}
         </Link>

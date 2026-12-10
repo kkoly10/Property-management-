@@ -5,9 +5,9 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryLocale, authEntryPath, signupSignInNext } from "@/lib/auth/entry-locale";
 import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
-import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom, signupResumePath } from "@/lib/marketing/acquisition";
+import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { formatPrice, PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
 export default async function SignupPage({
@@ -27,8 +27,8 @@ export default async function SignupPage({
   const book = pricing ? PRICE_BOOKS[pricing.country] : null;
   const price = book && pricing ? book.plans[pricing.plan] : null;
   const intent = checkEmail && pricing && customerPath ? signupIntentIdFrom(params.intent) : null;
-  const next = intent && customerPath ? signupResumePath(intent, customerPath) : selfManaging ? "/onboarding/landlord" : "/app";
-  const signIn = authEntryPath("/login", locale, { next: next === "/app" ? undefined : next });
+  const next = signupSignInNext(customerPath, pricing, intent);
+  const signIn = authEntryPath("/login", locale, { next });
   const signup = { path: customerPath, pricing, checkEmail, intent };
   const legalLanguage = locale === "es-MX" ? "en" : undefined;
 
@@ -57,7 +57,7 @@ export default async function SignupPage({
           {authError ? <Alert variant="destructive"><AlertTitle>{entry.invalidLinkTitle}</AlertTitle><AlertDescription>{copy.invalidLinkDescription}</AlertDescription></Alert> : null}
           {checkEmail ? (
             <>
-              <SignupCheckEmail locale={locale} next={next} />
+              <SignupCheckEmail locale={locale} next={next ?? "/app"} />
               <div className="flex flex-wrap gap-4 text-sm font-semibold text-primary">
                 <Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing } })} className="underline underline-offset-4">{copy.useDifferentEmail}</Link>
                 <Link href={signIn} className="underline underline-offset-4">{entry.signIn}</Link>

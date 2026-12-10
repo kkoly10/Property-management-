@@ -6,14 +6,14 @@ import { redirect } from "next/navigation";
 import { signupSchema } from "@/lib/validation/auth";
 import type { ActionState } from "@/lib/actions/state";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryLocale, authEntryPath, professionalSignupSignInPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
 import { pricingIntentFrom, signupIntentIdFrom, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 function onboardingDestination(customerPath: "property_manager" | "self_managing", existingAccount = false) {
   if (customerPath === "self_managing") return "/onboarding/landlord";
-  return existingAccount ? "/app" : "/onboarding/organization";
+  return existingAccount ? professionalSignupSignInPath : "/onboarding/organization";
 }
 
 async function savePricingIntent(
@@ -164,8 +164,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     // link can work and a later request can recover. Keep the result neutral for every email address.
   }
 
-  const visiblePath = pricing || customerPath === "self_managing" ? customerPath : null;
   redirect(authEntryPath("/signup", locale, {
-    signup: { path: visiblePath, pricing, checkEmail: true, intent: recoveryIntent },
+    signup: { path: customerPath, pricing, checkEmail: true, intent: recoveryIntent },
   }));
 }

@@ -17,6 +17,7 @@ export default async function ContinueSignupPage({
   const [params, context] = await Promise.all([searchParams, getSetupOrganization()]);
   const locale = authEntryLocale(params.lang);
   const copy = WORKSPACE_SETUP_COPY[locale];
+  const professionalSignIn = params.path === "property_manager" && params.entry === "sign-in" && params.intent === undefined;
   const intentId = signupIntentIdFrom(params.intent);
   const intent = intentId ? await getSignupPricingIntent(intentId) : null;
   const path = intent?.customerPath ?? customerPathFrom(params.path) ?? "property_manager";
@@ -27,17 +28,18 @@ export default async function ContinueSignupPage({
   const createPath = `/onboarding/organization?${createParams}`;
   const workspacesPath = selfManaging ? onboardingEntryPath("/onboarding/landlord", locale) ?? "/onboarding/landlord" : "/app";
 
-  if (intent && context.state === "none") redirect(createPath);
+  if ((intent || professionalSignIn) && context.state === "none") redirect(createPath);
+  if (professionalSignIn && context.state !== "error") redirect(locale === "es-MX" ? "/app?lang=es-MX" : "/app");
   if (intent?.organizationId) redirect(workspacesPath);
 
   return (
     <Card lang={locale}>
       <CardHeader>
-        <CardTitle className="text-2xl">{copy.continueHeading}</CardTitle>
+        <CardTitle className="text-2xl">{professionalSignIn ? copy.loadError : copy.continueHeading}</CardTitle>
         <CardDescription>
           {intent
             ? `${copy.planPreference} ${setupPricingLabel(locale, intent.pricing)}. ${copy.trialLead}`
-            : copy.missingPreference}
+            : professionalSignIn ? copy.loadRecovery : copy.missingPreference}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-3">
@@ -49,7 +51,7 @@ export default async function ContinueSignupPage({
         ) : context.state === "none" ? (
           <Button asChild><Link href={createPath}>{copy.createWorkspace}</Link></Button>
         ) : null}
-        {!intent ? <Button variant="outline" asChild><Link href="/pricing">{copy.reviewPricing}</Link></Button> : null}
+        {!intent && !professionalSignIn ? <Button variant="outline" asChild><Link href="/pricing">{copy.reviewPricing}</Link></Button> : null}
       </CardContent>
     </Card>
   );

@@ -1,8 +1,16 @@
 import { safeRedirectPath } from "./redirect";
-import { customerPathFrom, signupIntentIdFrom, signupPath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import { customerPathFrom, signupIntentIdFrom, signupPath, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 export type AuthEntryLocale = "en-US" | "es-MX";
 export type AuthEntryRoute = "/login" | "/forgot-password" | "/reset-password" | "/signup";
+export const professionalSignupSignInPath = "/onboarding/continue?path=property_manager&entry=sign-in";
+
+export function signupSignInNext(path: CustomerPath | null, pricing: PricingIntent | null, intent?: string | null) {
+  const intentId = signupIntentIdFrom(intent);
+  if (path && pricing && intentId) return signupResumePath(intentId, path);
+  if (path === "self_managing") return "/onboarding/landlord";
+  return path === "property_manager" && !pricing ? professionalSignupSignInPath : undefined;
+}
 
 export function authEntryLocale(value: unknown): AuthEntryLocale {
   return value === "es-MX" ? "es-MX" : "en-US";
@@ -30,6 +38,8 @@ export function onboardingEntryPath(next: string, locale: AuthEntryLocale): stri
   if (pathname === "/onboarding/continue" && intent) search.set("intent", intent);
   if (path && pathname !== "/onboarding/landlord") search.set("path", path);
   if (pathname !== "/onboarding/continue" && intent) search.set("intent", intent);
+  if (pathname === "/onboarding/continue" && path === "property_manager" && !input.has("intent")
+    && singleQueryValue(input, "entry") === "sign-in") search.set("entry", "sign-in");
   if (locale === "es-MX") search.set("lang", locale);
   return search.size ? `${pathname}?${search}` : pathname;
 }
