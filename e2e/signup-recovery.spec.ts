@@ -18,6 +18,7 @@ for (const width of [320, 1440]) {
     await expect(password).toHaveAttribute("type", "text");
     await page.getByRole("button", { name: "Hide password" }).press("Enter");
     await expect(password).toHaveAttribute("type", "password");
+    await page.getByRole("button", { name: "Show password" }).press("Enter");
     await page.getByRole("button", { name: "Create account" }).press("Enter");
 
     await expect(page.locator(":focus")).toContainText("We could not create your account");
@@ -27,6 +28,7 @@ for (const width of [320, 1440]) {
     await expect(email).toHaveAccessibleDescription("Enter a valid email address.");
     await expect(password).toHaveAttribute("autocomplete", "new-password");
     await expect(password).toHaveValue("");
+    await expect(password).toHaveAttribute("type", "password");
     await expect(password).toHaveAttribute("aria-invalid", "true");
     await expect(password).toHaveAttribute("aria-describedby", "signup-password-hint signup-password-error");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
@@ -61,6 +63,28 @@ for (const width of [320, 1440]) {
     await expect(password).toHaveValue("");
   });
 }
+
+test("320px Spanish signup keeps the selected workspace and remasks a revealed password after validation", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto("/signup?lang=es-MX");
+  const path = page.getByRole("combobox", { name: "¿Qué te gustaría administrar?" });
+  await path.selectOption("property_manager");
+  const email = page.getByRole("textbox", { name: "Correo de trabajo" });
+  const password = page.getByLabel("Contraseña", { exact: true });
+  await email.fill("invalid-email");
+  await password.fill("short");
+  await page.getByRole("button", { name: "Mostrar contraseña" }).press("Enter");
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Crear cuenta" }).press("Enter");
+
+  await expect(page.locator(":focus")).toContainText("No pudimos crear tu cuenta");
+  await expect(path).toHaveValue("property_manager");
+  await expect(email).toHaveValue("invalid-email");
+  await expect(email).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
+  await expect(password).toHaveAttribute("autocomplete", "new-password");
+  await expect(password).toHaveValue("");
+  await expect(password).toHaveAttribute("type", "password");
+});
 
 test("forgot-password validation keeps the email and focuses its associated error", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
