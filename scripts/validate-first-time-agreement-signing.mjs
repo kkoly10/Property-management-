@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
-  assertTerminalRecovery = false, fixtureNamespace = "",
+  assertTerminalRecovery = false, assertSourceReview = false, fixtureNamespace = "",
   jointBrowserSourceSha256,
 }) {
   await db.exec("reset role");
@@ -93,13 +93,27 @@ export async function validateFirstTimeAgreementSigning(db, {
   await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
     values($1,$2,$3,$4,'rental_agreement_source','Signing fixture PDF',$5)`, [doc, organizationId, propertyId, unitId, owner]);
   const sha = jointBrowserSourceSha256 ?? "c".repeat(64);
-  const addVersion = (id, number) => db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,
+  const addVersion = (id, number, { documentId = doc, rentalId = unitId, status = "clean" } = {}) => db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,
     storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-    values($1,$2,$3,$4,'private-documents',$5,'application/pdf',100,$6,'agreement.pdf',$7,'clean')`,
-  [id, organizationId, doc, number, `organizations/${organizationId}/unit/${unitId}/${id}/agreement.pdf`, sha, owner]);
+    values($1,$2,$3,$4,'private-documents',$5,'application/pdf',100,$6,'agreement.pdf',$7,$8)`,
+  [id, organizationId, documentId, number, `organizations/${organizationId}/unit/${rentalId}/${id}/agreement.pdf`, sha, owner, status]);
   // These are file quarantine-result fixtures. They do not certify a provider.
   await addVersion(oldVersion, 1);
   await addVersion(version, 2);
+  const sourcePath = `organizations/${organizationId}/unit/${unitId}/${version}/agreement.pdf`;
+  const readSources = () => rpc("get_rental_application_agreement_sources($1,$2)", [organizationId,application]);
+  if (assertSourceReview) {
+    const [sibling, siblingDocument, quarantinedDocument] = Array.from({ length: 3 }, () => randomUUID());
+    await db.query("insert into public.units(id,organization_id,property_id,unit_code) values($1,$2,$3,'Sibling rental')",
+      [sibling,organizationId,propertyId]);
+    await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
+      values($1,$2,$3,$4,'rental_agreement_source','Sibling PDF',$5),($6,$2,$3,$7,'rental_agreement_source','Quarantined PDF',$5)`,
+    [siblingDocument,organizationId,propertyId,sibling,owner,quarantinedDocument,unitId]);
+    await addVersion(randomUUID(), 1, { documentId:siblingDocument, rentalId:sibling });
+    await addVersion(randomUUID(), 1, { documentId:quarantinedDocument });
+    await addVersion(randomUUID(), 2, { documentId:quarantinedDocument, status:"quarantined" });
+    await db.query("insert into storage.objects(bucket_id,name) values('private-documents',$1)", [sourcePath]);
+  }
   const preparer = delegatedPreparation ? randomUUID() : null;
   if (preparer) {
     await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'delegated-preparer@example.test',now())", [preparer]);
@@ -120,6 +134,7 @@ export async function validateFirstTimeAgreementSigning(db, {
     const status = () => rpc("get_professional_application_preparation_access($1,$2,array[$3::uuid])", [organizationId,unitId,application]);
     assert((await status())[0].canContinue && !(await status())[0].canIssue, "Staff preparation was not separate from a signing grant.");
     await expectDatabaseError(() => rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]), "APPLICATION_SIGNING_SETUP_UNAVAILABLE");
+    if (assertSourceReview) await expectDatabaseError(readSources, "APPLICATION_SIGNING_SETUP_UNAVAILABLE");
     const operation = randomUUID();
     const takeover = (key = operation, expected = prepared.applicationVersion) => rpc("take_over_professional_application_preparation($1,$2,$3,$4)",
       [organizationId,application,expected,key]);
@@ -143,9 +158,24 @@ export async function validateFirstTimeAgreementSigning(db, {
   }
   if (professional) {
     await expectDatabaseError(() => rpc("get_homeowner_lease_episode($1,$2,null,null,true)", [organizationId,unitId]), "SETUP_NOT_FOUND");
-    const sources = await rpc("get_rental_application_agreement_sources($1,$2)", [organizationId,application]);
+    const sources = await readSources();
     assert(sources.unit.id===unitId && sources.documents.length===1 && sources.documents[0].id===version,
       "Professional application did not resolve its exact current source without older versions.");
+    if (assertSourceReview) {
+      const [source] = sources.documents;
+      assert(source.documentId===doc && Object.keys(source).sort().join(",")==="documentId,filename,id,propertyId,title,unitId,version",
+        "Source review must project its exact parent and version while omitting storage credentials.");
+      const downloadVersion = () => db.query(`select storage_path from public.document_versions
+        where id=$1 and document_id=$2 and upload_status='clean'`, [source.id,source.documentId]);
+      const downloadObject = () => db.query("select name from storage.objects where bucket_id='private-documents' and name=$1", [sourcePath]);
+      assert((await downloadVersion()).rows[0]?.storage_path===sourcePath && (await downloadObject()).rows[0]?.name===sourcePath,
+        "The signing owner could not access the exact PDF through the existing document and Storage policies.");
+      await role("authenticated", outsider, "aal2");
+      await expectDatabaseError(readSources, "ORGANIZATION_SCOPE_DENIED");
+      assert((await downloadVersion()).rows.length===0 && (await downloadObject()).rows.length===0,
+        "An outsider obtained the source at the exact known document/version locator.");
+      await operator();
+    }
   }
   let draft = await save(await getDraft(), { endDate: end, startDate: start, firstChargeDueDate: start,
     rentAmount: "1000.00", openingBalance: "0", documentVersionId: "", occupancy: "future" });
@@ -210,7 +240,7 @@ export async function validateFirstTimeAgreementSigning(db, {
         [owner,agreement,version,sha]);
       assert(signed.status==="open" && signed.capacity==="landlord", "The browser fixture must start after only the landlord has signed.");
       return { agreementId:agreement, organizationId, sourceVersionId:version, sha,
-        sourcePath:`organizations/${organizationId}/unit/${unitId}/${version}/agreement.pdf`,
+        sourcePath,
         invitations:[{ email, token:invite.token },{ email:coLesseeEmail, token:coInvite.token }] };
     }
     assert(await rpc("locate_rental_fast_mail('agreement',$1,null,null)", [agreement])===invite.job_id,
@@ -564,6 +594,7 @@ export async function validateFirstTimeAgreementSigning(db, {
   return { firstTimeClaim: true, frozenTerms: true, latestPdf: true, namedReceipt: true, persistentExecutedReceipt: true,
     ...(assertActivity && { scopedRentalActivity: true }), ...(assertDelivery && { scopedInvitationDelivery: true }),
     ...(assertRecovery && { exactInvitationResendRecovery: true }),
+    ...(assertSourceReview && { exactApplicationSourceReview: true }),
     ...(assertMoveIn && { exactSignerAndResidentMoveIn: true }), ...(coLessee && { namedCoLessee: true }),
     ...(jointFirstTime && { exactIndependentInvitations: true }), ...(preparer && { delegatedPreparation: true }) };
 }

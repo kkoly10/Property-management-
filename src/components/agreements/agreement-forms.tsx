@@ -42,11 +42,17 @@ export function AgreementInvitationResendForm({ agreementId, organizationId, ope
   </form>;
 }
 
-export function AgreementIssueTerms({ application = false, authorityKey }: { application?: boolean; authorityKey?: string }) {
+export function AgreementIssueTerms({ application = false, authorityKey, signingWindow }: {
+  application?: boolean;
+  authorityKey?: string;
+  signingWindow?: { days: string; changeDays: (days: string) => void };
+}) {
   return <>
     <div className="grid w-40 gap-2">
       <Label htmlFor="agreement-valid-days">Days to sign</Label>
-      <Input id="agreement-valid-days" name="validDays" type="number" min={1} max={30} defaultValue={14} required />
+      <Input id="agreement-valid-days" name="validDays" type="number" min={1} max={30} required
+        defaultValue={signingWindow ? undefined : 14} value={signingWindow?.days}
+        onChange={signingWindow ? (event) => signingWindow.changeDays(event.target.value) : undefined} />
     </div>
     {application && <p className="text-sm text-muted-foreground">The request expires by the lease start date.</p>}
     <label key={authorityKey} className="flex items-start gap-2 text-sm">
@@ -63,9 +69,13 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
 }) {
   const [state, action, pending] = useActionState(issueApplicationAgreementAction, initialActionState);
   const [versionId, setVersionId] = useState("");
+  const [validDays, setValidDays] = useState("14");
   const unit = options.units.find((candidate) => candidate.id === application.unitId);
   const versions = unit ? options.documents.filter((document) => document.propertyId === unit.propertyId && (!document.unitId || document.unitId === unit.id)) : [];
   const selected = versions.find((document) => document.id === versionId);
+  const reviewKey = [organizationId, application.applicationId, application.setupId, application.applicationVersion,
+    application.setupRevision, selected?.id ?? ""].join("/");
+  if (versionId && !selected) setVersionId("");
 
   if (!options.units.length || !options.documents.length) {
     return <p className="text-sm text-muted-foreground">Upload a{" "}
@@ -104,23 +114,31 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
       </dl>
       <Link className="inline-block text-sm underline" href={`/app/rentals/${application.unitId}/setup?setupId=${application.setupId}`}>Edit lease terms</Link>
     </div>
-    <div className="grid gap-2">
-      <Label htmlFor="agreement-version">Agreement PDF version</Label>
-      <NativeSelect id="agreement-version" name="versionId" value={selected?.id ?? ""}
-        onChange={(event) => setVersionId(event.target.value)} required disabled={!versions.length}>
-        <option value="">{application.unitId && !versions.length ? "No eligible PDFs for this rental" : "Choose the exact version"}</option>
-        {versions.map((version) => <option key={version.id} value={version.id}>{version.title} · v{version.version} · {version.filename}</option>)}
-      </NativeSelect>
-    </div>
-    <AgreementIssueTerms application />
-    <label className="flex min-h-11 items-start gap-3 text-sm">
-      <input className="mt-1 h-4 w-4 shrink-0 accent-primary" type="checkbox" name="termsConfirmed" required />
-      <span>The lease terms above match this PDF. I approve sending it to the named renters for signature.</span>
-    </label>
-    <ActionMessage state={state} />
-    <Button className="w-fit" type="submit" disabled={pending || !versions.length}>
-      {pending ? "Saving signing request…" : "Send agreement for signature"}
-    </Button>
+    <fieldset className="grid min-w-0 gap-4" disabled={pending}>
+      <div className="grid gap-2">
+        <Label htmlFor="agreement-version">Agreement PDF version</Label>
+        <NativeSelect id="agreement-version" name="versionId" value={selected?.id ?? ""}
+          onChange={(event) => setVersionId(event.target.value)} required disabled={!versions.length}>
+          <option value="">{application.unitId && !versions.length ? "No eligible PDFs for this rental" : "Choose the exact version"}</option>
+          {versions.map((version) => <option key={version.id} value={version.id}>{version.title} · v{version.version} · {version.filename}</option>)}
+        </NativeSelect>
+        {selected?.documentId ? (
+          <a className="w-fit text-sm font-medium underline" target="_blank" rel="noreferrer"
+            href={`/api/v1/documents/${selected.documentId}/download?versionId=${selected.id}`}>
+            Download selected PDF
+          </a>
+        ) : null}
+      </div>
+      <AgreementIssueTerms application authorityKey={reviewKey} signingWindow={{ days: validDays, changeDays: setValidDays }} />
+      <label key={reviewKey} className="flex min-h-11 items-start gap-3 text-sm">
+        <input className="mt-1 h-4 w-4 shrink-0 accent-primary" type="checkbox" name="termsConfirmed" required />
+        <span>The lease terms above match this PDF. I approve sending it to the named renters for signature.</span>
+      </label>
+      <ActionMessage state={state} />
+      <Button className="w-fit" type="submit" disabled={!selected}>
+        {pending ? "Saving signing request…" : "Send agreement for signature"}
+      </Button>
+    </fieldset>
   </form>;
 }
 

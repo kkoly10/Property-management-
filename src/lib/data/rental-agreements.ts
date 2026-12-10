@@ -215,7 +215,7 @@ export async function getRentalApplicationSigningSetup(applicationId: string, un
 const applicationAgreementSourcesSchema = z.object({
   unit: z.object({ id: z.uuid(), code: z.string(), propertyId: z.uuid(), property: z.string() }),
   documents: z.array(z.object({ id: z.uuid(), propertyId: z.uuid(), unitId: z.uuid().nullable(),
-    title: z.string(), version: z.number().int().positive(), filename: z.string() })),
+    documentId: z.uuid().optional(), title: z.string(), version: z.number().int().positive(), filename: z.string() })),
 });
 
 export async function getRentalApplicationAgreementSources(organizationId: string, applicationId: string, unitId: string) {

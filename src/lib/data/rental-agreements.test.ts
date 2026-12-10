@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getStandaloneAgreementIssueOptionsPage, listOperatorRentalAgreements, listParticipantRentalAgreements } from "./rental-agreements";
+import { getRentalApplicationAgreementSources, getStandaloneAgreementIssueOptionsPage, listOperatorRentalAgreements, listParticipantRentalAgreements } from "./rental-agreements";
 
-const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
+const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), getAssurance: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: bindings.activeOrganization }));
 vi.mock("@/lib/supabase/config", () => ({ getPublicSupabaseConfig: () => ({ configured: true }) }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: bindings.getUser }, rpc: bindings.rpc }),
+  createClient: async () => ({ auth: { getUser: bindings.getUser, mfa: { getAuthenticatorAssuranceLevel: bindings.getAssurance } }, rpc: bindings.rpc }),
 }));
 
 const organizationId = "10000000-0000-4000-8000-000000000001";
@@ -106,6 +106,25 @@ const versionId = "10000000-0000-4000-8000-000000000014";
 const documentInput = { kind: "documents", propertyId, unitId, selectedId: versionId } as const;
 const document = { id: versionId, documentId, propertyId, unitId: null, title: "Property agreement", version: 2, filename: "agreement.pdf" };
 const documentPage = { items: [], total: 0, nextId: null, selected: document, invalidCursor: true, scopeUnavailable: false };
+
+it("preserves the exact application PDF locator and tolerates its absence during rolling deployment", async () => {
+  const applicationId = "10000000-0000-4000-8000-000000000015";
+  const unit = { id: unitId, code: "A", propertyId, property: "Fixture property" };
+  const legacyDocument = { ...document, documentId: undefined };
+  bindings.getAssurance.mockResolvedValue({ data: { currentLevel: "aal2" } });
+  bindings.rpc.mockResolvedValueOnce({ data: { unit, documents: [document] } })
+    .mockResolvedValueOnce({ data: { unit, documents: [legacyDocument] } });
+
+  expect(await getRentalApplicationAgreementSources(organizationId, applicationId, unitId)).toEqual({
+    units: [unit], documents: [document], mfaVerified: true,
+  });
+  expect(bindings.rpc).toHaveBeenLastCalledWith("get_rental_application_agreement_sources", {
+    p_organization_id: organizationId, p_application_id: applicationId,
+  });
+  expect(await getRentalApplicationAgreementSources(organizationId, applicationId, unitId)).toEqual({
+    units: [unit], documents: [legacyDocument], mfaVerified: true,
+  });
+});
 
 it("preserves a property-wide exact PDF independently of the current search and cursor", async () => {
   bindings.rpc.mockResolvedValueOnce({ data: documentPage, error: null });

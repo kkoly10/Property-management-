@@ -4,6 +4,7 @@ import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-applic
 import { validateRentalTour } from "./validate-rental-tour.mjs";
 import { validateRentalApplicationLifecycle } from "./validate-rental-application-lifecycle.mjs";
 import { validateRentalApplicationFullRaces, validateApplicationActivationVersusClose } from "./validate-rental-application-full-races-postgres.mjs";
+import { validateFirstTimeAgreementSigning } from "./validate-first-time-agreement-signing.mjs";
 
 function sqlLiteral(value) {
   if (value === null || value === undefined) return "null";
@@ -61,6 +62,12 @@ function fixtureAdapter(psql, database) {
       record(sql);
     },
     query: async (sql, params = []) => {
+      if (sql.startsWith("select set_config('request.jwt.claim.sub',")) {
+        const [user, aal] = params;
+        state.user = user || null;
+        state.aal = aal || null;
+        return { rows: [] };
+      }
       const statement = substitute(sql.trim().replace(/;\s*$/, ""), params);
       const isSelect = /^(select|with)\b/i.test(statement);
       const isReturning = /\breturning\b/i.test(statement);
@@ -101,12 +108,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     runFullPostgresActivationRace: ({ db, application, setupId, setupRevision }) =>
       validateApplicationActivationVersusClose(db, { database, connect, application, setupId, setupRevision }),
   });
+  const signing = await validateFirstTimeAgreementSigning(db, {
+    assert, expectDatabaseError, professional: true, delegatedPreparation: true, assertSourceReview: true,
+  });
   assert(lifecycle.fullLeaseConversion && lifecycle.samePropertyActorDraftIsolation
     && lifecycle.realPostgresPreparationAndClosureRaces
     && lifecycle.realPostgresDistinctApplicantPreparationRace
     && lifecycle.realPostgresNetworkBudgetRace
     && lifecycle.realPostgresActivationCloseRace,
     "Full-schema PostgreSQL B4 lifecycle or multi-session races missing assertions.");
+  assert(signing.exactApplicationSourceReview && signing.persistentExecutedReceipt,
+    "The exact application source review and durable executed receipt were not verified.");
   console.log(JSON.stringify({
     isolatedFullPostgresApplicationLifecycle: true,
     postgres, migrations, fixtureTour: Boolean(tour),
@@ -116,6 +128,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     fullSchemaDistinctApplicantPreparationRace: lifecycle.realPostgresDistinctApplicantPreparationRace,
     fullSchemaCrossListingNetworkRace: lifecycle.realPostgresNetworkBudgetRace,
     fullSchemaActivationCloseRace: lifecycle.realPostgresActivationCloseRace,
+    exactApplicationSourceReview: signing.exactApplicationSourceReview,
     // Database concurrency is certified by the explicit multi-session fixtures above.
     // HTTP routing and production-domain attachment are verified by separate gates.
     concurrencyCertified: true,
