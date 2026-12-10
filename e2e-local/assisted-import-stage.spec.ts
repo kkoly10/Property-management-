@@ -175,6 +175,30 @@ test("an assisted workspace owner holds and approves the exact clean import befo
       expect(snapshot()).toMatchObject({ jobStatus: "ready", properties: 0, stageStates: [] });
     });
 
+    await test.step("review row errors and correct the mapping against the original source before staging", async () => {
+      const country = page.locator("#mapping-countryCode");
+      const commit = page.getByRole("button", { name: "Commit atomically", exact: true });
+      await country.selectOption("TZ");
+      await expect(commit).toBeDisabled();
+      await expect(page.getByText(priorHash, { exact: true })).toBeVisible();
+      const validating = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/imports/${jobId}/validate`);
+      await page.getByRole("button", { name: "Validate again", exact: true }).click();
+      const invalid = await validating;
+      expect(invalid.status()).toBe(200);
+      expect(await invalid.json()).toMatchObject({ status: "mapping", totals: { errors: 2 } });
+      const errors = page.getByRole("link", { name: "Error CSV", exact: true });
+      await expect(errors).toHaveAttribute("href", `/api/v1/imports/${jobId}/errors`);
+      const report = await page.request.get(`/api/v1/imports/${jobId}/errors`);
+      expect(report.ok()).toBe(true);
+      expect(await report.text()).toContain('"1","countryCode","INVALID_COUNTRY"');
+      await expect(commit).toBeDisabled();
+      expect(snapshot()).toMatchObject({ jobStatus: "mapping", properties: 0, stageStates: [] });
+      await country.selectOption("Country");
+      expect(await validate(page, "Validate rows")).toBe(priorHash);
+      await expect(errors).toHaveCount(0);
+      await expect(commit).toBeEnabled();
+    });
+
     await test.step("link the handed-off case at native AAL2 and hold exact validation without committing", async () => {
       await page.getByRole("link", { name: "Review for assisted implementation" }).click();
       await expect(page).toHaveURL((url) => `${url.pathname}${url.search}` === assistedPath());
@@ -208,6 +232,8 @@ test("an assisted workspace owner holds and approves the exact clean import befo
     await test.step("reject stale approval after revalidation, then hold and approve the new proof", async () => {
       await importTab.getByText("Optional mappings", { exact: true }).click();
       await importTab.locator("#mapping-unitCode").selectOption("Replacement unit");
+      await expect(importTab.getByRole("button", { name: "Commit atomically", exact: true })).toBeDisabled();
+      await expect(importTab.getByText(priorHash, { exact: true })).toBeVisible();
       validationHash = await validate(importTab, "Validate again");
       expect(validationHash).not.toBe(priorHash);
       await submitStage(page, "Approve for import commit");
@@ -228,8 +254,17 @@ test("an assisted workspace owner holds and approves the exact clean import befo
     await test.step("commit the approved import separately and reuse its committed receipt", async () => {
       await page.getByRole("link", { name: "View this import and its row preview" }).click();
       const endpoint = `/api/v1/imports/${jobId}/commit`;
+      const commit = page.getByRole("button", { name: "Commit atomically", exact: true });
+      const property = page.locator("#mapping-propertyName");
+      await expect(commit).toBeEnabled();
+      await property.selectOption("");
+      await expect(commit).toBeDisabled();
+      await expect(page.getByText(validationHash, { exact: true })).toBeVisible();
+      expect(snapshot()).toMatchObject({ jobStatus: "ready", properties: 0, stageStates: ["held", "held", "approved"] });
+      await property.selectOption("Property");
+      await expect(commit).toBeEnabled();
       const committed = page.waitForResponse((response) => new URL(response.url()).pathname === endpoint);
-      await page.getByRole("button", { name: "Commit atomically" }).click();
+      await commit.click();
       const response = await committed;
       expect(response.ok()).toBe(true);
       const receipt = await response.json();
@@ -262,7 +297,7 @@ test("an assisted workspace owner holds and approves the exact clean import befo
         approvalMatchesActorAndProof: true, units: ["B1", "B2"], properties: 1, importCommits: 1,
         tenancies: 0, journals: 0, invitations: 0, notificationJobs: 0 });
       const path = testInfo.outputPath("assisted-import-db-readback.json");
-      await writeFile(path, `${JSON.stringify(evidence, null, 2)}\n`);
+      await writeFile(path, `${JSON.stringify({ ...evidence, invalidMappingExportedAndCorrected: true, unvalidatedCommitDisabled: true }, null, 2)}\n`);
       await testInfo.attach("native assisted import readback", { path, contentType: "application/json" });
     });
   } finally {

@@ -125,6 +125,11 @@ const FIELDS_BY_IMPORT_TYPE: Record<string, readonly { key: string; label: strin
   opening_balances: openingBalanceFields,
 };
 
+function mappedColumns(mapping: Record<string, string>) {
+  return Object.fromEntries(Object.entries(mapping).map(([key, column]) => [key, column.trim()] as const)
+    .filter(([, column]) => column.length > 0));
+}
+
 export function ImportWorkflow({ jobId, importType, headers, currentMapping, currentOptions, status, validationHash, disabled, locale = "en-US" }: {
   jobId: string; importType: string; headers: string[]; currentMapping: Record<string, string>;
   currentOptions?: { dedupeMode: "strict" | "review"; dateLocale: string };
@@ -135,18 +140,25 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
   const fields: readonly { key: string; label: string; required: boolean }[] =
     (Object.hasOwn(FIELDS_BY_IMPORT_TYPE, importType) ? FIELDS_BY_IMPORT_TYPE[importType] : undefined) ?? portfolioFields;
   const router = useRouter();
+  const savedDedupeMode = currentOptions?.dedupeMode ?? "strict";
   const [mapping, setMapping] = useState<Record<string, string>>(() => Object.keys(currentMapping).length ? currentMapping : autoMapImportColumns(headers));
-  const [dedupeMode, setDedupeMode] = useState<"strict" | "review">(currentOptions?.dedupeMode ?? "strict");
+  const [dedupeMode, setDedupeMode] = useState(savedDedupeMode);
   const [pending, setPending] = useState<"validate" | "commit" | null>(null);
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
   const locked = disabled || status === "completed" || status === "canceled" || pending !== null;
+  const selectedColumns = mappedColumns(mapping);
+  const savedColumns = mappedColumns(currentMapping);
+  const ready = status === "ready" && Boolean(validationHash);
+  const needsValidation = ready && (dedupeMode !== savedDedupeMode
+    || fields.some(({ key }) => selectedColumns[key] !== savedColumns[key]));
+  const canCommit = !locked && ready && !needsValidation;
 
   async function validate() {
     setPending("validate"); setMessage(null);
     try {
       const response = await fetch(`/api/v1/imports/${jobId}/validate`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mapping, options: { dedupeMode, dateLocale: currentOptions?.dateLocale ?? "en-US" } }),
+        body: JSON.stringify({ mapping: selectedColumns, options: { dedupeMode, dateLocale: currentOptions?.dateLocale ?? "en-US" } }),
       });
       const body = await response.json() as { status?: string; totals?: { errors: number }; error?: string };
       if (!response.ok) throw new Error(body.error ?? copy.validateError);
@@ -160,7 +172,7 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
   }
 
   async function commit() {
-    if (!validationHash) return;
+    if (!canCommit || !validationHash) return;
     setPending("commit"); setMessage(null);
     try {
       const response = await fetch(`/api/v1/imports/${jobId}/commit`, {
@@ -227,7 +239,8 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{copy.validationHash}</p>
         <p className="mt-1 break-all font-mono text-xs">{validationHash}</p>
       </div> : null}
-      {message ? <Alert variant={message.tone === "error" ? "destructive" : "info"}>
+      {needsValidation ? <p role="status" className="text-sm font-medium">{copy.pendingMappingChanges}</p> : null}
+      {message && (!needsValidation || message.tone === "error") ? <Alert variant={message.tone === "error" ? "destructive" : "info"}>
         {message.tone === "success" ? <CheckCircle2 aria-hidden="true" className="h-5 w-5" /> : <RotateCcw aria-hidden="true" className="h-5 w-5" />}
         <AlertTitle>{message.tone === "success" ? copy.updated : copy.attention}</AlertTitle><AlertDescription>{message.text}</AlertDescription>
       </Alert> : null}
@@ -236,7 +249,7 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
           {pending === "validate" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RotateCcw aria-hidden="true" className="h-4 w-4" />}
           {pending === "validate" ? copy.validating : status === "ready" || status === "failed" ? copy.validateAgain : copy.validate}
         </Button>
-        <Button type="button" className="w-full sm:flex-1" disabled={disabled || pending !== null || status !== "ready" || !validationHash} onClick={commit}>
+        <Button type="button" className="w-full sm:flex-1" disabled={!canCommit} onClick={commit}>
           {pending === "commit" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Play aria-hidden="true" className="h-4 w-4" />}
           {pending === "commit" ? copy.committing : copy.commit}
         </Button>

@@ -84,3 +84,48 @@ it("keeps headers, mapping keys, accounting date locale and commit receipt exact
     body: JSON.stringify({ expectedValidationHash: hash }),
   }));
 });
+
+it("waits for saved validation after changing mapped columns or options", async () => {
+  const firstHash = "a".repeat(64);
+  const nextHash = "b".repeat(64);
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "ready" }) });
+  vi.stubGlobal("fetch", fetcher);
+  const required = { propertyName: "Property", addressLine1: "Address", countryCode: "Country" };
+  const headers = [...Object.values(required), "City"];
+  const initialOptions = { dedupeMode: "strict", dateLocale: "en-CA" } as const;
+  const workflow = (currentMapping: Record<string, string>, options: { dedupeMode: "strict" | "review"; dateLocale: string }, hash: string) =>
+    <ImportWorkflow jobId={jobId} importType="portfolio" headers={headers} currentMapping={currentMapping}
+      currentOptions={options} status="ready" validationHash={hash} disabled={false} />;
+  const view = render(workflow({ ...required, locality: "City" }, initialOptions, firstHash));
+  const commit = screen.getByRole("button", { name: "Commit atomically" });
+  const city = screen.getByLabelText("City / locality");
+  const duplicateHandling = screen.getByLabelText("Duplicate handling");
+  expect(commit).toBeEnabled();
+
+  fireEvent.change(city, { target: { value: "" } });
+  expect(commit).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Validate again before committing.");
+  expect(screen.getByText(firstHash)).toBeVisible();
+  fireEvent.click(commit);
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Validate again" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(`/api/v1/imports/${jobId}/validate`, expect.objectContaining({
+    body: JSON.stringify({ mapping: required, options: initialOptions }),
+  }));
+  expect(commit).toBeDisabled();
+  expect(screen.getByText(firstHash)).toBeVisible();
+
+  view.rerender(workflow(required, initialOptions, nextHash));
+  expect(commit).toBeEnabled();
+  expect(screen.getByText(nextHash)).toBeVisible();
+  fireEvent.change(duplicateHandling, { target: { value: "review" } });
+  expect(commit).toBeDisabled();
+  fireEvent.change(duplicateHandling, { target: { value: "strict" } });
+  expect(commit).toBeEnabled();
+
+  view.rerender(workflow(required, { ...initialOptions, dedupeMode: "review" }, "c".repeat(64)));
+  expect(commit).toBeDisabled();
+  fireEvent.change(duplicateHandling, { target: { value: "review" } });
+  expect(commit).toBeEnabled();
+});
