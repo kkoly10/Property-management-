@@ -6,9 +6,28 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { organizationDraftSchema, organizationSchema, organizationSetupContextSchema } from "@/lib/validation/onboarding";
 import { resolveOrganizationConsent, requiresPublishedLegalDocuments, DeploymentEnvironmentError } from "@/lib/legal/registry";
 import { setActiveOrganization } from "@/lib/organization/actions";
+import { getSignupPricingIntent } from "@/lib/organization/setup";
+import { signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import type { ActionState } from "@/lib/actions/state";
 import { z } from "zod";
+import { CLAIMED_ORGANIZATION_COPY, claimedWorkspacePath } from "./claimed-organization-copy";
+
+export async function resumeClaimedOrganizationAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const locale = authEntryLocale(formData.get("lang"));
+  const unavailable: ActionState = { status: "error", message: CLAIMED_ORGANIZATION_COPY[locale].unavailable };
+  const intents = formData.getAll("intent");
+  const intentId = intents.length === 1 ? signupIntentIdFrom(intents[0]) : null;
+  if (!intentId) return unavailable;
+
+  try {
+    const intent = await getSignupPricingIntent(intentId);
+    if (!intent?.organizationId || !await setActiveOrganization(intent.organizationId)) return unavailable;
+  } catch {
+    return unavailable;
+  }
+  redirect(claimedWorkspacePath(locale));
+}
 
 type OrganizationSetupState = ActionState & { revision?: number };
 

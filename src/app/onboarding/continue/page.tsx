@@ -28,9 +28,8 @@ export default async function ContinueSignupPage({
   const createPath = `/onboarding/organization?${createParams}`;
   const workspacesPath = selfManaging ? onboardingEntryPath("/onboarding/landlord", locale) ?? "/onboarding/landlord" : "/app";
 
-  if ((intent || professionalSignIn) && context.state === "none") redirect(createPath);
+  if (intent?.organizationId || ((intent || professionalSignIn) && context.state === "none")) redirect(createPath);
   if (professionalSignIn && context.state !== "error") redirect(locale === "es-MX" ? "/app?lang=es-MX" : "/app");
-  if (intent?.organizationId) redirect(workspacesPath);
 
   return (
     <Card lang={locale}>

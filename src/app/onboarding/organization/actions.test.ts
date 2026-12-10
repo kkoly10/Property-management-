@@ -13,15 +13,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const rpc = vi.fn();
 const getUser = vi.fn();
+const getSignupPricingIntent = vi.fn();
 const setActiveOrganization = vi.fn();
 const redirect = vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); });
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/organization/actions", () => ({ setActiveOrganization }));
+vi.mock("@/lib/organization/setup", () => ({ getSignupPricingIntent }));
 vi.mock("next/navigation", () => ({ redirect }));
 
-const { createOrganizationAction } = await import("./actions");
+const { createOrganizationAction, resumeClaimedOrganizationAction } = await import("./actions");
 const { buildConsentBinding, listArchivedLegalDocuments, resolveOrganizationConsent } = await import("@/lib/legal/registry");
 
 const formWith = (consentVersion: string) => {
@@ -54,10 +56,65 @@ beforeEach(() => {
   delete process.env.VERCEL_ENV;
   getUser.mockResolvedValue({ data: { user: { id: "8ac1a6f0-6d5a-4c3a-9a8b-1d2e3f4a5b6c" } }, error: null });
   rpc.mockResolvedValue({ data: { organizationId: "b2c3d4e5-6f70-4812-9a3b-4c5d6e7f8091" }, error: null });
+  getSignupPricingIntent.mockResolvedValue(null);
+  setActiveOrganization.mockResolvedValue(true);
 });
 afterEach(() => {
   process.env = { ...saved };
   vi.clearAllMocks();
+});
+
+describe("resumeClaimedOrganizationAction", () => {
+  const intentId = "20000000-0000-4000-8000-000000000001";
+  const organizationId = "40000000-0000-4000-8000-000000000001";
+  function request(locale = "es-MX") {
+    const form = new FormData();
+    form.set("lang", locale);
+    form.set("intent", intentId);
+    return form;
+  }
+
+  it.each([["en-US", "/app"], ["es-MX", "/app?lang=es-MX"]])("selects only the verified claim before redirecting %s to readiness", async (locale, next) => {
+    getSignupPricingIntent.mockResolvedValue({ organizationId });
+    const form = request(locale);
+    form.set("organizationId", "40000000-0000-4000-8000-000000000002");
+    await expect(resumeClaimedOrganizationAction({ status: "idle" }, form)).rejects.toThrow(`REDIRECT:${next}`);
+    expect(getSignupPricingIntent).toHaveBeenCalledExactlyOnceWith(intentId);
+    expect(setActiveOrganization).toHaveBeenCalledExactlyOnceWith(organizationId);
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(next);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { organizationId: null }])("retains the selected workspace when the actor has no usable claim", async (claim) => {
+    getSignupPricingIntent.mockResolvedValue(claim);
+    expect(await resumeClaimedOrganizationAction({ status: "idle" }, request())).toEqual({
+      status: "error", message: "El espacio de trabajo creado no está disponible",
+    });
+    expect(setActiveOrganization).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects loss of membership between reading the claim and selecting its workspace", async () => {
+    getSignupPricingIntent.mockResolvedValue({ organizationId });
+    setActiveOrganization.mockResolvedValue(false);
+    expect(await resumeClaimedOrganizationAction({ status: "idle" }, request("en-US"))).toEqual({
+      status: "error", message: "The created workspace is unavailable",
+    });
+    expect(setActiveOrganization).toHaveBeenCalledExactlyOnceWith(organizationId);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("denies ambiguous and malformed intents before consulting membership", async () => {
+    const form = request();
+    form.append("intent", "20000000-0000-4000-8000-000000000002");
+    expect((await resumeClaimedOrganizationAction({ status: "idle" }, form)).status).toBe("error");
+    form.set("intent", "unverified");
+    expect((await resumeClaimedOrganizationAction({ status: "idle" }, form)).status).toBe("error");
+    expect(getSignupPricingIntent).not.toHaveBeenCalled();
+    expect(setActiveOrganization).not.toHaveBeenCalled();
+  });
 });
 
 describe("createOrganizationAction consent binding", () => {

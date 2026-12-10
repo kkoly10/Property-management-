@@ -1,11 +1,11 @@
 import { Badge } from "@/components/ui/badge";
-import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrganizationForm } from "@/app/onboarding/organization/organization-form";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { resolveOrganizationConsent, requiresPublishedLegalDocuments } from "@/lib/legal/registry";
 import { getSignupPricingIntent, getOrganizationSetupDraft } from "@/lib/organization/setup";
 import { setupPricingLabel, WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
+import { ClaimedOrganizationForm } from "./claimed-organization-form";
 
 export const dynamic = "force-dynamic";
 
@@ -28,23 +28,21 @@ export default async function OrganizationOnboardingPage({
   return (
     <Card lang={locale}>
       <CardHeader className="border-b">
-        <div className="mb-2"><Badge variant="info">{copy.trialBadge}</Badge></div>
-        <CardTitle className="text-2xl">{selfManaging ? copy.createRentalHeading : copy.createWorkspaceHeading}</CardTitle>
-        <CardDescription>{selfManaging ? copy.setupLandlordLead : copy.setupProfessionalLead}</CardDescription>
+        {intent?.organizationId ? <CardTitle className="text-2xl">{copy.claimedPreference}</CardTitle> : <>
+          <div className="mb-2"><Badge variant="info">{copy.trialBadge}</Badge></div>
+          <CardTitle className="text-2xl">{selfManaging ? copy.createRentalHeading : copy.createWorkspaceHeading}</CardTitle>
+          <CardDescription>{selfManaging ? copy.setupLandlordLead : copy.setupProfessionalLead}</CardDescription>
+        </>}
       </CardHeader>
       <CardContent className="space-y-6 pt-6">
         {intent ? (
           <p className="text-sm text-muted-foreground">
-            {copy.planPreference} {setupPricingLabel(locale, intent.pricing)}. {copy.trialLead}
+            {copy.planPreference} {setupPricingLabel(locale, intent.pricing)}. {!intent.organizationId ? copy.trialLead : null}
           </p>
         ) : params.intent ? (
           <p className="text-sm text-muted-foreground">{copy.expiredPreference}</p>
         ) : null}
-        {intent?.organizationId ? (
-          <p className="text-sm">
-            {copy.claimedPreference} <Link href="/app" className="font-semibold text-primary underline underline-offset-4">{copy.openWorkspaces}</Link> {copy.claimedNext}
-          </p>
-        ) : <OrganizationForm
+        {intent?.organizationId ? <ClaimedOrganizationForm intentId={intent.id} locale={locale} /> : <OrganizationForm
           presentationLocale={locale}
           initialCustomerPath={customerPath}
           initialCountry={intent?.pricing.country}

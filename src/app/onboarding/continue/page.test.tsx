@@ -40,6 +40,17 @@ it("lets an existing operator choose between current workspaces and separate set
   );
 });
 
+it("keeps a claimed Spanish intent on its receipt route even with another active workspace", async () => {
+  getContext.mockResolvedValue({ state: "active", active: { organizationId: "40000000-0000-4000-8000-000000000001" } });
+  getIntent.mockResolvedValue({
+    id: intentId, customerPath: "property_manager", organizationId: "40000000-0000-4000-8000-000000000002",
+    pricing: { plan: "pro", country: "CA", period: "annual" },
+  });
+  await expect(ContinueSignupPage({ searchParams: Promise.resolve({ intent: intentId, path: "property_manager", lang: "es-MX" }) }))
+    .rejects.toThrow(`REDIRECT:/onboarding/organization?path=property_manager&intent=${intentId}&lang=es-MX`);
+  expect(redirect).toHaveBeenCalledTimes(1);
+});
+
 it("preserves Spanish separately from the actor's verified preference and geographic price book", async () => {
   getContext.mockResolvedValue({ state: "active" });
   render(await ContinueSignupPage({ searchParams: Promise.resolve({ intent: intentId, path: "self_managing", lang: "es-MX" }) }));
