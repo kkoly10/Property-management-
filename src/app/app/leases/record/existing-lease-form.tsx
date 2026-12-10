@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { z } from "zod";
 import { CheckCircle2, FileCheck2, History, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -9,15 +10,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import type { LeasePropertyOption, LeaseUnitOption, SignedLeaseDocumentOption } from "@/lib/data/leasing";
+import { LeaseSourcePicker, requestLeaseSourcePage, useLeaseSource } from "./lease-source-picker";
+import { leaseSourceRequest, resolveLeaseSources, type LeaseSourcePages, type LeaseSourceRequest, type LeaseSources, type ReadLeaseSourcePage } from "./lease-source-state";
 
-type MemberDraft = { id: string; firstName: string; lastName: string; email: string; phoneE164: string; primaryContact: boolean; financiallyResponsible: boolean };
-type LeaseDraft = {
-  propertyId: string; unitId: string; householdName: string; members: MemberDraft[];
-  source: "operator_supplied" | "imported"; externalReference: string; startDate: string; endDate: string;
-  rentAmount: string; rentFrequency: "weekly" | "biweekly" | "monthly" | "quarterly" | "semiannual" | "annual" | "custom";
-  signedDocumentVersionId: string; openingBalance: string; firstChargeDueDate: string;
-};
+const memberDraft = z.object({
+  id: z.string(), firstName: z.string(), lastName: z.string(), email: z.string(), phoneE164: z.string(),
+  primaryContact: z.boolean(), financiallyResponsible: z.boolean(),
+});
+const leaseDraft = z.object({
+  propertyId: z.uuid(), unitId: z.string(), signedDocumentVersionId: z.string().default(""),
+  householdName: z.string(), members: z.array(memberDraft).min(1).max(12),
+  source: z.enum(["operator_supplied", "imported"]), externalReference: z.string(), startDate: z.string(), endDate: z.string(),
+  rentAmount: z.string(), rentFrequency: z.enum(["weekly", "biweekly", "monthly", "quarterly", "semiannual", "annual", "custom"]),
+  openingBalance: z.string(), firstChargeDueDate: z.string(),
+});
+type MemberDraft = z.infer<typeof memberDraft>;
+type LeaseDraft = z.infer<typeof leaseDraft>;
 type ActivationResult = { householdId: string; leaseId: string; tenancyId: string; receivableAccountId: string; chargeScheduleId: string; signedDocumentVersionId: string; possessionStatus?: "active" | "scheduled" };
 
 const emptyMember = (id: string): MemberDraft => ({ id, firstName: "", lastName: "", email: "", phoneE164: "", primaryContact: false, financiallyResponsible: false });
@@ -28,35 +36,86 @@ function moneyToMinor(value: string) {
   return Math.round(amount * 100);
 }
 
-export function ExistingLeaseForm({ properties, units, documents, initialPropertyId, initialUnitId, disabled }: {
-  properties: LeasePropertyOption[]; units: LeaseUnitOption[]; documents: SignedLeaseDocumentOption[]; initialPropertyId?: string; initialUnitId?: string; disabled: boolean;
+function updateSourceUrl(sources: LeaseSources) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries({ propertyId: sources.propertyId, unitId: sources.unitId, versionId: sources.signedDocumentVersionId })) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history.replaceState(null, "", url);
+}
+
+export function ExistingLeaseForm({ organizationId, actorId, initial, requested, preview }: {
+  organizationId: string | null;
+  actorId: string | null;
+  initial: Awaited<ReturnType<typeof resolveLeaseSources>>;
+  requested: LeaseSourceRequest;
+  preview?: { units: LeaseSourcePages["units"]; documents: Record<string, LeaseSourcePages["documents"]> };
 }) {
-  const initialProperty = properties.find((property) => property.id === initialPropertyId) ?? properties[0];
+  const properties = useLeaseSource<"properties">(initial.pages.properties);
+  const units = useLeaseSource<"units">(initial.pages.units);
+  const documents = useLeaseSource<"documents">(initial.pages.documents);
   const [draft, setDraft] = useState<LeaseDraft>({
-    propertyId: initialProperty?.id ?? "", unitId: units.find((unit) => unit.id === initialUnitId && unit.propertyId === initialProperty?.id)?.id ?? "", householdName: "", members: [{ ...emptyMember("primary"), primaryContact: true, financiallyResponsible: true }],
+    ...initial.sources, householdName: "", members: [{ ...emptyMember("primary"), primaryContact: true, financiallyResponsible: true }],
     source: "operator_supplied", externalReference: "", startDate: "", endDate: "", rentAmount: "", rentFrequency: "monthly",
-    signedDocumentVersionId: "", openingBalance: "0.00", firstChargeDueDate: "",
+    openingBalance: "0.00", firstChargeDueDate: "",
   });
   const [pending, setPending] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [sourceIssue, setSourceIssue] = useState(initial.issue);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ActivationResult | null>(null);
   const idempotencyKey = useRef<string | null>(null);
+  const restoration = useRef<AbortController | null>(null);
   const dirty = useRef(false);
+  const draftKey = organizationId && actorId ? `crecy:existing-lease-draft:${organizationId}:${actorId}` : null;
+
+  const selectedProperty = !properties.failed ? properties.options.find((property) => property.id === draft.propertyId) : null;
+  const selectedUnit = selectedProperty && !units.failed ? units.options.find((unit) => unit.id === draft.unitId && unit.propertyId === selectedProperty.id) : null;
+  const selectedDocument = selectedUnit && !documents.failed ? documents.options.find((document) => document.versionId === draft.signedDocumentVersionId
+    && document.propertyId === selectedUnit.propertyId && (!document.unitId || document.unitId === selectedUnit.id)) : null;
+  const sourceLoading = properties.loading || units.loading || documents.loading;
+  const exactSources = Boolean(selectedProperty && selectedUnit && selectedDocument);
+  const saveableHome = Boolean(selectedProperty && (!draft.unitId || selectedUnit));
+  const unavailableSource = sourceIssue ?? (!sourceLoading && (
+    draft.propertyId && !selectedProperty ? "The selected property is unavailable. Choose a property to continue."
+      : draft.unitId && !selectedUnit ? "The selected unit is unavailable. Choose a unit to continue."
+      : draft.signedDocumentVersionId && !selectedDocument ? "The selected signed PDF version is unavailable. Choose the current scanned version."
+      : null
+  ));
 
   useEffect(() => {
-    if (dirty.current && !result) localStorage.setItem("crecy:existing-lease-draft", JSON.stringify(draft));
-  }, [draft, result]);
-
-  const selectedProperty = properties.find((property) => property.id === draft.propertyId);
-  const availableUnits = units.filter((unit) => unit.propertyId === draft.propertyId);
-  const availableDocuments = documents.filter((document) => document.propertyId === draft.propertyId && (!document.unitId || document.unitId === draft.unitId));
-  const selectedDocument = availableDocuments.find((document) => document.versionId === draft.signedDocumentVersionId);
+    if (!draftKey || !dirty.current || result || !saveableHome) return;
+    try { localStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* Keep the in-memory draft when storage is unavailable. */ }
+  }, [draft, draftKey, result, saveableHome]);
+  useEffect(() => () => restoration.current?.abort(), []);
 
   function update(patch: Partial<LeaseDraft>) {
     dirty.current = true;
     idempotencyKey.current = null;
     setReviewing(false); setResult(null); setError(null); setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  function selectSources(patch: Partial<LeaseSources>) {
+    setSourceIssue(null);
+    update(patch);
+    updateSourceUrl({ ...draft, ...patch });
+  }
+
+  function changeProperty(propertyId: string) {
+    units.replace(null);
+    documents.replace(null);
+    selectSources({ propertyId, unitId: "", signedDocumentVersionId: "" });
+    if (organizationId) void units.load(organizationId, { kind: "units", propertyId });
+    else units.replace(preview?.units ?? null);
+  }
+
+  function changeUnit(unitId: string) {
+    documents.replace(null);
+    selectSources({ unitId, signedDocumentVersionId: "" });
+    if (organizationId) void documents.load(organizationId, { kind: "documents", propertyId: draft.propertyId, unitId });
+    else documents.replace(preview?.documents[unitId] ?? null);
   }
   function updateMember(index: number, patch: Partial<MemberDraft>) {
     dirty.current = true;
@@ -71,28 +130,52 @@ export function ExistingLeaseForm({ properties, units, documents, initialPropert
     setDraft((current) => ({ ...current, members: current.members.map((member, memberIndex) => ({ ...member, primaryContact: memberIndex === index })) }));
   }
 
-  function resumeSavedDraft() {
+  async function resumeSavedDraft() {
+    if (!draftKey || !organizationId || !actorId || restoring) return;
+    const controller = new AbortController();
+    restoration.current = controller;
+    setRestoring(true);
+    setError(null);
     try {
-      const saved = localStorage.getItem("crecy:existing-lease-draft");
+      const saved = localStorage.getItem(draftKey);
       if (!saved) { setError("No saved lease draft is available in this browser."); return; }
-      const parsed = JSON.parse(saved) as LeaseDraft;
-      const propertyId = initialPropertyId || parsed.propertyId;
-      const selectedVersion = documents.find((document) => document.versionId === parsed.signedDocumentVersionId
-        && document.propertyId === propertyId && (!document.unitId || document.unitId === parsed.unitId));
-      setDraft({
-        ...parsed, propertyId, signedDocumentVersionId: selectedVersion?.versionId ?? "",
-        members: parsed.members.map((member) => ({ ...member, id: member.id || crypto.randomUUID() })),
+      const parsed = leaseDraft.parse(JSON.parse(saved));
+      if ((requested.propertyId && requested.propertyId !== parsed.propertyId)
+        || (requested.unitId && requested.unitId !== parsed.unitId)
+        || (requested.versionId && requested.versionId !== parsed.signedDocumentVersionId)) {
+        setError("The saved draft belongs to a different lease selection. Open the lease wizard without a preselected home or PDF to review it.");
+        return;
+      }
+      const target = leaseSourceRequest({
+        propertyId: parsed.propertyId, unitId: parsed.unitId || undefined, versionId: parsed.signedDocumentVersionId || undefined,
       });
-      setReviewing(false); setError(null); dirty.current = false; idempotencyKey.current = null;
+      const read: ReadLeaseSourcePage = (input) => requestLeaseSourcePage(organizationId, input, controller.signal, actorId);
+      const restored = await resolveLeaseSources(await read({ kind: "properties", selectedId: parsed.propertyId }), target, read);
+      if (controller.signal.aborted) return;
+      if (!restored.sources.propertyId || !restored.pages.units || restored.pages.units.scopeUnavailable
+        || (parsed.unitId && (!restored.sources.unitId || !restored.pages.documents))) {
+        setError("The saved draft's home is unavailable. Choose a property and unit to start a new draft.");
+        return;
+      }
+      properties.replace(restored.pages.properties);
+      units.replace(restored.pages.units);
+      documents.replace(restored.pages.documents);
+      setDraft({ ...parsed, ...restored.sources });
+      updateSourceUrl(restored.sources);
+      setSourceIssue(restored.issue);
+      setReviewing(false);
+      dirty.current = false;
+      idempotencyKey.current = null;
     } catch {
-      localStorage.removeItem("crecy:existing-lease-draft");
-      setError("The saved draft could not be restored.");
+      if (!controller.signal.aborted) setError("The saved draft could not be restored. Try again.");
+    } finally {
+      if (!controller.signal.aborted) setRestoring(false);
     }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedProperty || disabled) return;
+    if (!organizationId || !selectedProperty || !selectedUnit || sourceLoading || restoring || pending) return;
     if (!selectedDocument) {
       setReviewing(false);
       setError("Choose the current scanned signed lease version.");
@@ -122,7 +205,10 @@ export function ExistingLeaseForm({ properties, units, documents, initialPropert
         if (response.status < 500) idempotencyKey.current = null;
         throw new Error(body.error ?? "The tenancy could not be activated.");
       }
-      setResult(body); localStorage.removeItem("crecy:existing-lease-draft");
+      setResult(body);
+      if (draftKey) {
+        try { localStorage.removeItem(draftKey); } catch { /* The activation receipt has already committed. */ }
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The tenancy could not be activated.");
     } finally {
@@ -131,15 +217,27 @@ export function ExistingLeaseForm({ properties, units, documents, initialPropert
   }
 
   if (result) return (
-    <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><span className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-[#dcfae6] text-success"><CheckCircle2 className="h-6 w-6" /></span><CardTitle>{result.possessionStatus === "scheduled" ? "Tenancy scheduled" : "Tenancy activated"}</CardTitle><CardDescription>The household, lease, receivable account, and recurring rent schedule committed together.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="rounded-lg border bg-white p-4 font-mono text-xs text-muted-foreground">Tenancy {result.tenancyId}</div><div className="flex flex-wrap gap-3"><Button asChild><Link href="/app/residents">View residents</Link></Button><Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button><Button variant="outline" onClick={() => window.location.reload()}>Record another lease</Button></div></CardContent></Card>
+    <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><span className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-[#dcfae6] text-success"><CheckCircle2 className="h-6 w-6" /></span><CardTitle>{result.possessionStatus === "scheduled" ? "Tenancy scheduled" : "Tenancy activated"}</CardTitle><CardDescription>The household, lease, receivable account, and recurring rent schedule committed together.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="rounded-lg border bg-white p-4 font-mono text-xs text-muted-foreground">Tenancy {result.tenancyId}</div><div className="flex flex-wrap gap-3"><Button asChild><Link href="/app/residents">View residents</Link></Button><Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button><Button variant="outline" onClick={() => { updateSourceUrl({ propertyId: "", unitId: "", signedDocumentVersionId: "" }); window.location.reload(); }}>Record another lease</Button></div></CardContent></Card>
   );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="flex justify-end"><Button type="button" size="sm" variant="outline" onClick={resumeSavedDraft}><History className="h-4 w-4" />Resume saved draft</Button></div>
+    <form onSubmit={handleSubmit}>
+      <fieldset disabled={pending || restoring} className="min-w-0 space-y-6">
+      {draftKey ? <div className="flex justify-end"><Button type="button" size="sm" variant="outline" disabled={sourceLoading}
+        onClick={resumeSavedDraft}><History className="h-4 w-4" />{restoring ? "Restoring draft…" : "Resume saved draft"}</Button></div> : null}
+      {unavailableSource ? <Alert><AlertTitle>Lease selection needs attention</AlertTitle><AlertDescription>{unavailableSource}</AlertDescription></Alert> : null}
       <Card><CardHeader><p className="font-mono text-xs font-semibold text-primary">01 · Home</p><CardTitle>Property and unit</CardTitle><CardDescription>The property book fixes the lease currency. An occupied unit cannot be activated twice.</CardDescription></CardHeader><CardContent className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2"><Label htmlFor="lease-property">Property</Label><NativeSelect id="lease-property" required value={draft.propertyId} disabled={disabled || pending} onChange={(event) => update({ propertyId: event.target.value, unitId: "", signedDocumentVersionId: "" })}><option value="" disabled>Select property</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</NativeSelect></div>
-        <div className="space-y-2"><Label htmlFor="lease-unit">Unit</Label><NativeSelect id="lease-unit" required value={draft.unitId} disabled={disabled || pending || !draft.propertyId} onChange={(event) => update({ unitId: event.target.value, signedDocumentVersionId: "" })}><option value="" disabled>Select unit</option>{availableUnits.map((unit) => <option key={unit.id} value={unit.id}>Unit {unit.unitCode}</option>)}</NativeSelect></div>
+        <LeaseSourcePicker id="lease-property" label="Property" placeholder="Select property" source={properties} value={draft.propertyId}
+          itemLabel={(property) => property.name} onSelect={changeProperty} onBrowse={organizationId ? (query, afterId) => {
+            setReviewing(false);
+            void properties.load(organizationId, { kind: "properties", query, afterId, selectedId: draft.propertyId || undefined });
+          } : undefined} />
+        <LeaseSourcePicker key={draft.propertyId} id="lease-unit" label="Unit" placeholder="Select unit" source={units} value={selectedProperty ? draft.unitId : ""}
+          itemLabel={(unit) => `Unit ${unit.unitCode}`} onSelect={changeUnit} awaiting={selectedProperty ? undefined : "Choose a property to see its units."}
+          onBrowse={organizationId && selectedProperty ? (query, afterId) => {
+            setReviewing(false);
+            void units.load(organizationId, { kind: "units", propertyId: selectedProperty.id, query, afterId, selectedId: draft.unitId || undefined });
+          } : undefined} />
       </CardContent></Card>
 
       <Card><CardHeader><div className="flex items-start justify-between gap-4"><div><p className="font-mono text-xs font-semibold text-primary">02 · Household</p><CardTitle className="mt-2">Resident household</CardTitle><CardDescription>Exactly one member must be the primary contact.</CardDescription></div><Button type="button" size="sm" variant="outline" disabled={pending || draft.members.length >= 12} onClick={() => update({ members: [...draft.members, emptyMember(crypto.randomUUID())] })}><Plus className="h-4 w-4" />Add member</Button></div></CardHeader><CardContent className="space-y-5">
@@ -152,23 +250,26 @@ export function ExistingLeaseForm({ properties, units, documents, initialPropert
         <div className="space-y-2"><Label htmlFor="start-date">Start date</Label><Input id="start-date" type="date" required value={draft.startDate} onChange={(event) => update({ startDate: event.target.value })} /></div><div className="space-y-2"><Label htmlFor="end-date">End date</Label><Input id="end-date" type="date" value={draft.endDate} onChange={(event) => update({ endDate: event.target.value })} /></div>
         <div className="space-y-2"><Label htmlFor="rent-amount">Rent amount ({selectedProperty?.currencyCode ?? "currency"})</Label><Input id="rent-amount" inputMode="decimal" required placeholder="1850.00" value={draft.rentAmount} onChange={(event) => update({ rentAmount: event.target.value })} /></div><div className="space-y-2"><Label htmlFor="rent-frequency">Frequency</Label><NativeSelect id="rent-frequency" value={draft.rentFrequency} onChange={(event) => update({ rentFrequency: event.target.value as LeaseDraft["rentFrequency"] })}><option value="weekly">Weekly</option><option value="biweekly">Every two weeks</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="semiannual">Twice yearly</option><option value="annual">Annual</option><option value="custom">Custom</option></NativeSelect></div>
         <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="signed-document">Scanned signed lease version</Label>
-          <NativeSelect id="signed-document" required value={draft.signedDocumentVersionId} disabled={!draft.unitId || pending}
-            aria-describedby="signed-document-help" onChange={(event) => update({ signedDocumentVersionId: event.target.value })}>
-            <option value="" disabled>Select PDF version</option>
-            {availableDocuments.map((document) => <option key={document.versionId} value={document.versionId}>
-              {document.title} · v{document.versionNumber} · {document.filename}
-            </option>)}
-          </NativeSelect>
+          <LeaseSourcePicker key={`${draft.propertyId}/${draft.unitId}`} id="signed-document" label="Scanned signed lease version"
+            placeholder="Select PDF version" source={documents} value={selectedUnit ? draft.signedDocumentVersionId : ""}
+            itemLabel={(document) => `${document.title} · v${document.versionNumber} · ${document.filename}`}
+            awaiting={selectedUnit ? undefined : "Choose a unit to see its scanned PDFs."}
+            description="The current PDF appears here after it passes scanning."
+            onSelect={(signedDocumentVersionId) => selectSources({ signedDocumentVersionId })}
+            onBrowse={organizationId && selectedUnit ? (query, afterId) => {
+              setReviewing(false);
+              void documents.load(organizationId, { kind: "documents", propertyId: selectedUnit.propertyId, unitId: selectedUnit.id,
+                query, afterId, selectedId: draft.signedDocumentVersionId || undefined });
+            } : undefined} />
           {selectedDocument ? <a className="inline-block text-sm font-medium underline"
             href={`/api/v1/documents/${selectedDocument.id}/download?versionId=${selectedDocument.versionId}`}>
             Download selected PDF
           </a> : null}
-          <p id="signed-document-help" className="text-xs text-muted-foreground">The current PDF appears here after it passes scanning.</p>
         </div>
       </CardContent></Card>
 
-      <Card><CardHeader><p className="font-mono text-xs font-semibold text-primary">04 · Activate</p><CardTitle>Opening position and review</CardTitle><CardDescription>A nonzero opening balance requires finance permission and posts a balanced journal.</CardDescription></CardHeader><CardContent className="space-y-5"><div className="grid gap-4 md:grid-cols-2"><div className="space-y-2"><Label htmlFor="opening-balance">Opening balance ({selectedProperty?.currencyCode ?? "currency"})</Label><Input id="opening-balance" inputMode="decimal" value={draft.openingBalance} onChange={(event) => update({ openingBalance: event.target.value })} /><p className="text-xs text-muted-foreground">Positive means owed; negative means resident credit.</p></div><div className="space-y-2"><Label htmlFor="first-charge">First recurring charge date</Label><Input id="first-charge" type="date" value={draft.firstChargeDueDate} onChange={(event) => update({ firstChargeDueDate: event.target.value })} /></div></div>{reviewing ? <div className="rounded-xl border border-primary/20 bg-secondary/40 p-5"><p className="font-mono text-xs font-semibold uppercase tracking-wide text-primary">Final review</p><dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Home</dt><dd className="mt-1 font-medium">{selectedProperty?.name} · Unit {availableUnits.find((unit) => unit.id === draft.unitId)?.unitCode}</dd></div><div><dt className="text-muted-foreground">Household</dt><dd className="mt-1 font-medium">{draft.householdName} · {draft.members.length} member{draft.members.length === 1 ? "" : "s"}</dd></div><div><dt className="text-muted-foreground">Lease</dt><dd className="mt-1 font-medium">{draft.startDate} → {draft.endDate || "ongoing"}</dd></div><div><dt className="text-muted-foreground">Rent</dt><dd className="mt-1 font-mono font-semibold">{selectedProperty?.currencyCode} {draft.rentAmount} · {draft.rentFrequency}</dd></div><div><dt className="text-muted-foreground">Signed PDF</dt><dd className="mt-1 break-words font-medium">{selectedDocument?.title} · v{selectedDocument?.versionNumber} · {selectedDocument?.filename}</dd></div></dl><p className="mt-4 text-xs leading-5 text-muted-foreground">Confirm the operator-supplied terms and signed document are correct. Activation cannot silently overwrite an existing tenancy.</p></div> : null}<Alert variant="info"><FileCheck2 className="h-5 w-5" /><AlertTitle>Atomic activation</AlertTitle><AlertDescription>Household, lease, tenancy, schedule, signed-document link, and any opening journal either all commit or all roll back.</AlertDescription></Alert>{error ? <Alert variant="destructive"><AlertTitle>Activation stopped</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}<Button type="submit" size="lg" className="w-full" disabled={disabled || pending || !availableDocuments.length}>{pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{pending ? "Activating…" : reviewing ? "Confirm and activate tenancy" : "Review tenancy"}</Button></CardContent></Card>
+      <Card><CardHeader><p className="font-mono text-xs font-semibold text-primary">04 · Activate</p><CardTitle>Opening position and review</CardTitle><CardDescription>A nonzero opening balance requires finance permission and posts a balanced journal.</CardDescription></CardHeader><CardContent className="space-y-5"><div className="grid gap-4 md:grid-cols-2"><div className="space-y-2"><Label htmlFor="opening-balance">Opening balance ({selectedProperty?.currencyCode ?? "currency"})</Label><Input id="opening-balance" inputMode="decimal" value={draft.openingBalance} onChange={(event) => update({ openingBalance: event.target.value })} /><p className="text-xs text-muted-foreground">Positive means owed; negative means resident credit.</p></div><div className="space-y-2"><Label htmlFor="first-charge">First recurring charge date</Label><Input id="first-charge" type="date" value={draft.firstChargeDueDate} onChange={(event) => update({ firstChargeDueDate: event.target.value })} /></div></div>{reviewing ? <div className="rounded-xl border border-primary/20 bg-secondary/40 p-5"><p className="font-mono text-xs font-semibold uppercase tracking-wide text-primary">Final review</p><dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Home</dt><dd className="mt-1 font-medium">{selectedProperty?.name} · Unit {selectedUnit?.unitCode}</dd></div><div><dt className="text-muted-foreground">Household</dt><dd className="mt-1 font-medium">{draft.householdName} · {draft.members.length} member{draft.members.length === 1 ? "" : "s"}</dd></div><div><dt className="text-muted-foreground">Lease</dt><dd className="mt-1 font-medium">{draft.startDate} → {draft.endDate || "ongoing"}</dd></div><div><dt className="text-muted-foreground">Rent</dt><dd className="mt-1 font-mono font-semibold">{selectedProperty?.currencyCode} {draft.rentAmount} · {draft.rentFrequency}</dd></div><div><dt className="text-muted-foreground">Signed PDF</dt><dd className="mt-1 break-words font-medium">{selectedDocument?.title} · v{selectedDocument?.versionNumber} · {selectedDocument?.filename}</dd></div></dl><p className="mt-4 text-xs leading-5 text-muted-foreground">Confirm the operator-supplied terms and signed document are correct. Activation cannot silently overwrite an existing tenancy.</p></div> : null}<Alert variant="info"><FileCheck2 className="h-5 w-5" /><AlertTitle>Atomic activation</AlertTitle><AlertDescription>Household, lease, tenancy, schedule, signed-document link, and any opening journal either all commit or all roll back.</AlertDescription></Alert>{error ? <Alert variant="destructive"><AlertTitle>Activation stopped</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}<Button type="submit" size="lg" className="w-full" disabled={!organizationId || sourceLoading || !exactSources}>{pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{pending ? "Activating…" : reviewing ? "Confirm and activate tenancy" : "Review tenancy"}</Button></CardContent></Card>
+      </fieldset>
     </form>
   );
 }

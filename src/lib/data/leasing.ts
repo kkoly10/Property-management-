@@ -5,86 +5,80 @@ import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { getRelationshipInvitationDelivery, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 import { createClient } from "@/lib/supabase/server";
+import {
+  existingLeaseOptionId, existingLeaseOptionsPageSize, parseExistingLeaseOptionsPage, type ExistingLeaseOptionKind, type ExistingLeaseOptionsInput,
+  type ExistingLeaseOptionsPage, type LeasePropertyOption, type LeaseUnitOption, type SignedLeaseDocumentOption,
+} from "@/lib/validation/existing-lease-options";
 
-export type LeasePropertyOption = {
-  id: string;
-  organizationId: string;
-  name: string;
-  currencyCode: "USD" | "CAD" | "MXN";
-};
+export type { LeasePropertyOption, LeaseUnitOption, SignedLeaseDocumentOption } from "@/lib/validation/existing-lease-options";
 
-export type LeaseUnitOption = { id: string; propertyId: string; unitCode: string };
-export type SignedLeaseDocumentOption = {
-  id: string;
-  versionId: string;
-  versionNumber: number;
-  propertyId: string;
-  unitId: string | null;
-  title: string;
-  filename: string;
-};
+const previewLeaseOptions = {
+  properties: [{ id: "10000000-0000-4000-8000-000000000001", organizationId: "20000000-0000-4000-8000-000000000002", name: "Maple Court", currencyCode: "USD" }],
+  units: [
+    { id: "30000000-0000-4000-8000-000000000003", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "101" },
+    { id: "40000000-0000-4000-8000-000000000004", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "102" },
+  ],
+  documents: [{ id: "50000000-0000-4000-8000-000000000005", versionId: "60000000-0000-4000-8000-000000000006", versionNumber: 1, propertyId: "10000000-0000-4000-8000-000000000001", unitId: "30000000-0000-4000-8000-000000000003", title: "Unit 101 signed lease", filename: "lease-101.pdf" }],
+} satisfies { properties: LeasePropertyOption[]; units: LeaseUnitOption[]; documents: SignedLeaseDocumentOption[] };
 
-export async function getExistingLeaseOptions(organizationId: string | null): Promise<{
-  mode: "setup" | "ready" | "error";
-  properties: LeasePropertyOption[];
-  units: LeaseUnitOption[];
-  documents: SignedLeaseDocumentOption[];
-  requestId?: string;
-}> {
-  if (!getPublicSupabaseConfig()) {
-    return {
-      mode: "setup",
-      properties: [{ id: "10000000-0000-4000-8000-000000000001", organizationId: "20000000-0000-4000-8000-000000000002", name: "Maple Court", currencyCode: "USD" }],
-      units: [
-        { id: "30000000-0000-4000-8000-000000000003", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "101" },
-        { id: "40000000-0000-4000-8000-000000000004", propertyId: "10000000-0000-4000-8000-000000000001", unitCode: "102" },
-      ],
-      documents: [{ id: "50000000-0000-4000-8000-000000000005", versionId: "60000000-0000-4000-8000-000000000006", versionNumber: 1, propertyId: "10000000-0000-4000-8000-000000000001", unitId: "30000000-0000-4000-8000-000000000003", title: "Unit 101 signed lease", filename: "lease-101.pdf" }],
-    };
-  }
+function previewOptionsPage<K extends ExistingLeaseOptionKind>(input: ExistingLeaseOptionsInput<K>): ExistingLeaseOptionsPage<K> {
+  const property = previewLeaseOptions.properties.find(({ id }) => id === input.propertyId);
+  const units = previewLeaseOptions.units.filter(({ propertyId }) => propertyId === property?.id);
+  const unit = units.find(({ id }) => id === input.unitId);
+  const available = {
+    properties: previewLeaseOptions.properties,
+    units,
+    documents: unit ? previewLeaseOptions.documents.filter((document) => document.propertyId === property?.id
+      && (!document.unitId || document.unitId === unit.id)) : [],
+  }[input.kind];
+  const query = input.query?.trim().toLowerCase() ?? "";
+  const matching = available.filter((item) => {
+    if ("title" in item) return item.title.toLowerCase().includes(query) || item.filename.toLowerCase().includes(query);
+    return ("name" in item ? item.name : item.unitCode).toLowerCase().includes(query);
+  });
+  const anchor = matching.findIndex((item) => existingLeaseOptionId(item) === input.afterId);
+  const invalidCursor = Boolean(input.afterId) && anchor < 0;
+  return {
+    items: invalidCursor ? [] : matching.slice(anchor + 1),
+    total: matching.length, nextId: null,
+    selected: available.find((item) => existingLeaseOptionId(item) === input.selectedId) ?? null,
+    invalidCursor,
+    scopeUnavailable: (input.kind !== "properties" && !property) || (input.kind === "documents" && !unit),
+  } as ExistingLeaseOptionsPage<K>;
+}
 
-  // Explicit, like every sibling fetcher: do not rely on PostgREST refusing a null filter.
-  if (!organizationId) return { mode: "error", properties: [], units: [], documents: [] };
+export type ExistingLeaseOptionsResult<K extends ExistingLeaseOptionKind> =
+  | ({ mode: "setup" | "ready" } & ExistingLeaseOptionsPage<K>)
+  | { mode: "forbidden" }
+  | { mode: "error"; requestId: string };
+
+export async function getExistingLeaseOptionsPage<K extends ExistingLeaseOptionKind>(
+  organizationId: string | null, input: ExistingLeaseOptionsInput<K>,
+): Promise<ExistingLeaseOptionsResult<K>> {
+  if (!getPublicSupabaseConfig()) return { mode: "setup", ...previewOptionsPage(input) };
+  if (!organizationId) return { mode: "forbidden" };
 
   try {
-    const supabase = await createClient();
-    const [{ data: properties, error: propertyError }, { data: units, error: unitError }, { data: books, error: bookError }, { data: documents, error: documentError }] = await Promise.all([
-      supabase.from("properties").select("id,organization_id,accounting_book_id,name").eq("organization_id", organizationId).neq("status", "archived").order("name"),
-      supabase.from("units").select("id,property_id,unit_code").eq("organization_id", organizationId).eq("operational_status", "active").order("unit_code"),
-      supabase.from("accounting_books").select("id,functional_currency_code").eq("organization_id", organizationId),
-      supabase.from("documents")
-        .select("id,property_id,unit_id,title,versions:document_versions!document_versions_organization_id_document_id_fkey(id,original_filename,version_number,upload_status,storage_bucket,mime_type)")
-        .eq("organization_id", organizationId)
-        .in("document_type", ["signed_lease", "lease"])
-        .eq("status", "active")
-        .is("tenancy_id", null)
-        .order("title").order("id")
-        .order("version_number", { referencedTable: "versions", ascending: false })
-        .limit(1, { referencedTable: "versions" }),
-    ]);
-    if (propertyError || unitError || bookError || documentError) throw propertyError ?? unitError ?? bookError ?? documentError;
-    const bookById = new Map((books ?? []).map((book) => [book.id, book.functional_currency_code]));
-    return {
-      mode: "ready",
-      properties: (properties ?? []).flatMap((property) => {
-        const currency = bookById.get(property.accounting_book_id);
-        if (currency !== "USD" && currency !== "CAD" && currency !== "MXN") return [];
-        return [{ id: property.id, organizationId: property.organization_id, name: property.name, currencyCode: currency }];
-      }),
-      units: (units ?? []).map((unit) => ({ id: unit.id, propertyId: unit.property_id, unitCode: unit.unit_code })),
-      documents: (documents ?? []).flatMap((document) => {
-        const version = document.versions[0];
-        if (!document.property_id || !version || version.upload_status !== "clean"
-          || version.storage_bucket !== "private-documents" || version.mime_type !== "application/pdf") return [];
-        return [{
-          id: document.id, versionId: version.id, versionNumber: version.version_number, propertyId: document.property_id,
-          unitId: document.unit_id, title: document.title, filename: version.original_filename,
-        }];
-      }),
-    };
+    const { data, error } = await (await createClient()).rpc("get_professional_existing_lease_options_page", {
+      p_organization_id: organizationId, p_kind: input.kind, p_property_id: input.propertyId ?? null,
+      p_unit_id: input.unitId ?? null, p_query: input.query?.trim() || null, p_after_id: input.afterId ?? null,
+      p_selected_id: input.selectedId ?? null, p_limit: existingLeaseOptionsPageSize,
+    });
+    if (error?.code === "42501" || error?.code === "28000") return { mode: "forbidden" };
+    if (!error) {
+      const result = parseExistingLeaseOptionsPage(input.kind, data);
+      if (result && (!result.selected || existingLeaseOptionId(result.selected) === input.selectedId)) {
+        const options = result.selected ? [...result.items, result.selected] : result.items;
+        const recordsInScope = options.every((option) => "organizationId" in option
+          ? option.organizationId === organizationId
+          : option.propertyId === input.propertyId && (!("versionId" in option) || option.unitId === null || option.unitId === input.unitId));
+        if (recordsInScope) return { mode: "ready", ...result };
+      }
+    }
   } catch {
-    return { mode: "error", properties: [], units: [], documents: [], requestId: crypto.randomUUID() };
+    // Report the failed read without returning partial options.
   }
+  return { mode: "error", requestId: crypto.randomUUID() };
 }
 
 export const residentDirectoryViews = ["all", "current", "scheduled"] as const;
