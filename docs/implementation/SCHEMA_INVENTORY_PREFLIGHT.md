@@ -126,3 +126,14 @@ expand found two authenticated-only scoped document RPCs and one valid register 
 catalog identities were present.
 Native Supabase observed the same structural delta, with managed catalog SHA-256
 `39f2e17230f850746b4366d78f3f81fbf3039aef8f870cf043dd14a5745f7664`.
+
+The `d8691fa` catalog ran 212 expand and seven contract migrations. Ordered SHA-256 was
+`443ba61c7df3cff57b7747273c333ae2e9f01907f8663a8f23a5afeef5264bcf`. Clean PostgreSQL 17.12 observed
+631 functions, 75 policies and 612 indexes, with inventory SHA-256
+`c0c78ba9f9eb210b46366f2db9838d2473941e8659c79e1d8d2353a0eefdce60`. The comparison against 210
+expand identified the import source page and its private context helper, the scoped document
+recipient picker, and the import source page index. Existing catalog identities and definitions
+matched. Execution of the new routines was limited to `authenticated`. Import source paging ran
+with the caller's privileges under the existing document row policies. The disposable native
+Supabase comparison observed the same structural delta, with managed catalog SHA-256
+`99c7131d1f822926f1840203dc29877be3e05817ff0b9ab5e5aa47538077f6d2`.

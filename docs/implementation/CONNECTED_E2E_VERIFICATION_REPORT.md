@@ -2,6 +2,51 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `d8691facf9b6d964bc6f33d55c1d22adbc725026` passed all **25 strict connected
+cases** across 15 specs with standard deadlines and zero failures or required skips. Four native
+readbacks verified nine balanced journals, the exact lease version, original and corrected deposit
+evidence, and closure of the audited local TOTP support session. Five named provider workflows
+remain outside the disposable qualification and require their dedicated environments.
+
+The same compiled product passed the Spanish professional first-use and scoped document-delivery
+cases using their checked-in specs. The professional operator selected an exact scanned CSV,
+reopened it by link, and committed one Canadian property and two units in the CAD book. The
+download matched the original bytes after a later clean revision. Database readback also confirmed
+the Canada annual Pro intent, separate Growth trial, one import audit event and zero tenancies,
+charges, invitations or notification jobs. [Professional first-use case](../../e2e-local/professional-first-use.spec.ts)
+
+The property manager paged to an older document and opened its exact second version. The resident
+and owner choices appeared without creating a delivery. The manager then sent an explicit email
+notice and the browser read the queued, accepted and mail-server delivery states. The first version's
+portal receipt remained separate. Before this fixture all five provider counters were zero. The final
+readback found one synthetic notification acceptance and one tagged synthetic mail event matching the
+exact document version and browser receipt. All three Stripe counters stayed at zero and the tests
+used loopback only. [Document delivery case](../../e2e-local/operator-document-deliveries.spec.ts)
+
+The enterprise supplement reused the same compiled product with the three test files from
+`6e020c4`. The public form recorded the expected bands on either side of 500 units. After a lost
+response, replay returned the original receipt. An administrator and two specialists used local MFA
+to assign, accept, hand off, reassign and close the case. The former assignee's stale action was
+denied, and the closed history preserved the earlier acceptance and handoff. Independent readback
+verified six staff action revisions, one original receipt audit and outbox event, and no additional
+workspace, financial or provider activity. [Enterprise assessment case](../../e2e-local/enterprise-assessment.spec.ts)
+
+The direct resident invitation supplement reused the compiled product with the test files from
+`546d39e`. The operator recorded an externally signed lease and invited the exact new resident.
+An unrelated verified account could neither accept the invitation nor download the signed PDF. The
+resident verified through local Auth, explicitly accepted in a separate mobile browser and downloaded
+the pinned PDF with a matching checksum. One invitation remained queued after the local template
+render and the provider readback matched its baseline. [Direct resident invitation evidence](./DIRECT_RESIDENT_INVITATION_EVIDENCE.md)
+
+All 1,431 source files matched the archive. Native Supabase used PostgreSQL 17.12 with 212 expand
+and seven contract migrations, ordered SHA-256
+`443ba61c7df3cff57b7747273c333ae2e9f01907f8663a8f23a5afeef5264bcf` and managed catalog SHA-256
+`99c7131d1f822926f1840203dc29877be3e05817ff0b9ab5e5aa47538077f6d2`. Production and preview builds,
+TypeScript, lint, 1,097 unit tests, embedded SQL, and migration and schedule checks passed. The preview
+served the home page, document register and Spanish import routes with HTTP 200.
+
+### Earlier 210-migration checkpoint
+
 The Cloud preview revision `d16639467b8af7f0d484f26fe30f0803878cd520` passed all **25 strict connected
 cases** across 15 specs, with standard deadlines and zero failures or skips. Four database readbacks
 confirmed nine balanced journals, exact lease-version and deposit evidence, and the audited local TOTP
