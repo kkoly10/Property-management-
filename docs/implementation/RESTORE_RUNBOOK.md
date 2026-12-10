@@ -32,7 +32,7 @@ started from the sealed 232-migration cold archive and applied exactly `22750`, 
 
 The upgraded and restored catalogs matched the clean replay across all six reviewed sections
 except the synthetic fixture identity table. Both workspace foreign keys validated. Readback
-matched 29 selected row sets, including the tenancy, payment allocations and three balanced
+matched 30 selected row sets, including the tenancy, payment allocations and three balanced
 journals. The exact allowed payment read and outsider denial survived restore. Both fixture
 Storage files matched their recorded sizes and SHA-256 digests. Local restoration and verification
 took 1,489 ms. Representative hosted recovery remains a separate drill.
