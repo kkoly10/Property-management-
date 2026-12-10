@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { z } from "zod";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
+import { vendorSettlementRecordSchema } from "@/lib/data/vendor-settlement-history";
 import { createClient } from "@/lib/supabase/server";
 import { VendorSettlementForm } from "./vendor-settlement-form";
 
@@ -10,10 +11,7 @@ const vendorSettlement = z.object({
   costDate: z.iso.date(),
   canManage: z.boolean(),
   hasMfa: z.boolean(),
-  records: z.array(z.object({
-    id: z.uuid(), date: z.iso.date(), method: z.enum(["bank_transfer", "check", "cash"]),
-    externalReference: z.string(), reversalReason: z.string().nullable(),
-  })),
+  records: z.array(vendorSettlementRecordSchema),
 });
 
 export async function VendorSettlementPanel({ organizationId, workOrderId, requestId }: {
@@ -37,6 +35,8 @@ export async function VendorSettlementPanel({ organizationId, workOrderId, reque
           <p className="break-words text-muted-foreground">{record.reversalReason ? `Corrected · ${record.reversalReason}` : record.method.replace("_", " ")}</p>
         </li>)}
       </ul> : null}
+      {records.length ? <Link className="inline-block text-sm font-medium underline"
+        href={`/app/maintenance/${requestId}/vendor-settlements`}>Vendor payment history</Link> : null}
       {canManage && !hasMfa ? <Link className="text-sm font-medium underline" href={mfa}>Verify with MFA to update the payable</Link> : null}
       {canManage && hasMfa ? <VendorSettlementForm key={active?.id ?? "record"} organizationId={organizationId}
         workOrderId={workOrderId} requestId={requestId} operationId={crypto.randomUUID()} costDate={costDate} settlementId={active?.id} /> : null}

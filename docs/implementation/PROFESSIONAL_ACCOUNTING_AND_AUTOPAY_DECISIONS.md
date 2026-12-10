@@ -72,6 +72,23 @@ loopback services. No funds moved and no notification delivery ran. Live bank
 evidence, disbursable cash policy, management fee treatment and hosted provider certification
 remain separate approval and verification work.
 
+## Vendor payment history after corrections
+
+The maintenance detail links to the complete paged history for the posted vendor payable. Each
+receipt retains its original paid date, method, external reference and any correction reason.
+The existing finance permissions govern that history for the exact workspace, work order, book,
+vendor and cost. The correction form continues to use the current active payment on the
+maintenance detail. [History migration](../../supabase/migrations/20261204022670_page_vendor_settlement_history.sql)
+
+The native fixture read 30 synthetic receipts over five pages, including five outside the earlier
+25-record summary. It reopened an older corrected receipt by its exact ID and denied a different
+property, work order, workspace, and foreign cursor. Correcting the active receipt preserved its
+original place in the history. Exact replay kept the correction and a replacement became the
+active payment. The original owner statement stayed intact, every journal balanced, and no
+provider was contacted. PostgreSQL 17.12 used 225 expand and seven contract migrations with
+ordered SHA-256 `e0825881c51e4410343dcb50e25a9e5fd4a8414df3ae9babbc4f010b564bf903`.
+[Native fixture](../../scripts/validate-vendor-settlement-history-postgres.mjs)
+
 
 ## Approval and acceptance
 

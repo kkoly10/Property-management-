@@ -154,6 +154,30 @@ test("restricted billing preserves an exact vendor correction and an existing ow
     const finalExport = await operator.request.get(exportPath);
     expect(finalExport.status()).toBe(200);
     expect(await finalExport.text()).toBe(csv);
+    await test.step("recover the original corrected receipt from scoped vendor payment history", async () => {
+      const historyPath = `${detailPath}/vendor-settlements`;
+      const originalPath = `${historyPath}?receipt=${settlementId}`;
+      await operator.getByRole("link", { name: "Vendor payment history", exact: true }).click();
+      await expect(operator.getByRole("heading", { name: "Vendor payment history", exact: true })).toBeVisible();
+      const records = operator.getByRole("list", { name: "Recorded vendor payments" });
+      await expect(records.getByRole("link", { name: "SYNTHETIC-VENDOR-CHECK-REPLACEMENT", exact: true })).toBeVisible();
+      const old = records.getByRole("link", { name: originalReference, exact: true });
+      await expect(old).toHaveAttribute("href", originalPath);
+      await old.click();
+      await expect(operator.getByRole("heading", { name: "Vendor payment receipt", exact: true })).toBeVisible();
+      await expect(operator.getByText(reason, { exact: true })).toBeVisible();
+      await expect(operator.getByText(payable.costDate, { exact: true })).toHaveAttribute("datetime", payable.costDate);
+      await expect(operator.getByText("Recorded as paid outside Crecy", { exact: true })).toBeVisible();
+      await expect(operator.getByRole("button", { name: "Record correction" })).toHaveCount(0);
+
+      await reviewer.goto(originalPath);
+      await expect(reviewer.getByText(originalReference, { exact: true })).toBeVisible();
+      await expect(reviewer.getByRole("button", { name: "Record correction" })).toHaveCount(0);
+      const denied = await outside.request.get(originalPath);
+      expect(denied.status()).toBe(404);
+      expect(await denied.text()).not.toContain(originalReference);
+      expect(frozenRecords()).toEqual(originalRecords);
+    });
     const usage = read(`select jsonb_build_object(
       'units',(select count(*) from public.units where organization_id=${org}),
       'residentPayments',(select count(*) from public.payments where organization_id=${org}),
@@ -165,7 +189,8 @@ test("restricted billing preserves an exact vendor correction and an existing ow
     const report = testInfo.outputPath("restricted-vendor-correction-evidence.json");
     await writeFile(report, JSON.stringify({
       transitions: ["active", "restricted", "active"], vendorCorrectionMinor: vendorMinor, oldOwnerRemittanceMinor: ownerMinor,
-      ownerPayableMinor: 31475, exactStatementSha256: draft.sha256Hex, statementCsvPreserved: true, usage,
+      ownerPayableMinor: 31475, exactStatementSha256: draft.sha256Hex, statementCsvPreserved: true,
+      correctedReceiptRecovered: true, neighboringPropertyDenied: true, usage,
     }, null, 2) + "\n");
     await testInfo.attach("restricted vendor correction evidence", { path: report, contentType: "application/json" });
   } finally {
