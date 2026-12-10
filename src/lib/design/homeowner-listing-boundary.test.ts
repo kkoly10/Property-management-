@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(__dirname, "../../..");
-const documentData = readFileSync(resolve(root, "src/lib/data/documents.ts"), "utf8");
+const documentRegister = readFileSync(
+  resolve(root, "supabase/migrations/20261204022440_page_operator_document_register.sql"), "utf8",
+);
 const listingMigration = readFileSync(
   resolve(root, "supabase/migrations/20260926045852_shared_rental_listings.sql"), "utf8",
 );
@@ -11,7 +13,7 @@ const publicPage = readFileSync(resolve(root, "src/app/(rentals)/l/[publicId]/pa
 
 describe("homeowner listing boundary", () => {
   it("keeps listing media out of the operational document register", () => {
-    expect(documentData).toContain('.neq("document_type", "rental_listing_photo")');
+    expect(documentRegister).toContain("where d.organization_id=p_organization_id and d.document_type<>'rental_listing_photo'");
   });
 
   it("blocks listing media from recipient delivery at the database boundary", () => {
