@@ -20,6 +20,8 @@ The fixture repeated both commit orders for each command with an accountant invi
 
 PostgreSQL observed all six staff lock waits. Each case produced one authorized accounting journal, kept the original statement and accrual intact, and left zero unbalanced journals. The three original accounting races passed on the same schema. This run used PostgreSQL 17.12, 216 expand and seven contract migrations, and ordered schema SHA-256 `ed1492bc55e3b761b2f7922fa3d90389eafd3cae18d4a6038bfccb128b3f894a`.
 
+All nine cases passed again against the combined 217 expand and seven contract migrations, ordered SHA-256 `b578856cbfb8d60b6d74599cac0f17483daee0764bfcacef8e7f8167744235c2`.
+
 Run with PostgreSQL 17 binaries on `PATH`, or set `CRECY_TEST_POSTGRES_BIN` to the binary directory.
 
 ```sh

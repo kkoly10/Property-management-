@@ -17,6 +17,15 @@ was corrected after the activation guard refused its already-ended term. One pos
 timed out switching to History. Both later runs passed with the same source and test files.
 [Property workspace case](../../e2e-local/operator-property-workspace.spec.ts)
 
+The assisted property supplement reused the exact compiled product with the normal browser sequence
+from `25a9e64`. The owner confirmed two signed PDFs through the private Storage flow, saw that
+the previous review could no longer release the hold, then completed a fresh MFA-bound review and
+released only the held property. Native readback retained the original hold and review alongside
+the exact release receipt, kept both leases scheduled with their distinct document versions, and
+preserved the separate sibling stage, original import source and balanced $900 opening receivable.
+No invitation, charge, payment, or provider delivery was added by release. All five provider
+counters stayed at zero. [Assisted property case](../../e2e-local/assisted-import-stage.spec.ts)
+
 All 1,454 source files matched the archive. Native Supabase used PostgreSQL 17.12, 215 expand and
 seven contract migrations, ordered SHA-256
 `44f8bf8ffba1a133b0032f4841ef93355d1bc4a34e3cc0b2db80c78f882178f3` and managed catalog SHA-256

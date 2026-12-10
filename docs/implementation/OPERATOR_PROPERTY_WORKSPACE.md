@@ -9,3 +9,9 @@ Native PostgreSQL 17.12 passed with 215 expand and seven contract migrations. It
 Connected Chromium on `2cc5d6f` saw a confirmed handover, missing evidence and a scheduled-only unit in the same property. It opened the exact historical closeout and verified the SHA-256 of the allowed signed file. An off-property file was unavailable, and the inventory-only actor could see the allowed unit with tenancy details restricted. Two runs passed on the compiled product after a fixture correction. One intermediate run timed out switching to History. [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md) · [Browser fixture](../../e2e-local/operator-property-workspace.spec.ts)
 
 Apply the expand migration before serving the updated property page. Existing activation, schedule, handover and return commands continue to own the recorded transitions.
+
+## Role-specific controls and dashboard scope
+
+Record lease requires lease management permission on the exact property. Add unit and resident portal editing require property management permission there. A reader can still see permitted inventory and saved portal details. The 217-migration native fixture verified a scoped property manager, a leasing agent with lease management only, and an inventory-only coordinator. It also verified that the existing write commands deny the coordinator. [Permissions migration](../../supabase/migrations/20261204022510_project_property_control_permissions.sql) · [Native fixture](../../scripts/validate-operator-property-workspace-postgres.mjs)
+
+The dashboard describes its separate metric as units within recorded tenancy dates and shows the non-retired denominator. It distinguishes zero coverage, empty inventory and restricted access. Property and payment registers are workspace-wide destinations, while dates, property and book filters stay on the dashboard. The expiry count is informational. [Dashboard regression](../../src/app/app/operator-attention.test.tsx)
