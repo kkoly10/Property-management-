@@ -1,0 +1,19 @@
+# Owner statement correction and remittance concurrency
+
+This native PostgreSQL fixture covers T21 and T29. A finalized first version accrued $550 for an owner. An approved $320 vendor invoice lowered that owner's half-share statement to $390. The fixture raced finalization of the corrected statement against the recording of a synthetic $300 external payment against the first version. A separate PostgreSQL connection verified that the contender waited on the winning transaction in every case. [Fixture](../../scripts/validate-owner-statement-settlement-race-postgres.mjs) · [Shared book write boundary](../../supabase/migrations/20261204021920_preserve_existing_owner_remittance_settlement.sql#L47)
+
+| Commit order and isolation | Result | Payable after both requests |
+| --- | --- | ---: |
+| Correction first, `READ COMMITTED` | The remittance was denied with `OWNER_STATEMENT_VERSION_SUPERSEDED`. No remittance receipt, journal, audit event, outbox event or idempotency record was created. | $390.00 |
+| Remittance first, `READ COMMITTED` | The correction committed in the same statement series. The original v1 receipt and its journal remained intact, and exact replay returned the same receipt. | $90.00 |
+| Correction first, stale `REPEATABLE READ` remittance | PostgreSQL returned `40001` with a concurrent-update error. The contender created no remittance records. | $390.00 |
+
+All three cases preserved the original statement and accrual entries. The correction retained the authorized book, property and owner dimensions in its 2100 and 3905 entries. The successful remittance posted to 2100 and 1040 in the same scope. Each case retained exactly one correction journal and two statement versions. Every journal balanced. The suite recorded zero provider connections and payment attempts.
+
+The fixture passed on PostgreSQL 17.12 using product revision `d8691facf9b6d964bc6f33d55c1d22adbc725026`, 212 expand and seven contract migrations, and ordered schema SHA-256 `443ba61c7df3cff57b7747273c333ae2e9f01907f8663a8f23a5afeef5264bcf`. It uses synthetic receipts in a disposable database listening on a private Unix socket.
+
+Run with PostgreSQL 17 binaries on `PATH`, or set `CRECY_TEST_POSTGRES_BIN` to the binary directory.
+
+```sh
+node scripts/validate-owner-statement-settlement-race-postgres.mjs
+```
