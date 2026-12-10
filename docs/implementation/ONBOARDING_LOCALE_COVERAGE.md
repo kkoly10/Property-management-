@@ -70,3 +70,8 @@ trial remained distinct, and PostgreSQL found zero workspaces created. The exist
 origin and proof validation govern the recovery link. The setup destination uses the existing
 route allowlist and retains its separate account check.
 [Connected password recovery](../../e2e-local/account-entry-locale.spec.ts) · [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
+
+At `6c9b572`, a keyboard user at 320px reopened a stale Spanish setup link. Pricing retained
+Mexican Spanish and the landlord path. The user selected Canada, annual billing, and Starter
+before returning to Spanish signup with a displayed price of C$190 a year. The fresh selection
+provided the pricing information for signup. [Stale setup browser case](../../e2e/signup-recovery.spec.ts)

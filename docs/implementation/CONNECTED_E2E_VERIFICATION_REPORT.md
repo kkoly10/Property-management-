@@ -1,5 +1,38 @@
 # Connected browser verification
 
+## Integrated 239-migration check — December 10, 2026
+
+The corrected `48396466330fb879a33cb6bd108a953f25dcd6e4` production build passed **25
+required connected cases** across 15 specs and all four database readbacks. The same
+combined import test validated and committed the occupied portfolio. PostgreSQL confirmed
+the occupied units and balanced opening entries. The disposable PostgreSQL 17.12 and
+Supabase stack used the same sealed 239 expand and seven contract files, with ordered
+SHA-256 `c4dd6c8ef266937a697cac8fe0f7c5be960ac44500d4cbfe7dd3ac7741be2a57`.
+A fresh synthetic workspace, actor and source supplied the corrected run. All five provider
+counters remained zero in the strict run. All 1,336 unit tests across 203 files, lint,
+TypeScript, migration structure and scheduler checks passed.
+[Combined import](../../e2e-connected/combined-import.spec.ts) · [Strict browser configuration](../../playwright.connected.full.config.ts)
+
+## First 239-migration check — December 10, 2026
+
+The initial `6c9b572e001936a644dfa9aee9bc4f5af741145c` build passed 24 of 25 strict
+connected cases. The combined import reached ready with a validation hash, then the review screen
+kept Commit disabled. The stored combined-import columns were flat, with review options in the
+summary. The read model had assumed the nested shape written by the other import types. The
+original browser trace and report are retained in the Cloud verification evidence. Revision
+`48396466330fb879a33cb6bd108a953f25dcd6e4` normalizes the saved combined fields and includes a
+regression for both persisted shapes. The 239 expand and seven contract files are byte-identical
+between the two revisions.
+[Combined import browser case](../../e2e-connected/combined-import.spec.ts) · [Read boundary regression](../../src/lib/data/import-source-version.test.ts)
+
+Four other connected cases passed on `6c9b572`. A former resident found the oldest check on the
+second page of a 26-receipt history. Property-scoped staff recovered a vendor visit and saw its
+property-local time. An assisted import produced the exact errors CSV before correction and
+approval. An MFA-verified operator applied the exact signed rent renewal. All five provider
+counters remained zero. Its separate disconnected build passed all **365** demo cases and the
+focused stale pricing recovery case without failures, skips or retries.
+[Receipt history](../../e2e-local/resident-receipt-history.spec.ts) · [Maintenance](../../e2e-local/work-order-continuity.spec.ts) · [Assisted import](../../e2e-local/assisted-import-stage.spec.ts) · [Signed renewal](../../e2e-local/signed-rent-renewal.spec.ts)
+
 ## Integrated 237-migration check — December 10, 2026
 
 The exact `f73879e1cf6f989fd5700f7da204fb233a0cb8a7` production build passed **25 required connected
@@ -17,7 +50,7 @@ scopes. All five provider counters remained zero throughout these runs.
 [Password recovery](../../e2e-local/account-entry-locale.spec.ts) · [Deduction history](../../e2e-local/inspection-continuity.spec.ts) · [Former-resident privacy](../../e2e-local/portfolio-archive.spec.ts)
 
 The standalone build at the same source revision passed all **363 browser cases** and eight
-focused checks without failures, skips or retries. The active Cloud preview now uses that build.
+focused checks without failures, skips or retries. The Cloud preview used that build.
 The preview proxy passed 25 route, content and scope checks and four anonymous GET probes for
 password recovery. A valid Spanish setup target survived, duplicate and external targets were
 discarded, and an unstaged reset rendered its recovery link.
@@ -49,7 +82,7 @@ the local service fixture. The four transport-related provider counters remained
 
 The separate standalone build at the same `46beadc` revision passed all **363 demo browser cases**
 with zero failures, skips or retries and all eight focused smoke cases. Its source and dependency
-hashes matched before and after. The active personal preview now uses that build. Through the
+hashes matched before and after. The personal preview used that build. Through the
 preview proxy, 18 page headings and four exact content checks passed, and three invalid history
 requests returned HTTP 404. [Demo browser configuration](../../playwright.config.ts)
 

@@ -14,6 +14,11 @@ The scheduled appointment and staff authority changes are set up with existing a
 
 Run `pnpm exec playwright test --config=playwright.work-order-continuity-local.config.ts` with a connected application build and the disposable loopback Supabase and PostgreSQL variables used for the estimate qualification. The continuity test uses port 3128 and creates its own synthetic actors. [Test configuration](../../playwright.work-order-continuity-local.config.ts) · [Local environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
 
+At `6c9b572`, the connected reschedule submitted the exact UTC instant entered in a UTC browser.
+The schedule and visit history displayed the equivalent time in the property's `America/New_York`
+zone. The existing handoff, revocation and resident update assertions passed on the same build.
+[Connected reschedule](../../e2e-local/work-order-continuity.spec.ts) · [Time zone regression](../../src/lib/operations/work-order-visits.test.ts)
+
 ## Workspace follow-ups
 
 The command center labels the number of dashboard alerts shown and links to workspace follow-ups. The follow-up queue identifies unassigned items and missing follow-up dates. Maintenance separately identifies open requests that need a target date. A verified tour awaiting scheduling appears in follow-ups as soon as the request is ready for operator attention. The tour keeps the exact link to its authorized rental inbox. Native PostgreSQL checked older requests, property scope, confirmed tours, messages, and cancellation. [Native tour fixture](../../scripts/validate-requested-tour-attention-postgres.mjs) · [Attention route tests](../../src/app/app/operator-attention.test.tsx)
