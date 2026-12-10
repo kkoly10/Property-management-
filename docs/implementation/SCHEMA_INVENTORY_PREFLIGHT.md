@@ -171,3 +171,11 @@ The `2132e03` catalog ran 220 expand and seven contract migrations. Ordered SHA-
 reported the expected dashboard and closure-readiness definition changes, three new readers and
 one owner statement series index. Existing signatures and grants matched the 217 checkpoint. The
 disposable Supabase catalog SHA-256 was `29bd0df95425125d1b6088558e3b54f1e6dc0fc450f6a3ed7efc2a85173d9253`.
+
+The `c964038` catalog ran 222 expand and seven contract migrations. Ordered SHA-256 was
+`c47fb0d5f94c191beb8f284110eee3b6d82fbb356b084eb21470130c4f5279e7`. Clean PostgreSQL 17.12 observed
+640 functions, 75 policies and 615 indexes, with inventory SHA-256
+`ee55afd241a8ac514eb4729f4cf61448f8a0b50aa6f6dffd658879d229ef6bf0`. Both catalogs added the private
+resident directory context helper and the authenticated resident directory and archive review history
+readers. Every other inventory entry matched the corresponding 220 checkpoint. The disposable
+Supabase catalog SHA-256 was `1b015df8d7e05a59f1348dcbe8fcddbcbebd6893c0b315e3cf1173a647d13ab6`.

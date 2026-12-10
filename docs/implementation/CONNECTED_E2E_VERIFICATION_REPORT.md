@@ -2,6 +2,48 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `c964038a18ea0bad90b9bb306d497552cf7705cc` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified four
+active tenancies, one committed import, nine balanced journals, exact lease and deposit evidence,
+and closure of the audited support session. Five hosted workflows remain pending.
+
+Four account-entry cases verified English and Mexican Spanish keyboard validation, Spanish password
+recovery through local Auth and a resumed Canadian workspace draft. Workspace type, country,
+language, time zone and safe inputs survived validation and draft save. Workspace creation still
+required fresh agreement to the published consent artifacts. [Account-entry cases](../../e2e-local/account-entry-locale.spec.ts)
+
+The archive history case recorded and reopened the real fixture export review across workspace
+intake pause and resume. The original and 27 historical fixture rows paged 25 and 3 under the
+originating owner. A co-owner saw their own receipt and could not use the originating owner's
+cursor. The original manifest, source and audit record matched before and after navigation.
+[Archive case](../../e2e-local/portfolio-archive.spec.ts)
+
+The remittance case selected the earlier finalized statement and recorded and replayed one
+$1,100 external fixture remittance. Receipt history showed the exact confirmation and source
+statement CSV. An authenticated neighboring-property staff session was denied access to the
+receipt. Both statement versions and the balanced 2100 debit and 1040 credit survived readback.
+[Remittance case](../../e2e-local/owner-remittance-series.spec.ts)
+
+A scoped operator paged 27 resident-tenancy pairs across 25 and 2 rows at 390px, preserving the
+20 current and seven scheduled totals. Two episodes for the same resident opened separate exact
+tenancy records. The neighboring property's detail and page cursor were denied. The first run
+reached the correct tenancy and failed because the status assertion searched for the enclosing list
+inside its row. The same production build passed with the two relative selectors in `82b255c`.
+[Resident directory case](../../e2e-local/operator-resident-directory.spec.ts)
+
+All 1,490 archived source files matched. Native Supabase used PostgreSQL 17.12, 222 expand and seven
+contract migrations, ordered SHA-256 `c47fb0d5f94c191beb8f284110eee3b6d82fbb356b084eb21470130c4f5279e7`
+and managed catalog SHA-256 `1b015df8d7e05a59f1348dcbe8fcddbcbebd6893c0b315e3cf1173a647d13ab6`.
+All 1,150 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+All five provider counters stayed at zero across the strict and seven focused cases. The disposable
+services stopped. The separate preview passed the mobile property case and nine live route checks
+covering home, dashboard, properties, residents, imports, owner statements and closure evidence.
+The exact native closure replay also passed 11 assertions with exit status zero recorded directly
+from the Node fixture. It exercised both admission and closure orders, three lock waits and
+retention of historical delivery after intake pause and resume. [Closure fixture](../../scripts/validate-workspace-closure-fence-postgres.mjs)
+
+### Earlier 220-migration checkpoint
+
 The production build at `2132e03e0e4cbffb6f14e19f316a0cd9235f886b` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. Four database probes verified the
 committed import, active tenancies, nine balanced journals, exact lease and deposit evidence, and
