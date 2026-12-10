@@ -13,12 +13,15 @@ import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { getOperatorPaymentWorkspace, type ReceivableSummaryItem } from "@/lib/data/finance";
 import { getPaymentExportProperties } from "@/lib/data/payment-exports";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffChargesForm } from "./write-off-charges-form";
+import { paymentReferenceLimit, paymentRegisterHref, paymentRegisterPage, type PaymentRegisterQuery } from "./payment-register";
 
 export const dynamic = "force-dynamic";
 
@@ -48,12 +51,18 @@ function totals(items: ReceivableSummaryItem[]) {
   );
 }
 
-export default async function PaymentsPage() {
-  const organizationId = await getActiveOrganizationId();
+function ReceivedDate({ value }: { value: string | null }) {
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(date.getTime()) ? <time dateTime={value ?? undefined}>{date.toLocaleDateString()}</time> : "No received date";
+}
+
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery> }) {
+  const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
   const [workspace, exportProperties] = await Promise.all([
     getOperatorPaymentWorkspace(organizationId),
     getPaymentExportProperties(organizationId),
   ]);
+  const register = paymentRegisterPage(workspace.payments, query);
   const outstanding = totals(workspace.items);
   const outstandingEntries = Object.entries(outstanding);
   const collected = workspace.payments.filter((payment) => ["succeeded", "partially_refunded", "refunded"].includes(payment.status)).length;
@@ -145,7 +154,25 @@ export default async function PaymentsPage() {
         description="Successful receipts are immutable; reconciliation remains a separate control."
         bodyClassName="p-0"
       >
-        {workspace.payments.length ? (
+        <div id="recent-payments" className="space-y-3 border-b px-5 py-4 scroll-mt-24 sm:px-6">
+          <form action="/app/payments#recent-payments" method="get" className="flex flex-wrap items-end gap-3">
+            <div className="min-w-52 flex-1 space-y-2 sm:max-w-md">
+              <Label htmlFor="payment-reference">Payment or external reference</Label>
+              <Input id="payment-reference" name="paymentReference" type="search" key={register.reference}
+                defaultValue={register.reference} maxLength={paymentReferenceLimit} />
+            </div>
+            <Button type="submit" variant="outline">Find payment</Button>
+            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("")}>Clear reference</Link></Button> : null}
+          </form>
+          {register.items.length ? <p className="text-sm text-muted-foreground">
+            Showing {register.start + 1}–{register.start + register.items.length} of {register.total} payments
+          </p> : null}
+        </div>
+        {!register.validReference ? <p className="px-5 py-6 text-sm text-muted-foreground">
+          Enter a payment or external reference with at most {paymentReferenceLimit} characters.
+        </p> : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
+          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference)} className="font-medium underline">Start from the first page</Link>
+        </p> : register.items.length ? (
           /*
            * Six columns need 860px. On a 390px phone the register showed one — the resident — and
            * put the amount just past the right edge, clipped mid-glyph: a $850.00 receipt and a
@@ -159,7 +186,7 @@ export default async function PaymentsPage() {
            */
           <div role="region" aria-label="Recent payments" tabIndex={0} className="@container overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40">
             <div className="divide-y @xl:hidden">
-              {workspace.payments.map((payment) => (
+              {register.items.map((payment) => (
                 <Link
                   key={payment.paymentId}
                   href={"/app/payments/" + payment.paymentId}
@@ -203,7 +230,7 @@ export default async function PaymentsPage() {
                     <div className="col-span-2">
                       <dt className="text-muted-foreground">Received</dt>
                       <dd className="mt-1 font-medium">
-                        {payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString() : "Awaiting provider"}
+                        <ReceivedDate value={payment.receivedAt} />
                       </dd>
                     </div>
                   </dl>
@@ -223,7 +250,7 @@ export default async function PaymentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {workspace.payments.map((payment) => (
+                {register.items.map((payment) => (
                   <tr key={payment.paymentId} className="group transition-colors hover:bg-[var(--brand-subtle)]">
                     <td className="px-5 py-4 sm:px-6">
                       <Link href={`/app/payments/${payment.paymentId}`} className="font-semibold tracking-[-0.01em] group-hover:text-primary">
@@ -244,7 +271,7 @@ export default async function PaymentsPage() {
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
                       <p>{sourceLabel(payment.source)}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString() : "Awaiting provider"}</p>
+                      <p className="mt-1 text-xs text-muted-foreground"><ReceivedDate value={payment.receivedAt} /></p>
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
                       <Badge variant={payment.status === "succeeded" ? "success" : ["failed", "returned"].includes(payment.status) ? "warning" : "neutral"}>
@@ -270,7 +297,7 @@ export default async function PaymentsPage() {
               </tbody>
             </table>
           </div>
-        ) : (
+        ) : register.reference ? <p className="px-5 py-6 text-sm text-muted-foreground">No payments match that exact reference.</p> : (
           <EmptyState
             icon={WalletCards}
             title="No payments recorded"
@@ -278,6 +305,10 @@ export default async function PaymentsPage() {
             action={<Button asChild variant="outline" size="sm"><Link href="/app/payments/record">Record payment</Link></Button>}
           />
         )}
+        {!register.invalidPage && (register.after || register.next) ? <nav aria-label="Payment pages" className="flex flex-wrap gap-3 border-t px-5 py-4 sm:px-6">
+          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference)}>First page</Link></Button> : null}
+          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next)}>Next page</Link></Button> : null}
+        </nav> : null}
       </WorkspacePanel>
 
       <section id="settlement-reconciliation" aria-label="Settlement reconciliation" className="grid scroll-mt-24 gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)]">

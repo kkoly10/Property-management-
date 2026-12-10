@@ -1,0 +1,117 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { PaymentSummaryItem } from "@/lib/data/finance";
+import PaymentsPage from "./page";
+import type { PaymentRegisterQuery } from "./payment-register";
+
+const { workspace, activeOrganization } = vi.hoisted(() => ({ workspace: vi.fn(), activeOrganization: vi.fn() }));
+vi.mock("@/lib/data/finance", () => ({ getOperatorPaymentWorkspace: workspace }));
+vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: async () => [] }));
+vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
+const id = (number: number) => `99000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+const organizationId = id(90);
+const scoped = (payments: PaymentSummaryItem[]) => ({
+  mode: "ready", payments, items: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [],
+});
+
+function payment(number: number, overrides: Partial<PaymentSummaryItem> = {}): PaymentSummaryItem {
+  return {
+    paymentId: id(number), publicReference: `PAY-${String(number).padStart(3, "0")}`, source: "check",
+    propertyName: "Fixture Court", unitCode: "101", householdName: `Household ${number}`, amountMinor: 115000,
+    currencyCode: "USD", status: "succeeded", reconciliationStatus: "unreconciled", receivedAt: "2026-12-08T12:00:00.000Z",
+    allocatedMinor: 115000, receiptDocumentId: id(number + 50), ...overrides,
+  };
+}
+
+async function open(query: PaymentRegisterQuery = {}) {
+  return render(await PaymentsPage({ searchParams: Promise.resolve(query) }));
+}
+
+function mobileRows() {
+  return Array.from(screen.getByRole("region", { name: "Recent payments" }).querySelectorAll("[data-mobile-record]"));
+}
+
+beforeEach(() => {
+  activeOrganization.mockReset().mockResolvedValue(organizationId);
+  workspace.mockReset().mockResolvedValue(scoped([]));
+});
+afterEach(cleanup);
+
+test("finds an exact external reference without choosing between properties or changing summaries", async () => {
+  const a = payment(1, { externalReference: "CHECK-210", propertyName: "Fixture North" });
+  const b = payment(2, { externalReference: "CHECK-210", source: "external_bank_transfer", propertyName: "Fixture South" });
+  workspace.mockResolvedValue(scoped([a, b, payment(3, { externalReference: "CHECK-2100" })]));
+  await open({ paymentReference: " check-210 " });
+  expect(workspace).toHaveBeenCalledWith(organizationId);
+  expect(screen.getByRole("searchbox", { name: "Payment or external reference" })).toHaveValue("check-210");
+  expect(screen.getByText("Showing 1–2 of 2 payments")).toBeVisible();
+  expect(mobileRows().map((row) => row.getAttribute("href"))).toEqual([`/app/payments/${b.paymentId}`, `/app/payments/${a.paymentId}`]);
+  expect(mobileRows()[0]).toHaveTextContent("Fixture South");
+  expect(mobileRows()[1]).toHaveTextContent("Fixture North");
+  expect(within(screen.getByText("Collected payments").parentElement!).getByText("3")).toBeVisible();
+});
+
+test("uses the exact public reference without exposing a payment outside the scoped projection", async () => {
+  const receipt = payment(5);
+  workspace.mockResolvedValueOnce(scoped([receipt, payment(6)]));
+  const matching = await open({ paymentReference: "pay-005" });
+  expect(mobileRows()).toHaveLength(1);
+  expect(mobileRows()[0]).toHaveAttribute("href", `/app/payments/${receipt.paymentId}`);
+  matching.unmount();
+
+  workspace.mockResolvedValueOnce(scoped([payment(6)]));
+  await open({ paymentReference: "pay-005" });
+  expect(screen.getByText("No payments match that exact reference.")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Recent payments" })).not.toBeInTheDocument();
+});
+
+test("keeps a stable scoped page after a new payment arrives at the front", async () => {
+  const rows = Array.from({ length: 30 }, (_, index) => payment(index + 1));
+  workspace.mockResolvedValueOnce(scoped(rows));
+  const first = await open();
+  expect(mobileRows()).toHaveLength(25);
+  expect(mobileRows().at(-1)).toHaveTextContent("PAY-006");
+  const after = `payments.${id(6)}.${payment(6).receivedAt}`;
+  expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", `/app/payments?paymentAfter=${encodeURIComponent(after)}#recent-payments`);
+  first.unmount();
+
+  workspace.mockResolvedValueOnce(scoped([...rows, payment(31, { receivedAt: "2026-12-10T12:00:00.000Z" })]));
+  await open({ paymentAfter: after });
+  expect(mobileRows().map((row) => row.getAttribute("href"))).toEqual([5, 4, 3, 2, 1].map((index) => `/app/payments/${id(index)}`));
+  expect(screen.getByText("Showing 27–31 of 31 payments")).toBeVisible();
+  expect(screen.getByRole("link", { name: "First page" })).toHaveAttribute("href", "/app/payments#recent-payments");
+});
+
+test("rejects a cursor for a different reference and provides an exact filter reset", async () => {
+  workspace.mockResolvedValueOnce(scoped([payment(1), payment(2)]));
+  await open({ paymentReference: "PAY-001", paymentAfter: `payments.${id(2)}.${payment(2).receivedAt}` });
+  expect(screen.getByText(/This payment page is unavailable/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Start from the first page" })).toHaveAttribute("href", "/app/payments?paymentReference=PAY-001#recent-payments");
+  expect(screen.queryByRole("region", { name: "Recent payments" })).not.toBeInTheDocument();
+});
+
+test("requires a fresh page when the cursor payment gains a received date", async () => {
+  workspace.mockResolvedValueOnce(scoped([payment(1), payment(2)]));
+  await open({ paymentAfter: `payments.${id(2)}.unrecorded` });
+  expect(screen.getByText(/This payment page is unavailable/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Start from the first page" })).toHaveAttribute("href", "/app/payments#recent-payments");
+  expect(screen.queryByRole("region", { name: "Recent payments" })).not.toBeInTheDocument();
+});
+
+test("retains the exact received instant for a returned payment and leaves an unconfirmed date empty", async () => {
+  const receivedAt = "2026-12-10T00:01:00+02:00";
+  workspace.mockResolvedValueOnce(scoped([
+    payment(1, { receivedAt, status: "returned", amountMinor: 12525, currencyCode: "CAD" }),
+    payment(2, { receivedAt: null, receiptDocumentId: null, status: "failed", source: "provider", allocatedMinor: 0 }),
+  ]));
+  await open();
+  const [failed, returned] = mobileRows();
+  expect(failed).toHaveTextContent("No received date");
+  expect(failed.querySelector("time")).toBeNull();
+  expect(returned).toHaveTextContent("returned");
+  expect(returned).toHaveTextContent(new Intl.NumberFormat("en-US", { currency: "CAD", style: "currency" }).format(125.25));
+  expect(returned.querySelector("time")).toHaveAttribute("datetime", receivedAt);
+  expect(returned.querySelector("time")).toHaveTextContent(new Date(receivedAt).toLocaleDateString());
+});

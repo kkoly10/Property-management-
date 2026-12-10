@@ -259,7 +259,22 @@ test("three households use one unit in order while former residents retain their
           { ...dimensions, account: "1010", debit: finalAmount, credit: 0 },
           { ...dimensions, account: "1100", debit: 0, credit: finalAmount },
         ] });
-      return { ...receipt, externalReference };
+      return { ...receipt, externalReference, receivedAt: body.receivedAt as string };
+    });
+
+    await test.step("recover the exact posted manual check by its external reference", async () => {
+      await page.goto("/app/payments");
+      const reference = finalReceipt.externalReference.toLowerCase();
+      await page.getByRole("searchbox", { name: "Payment or external reference" }).fill(reference);
+      await page.getByRole("button", { name: "Find payment" }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get("paymentReference") === reference);
+      await expect(page.getByText("Showing 1–1 of 1 payments", { exact: true })).toBeVisible();
+      const register = page.getByRole("region", { name: "Recent payments" });
+      const received = await register.locator("table time").getAttribute("datetime");
+      expect(Date.parse(received ?? "")).toBe(Date.parse(finalReceipt.receivedAt));
+      await register.getByRole("link", { name: `Open payment ${finalReceipt.publicReference}`, exact: true }).click();
+      await expect(page.getByRole("heading", { name: finalReceipt.publicReference, exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "View historical receipt" })).toHaveAttribute("href", `/receipts/${finalReceipt.receiptDocumentId}`);
     });
 
     await test.step("show the settled former balance and exact receipt only to the correct household", async () => {
@@ -312,7 +327,7 @@ test("three households use one unit in order while former residents retain their
       exactResidentDownloads: 3,
       successorReceiptDenials: 2, successorDocumentDenials: 2,
       formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
-        exactReplay: true, successorReceiptDenied: true, balancedJournal: true } }, null, 2) + "\n");
+        exactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true } }, null, 2) + "\n");
     await testInfo.attach("repeat tenancy readback", { path: output, contentType: "application/json" });
   } finally {
     await Promise.all([visitorContext.close(), ...residentContexts.map((context) => context.close())]);
