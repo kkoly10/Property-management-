@@ -1,5 +1,68 @@
 # Connected browser verification
 
+## Integrated 251-migration check on December 10, 2026
+
+Exact build `19027c90272365e4bc7bc0e99973c768f24929ea` passed all 25 required
+connected cases across 15 specs and four independent database readbacks. The browser
+confirmed a resident's committed reply after dropping its initial response. The operator
+and resident also opened their exact replies from the new notification inbox. PostgreSQL
+confirmed one original message, completed receipt, audit, outbox event and in-app notice.
+[Connected messaging cases](../../e2e-connected/messaging.spec.ts)
+
+PostgreSQL 17.12 replayed 251 expand and seven contract migrations with ordered SHA-256
+`9ab2399d67d5904eb5db0ccabd47655cfb7df5af3ff65297af442554544984d0`.
+The ledger and catalog preflight captured both private bucket settings in the same snapshot.
+Their access, upload limits and MIME allowlists matched the independent restore, including
+Excel uploads to the private documents bucket. The bucket comparison has SHA-256
+`ce8d602d66b9f135f5023c4c18f1315e485fa680923bfea70c12588763d42b56`.
+[Ledger preflight](./MIGRATION_LEDGER_PREFLIGHT.md#check-private-storage-bucket-settings) · [Upgrade and restore](./RESTORE_RUNBOOK.md)
+
+All 1,539 unit tests across 223 files passed, along with lint, TypeScript, migration
+and scheduler checks. All 19 ledger tests passed with the disposable native fixture
+enabled. The static manifest has SHA-256
+`dd324f97348e1fb0f9eede7a97a7eb6b56a4e4604d1b2dd9bf8468be5fff97bf`.
+
+The first professional import run matched the quarantine alert and the empty Next.js
+route announcer. The original trace, screenshot and result are sealed. Test-only revision
+`5c16499` identified the exact Spanish alert. On the original binary and a new synthetic
+workspace, the operator uploaded a CSV in place at 390px, rechecked the source after
+quarantine and completed the first CAD import. The exact original file still matched
+after a later clean version. PostgreSQL found one property, two units and one import audit
+event, with zero tenancies, charges, invitations or notifications.
+[Professional first-use case](../../e2e-local/professional-first-use.spec.ts)
+
+Two other first runs stopped at fixture selectors. The assisted test still expected the
+previous upload link, and the repeat-tenancy test matched three controls by a partial
+label. Test-only revision `bb9cc60` followed the current inline upload and selected the
+exact lease control. Both cases passed on the unchanged binary using new fixture
+workspaces. The assisted owner recorded validation, held and approved the exact
+source, and completed an independent import with the original receipt. No tenancy,
+journal, invitation or notification resulted. The repeat-tenancy case discarded the
+first committed activation response, confirmed the same body and operation key,
+and recovered the original receipt for one tenancy, lease, schedule and activation
+audit. It then verified three handovers, two handbacks and exact prior records across
+the three households. The five provider counters stayed zero. The managed manifest
+has SHA-256 `142e6ae89f84307fc747d2fc56f0f2939ca98e5dacc7b6b01e476e8f3f75f253`.
+[Assisted import case](../../e2e-local/assisted-import-stage.spec.ts) · [Repeat-tenancy case](../../e2e-local/repeat-tenancy.spec.ts)
+
+Two supplemental connected cases passed on the same binary. An MFA-verified owner
+canceled the exact unfinished import and retained its original evidence. Another
+owner reopened the exact source and opening balance posting, filed reviewed evidence
+and released only the selected held property. Lint, TypeScript and discovery also
+passed for the four corrected browser files. The fixture-check manifest has SHA-256
+`157d529219e1e4a12e8d9116e9bf2d55e3b02e6d231e85fba39ef23829f7a49f`.
+The supplemental browser manifest has SHA-256
+`0ad050ddacd546ca7fcff5796272af886fe15ee8b62ddec953536e011920e278`.
+[Import cancellation case](../../e2e-local/workspace-import-cancel.spec.ts) · [Assisted property recovery case](../../e2e-local/assisted-import-stage.spec.ts)
+
+The exact standalone build passed all 369 cases with zero retries, skips or failures.
+The active Cloud preview serves that build. The existing proxy passed 25 route and
+content checks and 39 GET checks, including the three notice panes, Mexican Spanish
+import, and payments summary. The standalone and live manifests have SHA-256 values
+`1a724b37da1decbf6efa59273ba8ebcf0b05ca5b5665ef5cf3bc2ef4be1aa7ed` and
+`3aa5bc215ab678c7ce69ee1d13c7076f2c102a99fc66c1cc613eb30cfaf4ccd4`.
+[Standalone configuration](../../playwright.config.ts)
+
 ## Integrated 250-migration check on December 10, 2026
 
 Exact build `61ee017a853c98a08acd91db936c77af00b2049c` passed all 25 strict connected
@@ -26,8 +89,8 @@ source assertion for the unchanged messaging endpoint and header. Lint, TypeScri
 and scheduler checks passed. The static manifest has SHA-256
 `816087b0abde946d5b3c6563036bbca9daf658545ad4dc2d86f53217d2981e01`.
 
-The standalone build passed 369 cases with zero retries, skips or failures. The active Cloud
-preview serves the verified standalone build. Its proxy passed 25 route and content checks
+The standalone build passed 369 cases with zero retries, skips or failures. The Cloud
+preview served the verified standalone build. Its proxy passed 25 route and content checks
 and 33 GET checks, including Spanish property setup, signing cursor recovery, and safe demo
 statement and archive states. The standalone and live manifests have SHA-256 values
 `a8cebd2b9c23a95833550c48482e1dedfd2d955dda5c9c50685b69bcd8851328` and
