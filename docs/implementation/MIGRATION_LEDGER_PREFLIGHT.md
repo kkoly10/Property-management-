@@ -26,6 +26,12 @@ Strict release verification with `canonicalStatements` requires both catalog cap
 Archived version 1 captures remain comparable for the historical structural check. Capture both
 catalogs again to review view definitions and function ownership for a strict release.
 
+At `19027c9`, all 19 ledger tests passed, including a disposable PostgreSQL 17.12 capture on
+251 expand migrations. The test paired a reviewed synthetic alias with its exact statements
+digest, confirmed the result contained no statement body, and rejected a changed catalog.
+The sealed test manifest has SHA-256
+`b6d54341a1d5579aaee4db11e345f7c3b37729e5b0c57ba5dff8e4b14597598a`.
+
 ## Review exceptions
 
 Investigate unexpected historical entries with the release reviewer. Approval for a logical alias must cover the precise recorded row, the precise repository migration, and their equivalence at the staged catalog breakpoint. Record the approval and its evidence reference in the plan. The example hashes and identities below are synthetic.
