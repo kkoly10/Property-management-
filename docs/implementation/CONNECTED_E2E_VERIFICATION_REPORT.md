@@ -2,6 +2,31 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `bf4917f6e5d8e18b5b58e98c3f0d1ff17548f247` passed all **25 strict connected
+cases**, with zero failures or required skips. PostgreSQL readback confirmed one completed import,
+four active tenancies, nine balanced journals, exact lease and deposit evidence and the closed
+audited local TOTP support session. All five provider counters stayed at zero in the strict suite
+and both focused register cases.
+
+The import supplement used its two test files from `2a6c0d5` on the same compiled product. It
+traversed all 58 jobs, checked every filter, opened the exact older job, verified its original version link, and
+verified recovery from stale cursors and denial across workspaces. The property supplement used
+the single final test from `9bc5c37` on that product. It saw all 32 permitted properties, 31 archived
+properties across two pages and all 1,025 nonretired units on the original property. It opened the
+exact archived property, checked the not-found boundary for a scoped operator and restarted after
+an anchor changed status. Test-only corrections waited for the selected filter and verified the
+rendered not-found boundary in the streamed response. [Import register case](../../e2e-local/operator-import-register.spec.ts) · [Property register case](../../e2e-local/operator-property-register.spec.ts)
+
+All 1,449 archived source files matched before the test supplements. Native Supabase used
+PostgreSQL 17.12, 214 expand and seven contract migrations, ordered SHA-256
+`456cf070ac044f51a250c1e533d750bf5ee4906be50b28518dc8638f120d064d` and managed catalog SHA-256
+`df83f849b894264ee5ad00ed91948e52a600c7892ac72ee43fdf250c5e2dc2df`. Production and preview builds,
+TypeScript, lint, 1,102 unit tests, embedded SQL, and schedule and migration checks passed. Seven
+demo-browser cases covered the import routes and workspace switcher. The Cloud preview served
+the home, property, import, Spanish import setup and document routes with HTTP 200.
+
+### Earlier 212-migration checkpoint
+
 The Cloud preview revision `d8691facf9b6d964bc6f33d55c1d22adbc725026` passed all **25 strict connected
 cases** across 15 specs with standard deadlines and zero failures or required skips. Four native
 readbacks verified nine balanced journals, the exact lease version, original and corrected deposit

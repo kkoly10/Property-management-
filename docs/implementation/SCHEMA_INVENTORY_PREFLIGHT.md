@@ -137,3 +137,13 @@ matched. Execution of the new routines was limited to `authenticated`. Import so
 with the caller's privileges under the existing document row policies. The disposable native
 Supabase comparison observed the same structural delta, with managed catalog SHA-256
 `99c7131d1f822926f1840203dc29877be3e05817ff0b9ab5e5aa47538077f6d2`.
+
+The `bf4917f` catalog ran 214 expand and seven contract migrations. Ordered SHA-256 was
+`456cf070ac044f51a250c1e533d750bf5ee4906be50b28518dc8638f120d064d`. Clean PostgreSQL 17.12 observed
+633 functions, 75 policies and 614 indexes, with inventory SHA-256
+`b7c4c6bf5f232e0158f20c9dbc4652ac093af81815540e17e5db6fa3b7b537c4`. The 212-to-214 comparison added
+the authenticated import and property register routines and their paging indexes. Existing catalog
+identities and definitions matched. Import paging uses the caller's row policies. Property paging
+checks the operator's existing property permissions before calculating counts. The disposable native
+Supabase catalog observed the same delta with SHA-256
+`df83f849b894264ee5ad00ed91948e52a600c7892ac72ee43fdf250c5e2dc2df`.
