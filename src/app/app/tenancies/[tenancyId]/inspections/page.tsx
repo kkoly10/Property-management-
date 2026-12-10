@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { getInspectionEvidenceOptionsPage } from "@/lib/data/inspection-evidence-options";
+import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { conditionChecklistTemplates, depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
@@ -19,7 +19,7 @@ import { ChecklistTemplateDraftForm, SaveChecklistTemplateForm } from "./templat
 
 export default async function ConditionInspectionsPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;
-  searchParams: Promise<{ beforeAt?: string; beforeId?: string; inspection?: string; new?: string; evidence?: string;
+  searchParams: Promise<{ beforeAt?: string; beforeId?: string; inspection?: string; new?: string; evidence?: string; evidenceVersion?: string | string[];
     appointmentBeforeAt?: string; appointmentBeforeId?: string }>;
 }) {
   const tenancyId = z.uuid().safeParse((await params).tenancyId);
@@ -58,13 +58,15 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const { canManage, items, nextCursor } = workspace.data;
   const creating = canManage && query.new === "1" && !selectedId;
   const canManageTemplates = canManage && context.active.customerPath === "property_manager";
-  const evidenceSearch = typeof query.evidence === "string" ? query.evidence.slice(0, 80) : "";
-  const [deliveryOptions, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions] = await Promise.all([
+  const evidenceSearch = typeof query.evidence === "string" ? query.evidence.trim().slice(0, 80) : "";
+  const requestedVersion = queueRecordId(query.evidenceVersion);
+  const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
       : null,
-    record ? client.rpc("get_condition_inspection_evidence", {
-      ...scope, p_inspection_id: record.id, p_query: evidenceSearch,
+    record ? client.rpc("get_condition_inspection_evidence", { ...scope, p_inspection_id: record.id }) : null,
+    canManage && record && !record.finalizedAt ? getInspectionEvidenceOptionsPage(organizationId, tenancyId.data, record.id, {
+      query: evidenceSearch, selectedId: requestedVersion ?? undefined,
     }) : null,
     record?.finalizedAt ? client.rpc("list_condition_inspection_repairs", { ...scope, p_inspection_id: record.id }) : null,
     record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
@@ -73,7 +75,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
   ]);
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
-  const evidence = inspectionEvidence.safeParse(evidenceOptions?.data);
+  const evidence = inspectionEvidence.safeParse(linkedEvidence?.data);
+  const alreadyLinked = evidence.success && evidence.data.attached.some((file) => file.versionId === requestedVersion);
+  const evidencePage = evidenceOptions?.mode === "ready" ? evidenceOptions : null;
   const previous = inspectionDetail.safeParse(previousRecord?.data);
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
@@ -144,18 +148,13 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
             : <span>{file.title} · version {file.version} unavailable</span>}
         </li>)}
       </ul> : <p className="text-sm text-muted-foreground">No evidence linked.</p>}
-      {evidence.data.canAttach ? <>
+      {evidence.data.canAttach && evidence.data.attached.length >= 12 ? <p className="text-sm text-muted-foreground">This draft has the maximum of 12 linked evidence versions.</p> : null}
+      {evidence.data.canAttach && evidence.data.attached.length < 12 && evidencePage?.canAttach !== false ? <>
         <p className="text-sm text-muted-foreground">Upload photos or a signed PDF in the <Link className="underline" href={`/app/tenancies/${tenancyId.data}/closeout`}>deposit register</Link>. Attach the scanned version before finalizing.</p>
-        <form className="flex flex-wrap items-end gap-2" method="get" action={path}>
-          <input type="hidden" name="inspection" value={record.id} />
-          <div className="space-y-2">
-            <Label htmlFor="inspection-evidence-search">Find evidence by title</Label>
-            <Input id="inspection-evidence-search" name="evidence" defaultValue={evidenceSearch} maxLength={80} />
-          </div>
-          <Button type="submit" variant="outline">Search</Button>
-        </form>
-        {evidence.data.choices.length ? <InspectionEvidenceForm organizationId={organizationId} tenancyId={tenancyId.data}
-          inspectionId={record.id} choices={evidence.data.choices} /> : <p className="text-sm text-muted-foreground">No matching scanned versions.</p>}
+        <InspectionEvidenceForm key={`${organizationId}/${tenancyId.data}/${record.id}`} organizationId={organizationId} tenancyId={tenancyId.data}
+          inspectionId={record.id} linkedCount={evidence.data.attached.length} initialPage={evidencePage} initialQuery={evidenceSearch}
+          requestedVersion={alreadyLinked ? undefined : requestedVersion ?? undefined}
+          invalidSelection={query.evidenceVersion !== undefined && !requestedVersion} />
       </> : null}
     </section> : null}
     {record && repairs.success && (findings.length || repairs.data.length) ? (

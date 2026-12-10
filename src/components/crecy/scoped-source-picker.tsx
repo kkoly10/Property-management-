@@ -7,18 +7,18 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ScopedOptionInput, ScopedOptionPage } from "@/lib/validation/scoped-options";
 
-export function useScopedOptionPage<T>(initial: ScopedOptionPage<T> | null, optionId: (item: T) => string) {
+export function useScopedOptionPage<T>(initial: ScopedOptionPage<T> | null, optionId: (item: T) => string, initialQuery = "") {
   const request = useRef<AbortController | null>(null);
   const [page, setPage] = useState(initial);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
 
-  function replace(next: ScopedOptionPage<T> | null) {
+  function replace(next: ScopedOptionPage<T> | null, nextQuery = "") {
     request.current?.abort();
     setPage(next);
-    setQuery("");
+    setQuery(nextQuery);
     setLoading(false);
     setFailed(false);
   }
@@ -72,13 +72,14 @@ export type ScopedOptionPickerProps<T> = {
   disabled?: boolean;
   awaiting?: string;
   description?: string;
+  emptyMessage?: string;
 };
 
 export function ScopedOptionPicker<T>({
-  id, name, label, placeholder, itemLabel, optionId, source, value, onSelect, onBrowse, disabled, awaiting, description,
+  id, name, label, placeholder, itemLabel, optionId, source, value, onSelect, onBrowse, disabled, awaiting, description, emptyMessage,
 }: ScopedOptionPickerProps<T>) {
-  const [search, setSearch] = useState("");
   const { failed, loading, options, page, query } = source;
+  const [search, setSearch] = useState(query);
   const selected = options.some((option) => optionId(option) === value) ? value : "";
   return (
     <div className="space-y-2" aria-busy={loading}>
@@ -104,7 +105,7 @@ export function ScopedOptionPicker<T>({
         <p id={`${id}-status`} className="text-xs text-muted-foreground" role="status">
           {loading ? "Loading options…" : failed || !page || page.scopeUnavailable ? "These options are unavailable. Search again to retry."
             : page.invalidCursor ? "This list changed. Reload its options."
-            : page.total ? `${page.total.toLocaleString()} matching options.` : "No matching options."}
+            : page.total ? `${page.total.toLocaleString()} matching options.` : emptyMessage ?? "No matching options."}
           {description ? ` ${description}` : null}
         </p>
       </> : <p id={`${id}-status`} className="text-xs text-muted-foreground">{awaiting ?? description}</p>}
