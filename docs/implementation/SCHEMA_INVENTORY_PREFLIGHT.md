@@ -163,3 +163,11 @@ catalogs reported exactly three definition changes, for the property workspace p
 statement finalization and owner remittance. Signatures, grants and other inventory entries matched
 the 215 checkpoint. The disposable Supabase catalog SHA-256 was
 `8368c2583a4a04683e6d02af6909c9157168d4a6ef59abf6d205a183790f102f`.
+
+The `2132e03` catalog ran 220 expand and seven contract migrations. Ordered SHA-256 was
+`4db7a28140778b40d5c7b58fc6d4e3e4c2cbf68404f970b7cd83a3c9bfa2b85c`. Clean PostgreSQL 17.12 observed
+637 functions, 75 policies and 615 indexes, with inventory SHA-256
+`e12c55bcbf410ccb2b041f5f53dd73fdcafaf21f7248e8c846b37326280076e4`. Both catalog comparisons
+reported the expected dashboard and closure-readiness definition changes, three new readers and
+one owner statement series index. Existing signatures and grants matched the 217 checkpoint. The
+disposable Supabase catalog SHA-256 was `29bd0df95425125d1b6088558e3b54f1e6dc0fc450f6a3ed7efc2a85173d9253`.

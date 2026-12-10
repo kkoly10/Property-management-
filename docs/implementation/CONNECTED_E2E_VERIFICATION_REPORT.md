@@ -2,6 +2,38 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `2132e03e0e4cbffb6f14e19f316a0cd9235f886b` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. Four database probes verified the
+committed import, active tenancies, nine balanced journals, exact lease and deposit evidence, and
+closure of the audited support session. All five provider counters stayed at zero. Five hosted workflows
+remain outside disposable qualification.
+
+Four account-entry cases on that exact image verified local Auth, keyboard error focus at 1440px
+in English and 320px in Mexican Spanish, and exact property draft resume. The selected book, time
+zone and nonsecret fields survived validation, with zero property writes before retry. [Account-entry cases](../../e2e-local/account-entry-locale.spec.ts)
+
+The exact closure deposit case checked MFA, administrator aggregate-only access and the original
+historical tenancy's deposit register. Recording the $500 external fixture refund reduced the live
+blocker count from one to zero. The saved review retained one, the original receipt stayed available,
+and no additional charge, journal or payment record was created. [Closure deposit case](../../e2e-local/workspace-closure-deposits.spec.ts)
+
+The older-statement remittance case used the two test files from `9ebf95f` on the same compiled
+product. The newer finalized period had no payable amount. The operator selected the earlier v2
+statement, returned from MFA to that exact selection, and recorded and replayed the $1,100 external
+fixture remittance. The statement hashes stayed intact. Readback verified one exact-book 2100 debit
+and 1040 credit, and no new payment attempt. [Owner remittance case](../../e2e-local/owner-remittance-series.spec.ts)
+
+All 1,472 archived source files matched. Native Supabase used PostgreSQL 17.12, 220 expand and
+seven contract migrations, ordered SHA-256
+`4db7a28140778b40d5c7b58fc6d4e3e4c2cbf68404f970b7cd83a3c9bfa2b85c` and managed catalog SHA-256
+`29bd0df95425125d1b6088558e3b54f1e6dc0fc450f6a3ed7efc2a85173d9253`. The 1,126 unit tests, TypeScript,
+embedded schema, migration and schedule checks passed. Lint exited successfully and the two
+unused mock parameter warnings were removed in `ee05035`. The separate preview build passed the
+mobile property case and smoke checks for the home, dashboard, property and import pages, owner
+statements and closure deposit drilldown. The disposable services stopped.
+
+### Earlier 217-migration checkpoint
+
 The production build at `25a9e64f260bd35e5bfc72563a1bab0d4d83a31d` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. Native readback verified one committed
 import, four active tenancies, nine balanced journals, exact lease and deposit evidence, and closure
