@@ -367,3 +367,208 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     });
   });
 });
+
+test("a former resident reopens their verified privacy receipt and account export while workspace intake is paused", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe(origin);
+  const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const read = <T>(sql: string) => nativeSql<T>(api, sql);
+  expect(read<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  const service = createClient(api, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const nonce = randomUUID().slice(0, 12);
+  const password = `privacy-history-${randomUUID()}`;
+  async function identity(label: string) {
+    const email = `archive-privacy-${label}-${nonce}@example.invalid`;
+    const result = await service.auth.admin.createUser({ email, password, email_confirm: true });
+    if (result.error || !result.data.user?.email_confirmed_at) throw new Error("Could not create the disposable privacy identity.");
+    return { id: result.data.user.id, email };
+  }
+  const [owner, former, neighbor] = await Promise.all([identity("owner"), identity("former"), identity("neighbor")]);
+  const workspaceName = `Synthetic historical privacy ${nonce}`;
+  const { organizationId } = read<{ organizationId: string }>(`set role service_role; select public.create_organization_as_actor(
+    ${quote(owner.id)},${quote(workspaceName)},${quote(`privacy-history-${nonce}`)},'property_manager','US','en-US','UTC',
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())});`);
+  const org = quote(organizationId);
+  const personId = randomUUID();
+  const holdMarker = `private-fixture-hold-${nonce}`;
+  const readOrganization = () => read<{ status: string; allowsNewWork: boolean }>(`select jsonb_build_object('status',o.status,
+    'allowsNewWork',w.allows_new_work) from public.organizations o join private.workspace_work_admission w on w.organization_id=o.id where o.id=${org};`);
+  read(`begin;
+    insert into public.people(id,organization_id,first_name,last_name) values(${quote(personId)},${org},'Synthetic','Former resident');
+    insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
+      values(${quote(former.id)},${org},'resident_person',${quote(personId)},'active');
+    commit;`);
+  const otherCase = read<{ privacyRequestId: string }>(`begin; set local role authenticated;
+    set local request.jwt.claims=${quote(JSON.stringify({ sub: neighbor.id, aal: "aal2", role: "authenticated" }))};
+    select public.submit_privacy_request(null,'export',null,${quote(randomUUID())}); commit;`);
+  const effects = () => read<Record<string, number>>(`select jsonb_build_object(
+    'documents',(select count(*) from public.documents where organization_id=${org}),
+    'documentVersions',(select count(*) from public.document_versions where organization_id=${org}),
+    'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+    'invitations',(select count(*) from public.invitations where organization_id=${org}),
+    'stripeConnections',(select count(*) from public.provider_connections),
+    'paymentWebhooks',(select count(*) from private.provider_webhook_events),
+    'billingWebhooks',(select count(*) from private.platform_billing_events),
+    'mailEvents',(select count(*) from private.resend_notification_events),
+    'notificationDeliveries',(select count(*) from private.notification_deliveries));`);
+  const before = effects();
+  const privacyPath = "/settings/privacy";
+  const historyPath = `${privacyPath}?view=personal`;
+  const privacyApi = "/api/v1/privacy/requests";
+  const receiptPath = (id: string) => `${privacyPath}/${id}`;
+  const accountFile = (id: string) => `${privacyApi}/${id}/account-export`;
+  const residentContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  const lowContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const resident = await residentContext.newPage();
+    const low = await lowContext.newPage();
+    const allowed = new Set([baseURL, new URL(api).origin]);
+    for (const actorPage of [page, resident, low]) {
+      await actorPage.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    }
+    const controller = resident.getByLabel("Who should review this?");
+    const submit = async (type: "access" | "export", controllerId: string) => {
+      await controller.selectOption(controllerId);
+      await resident.getByLabel("Request type", { exact: true }).selectOption(type);
+      const pending = resident.waitForResponse((response) => new URL(response.url()).pathname === privacyApi
+        && response.request().method() === "POST");
+      await resident.getByRole("button", { name: "Submit request", exact: true }).click();
+      const response = await pending;
+      expect(response.status()).toBe(201);
+      return { receipt: await response.json() as { privacyRequestId: string; status: string; controllerRole: string },
+        key: response.request().headers()["idempotency-key"], input: response.request().postDataJSON() };
+    };
+    const previous = await test.step("the resident submits and verifies an operator request while their relationship is active", async () => {
+      await signIn(resident, former.email, password, privacyPath);
+      await expect(resident.getByRole("heading", { name: "Your information requests" })).toBeVisible();
+      const first = await submit("access", organizationId);
+      expect(first.receipt).toMatchObject({ status: "identity_verification", controllerRole: "operator" });
+      await resident.getByRole("link", { name: "Verify identity", exact: true }).click();
+      await enrollLocalAuthenticator(resident);
+      const verified = resident.waitForResponse((response) => new URL(response.url()).pathname === `${privacyApi}/${first.receipt.privacyRequestId}/verify`
+        && response.request().method() === "POST");
+      await resident.getByRole("button", { name: "Verify identity", exact: true }).click();
+      expect((await verified).status()).toBe(200);
+      await expect(resident.getByRole("link", { name: "View receipt", exact: true })).toHaveAttribute("href", receiptPath(first.receipt.privacyRequestId));
+      return first;
+    });
+    const previousId = previous.receipt.privacyRequestId;
+    // The fixture models an independently retained hold and an ended relationship. No delete job is created or run.
+    const holdId = read<string>(`update private.privacy_request_jobs set status='blocked_by_hold',result=jsonb_build_object('fixtureMarker',${quote(holdMarker)})
+      where privacy_request_id=${quote(previousId)} and job_type='discover' returning to_json(id);`);
+    read(`update public.user_relationships set status='revoked' where user_id=${quote(former.id)} and relationship_id=${quote(personId)};`);
+    const retained = () => read<{ request: unknown; hold: unknown; relationship: string }>(`select jsonb_build_object(
+      'request',(select to_jsonb(r) from public.privacy_requests r where r.id=${quote(previousId)}),
+      'hold',(select to_jsonb(j) from private.privacy_request_jobs j where j.id=${quote(holdId)}),
+      'relationship',(select status from public.user_relationships where user_id=${quote(former.id)} and relationship_id=${quote(personId)}));`);
+    const retainedBefore = retained();
+    expect(retainedBefore).toMatchObject({ relationship: "revoked", request: { organization_id: organizationId,
+      status: "operator_action_required", identity_verification_status: "verified" },
+      hold: { status: "blocked_by_hold", result: { fixtureMarker: holdMarker } } });
+
+    await test.step("the verified owner pauses intake while the exact hold remains on their readiness list", async () => {
+      await signIn(page, owner.email, password, readinessPath);
+      await page.getByRole("link", { name: "Continue to security check", exact: true }).click();
+      await enrollLocalAuthenticator(page);
+      await page.getByRole("button", { name: "Request closure review" }).click();
+      await page.getByRole("button", { name: "Record current readiness" }).click();
+      await page.getByLabel("I checked for external occupancy, rent and signing responsibilities.").check();
+      await page.getByRole("button", { name: "Pause workspace intake" }).click();
+      await expect(page.getByRole("heading", { name: "Workspace intake is paused" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Privacy cases with a recorded hold", exact: true }).locator("xpath=../following-sibling::dd")).toHaveText("1");
+      expect(readOrganization()).toEqual({ status: "closing", allowsNewWork: false });
+    });
+
+    const personal = await test.step("the former resident reopens their verified receipt and downloads their own platform account data", async () => {
+      await resident.goto(historyPath);
+      await expect(controller.locator("option")).toHaveCount(1);
+      await expect(controller).toHaveValue("platform");
+      await resident.getByRole("link", { name: "View receipt", exact: true }).click();
+      await expect(resident).toHaveURL(receiptPath(previousId));
+      await expect(resident.getByText(previousId, { exact: true })).toBeVisible();
+      await expect(resident.getByText(workspaceName, { exact: true })).toBeVisible();
+      await expect(resident.getByRole("link", { name: "Download account data", exact: true })).toHaveCount(0);
+      expect((await resident.request.get(accountFile(previousId))).status()).toBe(404);
+      const replay = await resident.request.post(privacyApi, { headers: { "Idempotency-Key": previous.key }, data: previous.input });
+      expect(replay.status()).toBe(201);
+      expect(await replay.json()).toEqual(previous.receipt);
+      const newOperator = await resident.request.post(privacyApi, { headers: { "Idempotency-Key": randomUUID() },
+        data: { organizationId, requestType: "access", jurisdictionCode: null } });
+      expect(newOperator.status()).toBe(403);
+      await resident.getByRole("link", { name: "My privacy requests", exact: true }).click();
+      const platform = (await submit("export", "platform")).receipt;
+      expect(platform).toMatchObject({ status: "processing", controllerRole: "platform" });
+      const downloadLink = resident.locator(`a[href="${receiptPath(platform.privacyRequestId)}"]`);
+      await downloadLink.click();
+      await expect(resident.getByText("Crecy platform privacy team", { exact: true })).toBeVisible();
+      const download = resident.getByRole("link", { name: "Download account data", exact: true });
+      await expect(download).toHaveAttribute("href", accountFile(platform.privacyRequestId));
+      const response = await resident.request.get(accountFile(platform.privacyRequestId));
+      expect(response.status()).toBe(200);
+      expect(response.headers()["cache-control"]).toBe("private, no-store");
+      const downloaded = resident.waitForEvent("download");
+      await download.click();
+      const file = await downloaded;
+      expect(file.suggestedFilename()).toBe("crecy-account-export.json");
+      const bytes = await readFile(await file.path());
+      const account = JSON.parse(bytes.toString());
+      expect(account).toMatchObject({ formatVersion: 1, scope: "crecy_platform_account",
+        privacyRequestId: platform.privacyRequestId, account: { email: former.email }, platformConsentLimit: 500,
+        notificationPreferences: expect.any(Array), platformConsents: expect.any(Array) });
+      expect(Object.keys(account).sort()).toEqual([
+        "account", "formatVersion", "generatedAt", "notificationPreferences", "platformConsentLimit",
+        "platformConsents", "privacyRequestId", "scope",
+      ]);
+      for (const privateValue of [neighbor.email, otherCase.privacyRequestId, organizationId, previousId, holdMarker]) {
+        expect(bytes.toString()).not.toContain(privateValue);
+      }
+      expect((await resident.request.get(accountFile(otherCase.privacyRequestId))).status()).toBe(404);
+      expect((await page.request.get(accountFile(platform.privacyRequestId))).status()).toBe(404);
+      await signIn(low, former.email, password, receiptPath(platform.privacyRequestId));
+      await expect(low.getByText("Verify your identity to open the receipt")).toBeVisible();
+      const denied = await low.request.get(accountFile(platform.privacyRequestId));
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toEqual({ error: "Verify with your authenticator before downloading account data." });
+      return { platformId: platform.privacyRequestId, sha256: hash(bytes) };
+    });
+
+    const archive = await test.step("the paused workspace archive keeps only its scoped records and does not reveal the privacy hold payload", async () => {
+      await page.getByRole("checkbox", { name: "Include scanned document originals" }).uncheck();
+      const pending = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download portfolio export", exact: true }).click();
+      const download = await pending;
+      const entries = unzipSync(await readFile(await download.path()));
+      const manifest = JSON.parse(strFromU8(entries["manifest.json"])) as Manifest;
+      const recordsText = strFromU8(entries["records.json"]);
+      const records = JSON.parse(recordsText) as { organizationId: string; datasets: Record<string, Record<string, unknown>[]> };
+      const manifestSha256 = hash(entries["manifest.json"]);
+      const recordsSha256 = hash(entries["records.json"]);
+      expect(manifest).toMatchObject({ organizationId, records: { sha256: recordsSha256 }, originals: [] });
+      expect(records.organizationId).toBe(organizationId);
+      expect(Object.keys(records.datasets).some((key) => key.includes("privacy"))).toBe(false);
+      // Audit identifiers are permitted. Job contents and platform-only requests are not in the workspace archive.
+      expect(records.datasets.audit_history).toEqual(expect.arrayContaining([
+        expect.objectContaining({ resource_id: previousId, action_code: "privacy_request.submitted" }),
+      ]));
+      for (const privateValue of [former.email, neighbor.email, personal.platformId, otherCase.privacyRequestId, holdMarker, holdId]) {
+        expect(recordsText).not.toContain(privateValue);
+      }
+      expect(strFromU8(entries["SHA256SUMS.txt"])).toBe(`${manifestSha256}  manifest.json\n${recordsSha256}  records.json\n`);
+      const generation = read<{ actor: string; manifestSha256: string }>(`select jsonb_build_object('actor',actor_user_id,'manifestSha256',after_data->>'manifestSha256')
+        from audit.audit_events where organization_id=${org} and resource_id=${quote(manifest.exportId)} and action_code='portfolio_export.archive_generated';`);
+      expect(generation).toEqual({ actor: owner.id, manifestSha256 });
+      return { exportId: manifest.exportId, manifestSha256, recordsSha256 };
+    });
+
+    expect(retained()).toEqual(retainedBefore);
+    expect(read<number>(`select to_json(count(*)) from public.privacy_requests where requester_user_id=${quote(former.id)};`)).toBe(2);
+    expect(readOrganization()).toEqual({ status: "closing", allowsNewWork: false });
+    const after = effects();
+    expect(after).toEqual(before);
+    await testInfo.attach("former-privacy-archive-readback", { contentType: "application/json", body: JSON.stringify({
+      organizationId, previousId, holdId, personal, archive, deniedPlatformSibling: true, deniedOwnerAccountExport: true, deniedLowAssurance: true,
+      exactOperatorReplay: true, noFreshOperatorIntake: true, originalRequestAndHoldUnchanged: true, before, after,
+    }, null, 2) });
+  } finally {
+    await Promise.all([residentContext.close(), lowContext.close()]);
+  }
+});
