@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -42,6 +43,23 @@ type PropertyTenancy = {
   currencyCode: string;
 };
 
+export const propertyRegisterViews = ["all", "active", "archived"] as const;
+type PropertyRegisterView = (typeof propertyRegisterViews)[number];
+const propertyRegisterPage = z.object({
+  summary: z.object({ all: z.int().nonnegative(), active: z.int().nonnegative(), archived: z.int().nonnegative() }),
+  items: z.array(z.object({
+    id: z.uuid(), name: z.string(), status: z.enum(["draft", "active", "inactive", "archived"]),
+    countryCode: z.string(), locality: z.string().nullable(), subdivisionCode: z.string().nullable(),
+    bookName: z.string(), currencyCode: z.string(), unitCount: z.int().nonnegative(),
+  })),
+  nextId: z.uuid().nullable(),
+  invalidCursor: z.boolean(),
+});
+type PropertyRegisterPage = z.infer<typeof propertyRegisterPage>;
+const emptyRegister: PropertyRegisterPage = {
+  summary: { all: 0, active: 0, archived: 0 }, items: [], nextId: null, invalidCursor: false,
+};
+
 export async function getPropertySetupOptions(organizationId: string | null): Promise<{ mode: "setup" | "ready" | "error"; books: AccountingBookOption[] }> {
   if (!getPublicSupabaseConfig()) {
     return {
@@ -82,52 +100,21 @@ export async function getPropertySetupOptions(organizationId: string | null): Pr
   };
 }
 
-export async function getPortfolioState(organizationId: string | null): Promise<{ mode: "setup" | "ready" | "error"; properties: PortfolioProperty[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", properties: [] };
-  // These reads relied on RLS alone, which for an operator in two organizations returns the union of
-  // both. RLS decides what may be seen; the active context decides what is being LOOKED at.
-  if (!organizationId) return { mode: "error", properties: [] };
+export async function getPortfolioState(
+  organizationId: string | null, view: PropertyRegisterView, afterId: string | null,
+): Promise<PropertyRegisterPage & { mode: "setup" | "ready" | "error"; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) return { mode: "setup", ...emptyRegister, invalidCursor: Boolean(afterId) };
+  if (!organizationId) return { mode: "error", ...emptyRegister };
 
   try {
     const supabase = await createClient();
-    const [{ data: properties, error: propertyError }, { data: books }, { data: units }] = await Promise.all([
-      supabase.from("properties").select("id,organization_id,accounting_book_id,name,property_type,country_code,subdivision_code,locality,address_line1,postal_code,time_zone,status").eq("organization_id", organizationId).order("name"),
-      supabase.from("accounting_books").select("id,name,functional_currency_code").eq("organization_id", organizationId),
-      supabase.from("units").select("property_id,operational_status").eq("organization_id", organizationId),
-    ]);
-    if (propertyError) throw propertyError;
-
-    const bookById = new Map((books ?? []).map((book) => [book.id, book]));
-    const unitsByProperty = new Map<string, number>();
-    for (const unit of units ?? []) {
-      if (unit.operational_status !== "retired") unitsByProperty.set(unit.property_id, (unitsByProperty.get(unit.property_id) ?? 0) + 1);
-    }
-
-    return {
-      mode: "ready",
-      properties: (properties ?? []).map((property) => {
-        const book = bookById.get(property.accounting_book_id);
-        return {
-          id: property.id,
-          organizationId: property.organization_id,
-          accountingBookId: property.accounting_book_id,
-          name: property.name,
-          propertyType: property.property_type,
-          countryCode: property.country_code,
-          subdivisionCode: property.subdivision_code,
-          locality: property.locality,
-          addressLine1: property.address_line1,
-          postalCode: property.postal_code,
-          timeZone: property.time_zone,
-          status: property.status,
-          bookName: book?.name ?? "Accounting book",
-          currencyCode: book?.functional_currency_code ?? "—",
-          unitCount: unitsByProperty.get(property.id) ?? 0,
-        };
-      }),
-    };
+    const { data, error } = await supabase.rpc("get_operator_property_register_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
+    if (error) throw error;
+    return { mode: "ready", ...propertyRegisterPage.parse(data) };
   } catch {
-    return { mode: "error", properties: [], requestId: crypto.randomUUID() };
+    return { mode: "error", ...emptyRegister, requestId: crypto.randomUUID() };
   }
 }
 
