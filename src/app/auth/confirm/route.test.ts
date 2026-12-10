@@ -58,6 +58,37 @@ describe("the token-hash confirmation route", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["signup", "/onboarding/landlord"],
+    ["magiclink", "/onboarding/organization"],
+  ])("offers the existing fresh-link form after an unpriced %s rejection for %s", async (type, next) => {
+    const query = new URLSearchParams({ type, token_hash: GOOD_HASH, next, lang: "es-MX" });
+    verifyOtp.mockResolvedValueOnce({ error: { message: "The credential expired." } });
+
+    const response = await GET(confirmRequest(`?${query}`));
+
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(Object.fromEntries(location.searchParams)).toEqual({ next, auth_error: "1", signup_retry: "1", lang: "es-MX" });
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(verifyOtp).toHaveBeenCalledExactlyOnceWith({ type, token_hash: GOOD_HASH });
+  });
+
+  it.each([
+    { description: "a recovery request", type: "recovery", targets: ["/onboarding/landlord"], origin: "https://app.crecyos.com" },
+    { description: "a different host", type: "signup", targets: ["/onboarding/landlord"], origin: "https://owner.crecyos.com" },
+    { description: "ambiguous destinations", type: "signup", targets: ["/onboarding/landlord", "/onboarding/organization"], origin: "https://app.crecyos.com" },
+    { description: "an unverified intent", type: "signup", targets: ["/onboarding/organization?intent=discard"], origin: "https://app.crecyos.com" },
+  ])("omits the unpriced signup retry marker for $description", async ({ type, targets, origin }) => {
+    const query = new URLSearchParams({ type, token_hash: "invalid" });
+    for (const next of targets) query.append("next", next);
+
+    const response = await GET(confirmRequest(`?${query}`, origin));
+
+    expect(new URL(response.headers.get("location")!).searchParams.has("signup_retry")).toBe(false);
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
   it("redeems the unpriced professional link on the canonical Spanish continuation", async () => {
     const next = `${professionalSignupSignInPath}&token_hash=discard&plan=pro#discard`;
     const query = new URLSearchParams({ type: "magiclink", token_hash: GOOD_HASH, next, lang: "es-MX" });

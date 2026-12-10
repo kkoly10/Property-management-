@@ -62,8 +62,12 @@ export function recoverySetupPath(input: unknown, host: HostKind): string | unde
   return typeof next === "string" ? onboardingEntryPath(next, "en-US") ?? undefined : undefined;
 }
 
+export function isDirectSignupRetryPath(next: unknown): boolean {
+  return next === "/onboarding/landlord" || next === "/onboarding/organization";
+}
+
 export function authEntryPath(route: AuthEntryRoute, locale: AuthEntryLocale, options: {
-  next?: string; auth_error?: string; password_reset?: string; session_notice?: string;
+  next?: string; auth_error?: string; password_reset?: string; session_notice?: string; signup_retry?: string;
   signup?: { path: CustomerPath | null; pricing: PricingIntent | null; checkEmail?: boolean; intent?: string | null };
 } = {}) {
   if (route === "/signup") {
@@ -79,6 +83,9 @@ export function authEntryPath(route: AuthEntryRoute, locale: AuthEntryLocale, op
   if (next) search.set("next", next);
   for (const flag of ["auth_error", "password_reset", "session_notice"] as const) {
     if (options[flag] === "1") search.set(flag, "1");
+  }
+  if (route === "/login" && options.auth_error === "1" && options.signup_retry === "1" && isDirectSignupRetryPath(next)) {
+    search.set("signup_retry", "1");
   }
   if (locale === "es-MX") search.set("lang", locale);
   return search.size ? `${route}?${search}` : route;

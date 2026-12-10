@@ -150,6 +150,29 @@ test("a failed confirmation returns to the existing link request with signup int
   expect(page.url()).not.toContain("token_hash");
 });
 
+test("320px failed unpriced verification opens the fresh-link form and preserves the setup destination", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  for (const [type, next] of [["signup", "/onboarding/landlord"], ["magiclink", "/onboarding/organization"]]) {
+    const query = new URLSearchParams({ type, token_hash: "invalid", next, lang: "es-MX" });
+    await page.goto(`/auth/confirm?${query}`);
+    await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("auth_error") === "1"
+      && url.searchParams.get("signup_retry") === "1" && url.searchParams.get("lang") === "es-MX" && !url.searchParams.has("token_hash"));
+    await expect(page.getByText("Usa el correo electrónico que ingresaste al registrarte.", { exact: true })).toBeVisible();
+    await expect(page.locator('input[name="next"]')).toHaveValue(next);
+    await page.getByRole("link", { name: "English", exact: true }).press("Enter");
+    await expect(page.getByText("Use the address you entered at signup.", { exact: true })).toBeVisible();
+    await expect(page.locator('input[name="next"]')).toHaveValue(next);
+    await page.getByRole("link", { name: "Español", exact: true }).press("Enter");
+    const email = page.getByRole("textbox", { name: "Correo electrónico", exact: true });
+    await email.fill("invalid-email");
+    // Invalid input stops at validation before the existing sign-in link action can mint a credential.
+    await page.getByRole("button", { name: "Enviarme un enlace de acceso", exact: true }).press("Enter");
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAccessibleDescription(/Ingresa un correo electrónico válido/);
+    await expect(page.locator('input[name="next"]')).toHaveValue(next);
+  }
+});
+
 test("Mexican Spanish signup keeps the price preference and labels the English legal documents", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/signup?path=self_managing&plan=pro&country=MX&period=annual");

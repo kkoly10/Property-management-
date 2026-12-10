@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
-import { authEntryPath, authEntryQueryLocale, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
+import { authEntryPath, authEntryQueryLocale, isDirectSignupRetryPath, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { classifyHost } from "@/lib/runtime/host";
@@ -74,13 +74,14 @@ function confirmationOrigin(request: NextRequest): string {
 }
 
 export async function GET(request: NextRequest) {
-  const tokenHash = request.nextUrl.searchParams.get("token_hash");
-  const type = request.nextUrl.searchParams.get("type");
-  const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "/");
-  const locale = authEntryQueryLocale(request.nextUrl.searchParams);
+  const search = request.nextUrl.searchParams;
+  const tokenHash = search.get("token_hash");
+  const type = search.get("type");
+  const next = safeRedirectPath(search.get("next"), "/");
+  const locale = authEntryQueryLocale(search);
   const operatorEntry = type === "signup" || type === "magiclink";
   const recoveryHost = type === "recovery" ? classifyHost(request.nextUrl.host) : null;
-  const recoveryNext = recoveryHost ? recoverySetupPath(request.nextUrl.searchParams.getAll("next"), recoveryHost.kind) : undefined;
+  const recoveryNext = recoveryHost ? recoverySetupPath(search.getAll("next"), recoveryHost.kind) : undefined;
   const origin = confirmationOrigin(request);
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
@@ -88,11 +89,15 @@ export async function GET(request: NextRequest) {
   const failureUrl = new URL(authEntryPath("/login", locale, { auth_error: "1" }), origin);
   const resume = recoveryHost ? recoveryNext : operatorEntry ? onboardingEntryPath(next, "en-US") : signupResumeFrom(next);
   if (resume) failureUrl.searchParams.set("next", resume);
+  if (operatorEntry && search.getAll("type").length === 1 && search.getAll("next").length === 1 && isDirectSignupRetryPath(search.get("next"))) {
+    const host = classifyHost(request.nextUrl.host).kind;
+    if (host === "app" || host === "development") failureUrl.searchParams.set("signup_retry", "1");
+  }
   const failure = privateRedirect(failureUrl);
 
   if (!isEmailOtpType(type) || !isPlausibleTokenHash(tokenHash)) return failure;
   if (recoveryHost) {
-    const proof = request.nextUrl.searchParams.get("recovery_proof");
+    const proof = search.get("recovery_proof");
     if (recoveryHost.kind === "unknown" || recoveryHost.kind === "vendor" || recoveryHost.kind === "marketing"
       || !proof || !isPasswordRecoveryProof(tokenHash, proof)) return failure;
 
