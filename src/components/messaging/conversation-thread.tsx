@@ -4,9 +4,13 @@ import { useRef, useState } from "react";
 import { LoaderCircle, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ConversationMessage } from "@/lib/data/messaging";
+import { conversationSendReceipt, conversationSendRejection } from "@/lib/validation/messaging";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+
+const uncertainSend = "The send could not be confirmed. Confirm the same reply to check whether it was sent.";
+type SendAttempt = { conversationId: string; bodyText: string; key: string; inFlight: boolean };
 
 const timestamp = (value: string) => new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -29,28 +33,61 @@ export function ConversationThread({
   const router = useRouter();
   const [bodyText, setBodyText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [error, setError] = useState<string>();
-  const idempotencyKey = useRef(crypto.randomUUID());
+  const attempt = useRef<SendAttempt | null>(null);
+  const readOnly = disabled && !unconfirmed;
+  const sendLabel = busy ? "Sending…" : unconfirmed ? "Confirm send" : presentation === "owner" ? "Send reply" : "Send";
 
   async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!bodyText.trim() || busy || disabled) return;
+    const retry = attempt.current;
+    const text = bodyText.trim();
+    if (!text || readOnly || retry?.inFlight || (retry && retry.conversationId !== conversationId)) return;
+
+    const outgoing = retry ?? { conversationId, bodyText: text, key: crypto.randomUUID(), inFlight: false };
+    outgoing.inFlight = true;
+    attempt.current = outgoing;
     setBusy(true);
     setError(undefined);
     try {
-      const response = await fetch(`/api/v1/conversations/${conversationId}/messages`, {
+      const response = await fetch(`/api/v1/conversations/${outgoing.conversationId}/messages`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey.current },
-        body: JSON.stringify({ bodyText }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": outgoing.key },
+        body: JSON.stringify({ bodyText: outgoing.bodyText }),
       });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error ?? "The message could not be sent.");
-      setBodyText("");
-      idempotencyKey.current = crypto.randomUUID();
-      router.refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The message could not be sent.");
+      const result: unknown = await response.json().catch(() => null);
+      if (response.ok) {
+        const receipt = conversationSendReceipt.safeParse(result);
+        if (receipt.success && receipt.data.conversationId === outgoing.conversationId && receipt.data.bodyText === outgoing.bodyText) {
+          setBodyText("");
+          setUnconfirmed(false);
+          attempt.current = null;
+          router.refresh();
+          return;
+        }
+      } else if (response.status >= 400 && response.status < 500) {
+        const rejection = conversationSendRejection.safeParse(result);
+        if (rejection.success) {
+          // A fresh, definite rejection can return to editing. A rejection during
+          // confirmation cannot establish whether the first request committed.
+          if (!retry) {
+            attempt.current = null;
+            setError(rejection.data.error);
+            return;
+          }
+          setUnconfirmed(true);
+          setError(`${rejection.data.error} Your original reply is still unconfirmed.`);
+          return;
+        }
+      }
+      setUnconfirmed(true);
+      setError(uncertainSend);
+    } catch {
+      setUnconfirmed(true);
+      setError(uncertainSend);
     } finally {
+      outgoing.inFlight = false;
       setBusy(false);
     }
   }
@@ -91,18 +128,19 @@ export function ConversationThread({
           <p className="mt-1 text-xs leading-5 text-muted-foreground">Your reply becomes part of this owner correspondence record.</p>
           <Textarea
             id="owner-correspondence-message"
-            disabled={disabled || busy}
+            disabled={readOnly || busy}
+            readOnly={unconfirmed}
             maxLength={10_000}
-            placeholder={disabled ? "This conversation is closed." : "Write a reply…"}
+            placeholder={readOnly ? "This conversation is closed." : "Write a reply…"}
             value={bodyText}
             onChange={(event) => setBodyText(event.target.value)}
             className="mt-4 min-h-28 resize-y bg-card"
           />
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">{bodyText.length.toLocaleString()} / 10,000</p>
-            <Button type="submit" disabled={disabled || busy || !bodyText.trim()}>
+            <Button type="submit" disabled={readOnly || busy || !bodyText.trim()}>
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {busy ? "Sending…" : "Send reply"}
+              {sendLabel}
             </Button>
           </div>
         </form>
@@ -129,18 +167,19 @@ export function ConversationThread({
       <form className="rounded-xl border bg-card p-3 shadow-xs" onSubmit={sendMessage}>
         <Textarea
           aria-label="Message"
-          disabled={disabled || busy}
+          disabled={readOnly || busy}
+          readOnly={unconfirmed}
           maxLength={10_000}
-          placeholder={disabled ? "This conversation is closed." : "Write a message…"}
+          placeholder={readOnly ? "This conversation is closed." : "Write a message…"}
           value={bodyText}
           onChange={(event) => setBodyText(event.target.value)}
           className="min-h-24 resize-y border-0 bg-transparent shadow-none focus-visible:ring-0"
         />
         <div className="mt-2 flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">{bodyText.length.toLocaleString()} / 10,000</p>
-          <Button type="submit" disabled={disabled || busy || !bodyText.trim()}>
+          <Button type="submit" disabled={readOnly || busy || !bodyText.trim()}>
             {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {busy ? "Sending…" : "Send"}
+            {sendLabel}
           </Button>
         </div>
       </form>

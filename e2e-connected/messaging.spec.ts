@@ -35,10 +35,47 @@ async function sendMessage(page: import("@playwright/test").Page, text: string) 
   await expect(page.locator("p", { hasText: text })).toBeVisible();
 }
 
-test("resident sends a message to the operator", async ({ page }) => {
+test("resident confirms a sent message after losing its first receipt", async ({ page }) => {
   await signIn(page, RES_EMAIL!, RES_PASSWORD!, `/messages/${CONV}`);
   await page.goto(`/messages/${CONV}`);
-  await sendMessage(page, FROM_RESIDENT);
+  const attempts: Array<{ key: string | undefined; body: unknown; status: number; receipt: unknown }> = [];
+  await page.route(`**/api/v1/conversations/${CONV}/messages`, async (route) => {
+    const request = route.request();
+    const response = await route.fetch();
+    attempts.push({
+      key: request.headers()["idempotency-key"],
+      body: request.postDataJSON(),
+      status: response.status(),
+      receipt: await response.json(),
+    });
+    // The canonical route has already committed and returned its receipt. Only the
+    // browser loses the first response, so confirmation must replay the same operation.
+    if (attempts.length === 1) await route.abort("failed");
+    else await route.fulfill({ response });
+  });
+
+  const box = page.getByRole("textbox", { name: /Message/i });
+  await box.fill(FROM_RESIDENT);
+  await page.getByRole("button", { name: /^Send$/ }).click();
+  await expect(page.getByRole("alert")).toContainText("The send could not be confirmed.");
+  await expect(box).toHaveValue(FROM_RESIDENT);
+  await expect(box).toHaveAttribute("readonly", "");
+
+  await page.getByRole("button", { name: "Confirm send", exact: true }).click();
+  await expect(box).toHaveValue("");
+  await expect(page.getByText(FROM_RESIDENT, { exact: true })).toHaveCount(1);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]).toEqual({
+    key: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    body: { bodyText: FROM_RESIDENT },
+    status: 201,
+    receipt: expect.objectContaining({
+      conversationId: CONV,
+      messageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      bodyText: FROM_RESIDENT,
+    }),
+  });
+  expect(attempts[1]).toEqual(attempts[0]);
 });
 
 test("operator sees the resident message and replies", async ({ page }) => {
