@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
@@ -38,9 +38,9 @@ function openSession(child, userId, isolation = "read committed") {
   };
 }
 
-async function runRace(connect, fixture, leaderCall, waitingCall, expected, isolation) {
-  const leader = openSession(connect(database), fixture.admin.id);
-  const waiting = openSession(connect(database), fixture.admin.id, isolation);
+async function runRace(connect, fixture, [leading, contender], { rejection, isolation } = {}) {
+  const leader = openSession(connect(database), leading.actor.id);
+  const waiting = openSession(connect(database), contender.actor.id, isolation);
   const call = (session, rpc) => session.send(`select 'RECEIPT:'||public.${rpc}::text;\n\\echo RESULT :SQLSTATE`);
   const receipt = async (session) => JSON.parse(await session.until(/^RECEIPT:(\{[^\n]+\})$/m));
   const commit = async (session) => {
@@ -51,10 +51,10 @@ async function runRace(connect, fixture, leaderCall, waitingCall, expected, isol
     const [leaderPid, waitingPid] = (await Promise.all([
       leader.until(/^PID:(\d+):/m), waiting.until(/^PID:(\d+):/m),
     ])).map(Number);
-    call(leader, leaderCall);
+    call(leader, leading.rpc);
     assert.equal(await leader.until(/^RESULT (\S+)$/m), "00000");
     const first = await receipt(leader);
-    call(waiting, waitingCall);
+    call(waiting, contender.rpc);
     let blocked = false;
     for (let index = 0; index < 100 && !blocked; index += 1) {
       blocked = fixture.sql(`select ${leaderPid}=any(pg_blocking_pids(${waitingPid}));`) === "t";
@@ -63,9 +63,9 @@ async function runRace(connect, fixture, leaderCall, waitingCall, expected, isol
     assert.ok(blocked, "The competing accounting command must wait on the first PostgreSQL transaction.");
     await commit(leader);
     const waitingState = await waiting.until(/^RESULT (\S+)$/m);
-    assert.equal(waitingState, expected ? "40001" : "00000");
-    if (expected) {
-      await waiting.until(expected, "stderr");
+    assert.equal(waitingState, rejection?.state ?? "00000");
+    if (rejection) {
+      await waiting.until(rejection.message, "stderr");
       return { first, waitingState, second: null };
     }
     const second = await receipt(waiting);
@@ -140,22 +140,126 @@ function prepareRace(psql) {
   return { ...fixture, owner, v1, v1Id, corrected, correction, remittance, originalRecords, originals };
 }
 
+function inviteAccountant({ sql, command, admin, org, property }) {
+  const id = randomUUID();
+  const email = `accountant-${id.slice(0, 8)}@owner-race.example.invalid`;
+  sql(`insert into auth.users(id,email,email_confirmed_at) values(${quote(id)},${quote(email)},now());`);
+  const token = createHash("sha256").update(randomUUID()).digest("hex");
+  const invite = command(admin, `invite_staff_member(${org},${quote(id)},${quote(email)},'accountant',
+    array[${property}]::uuid[],now(),null,false,'en-US',${quote(token)},${quote(token.slice(0, 10))},
+    'Confirm scoped accounting authority',${quote(randomUUID())})`);
+  const staff = { id, email };
+  assert.equal(command(staff, `accept_staff_invitation(${quote(token)})`).status, "active");
+  const membership = quote(invite.membershipId);
+  const version = Number(sql(`select version from public.organization_memberships where organization_id=${org} and id=${membership};`));
+  const revoke = `revoke_staff_membership(${membership},${version},'End the fixture accountant assignment',${quote(randomUUID())})`;
+  return { staff, revoke };
+}
+
+function financialHistory({ sql, org }) {
+  const read = (table, where) => `(select coalesce(jsonb_agg(to_jsonb(r) order by id),'[]') from ${table} r
+    where organization_id=${org}${where ? ` and ${where}` : ""})`;
+  return JSON.parse(sql(`select jsonb_build_object(
+    'statements',${read("reporting.owner_statement_snapshots")},
+    'remittances',${read("public.owner_remittance_records")},
+    'journals',${read("public.journal_transactions")},
+    'entries',${read("public.journal_entries")},
+    'receipts',${read("private.idempotency_records", "route in ('FinalizeOwnerStatement','RecordOwnerRemittance')")},
+    'audits',${read("audit.audit_events", "resource_type in ('owner_statement_snapshot','owner_remittance_record')")},
+    'events',${read("private.outbox_events", "aggregate_type in ('owner_statement_snapshot','owner_remittance_record')")});`));
+}
+
+async function verifyStaffAuthority({ psql, connect }) {
+  const serialization = { state: "40001", message: /ERROR:\s+could not serialize access due to concurrent update/ };
+  const results = [];
+  for (const action of [
+    { name: "finalize", scopeError: "OWNER_STATEMENT_SCOPE_DENIED", journalType: "owner_statement_accrual_correction" },
+    { name: "remittance", scopeError: "OWNER_REMITTANCE_SCOPE_DENIED", journalType: "owner_remittance" },
+  ]) {
+    for (const scenario of [
+      { name: "staff-write-first", accountingFirst: true },
+      { name: "revocation-first", rejection: { state: "42501", message: new RegExp(action.scopeError) } },
+      { name: "stale-staff-snapshot", isolation: "repeatable read", rejection: serialization },
+    ]) {
+      const fixture = prepareRace(psql);
+      const { admin, command, org, sql, originalRecords, originals, v1, corrected } = fixture;
+      const { staff, revoke } = inviteAccountant(fixture);
+      const rpc = action.name === "finalize" ? fixture.correction : fixture.remittance();
+      const accounting = { actor: staff, rpc };
+      const revocation = { actor: admin, rpc: revoke };
+      const before = financialHistory(fixture);
+      const ordered = scenario.accountingFirst ? [accounting, revocation] : [revocation, accounting];
+      const { first, second, waitingState } = await runRace(connect, fixture, ordered, scenario);
+      const revoked = scenario.accountingFirst ? second : first;
+      assert.equal(revoked.status, "revoked");
+      assert.throws(() => command(staff, rpc), new RegExp(action.scopeError));
+      const afterRace = financialHistory(fixture);
+      if (!scenario.accountingFirst) assert.deepEqual(afterRace, before);
+      const authorized = scenario.accountingFirst ? first : command(admin, rpc);
+      const after = financialHistory(fixture);
+      if (!scenario.accountingFirst) assert.deepEqual(command(admin, rpc), authorized);
+      assert.deepEqual(financialHistory(fixture), after);
+      assert.deepEqual(originalRecords(), originals);
+
+      const journal = after.journals.filter((entry) => entry.transaction_type === action.journalType);
+      assert.equal(journal.length, 1);
+      assert.equal(journal[0].created_by, scenario.accountingFirst ? staff.id : admin.id);
+      const entries = after.entries.filter((entry) => entry.journal_transaction_id === journal[0].id);
+      assert.equal(entries.length, action.name === "finalize" ? 4 : 2);
+      assert.equal(entries.reduce((sum, entry) => sum + entry.debit_minor - entry.credit_minor, 0), 0);
+      for (const entry of entries) {
+        assert.equal(entry.accounting_book_id, fixture.book.slice(1, -1));
+        assert.equal(entry.property_id, fixture.primaryProperty);
+        assert.equal(entry.owner_entity_id, fixture.owners[0].ownerEntityId);
+      }
+      assert.equal(after.journals.length, before.journals.length + 1);
+      assert.equal(after.receipts.length, before.receipts.length + 1);
+      assert.equal(after.audits.length, before.audits.length + 1);
+      assert.equal(after.events.length, before.events.length + 2);
+      const payable = action.name === "finalize" ? correctedMinor : originalMinor - remittanceMinor;
+      const viewedId = action.name === "finalize" ? authorized.statementSnapshotId : v1.statementSnapshotId;
+      const view = command(admin, `get_owner_statement_detail(${quote(viewedId)})`);
+      assert.equal(view.ownerPayableMinor, payable);
+      if (action.name === "finalize") {
+        assert.equal(after.statements.length, 2);
+        assert.equal(after.remittances.length, 0);
+        assert.equal(view.supersedesSnapshotId, v1.statementSnapshotId);
+        assert.equal(view.sha256Hex, corrected.sha256Hex);
+      } else {
+        assert.equal(after.statements.length, 1);
+        assert.equal(after.remittances.length, 1);
+        assert.equal(after.remittances[0].id, authorized.remittanceId);
+        assert.equal(after.remittances[0].statement_snapshot_id, v1.statementSnapshotId);
+        assert.equal(view.remittances[0].remittanceId, authorized.remittanceId);
+      }
+      const unbalanced = Number(sql(`select count(*) from (select journal_transaction_id from public.journal_entries
+        where organization_id=${org} group by journal_transaction_id having sum(debit_minor-credit_minor)<>0) q;`));
+      assert.equal(unbalanced, 0);
+      results.push({ action: action.name, case: scenario.name, lockWaitObserved: true, contenderSqlState: waitingState,
+        ownerPayableMinor: payable, authorizedAccountingWrites: 1, revokedStaffReplayDenied: true,
+        rejectedAccountingEffects: scenario.accountingFirst ? null : 0, unbalanced });
+    }
+  }
+  return results;
+}
+
 await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const cases = [];
   for (const scenario of [
-    { name: "correction-then-remittance", correctionFirst: true, error: /ERROR:\s+OWNER_STATEMENT_VERSION_SUPERSEDED\b/ },
+    { name: "correction-then-remittance", correctionFirst: true,
+      rejection: { state: "40001", message: /ERROR:\s+OWNER_STATEMENT_VERSION_SUPERSEDED\b/ } },
     { name: "remittance-then-correction", correctionFirst: false },
     { name: "stale-repeatable-read-remittance", correctionFirst: true, isolation: "repeatable read",
-      error: /ERROR:\s+could not serialize access due to concurrent update/ },
+      rejection: { state: "40001", message: /ERROR:\s+could not serialize access due to concurrent update/ } },
   ]) {
     const fixture = prepareRace(psql);
     const { sql, command, admin, org, book, property, owner, v1, v1Id, corrected, correction, remittance, originalRecords, originals } = fixture;
     const remittanceKey = randomUUID();
     const payments = remittance(remittanceKey);
-    const ordered = scenario.correctionFirst ? [correction, payments] : [payments, correction];
-    const { first, waitingState, second } = await runRace(connect, fixture, ...ordered, scenario.error, scenario.isolation);
+    const ordered = (scenario.correctionFirst ? [correction, payments] : [payments, correction]).map((rpc) => ({ actor: admin, rpc }));
+    const { first, waitingState, second } = await runRace(connect, fixture, ordered, scenario);
     const [finalized, paid] = scenario.correctionFirst ? [first, second] : [second, first];
     assert.equal(finalized.versionNumber, 2);
     assert.equal(finalized.statementSeriesId, v1.statementSeriesId);
@@ -218,6 +322,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
       contenderResult: scenario.isolation ? "serialization_failure" : scenario.correctionFirst ? "OWNER_STATEMENT_VERSION_SUPERSEDED" : "committed",
       ownerPayableMinor: remaining, ...state });
   }
+  const staffAuthority = await verifyStaffAuthority({ psql, connect });
   console.log(JSON.stringify({ postgres, migrations, v1OwnerPayableMinor: originalMinor,
-    v2OwnerPositionMinor: correctedMinor, externalRemittanceMinor: remittanceMinor, cases }));
+    v2OwnerPositionMinor: correctedMinor, externalRemittanceMinor: remittanceMinor, cases, staffAuthority }));
 });

@@ -12,6 +12,14 @@ All three cases preserved the original statement and accrual entries. The correc
 
 The fixture passed on PostgreSQL 17.12 using product revision `d8691facf9b6d964bc6f33d55c1d22adbc725026`, 212 expand and seven contract migrations, and ordered schema SHA-256 `443ba61c7df3cff57b7747273c333ae2e9f01907f8663a8f23a5afeef5264bcf`. It uses synthetic receipts in a disposable database listening on a private Unix socket.
 
+## Staff authority during correction and settlement
+
+Statement finalization and external owner remittance now share the existing staff write lock. Both commands check finance and owner management access before entering the lock and recheck both permissions once the lock is held. They confirm the requested property belongs to the workspace before acquiring the lock. The existing book writes, roles, and receipt rules still apply. [Staff authority migration](../../supabase/migrations/20261204022520_guard_owner_accounting_staff_authority.sql)
+
+The fixture repeated both commit orders for each command with an accountant invited to the exact property. When the accounting command committed first, revocation waited and the original financial record remained. The former accountant lost access to exact replay. When revocation committed first, the waiting command returned its existing scope denial (`42501`). A stale `REPEATABLE READ` request failed with `40001`. The denied requests left the accounting records, journals, audit, and outbox unchanged. An authorized organization owner then completed and replayed the same accounting request.
+
+PostgreSQL observed all six staff lock waits. Each case produced one authorized accounting journal, kept the original statement and accrual intact, and left zero unbalanced journals. The three original accounting races passed on the same schema. This run used PostgreSQL 17.12, 216 expand and seven contract migrations, and ordered schema SHA-256 `ed1492bc55e3b761b2f7922fa3d90389eafd3cae18d4a6038bfccb128b3f894a`.
+
 Run with PostgreSQL 17 binaries on `PATH`, or set `CRECY_TEST_POSTGRES_BIN` to the binary directory.
 
 ```sh
