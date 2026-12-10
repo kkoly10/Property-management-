@@ -61,7 +61,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "1A", First: "Fixture", Last: "Resident",
     Start: start, Rent: "135000", Freq: "monthly", Currency: "USD", Opening: "90000" };
   const rows = [sample, { ...sample, Unit: "2A", First: "Second", Opening: "0" },
-    { ...sample, Property: "Ordinary property", Address: "591 Fixture Avenue", Opening: "0" }];
+    { ...sample, Property: "Ordinary property", Address: "591 Fixture Avenue", Opening: "0" },
+    { ...sample, Property: "Second held property", Address: "592 Fixture Avenue", Opening: "0" }];
   const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
     postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", primaryFirstName: "First",
     primaryLastName: "Last", leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency",
@@ -106,6 +107,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const stages = readStages();
   const held = quote(stages.find((stage) => stage.propertyName === "Held property").propertyId);
   const ordinary = quote(stages.find((stage) => stage.propertyName === "Ordinary property").propertyId);
+  const sibling = quote(stages.find((stage) => stage.propertyName === "Second held property").propertyId);
   const detail = (property = held, after = "null", limit = 25, importJob = job) =>
     `get_assisted_possession_property_detail(${org},${importJob},${property},${after},${limit})`;
   const firstPage = asOwner(detail(held, "null", 1));
@@ -134,7 +136,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const callStage = (property, saved, version, state, operation = key(), confirmed = true) =>
     `record_assisted_possession_stage(${org},${job},${property},${saved.id},${saved.hash},${version},${quote(state)},${confirmed},${operation})`;
   const first = review();
-  assert.equal(stages.length, 2);
+  assert.equal(stages.length, 3);
   assert.equal(stages.find((stage) => stage.propertyName === "Held property").scheduled, 2);
   assert.throws(() => asOwner(callStage(held, first, 0, "held"), "aal1"), /MFA_REQUIRED/);
   assert.throws(() => run(auth(stranger) + `select public.get_assisted_possession_stages(${org},${job});`), /ORGANIZATION_SCOPE_DENIED/);
@@ -170,6 +172,10 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     from public.tenancies where organization_id=${org};`));
   const heldTenancies = tenancies.filter((tenancy) => quote(tenancy.property) === held);
   const ordinaryTenancy = tenancies.find((tenancy) => quote(tenancy.property) === ordinary);
+  const siblingTenancy = tenancies.find((tenancy) => quote(tenancy.property) === sibling);
+  const holdSibling = callStage(sibling, review(), 0, "held");
+  const siblingHold = asOwner(holdSibling);
+  assert.equal(siblingHold.state, "held");
   function attach(tenancy) {
     const doc = key(), ver = key();
     run(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title)
@@ -183,6 +189,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   }
   const versions = heldTenancies.map(attach);
   attach(ordinaryTenancy);
+  attach(siblingTenancy);
   assert.ok(asOwner(detail()).items.every((item) => item.stage === "held" && item.cleanAgreement));
   assert.equal(readReview().latestReview.current, false);
   assert.throws(() => asOwner(callStage(held, first, 1, "released")), /ASSISTED_POSSESSION_REVIEW_CHANGED/);
@@ -218,10 +225,11 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   }
   assert.equal(asService(worker).started, 0);
 
+  const releaseForCycle = callStage(held, second, 3, "released");
   const releasing = watch(connect(db));
   try {
     releasing.send(`begin; set local statement_timeout='8s'; ${auth(owner)}
-      select public.${callStage(held, second, 3, "released")};
+      select public.${releaseForCycle};
       \\echo RELEASE_READY`);
     await releasing.until("RELEASE_READY");
     assert.equal(asService(worker).started, 0);
@@ -251,11 +259,102 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(asService(worker).started, 0);
   assert.equal(run(`select count(*) from public.tenancies where organization_id=${org} and status='active';`), "3");
   assert.ok(asOwner(detail()).items.every((item) => item.status === "active"));
+  const released = asOwner(releaseForCycle);
+  assert.equal(released.state, "released");
+  assert.equal(released.version, 4);
+  assert.deepEqual(asOwner(detail(sibling)).items, [{ tenancyId: siblingTenancy.id, unitCode: "1A", status: "scheduled",
+    startsOn: start, stage: "held", cleanAgreement: true, handover: "unplanned" }]);
+
+  // Use the normal property-local batch selector, so a held schedule would be visible if it leaked.
+  const quoteDate = quote(start);
+  const due = () => asService(`list_due_charge_schedule_batches((${quoteDate}::date + time '12:00') at time zone 'America/New_York',100)`);
+  const selected = due();
+  assert.deepEqual(selected.blockedSchedules, []);
+  assert.equal(selected.batches.length, 1);
+  const [batch] = selected.batches;
+  assert.equal(batch.timeZone, sample.TZ);
+  assert.equal(batch.localDate, start);
+  const eligibleSchedules = run(`select id from public.charge_schedules where organization_id=${org}
+    and tenancy_id in (${[...heldTenancies, ordinaryTenancy].map((tenancy) => quote(tenancy.id)).join(",")}) order by id;`);
+  assert.deepEqual(batch.scheduleIds, eligibleSchedules.split("\n"));
+  const postRent = `generate_recurring_charges(${quote(batch.localDate)},array[${batch.scheduleIds.map(quote).join(",")}]::uuid[],${quote(batch.workerRunId)})`;
+  const rent = asService(postRent);
+  assert.equal(rent.generatedCount, 3);
+  assert.deepEqual(asService(postRent), { ...rent, replayed: true });
+  assert.deepEqual(due().batches, []);
+  const rentMinor = Number(sample.Rent);
+  const cycleTenancy = heldTenancies.find(({ id }) => id === firstPage.nextId);
+  const charges = JSON.parse(run(`select jsonb_agg(jsonb_build_object('id',c.id,'tenancyId',c.tenancy_id,'amountMinor',c.amount_minor,'status',c.status)
+    order by c.id) from public.charges c where c.organization_id=${org} and c.charge_type='rent' and c.due_date=${quoteDate};`));
+  assert.deepEqual(charges.map(({ id }) => id), [...rent.chargeIds].sort());
+  assert.deepEqual(charges.map(({ tenancyId }) => tenancyId).sort(), [...heldTenancies, ordinaryTenancy].map(({ id }) => id).sort());
+  assert.ok(charges.every(({ amountMinor, status }) => amountMinor === rentMinor && status === "open"));
+  const charge = charges.find(({ tenancyId }) => tenancyId === cycleTenancy.id);
+
+  // The fixture advances only the worker clock. Record an external prepayment received on the real clock.
+  const receiptTime = run("select statement_timestamp()::text;");
+  const receiptDate = run(`select (${quote(receiptTime)}::timestamptz at time zone 'America/New_York')::date;`);
+  const paymentEvidence = key();
+  run(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title)
+    values(${paymentEvidence},${org},${held},${quote(cycleTenancy.unit)},${quote(cycleTenancy.id)},'payment_evidence','Synthetic check');
+    insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,upload_status)
+    values(${org},${paymentEvidence},1,'private-documents',${paymentEvidence},'application/pdf',128,repeat('c',64),'check.pdf','clean');`);
+  const payment = `record_manual_payment(${org},${quote(cycleTenancy.id)},'check',${rentMinor},'USD',${quote(receiptTime)},
+    'Recorded synthetic external check',${paymentEvidence},${json([{ chargeId: charge.id, amountMinor: rentMinor }])},'T24-cycle-check',${key()})`;
+  const paid = asOwner(payment);
+  assert.deepEqual(asOwner(payment), paid);
+  assert.equal(paid.reconciliationStatus, "unreconciled");
+  const settled = JSON.parse(run(`select jsonb_build_object('paymentId',p.id,'receiptDocumentId',p.receipt_document_id,
+    'source',p.payment_source,'status',p.status,'reconciliation',p.reconciliation_status,'chargeStatus',c.status,'allocated',pa.amount_minor)
+    from public.payments p join public.payment_allocations pa on pa.organization_id=p.organization_id and pa.payment_id=p.id
+    join public.charges c on c.organization_id=pa.organization_id and c.id=pa.charge_id
+    where p.organization_id=${org} and c.id=${quote(charge.id)} and pa.reversed_at is null;`));
+  assert.deepEqual(settled, { paymentId: paid.paymentId, receiptDocumentId: paid.receiptDocumentId, source: "check",
+    status: "succeeded", reconciliation: "unreconciled", chargeStatus: "paid", allocated: rentMinor });
+
+  const { ownerEntityId } = asOwner(`create_owner_entity(${org},'Synthetic tranche owner','person',null,null,${key()})`);
+  asOwner(`create_ownership_interest(${org},${held},${quote(ownerEntityId)},1,${quote(receiptDate)},null,${key()})`);
+  const statementScope = `${org},${book},${quote(ownerEntityId)},${held},${quote(receiptDate)},${quoteDate}`;
+  const statementDraft = asOwner(`get_owner_statement_draft(${statementScope})`);
+  assert.equal(statementDraft.incomeMinor, heldTenancies.length * rentMinor);
+  assert.equal(statementDraft.netOwnerPositionMinor, statementDraft.incomeMinor);
+  const finalizeStatement = `finalize_owner_statement(${statementScope},${quote(statementDraft.sha256Hex)},${key()})`;
+  const statement = asOwner(finalizeStatement);
+  assert.deepEqual(asOwner(finalizeStatement), statement);
+  const statementDetail = `get_owner_statement_detail(${quote(statement.statementSnapshotId)})`;
+  const storedStatement = asOwner(statementDetail);
+  assert.equal(storedStatement.sha256Hex, statementDraft.sha256Hex);
+  assert.equal(storedStatement.snapshot.propertyId, cycleTenancy.property);
+  assert.equal(storedStatement.snapshot.ownerEntityId, ownerEntityId);
+  assert.equal(storedStatement.snapshot.incomeMinor, statementDraft.incomeMinor);
+  assert.equal(storedStatement.versionNumber, 1);
+  assert.throws(() => run(auth(stranger) + `select public.${statementDetail};`), /OWNER_STATEMENT_NOT_FOUND/);
+  assert.equal(run(`select count(*) from reporting.owner_statement_snapshots where organization_id=${org};`), "1");
+  assert.equal(run(`select count(*) from public.payments where organization_id=${org};`), "1");
+  assert.equal(run(`select count(*) from (select journal_transaction_id from public.journal_entries where organization_id=${org}
+    group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) imbalanced;`), "0");
+  assert.deepEqual(asOwner(holdSibling), siblingHold);
+  assert.deepEqual(asOwner(releaseForCycle), released);
+  assert.equal(run(`select count(*) from public.charges where organization_id=${org} and tenancy_id=${quote(siblingTenancy.id)};`), "0");
   assert.deepEqual(readOpeningEntries(), openingEntries);
-  assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "4");
+  assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "5");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.started';`), "3");
+  const externalEffects = JSON.parse(run(`select jsonb_build_object(
+    'paymentAttempts',(select count(*) from public.payment_attempts where organization_id=${org}),
+    'providerConnections',(select count(*) from public.provider_connections where organization_id=${org}),
+    'providerEvents',(select count(*) from private.provider_webhook_events),
+    'providerSettlements',(select count(*) from public.settlement_batches where organization_id=${org}),
+    'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
+    'notificationDeliveries',(select count(*) from private.notification_deliveries),
+    'listings',(select count(*) from public.rental_listings where organization_id=${org}));`));
+  assert.deepEqual(externalEffects, { paymentAttempts: 0, providerConnections: 0, providerEvents: 0,
+    providerSettlements: 0, notificationJobs: 0, notificationDeliveries: 0, listings: 0 });
   console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true,
     scopedRecoveryPages: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
     uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
-    occupiedUnitLockRetried: true, exactReplay: true }));
+    occupiedUnitLockRetried: true, exactReplay: true, heldSiblingCharges: 0,
+    firstCycle: { releasedTenancies: heldTenancies.length, generatedCharges: rent.generatedCount, recordedCheckMinor: rentMinor,
+      reconciliationStatus: paid.reconciliationStatus, statementIncomeMinor: statement.incomeMinor, statementVersion: statement.versionNumber,
+      externalEffects } }));
 });
