@@ -124,3 +124,5 @@ The `d166394` catalog ran 210 expand and seven contract migrations. Ordered SHA-
 `a4434b7d5cb2a697e1c59a5d45fda64a84755be00753bed9d7fa2ed804f63e03`. The comparison against 208
 expand found two authenticated-only scoped document RPCs and one valid register index. All prior
 catalog identities were present.
+Native Supabase observed the same structural delta, with managed catalog SHA-256
+`39f2e17230f850746b4366d78f3f81fbf3039aef8f870cf043dd14a5745f7664`.
