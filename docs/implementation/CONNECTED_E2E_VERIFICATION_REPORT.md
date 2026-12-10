@@ -61,6 +61,9 @@ content checks and 39 GET checks, including the three notice panes, Mexican Span
 import, and payments summary. The standalone and live manifests have SHA-256 values
 `1a724b37da1decbf6efa59273ba8ebcf0b05ca5b5665ef5cf3bc2ef4be1aa7ed` and
 `3aa5bc215ab678c7ce69ee1d13c7076f2c102a99fc66c1cc613eb30cfaf4ccd4`.
+After the executor restarted, the verified artifact and preview proxy were
+restarted and all 64 live checks passed again. The recovery manifest has
+SHA-256 `3043667af8895f021c4b871c9b6e5fd80d5054539adc3d9b86cce9591d56b4b9`.
 [Standalone configuration](../../playwright.config.ts)
 
 ## Integrated 250-migration check on December 10, 2026
