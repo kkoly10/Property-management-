@@ -58,6 +58,7 @@ export type StaffWorkspace = {
     organizationId: string;
     organizationName: string;
     planCode: string;
+    canInviteStaff?: boolean;
   } | null;
   staffSeatCount: number;
   staffSeatLimit: number | null;
@@ -163,6 +164,7 @@ export async function getStaffWorkspace(organizationId: string | null): Promise<
         organizationId: String(organization.organizationId),
         organizationName: String(organization.organizationName),
         planCode: String(organization.planCode),
+        ...(typeof organization.canInviteStaff === "boolean" ? { canInviteStaff: organization.canInviteStaff } : {}),
       } : null,
       staffSeatCount: Number(root.staffSeatCount),
       staffSeatLimit: root.staffSeatLimit === null ? null : Number(root.staffSeatLimit),

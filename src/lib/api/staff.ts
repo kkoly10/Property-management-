@@ -18,6 +18,7 @@ export function staffDatabaseError(message: string) {
   if (message.includes("CANNOT_CHANGE_SELF") || message.includes("CANNOT_REVOKE_SELF")) return staffErrorResponse("PROTECTED_MEMBERSHIP", "This protected membership cannot be changed that way.", 422);
   if (message.includes("AUDIT_REASON_REQUIRED")) return staffErrorResponse("AUDIT_REASON_REQUIRED", "Add a reason for this sensitive access change.", 422);
   if (message.includes("INVITATION_RECIPIENT_MISMATCH")) return staffErrorResponse("INVITATION_RECIPIENT_MISMATCH", "Sign in with the email address that received this invitation.", 403);
+  if (message === "STAFF_INVITATION_WORKSPACE_CLOSED") return staffErrorResponse(message, "This workspace is closed to staff invitations.", 409);
   if (message.includes("INVITATION_EXPIRED") || message.includes("INVITATION_NOT_PENDING")) return staffErrorResponse("INVITATION_UNAVAILABLE", "This invitation has expired or is no longer active.", 410);
   if (message.includes("IDEMPOTENCY_CONFLICT")) return staffErrorResponse("IDEMPOTENCY_CONFLICT", "This retry no longer matches the original request.", 409);
   return staffErrorResponse("STAFF_ACCESS_FAILED", "The staff access change could not be completed.", 422);

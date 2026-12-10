@@ -32,7 +32,8 @@ export function StaffInviteForm({
   const [mfaRequired, setMfaRequired] = useState(Boolean(roles[0]?.sensitive));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [success, setSuccess] = useState<{ message: string; activationUrl: string }>();
+  const [success, setSuccess] = useState<{ message: string; activationUrl?: string }>();
+  const activationUrl = success?.activationUrl;
   const role = roles.find((item) => item.code === roleCode);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -64,7 +65,13 @@ export function StaffInviteForm({
         error?: string;
         activationUrl?: string;
         deliveryState?: string;
+        workspaceClosed?: boolean;
       };
+      if (response.ok && result.workspaceClosed) {
+        setSuccess({ message: "The invitation receipt is retained in this closed workspace." });
+        router.refresh();
+        return;
+      }
       if (!response.ok || !result.activationUrl) throw new Error(result.error ?? "The invitation could not be created.");
       // "Queued", not "sent". The route hands the invitation to the notification worker; only the
       // worker, after a mail transport accepts the message, can make it sent. This used to read "The
@@ -166,11 +173,11 @@ export function StaffInviteForm({
           <CheckCircle2 className="h-5 w-5" />
           <AlertDescription>
             <p>{success.message}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(success.activationUrl)}>
+            {activationUrl ? <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(activationUrl)}>
                 <Copy className="h-4 w-4" />Copy activation link
               </Button>
-            </div>
+            </div> : null}
           </AlertDescription>
         </Alert>
       ) : null}
