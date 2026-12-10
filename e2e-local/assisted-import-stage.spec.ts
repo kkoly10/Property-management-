@@ -5,7 +5,8 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
-import { syntheticPdf } from "./financial-fixture-auth";
+import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
+import { signIn } from "./maintenance-fixture";
 
 const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const databaseUrl = process.env.CRECY_ASSISTED_STAGE_E2E_DB_URL!;
@@ -561,4 +562,254 @@ test("an owner verifies the exact source and opening posting while reviewing a h
       contentType: "application/json",
     });
   });
+});
+
+test("an owner cancels an exact held import after a platform administrator closes its assessment", async ({ browser, page, baseURL }, testInfo) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  const [organizationId, entityId, bookId, assessmentId, platformActorId, documentId, versionId] = Array.from({ length: 7 }, () => randomUUID());
+  const nonce = organizationId.slice(0, 12);
+  const caseName = `Synthetic cancellation assessment ${nonce}`;
+  const sourceName = `Cancellation CSV ${nonce}`;
+  const filename = "cancel-held-import.csv";
+  const sourcePath = `organizations/${organizationId}/organization/${organizationId}/${versionId}/${filename}`;
+  const row = { Property: "Uncommitted fixture property", Type: "multifamily", Address: "622 Synthetic Avenue", City: "Richmond",
+    State: "VA", Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "A1" };
+  const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City",
+    subdivisionCode: "State", postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit" };
+  const options = { dedupeMode: "strict", dateLocale: "en-US" };
+  const csv = Buffer.from([Object.keys(row).join(","), Object.values(row).join(","), ""].join("\n"));
+  const checksum = createHash("sha256").update(csv).digest("hex");
+  const service = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  async function identity(role: string) {
+    const email = `assisted-cancel-${role}-${nonce}@example.invalid`;
+    const password = `local-fixture-${randomUUID()}`;
+    const { data, error } = await service.auth.admin.createUser({ email, password, email_confirm: true });
+    if (error || !data.user?.email_confirmed_at) throw new Error("Could not seed the expected confirmed cancellation identity.");
+    return { id: data.user.id, email, password };
+  }
+  const [owner, administrator] = await Promise.all([identity("owner"), identity("reviewer")]);
+  const uploaded = await service.storage.from("private-documents").upload(sourcePath, csv, { contentType: "text/csv" });
+  expect(uploaded.error).toBeNull();
+
+  const org = literal(organizationId);
+  const assessment = literal(assessmentId);
+  const doc = literal(documentId);
+  const version = literal(versionId);
+  const ownerActor = literal(owner.id);
+  const platformUser = literal(administrator.id);
+  // Seed an existing work area and accepted handoff. Case closure and import actions below go through their actual pages.
+  nativeSql(`begin;
+    insert into public.organizations(id,display_name,slug,headquarters_country_code,default_locale,default_time_zone,customer_path,created_by)
+      values(${org},'Existing cancellation workspace',${literal("assisted-cancel-" + nonce)},'US','en-US','UTC','property_manager',${ownerActor});
+    insert into public.organization_memberships(organization_id,user_id,role_code,status) values(${org},${ownerActor},'org_owner','active');
+    insert into public.organization_subscriptions(organization_id,plan_code,country_price_book,status) values(${org},'growth','US','active');
+    insert into public.operating_entities(id,organization_id,legal_name,display_name,country_code,entity_type,status,created_by)
+      values(${literal(entityId)},${org},'Synthetic import entity','Synthetic import entity','US','company','active',${ownerActor});
+    insert into public.accounting_books(id,organization_id,operating_entity_id,name,functional_currency_code)
+      values(${literal(bookId)},${org},${literal(entityId)},'Synthetic import book','USD');
+    insert into private.platform_actors(id,user_id,platform_role,display_name)
+      values(${literal(platformActorId)},${platformUser},'platform_admin','Synthetic assessment administrator');
+    insert into private.enterprise_assessments(id,operation_key,request_hash,company_name,contact_name,contact_email,regions,
+      unit_range,property_range,current_system,needs,status,assigned_actor_id,accepted_at,validation_handoff_at)
+      values(${assessment},gen_random_uuid(),'synthetic connected cancellation',${literal(caseName)},'Synthetic workspace owner',${literal(owner.email)},
+        array['US'],'500_to_999','10_to_49','property_software',array['migration'],'validation_handoff',${literal(platformActorId)},now(),now());
+    insert into public.documents(id,organization_id,document_type,title,created_by)
+      values(${doc},${org},'portfolio_import',${literal(sourceName)},${ownerActor});
+    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+      values(${version},${org},${doc},1,'private-documents',${literal(sourcePath)},'text/csv',${csv.length},${literal(checksum)},${literal(filename)},${ownerActor},'clean');
+    commit;`);
+  const ownerClaims = literal(JSON.stringify({ sub: owner.id, aal: "aal1", role: "authenticated" }));
+  const prepare = <T,>(call: string) => nativeSql<T>(`begin; set local role authenticated;
+    set local request.jwt.claims=${ownerClaims}; select public.${call}; commit;`);
+  const json = (value: unknown) => `${literal(JSON.stringify(value))}::jsonb`;
+  function readyJob() {
+    const { importJobId } = prepare<{ importJobId: string }>(`create_import_job(${org},'portfolio',${doc},${version},
+      ${json(Object.keys(row))},${json([row])},${literal(randomUUID())})`);
+    const result = prepare<{ status: string; validationHash: string }>(`validate_portfolio_import(${literal(importJobId)},${json(mapping)},${json(options)})`);
+    expect(result.status).toBe("ready");
+    expect(result.validationHash).toMatch(/^[a-f0-9]{64}$/);
+    return { importJobId, validationHash: result.validationHash };
+  }
+  const target = readyJob();
+  const sibling = readyJob();
+  expect(target.importJobId).not.toBe(sibling.importJobId);
+  const job = literal(target.importJobId);
+  const jobPath = `/app/imports/${target.importJobId}`;
+  const stagePath = `/settings/assisted-implementation?importJob=${target.importJobId}`;
+  const casePath = `/platform/assessments/${assessmentId}`;
+  const originalPath = `/api/v1/documents/${documentId}/download?versionId=${versionId}`;
+  const readJob = ({ importJobId }: { importJobId: string }) => nativeSql<Record<string, unknown>>(`begin read only;
+    select jsonb_build_object('id',j.id,'status',j.status,'validationHash',j.validation_hash,'validatedAt',j.validated_at,
+      'committedAt',j.committed_at,'sourceDocumentId',j.source_document_id,'sourceVersionId',j.source_document_version_id,
+      'sourceSha256',v.sha256_hex,'sourceStatus',v.upload_status,
+      'rowsHash',(select encode(sha256(convert_to(jsonb_agg(to_jsonb(r) order by r.row_number)::text,'UTF8')),'hex')
+        from private.import_rows r where r.import_job_id=j.id))
+    from public.import_jobs j join public.document_versions v on v.organization_id=j.organization_id and v.id=j.source_document_version_id
+      and v.document_id=j.source_document_id where j.organization_id=${org} and j.id=${literal(importJobId)};
+    commit;`);
+  const readCase = () => nativeSql<{ status: string; revision: number; [key: string]: unknown }>(`begin read only;
+    select jsonb_build_object('assessmentId',a.id,'status',a.status,'revision',a.revision,'acceptedAt',a.accepted_at,
+      'handoffAt',a.validation_handoff_at,'assignedActorId',a.assigned_actor_id,
+      'closures',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'actor',e.actor_user_id,'previous',e.before_data,'receipt',e.after_data,
+          'outboxCount',(select count(*) from private.outbox_events o where o.aggregate_id=a.id
+            and o.event_type=e.action_code and o.correlation_id=e.correlation_id)))
+        from audit.audit_events e where e.resource_id=a.id and e.action_code='enterprise_assessment.close'),'[]'::jsonb))
+    from private.enterprise_assessments a where a.id=${assessment};
+    commit;`);
+  const readValidation = () => nativeSql<{ id: string; revision: number; [key: string]: unknown }>(`begin read only;
+    select jsonb_build_object('id',r.id,'revision',r.revision,'assessmentId',r.assessment_id,'importJobId',r.import_job_id,
+      'validationHash',r.validation_hash,'actor',r.recorded_by,'recordedAt',r.recorded_at)
+    from private.assisted_validation_receipts r where r.organization_id=${org} and r.assessment_id=${assessment} and r.import_job_id=${job};
+    commit;`);
+  const readActions = () => nativeSql<{ id: string; proofHash: string; proof: unknown; recordedAt: string; [key: string]: unknown }[]>(`begin read only;
+    select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'state',s.state,'version',s.version,'assessmentId',s.assessment_id,
+      'proofHash',s.proof_hash,'proof',s.proof,'actor',s.recorded_by,'recordedAt',s.recorded_at,
+      'audit',(select jsonb_build_object('actor',a.actor_user_id,'receipt',a.after_data) from audit.audit_events a
+        where a.organization_id=s.organization_id and a.resource_id=s.assessment_id and a.correlation_id=s.operation_key
+          and a.action_code='assisted_implementation.import_stage_recorded'),
+      'outboxCount',(select count(*) from private.outbox_events o where o.organization_id=s.organization_id and o.aggregate_id=s.assessment_id
+        and o.correlation_id=s.operation_key and o.event_type='assisted_implementation.import_stage_recorded')) order by s.version),'[]'::jsonb)
+    from private.assisted_import_stage_actions s where s.organization_id=${org} and s.import_job_id=${job};
+    commit;`);
+  const effects = () => nativeSql<Record<string, number>>(`begin read only;
+    select jsonb_build_object('organizations',(select count(*) from public.organizations),
+      'properties',(select count(*) from public.properties where organization_id=${org}),
+      'units',(select count(*) from public.units where organization_id=${org}),
+      'tenancies',(select count(*) from public.tenancies where organization_id=${org}),
+      'charges',(select count(*) from public.charges where organization_id=${org}),
+      'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+      'invitations',(select count(*) from public.invitations where organization_id=${org}),
+      'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
+      'importCommits',(select count(*) from audit.audit_events where organization_id=${org} and action_code='import.committed'),
+      'stripeConnections',(select count(*) from public.provider_connections),
+      'paymentWebhooks',(select count(*) from private.provider_webhook_events),
+      'billingWebhooks',(select count(*) from private.platform_billing_events),
+      'mailEvents',(select count(*) from private.resend_notification_events),
+      'notificationDeliveries',(select count(*) from private.notification_deliveries));
+    commit;`);
+  const before = effects();
+  expect(before).toMatchObject({ properties: 0, units: 0, tenancies: 0, charges: 0, journals: 0, invitations: 0, notificationJobs: 0, importCommits: 0 });
+  const siblingBefore = readJob(sibling);
+  expect(siblingBefore).toMatchObject({ status: "ready", validationHash: sibling.validationHash });
+  const jobBefore = readJob(target);
+  expect(jobBefore).toMatchObject({ id: target.importJobId, status: "ready", sourceDocumentId: documentId,
+    sourceVersionId: versionId, sourceSha256: checksum, sourceStatus: "clean", validationHash: target.validationHash, committedAt: null });
+  const caseBefore = readCase();
+  expect(caseBefore).toMatchObject({ status: "validation_handoff", assignedActorId: platformActorId, closures: [] });
+
+  const platformContext = await browser.newContext({ baseURL, viewport: { width: 768, height: 900 } });
+  try {
+    const platformPage = await platformContext.newPage();
+    const allowed = new Set([baseURL, new URL(apiOrigin).origin]);
+    for (const actorPage of [page, platformPage]) {
+      await actorPage.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const approval = page.getByRole("button", { name: "Approve for import commit", exact: true });
+    const cancel = page.getByRole("button", { name: "Cancel staged import", exact: true });
+    await test.step("an MFA owner links and holds a current validation for the exact ready import", async () => {
+      await signIn(page, owner.email, owner.password, jobPath);
+      await page.getByRole("link", { name: "Review for assisted implementation", exact: true }).click();
+      await expect(page).toHaveURL(stagePath);
+      await expect(page.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "Continue to security check" }).click();
+      await enrollLocalAuthenticator(page);
+      await expect(page).toHaveURL(stagePath);
+      await page.getByLabel("Assessment reference").fill(assessmentId);
+      await page.getByRole("button", { name: "Link assessment to workspace" }).click();
+      await page.getByRole("button", { name: "Record exact validation" }).click();
+      await expect(page.getByText(checksum, { exact: true })).toBeVisible();
+      await page.getByLabel("Hold this exact validation and source before committing.").check();
+      await page.getByRole("button", { name: "Hold for owner review", exact: true }).click();
+      await expect(page.getByText("Waiting for owner approval", { exact: true })).toBeVisible();
+      await expect(approval).toBeVisible();
+      await expect(cancel).toBeVisible();
+    });
+    const validation = readValidation();
+    expect(validation).toMatchObject({ assessmentId, importJobId: target.importJobId, validationHash: target.validationHash, actor: owner.id });
+    const held = readActions();
+    expect(held).toMatchObject([{ state: "held", version: 1, assessmentId, actor: owner.id, outboxCount: 1,
+      proof: { validationReceiptId: validation.id, validationHash: target.validationHash, sourceVersionId: versionId, sourceSha256: checksum } }]);
+    expect(held[0].audit).toMatchObject({ actor: owner.id, receipt: { actionId: held[0].id, state: "held", version: 1,
+      importJobId: target.importJobId, proofHash: held[0].proofHash, recordedAt: held[0].recordedAt } });
+
+    await test.step("a separate MFA platform administrator closes the exact case and stale owner approval stops", async () => {
+      await signIn(platformPage, administrator.email, administrator.password, casePath);
+      await expect(platformPage.getByText("Business contact details require an additional security check.")).toBeVisible();
+      await expect(platformPage.getByRole("button", { name: "Close assessment", exact: true })).toHaveCount(0);
+      await platformPage.getByRole("link", { name: "Verify with MFA", exact: true }).click();
+      await enrollLocalAuthenticator(platformPage);
+      await expect(platformPage).toHaveURL(casePath);
+      await expect(platformPage.getByRole("heading", { name: caseName, exact: true })).toBeVisible();
+      await expect(platformPage.getByText(/^Handoff recorded /)).toBeVisible();
+      await platformPage.getByRole("button", { name: "Close assessment", exact: true }).click();
+      await expect(platformPage.getByText("Closed", { exact: true })).toBeVisible();
+      await expect(platformPage.getByRole("button", { name: "Close assessment", exact: true })).toHaveCount(0);
+      expect(readJob(target)).toEqual(jobBefore);
+      expect(readActions()).toEqual(held);
+      expect(readValidation()).toEqual(validation);
+
+      await page.getByLabel("I reviewed this validation and its source for a separate import commit.").check();
+      await approval.click();
+      await expect(page.getByText("The recorded validation or source changed. Review the current import before trying again.", { exact: true })).toBeVisible();
+      expect(readJob(target)).toEqual(jobBefore);
+      expect(readActions()).toEqual(held);
+    });
+    const caseAfter = readCase();
+    expect(caseAfter).toMatchObject({ ...caseBefore, status: "closed", revision: caseBefore.revision + 1,
+      closures: [{ actor: administrator.id, previous: { status: "validation_handoff", assignedActorId: platformActorId },
+        receipt: { assessmentId, status: "closed", revision: caseBefore.revision + 1, assignedActorId: platformActorId }, outboxCount: 1 }] });
+
+    await test.step("the owner opens the exact held job, cancels it and can still download the original", async () => {
+      await page.goto(jobPath);
+      const recovery = page.getByRole("link", { name: "Manage staged import", exact: true });
+      await expect(recovery).toHaveAttribute("href", stagePath);
+      await recovery.click();
+      await expect(page.getByText("The staged proof changed. The import is still held.", { exact: true })).toBeVisible();
+      await expect(approval).toHaveCount(0);
+      await page.getByLabel("Cancel this uncommitted job and keep its validation and review history.").check();
+      await cancel.click();
+      await expect(page.getByText("Staged import canceled", { exact: true })).toBeVisible();
+      await expect(cancel).toHaveCount(0);
+      await page.getByRole("link", { name: "View this import and its row preview", exact: true }).click();
+      await expect(page).toHaveURL(jobPath);
+      await expect(page.getByText("Import canceled", { exact: true })).toBeVisible();
+      const original = page.getByRole("link", { name: "Download original source", exact: true });
+      await expect(original).toHaveAttribute("href", originalPath);
+      const signed = await page.request.get(originalPath, { maxRedirects: 0 });
+      expect(signed.status()).toBe(303);
+      const download = new URL(signed.headers().location!);
+      expect(download.origin).toBe(new URL(apiOrigin).origin);
+      const downloaded = await page.request.get(download.href, { maxRedirects: 0 });
+      expect(downloaded.status()).toBe(200);
+      expect(await downloaded.body()).toEqual(csv);
+      await expect(page.getByRole("button", { name: "Commit atomically", exact: true })).toHaveCount(0);
+      const api = `/api/v1/imports/${target.importJobId}`;
+      expect((await page.request.post(`${api}/commit`, { data: { expectedValidationHash: target.validationHash } })).status()).toBe(422);
+      expect((await page.request.post(`${api}/validate`, { data: { mapping, options } })).status()).toBe(422);
+    });
+
+    const actions = readActions();
+    const canceled = actions[1];
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toEqual(held[0]);
+    expect(canceled).toMatchObject({ state: "canceled", version: 2, assessmentId, actor: owner.id, proofHash: held[0].proofHash,
+      proof: held[0].proof, outboxCount: 1, audit: { actor: owner.id, receipt: { actionId: canceled.id, state: "canceled", version: 2,
+        importJobId: target.importJobId, proofHash: held[0].proofHash, recordedAt: canceled.recordedAt } } });
+    const jobAfter = readJob(target);
+    expect(jobAfter).toEqual({ ...jobBefore, status: "canceled" });
+    expect(readValidation()).toEqual(validation);
+    expect(readCase()).toEqual(caseAfter);
+    expect(readJob(sibling)).toEqual(siblingBefore);
+    const after = effects();
+    expect(after).toEqual(before);
+    await testInfo.attach("assisted-import-cancellation-native-readback", { contentType: "application/json",
+      body: JSON.stringify({ organizationId, targetBefore: jobBefore, targetAfter: jobAfter, sibling: siblingBefore,
+        assessment: caseAfter, validation, actions, originalSha256: checksum, staleApprovalDenied: true,
+        terminalRevalidationAndCommitDenied: true, before, after }, null, 2) });
+  } finally {
+    await platformContext.close();
+  }
 });
