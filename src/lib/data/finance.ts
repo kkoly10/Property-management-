@@ -12,7 +12,7 @@ export type ReceivableSummaryItem = {
 export type PaymentSummaryItem = {
   paymentId: string; publicReference: string; propertyName: string; unitCode: string; householdName?: string;
   source: string; amountMinor: number; currencyCode: CurrencyCode; status: string; reconciliationStatus?: string;
-  receivedAt: string | null; allocatedMinor?: number; externalReference?: string | null; receiptDocumentId: string | null;
+  receivedAt: string | null; allocatedMinor?: number; unappliedMinor?: number; externalReference?: string | null; receiptDocumentId: string | null;
 };
 export type SettlementSummaryItem = {
   settlementId: string; publicReference: string; providerStatus: string; reconciliationStatus: string;
@@ -98,7 +98,8 @@ function normalizePayments(data: unknown): PaymentSummaryItem[] {
     return [{ paymentId: String(item.paymentId), publicReference: String(item.publicReference), propertyName: String(item.propertyName), unitCode: String(item.unitCode),
       householdName: item.householdName ? String(item.householdName) : undefined, source: String(item.source), amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode,
       status: String(item.status), reconciliationStatus: item.reconciliationStatus ? String(item.reconciliationStatus) : undefined, receivedAt: item.receivedAt ? String(item.receivedAt) : null,
-      allocatedMinor: item.allocatedMinor == null ? undefined : Number(item.allocatedMinor), externalReference: item.externalReference ? String(item.externalReference) : null,
+      allocatedMinor: item.allocatedMinor == null ? undefined : Number(item.allocatedMinor),
+      unappliedMinor: item.unappliedMinor == null ? undefined : Number(item.unappliedMinor), externalReference: item.externalReference ? String(item.externalReference) : null,
       receiptDocumentId: item.receiptDocumentId ? String(item.receiptDocumentId) : null }];
   });
 }

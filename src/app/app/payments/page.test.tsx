@@ -115,3 +115,34 @@ test("retains the exact received instant for a returned payment and leaves an un
   expect(returned.querySelector("time")).toHaveAttribute("datetime", receivedAt);
   expect(returned.querySelector("time")).toHaveTextContent(new Date(receivedAt).toLocaleDateString());
 });
+
+test("counts only remaining unapplied cash after a partial refund and keeps the existing review statuses", async () => {
+  const retained = payment(1, { source: "provider", amountMinor: 1000, allocatedMinor: 800, unappliedMinor: 200 });
+  const reviewStatuses = ["pending", "created", "failed", "returned"].map((status, index) => payment(index + 2, {
+    source: "provider", status, unappliedMinor: 0,
+  }));
+  const fullyRefunded = payment(6, { source: "provider", status: "refunded", unappliedMinor: 0 });
+
+  workspace.mockResolvedValueOnce(scoped([retained, ...reviewStatuses, fullyRefunded]));
+  const before = await open();
+  expect(within(screen.getByText("Payments to review").parentElement!).getByText("5")).toBeVisible();
+  before.unmount();
+
+  workspace.mockResolvedValueOnce(scoped([
+    { ...retained, status: "partially_refunded", unappliedMinor: 0 }, ...reviewStatuses, fullyRefunded,
+  ]));
+  await open();
+  expect(within(screen.getByText("Payments to review").parentElement!).getByText("4")).toBeVisible();
+  const record = mobileRows().find((row) => row.getAttribute("href") === `/app/payments/${retained.paymentId}`);
+  expect(record).toHaveTextContent("$10.00");
+  expect(record).toHaveTextContent("partially refunded");
+});
+
+test("keeps a funded payment visible for review when the older summary omits the ledger balance", async () => {
+  workspace.mockResolvedValueOnce(scoped([
+    payment(1, { source: "provider", amountMinor: 1000, allocatedMinor: 800 }),
+    payment(2, { source: "provider", amountMinor: 1000, allocatedMinor: 1000 }),
+  ]));
+  await open();
+  expect(within(screen.getByText("Payments to review").parentElement!).getByText("1")).toBeVisible();
+});

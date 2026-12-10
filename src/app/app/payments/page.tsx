@@ -70,8 +70,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     workspace.payments
       .filter((payment) => {
         const statusReview = ["pending", "created", "failed", "returned"].includes(payment.status);
+        // Earlier summary schemas omit the ledger balance during a rolling release.
+        const unappliedMinor = payment.unappliedMinor ?? (payment.amountMinor - (payment.allocatedMinor ?? 0));
         const unapplied = ["succeeded", "partially_refunded"].includes(payment.status)
-          && payment.amountMinor > (payment.allocatedMinor ?? 0);
+          && unappliedMinor > 0;
         return statusReview || unapplied;
       })
       .map((payment) => payment.paymentId),
