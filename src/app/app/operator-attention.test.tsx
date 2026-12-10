@@ -20,6 +20,7 @@ const workOrderId = "10000000-0000-4000-8000-000000000003";
 const conversationId = "10000000-0000-4000-8000-000000000004";
 const inquiryId = "10000000-0000-4000-8000-000000000005";
 const unitId = "10000000-0000-4000-8000-000000000006";
+const tourId = "10000000-0000-4000-8000-000000000007";
 const createdAt = "2026-12-01T10:00:00Z";
 const noSearch = () => Promise.resolve({});
 
@@ -69,10 +70,11 @@ it("keeps the bounded dashboard alert count distinct from the workspace queue an
 it("shows unassigned undated follow-ups and preserves their exact scope and destination", async () => {
   const undated = { propertyName: "Fixture property", assigneeLabel: null, waitingReason: null, overdue: false, dueOn: null,
     requestId: null, unitId: null };
-  services.followUps.mockResolvedValue({ count: 3, hasMore: false, items: [
+  services.followUps.mockResolvedValue({ count: 4, hasMore: false, items: [
     { ...undated, kind: "work_order", resourceId: workOrderId, requestId, label: "WO-1", overdue: true, dueOn: "2026-12-01" },
     { ...undated, kind: "conversation", resourceId: conversationId, label: "Resident conversation" },
     { ...undated, kind: "inquiry", resourceId: inquiryId, unitId, label: "INQ-DCBA98765432", waitingReason: "resident" },
+    { ...undated, kind: "tour", resourceId: tourId, unitId, label: "TOUR-ACBD98765432" },
   ] });
   render(await FollowUpsPage({ searchParams: noSearch() }));
 
@@ -86,7 +88,9 @@ it("shows unassigned undated follow-ups and preserves their exact scope and dest
   expect(conversation).toHaveAttribute("href", `/app/messages/${conversationId}`);
   const inquiry = screen.getByRole("link", { name: /INQ-DCBA98765432/ });
   expect(inquiry).toHaveAttribute("href", `/app/rentals/${unitId}/inquiries?ref=INQ-DCBA98765432`);
-  for (const item of [conversation, inquiry]) {
+  const tour = screen.getByRole("link", { name: /TOUR-ACBD98765432/ });
+  expect(tour).toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-ACBD98765432`);
+  for (const item of [conversation, inquiry, tour]) {
     expect(within(item).getByText("Unassigned")).toBeVisible();
     expect(within(item).getByText("Follow-up date needed")).toHaveClass("text-warning");
     expect(within(item).queryByText(/Overdue/)).not.toBeInTheDocument();
