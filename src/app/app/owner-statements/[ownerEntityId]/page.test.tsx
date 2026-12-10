@@ -82,7 +82,9 @@ test("still shows the normal newest form when the series projection is unavailab
 test("records against the selected version and uses its exact available amount", async () => {
   workspace.mockResolvedValue({ mode: "ready", owners: [{ ...owner, ownerPayableMinor: 82475 }] });
   listSeries.mockResolvedValue({ mode: "ready", items: [older], selected: older, nextId: null });
-  const request = vi.fn(async (_path: string, _options: RequestInit) => Response.json({ publicReference: "REM-FIXTURE", amountMinor: 42475 }));
+  const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(
+    async () => Response.json({ publicReference: "REM-FIXTURE", amountMinor: 42475 }),
+  );
   vi.stubGlobal("fetch", request);
   await open({ statementId: older.statementSnapshotId });
   expect(within(screen.getByText("Available on selected statement").parentElement!).getByText("$424.75")).toBeVisible();
