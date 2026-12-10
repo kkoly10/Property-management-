@@ -28,6 +28,18 @@ const summarySchema = z.object({
 
 export type AgreementSummary = z.infer<typeof summarySchema>;
 
+const operatorQueueView = z.enum(["open", "history"]);
+const operatorAgreementPage = z.object({
+  organizationId: z.uuid(),
+  view: operatorQueueView,
+  openTotal: z.number().int().nonnegative(),
+  historyTotal: z.number().int().nonnegative(),
+  items: z.array(summarySchema).max(20),
+  nextId: z.uuid().nullable(),
+});
+
+export type OperatorAgreementQueueInput = { view: z.infer<typeof operatorQueueView>; afterId: string | null };
+
 export const agreementArtifactsSchema = z.object({
   source: z.object({
     bucket: z.literal("private-documents"),
@@ -62,10 +74,33 @@ export async function getAgreementSession(surface: AgreementSurface) {
 export async function listRentalAgreements(surface: AgreementSurface) {
   const session = await getAgreementSession(surface);
   if (session.mode !== "ready") return session;
+  return readLegacyAgreementList(session);
+}
+
+async function readLegacyAgreementList(session: Extract<Awaited<ReturnType<typeof getAgreementSession>>, { mode: "ready" }>) {
   const { data, error } = await session.supabase.rpc("list_rental_agreements", { p_organization_id: session.organizationId });
   const agreements = z.array(summarySchema).safeParse(data);
   if (error || !agreements.success) return { mode: "error" } as const;
   return { mode: "ready", agreements: agreements.data, organizationId: session.organizationId } as const;
+}
+
+export async function listOperatorRentalAgreements(input: OperatorAgreementQueueInput) {
+  const session = await getAgreementSession("operator");
+  if (session.mode !== "ready") return session;
+  const { organizationId } = session;
+  const { data, error } = await session.supabase.rpc("get_operator_rental_agreement_page", {
+    p_organization_id: organizationId, p_view: input.view, p_after_agreement_id: input.afterId,
+  });
+  if (error?.code === "PGRST202") {
+    const recent = await readLegacyAgreementList(session);
+    return recent.mode === "ready" ? { ...recent, queue: null } : recent;
+  }
+  if (error?.code === "P0002" && error.message === "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE") return { mode: "cursorUnavailable" } as const;
+
+  const queue = operatorAgreementPage.safeParse(data);
+  if (error || !queue.success || queue.data.organizationId !== organizationId || queue.data.view !== input.view
+    || (queue.data.nextId && queue.data.nextId !== queue.data.items.at(-1)?.agreementId)) return { mode: "error" } as const;
+  return { mode: "ready", agreements: queue.data.items, organizationId, queue: queue.data } as const;
 }
 
 export async function getRentalAgreement(surface: AgreementSurface, agreementId: string) {
