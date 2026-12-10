@@ -21,6 +21,10 @@ const reviewSchema = z.object({
 });
 export type WorkspaceArchiveReview = z.infer<typeof reviewSchema>;
 
+const historyPage = z.strictObject({
+  organizationId: z.uuid(), context: contextSchema.nullable(), items: z.array(receiptSchema).max(25), nextId: z.uuid().nullable(),
+});
+
 const versionInput = z.string().regex(/^[1-9][0-9]{0,9}$/).transform(Number).pipe(z.int().max(2_147_483_647));
 const reviewInput = z.object({
   organizationId: z.uuid(), caseId: z.uuid(), caseVersion: versionInput, intakeVersion: versionInput,
@@ -35,6 +39,30 @@ export async function readWorkspaceArchiveReview(supabase: Awaited<ReturnType<ty
   } catch {
     return undefined;
   }
+}
+
+export async function getWorkspaceArchiveReviewHistory(beforeId: string | null) {
+  const context = await getOrganizationContext();
+  if (context.state === "setup" || context.state === "error") return { mode: "unavailable" } as const;
+  if (context.state !== "active") return { mode: "workspace_required" } as const;
+  const { organizationId, displayName, roleCode } = context.active;
+  if (roleCode !== "org_owner") return { mode: "forbidden" } as const;
+
+  try {
+    const { data, error } = await (await createClient()).rpc("get_workspace_archive_review_history", {
+      p_organization_id: organizationId, p_before_review_id: beforeId, p_limit: 25,
+    });
+    if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
+    if (error?.message === "ARCHIVE_REVIEW_HISTORY_CURSOR_UNAVAILABLE") return { mode: "cursor_unavailable" } as const;
+    if (error?.code === "42501") return { mode: "forbidden" } as const;
+    const result = historyPage.safeParse(data);
+    if (!error && result.success && result.data.organizationId === organizationId) {
+      return { mode: "ready", workspaceName: displayName, ...result.data } as const;
+    }
+  } catch {
+    return { mode: "unavailable" } as const;
+  }
+  return { mode: "unavailable" } as const;
 }
 
 export async function recordWorkspaceArchiveReview(form: FormData) {

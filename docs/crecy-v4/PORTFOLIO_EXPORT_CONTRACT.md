@@ -28,6 +28,8 @@ In closure settings, the current unscoped owner can review their own generated a
 
 Resume, cancellation or a new readiness review leaves the original review in history. A new review needs an archive prepared for the new context. An exact retry by the currently authorized owner returns the original receipt. The new controls appear only when the archive-review projection is available during rollout.
 
+The saved review card links to the originating owner's archive review history in the selected workspace. At AAL2, `get_workspace_archive_review_history` pages stored receipts by time and review ID. Each receipt shows the original archive filename, manifest checksum and its association with the current or an earlier review. The history remains available after intake resumes under the same current owner authority.
+
 ## Checks
 
 `validatePortfolioExport` exercises AAL2, unscoped owner and selected workspace, historical closed access, original pinning and exclusion, sanitized rows, replay throttling, digest verification, scan-state recheck, and owner revocation in an isolated database. `node scripts/validate-portfolio-archive-generation-postgres.mjs` verifies exact preparation binding, protected recording, concurrent replay, reauthorization, unchanged historical access and the common freshness window in disposable PostgreSQL. The route tests compare the generated audit digest to the exact archive bytes and exercise data-only output, workspace switching, cross-origin submission, document verification, authority changes and rollout compatibility. Hosted object delivery and larger-workload certification require separately configured isolated environments.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +16,23 @@ const errors: Record<string, string> = {
 };
 const filename = (id: string) => `crecy-portfolio-${id}.zip`;
 const displayTime = (date: string) => `${new Date(date).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+export const archiveReviewHistoryPath = "/settings/organization-closure/archive-history";
+
+export function ArchiveReviewReceipts({ reviews, context }: Pick<WorkspaceArchiveReview, "reviews" | "context">) {
+  return <ul className="divide-y rounded-md border">
+    {reviews.map((receipt) => {
+      const current = context && receipt.caseId === context.caseId
+        && receipt.caseVersion === context.caseVersion && receipt.intakeVersion === context.intakeVersion;
+      return <li key={receipt.reviewId} className="space-y-1 px-3 py-2 text-sm">
+        <p className="break-all font-medium">{filename(receipt.exportId)}</p>
+        <p className="text-muted-foreground">
+          {current ? "Current pause and review" : "Earlier pause or review"} · <time dateTime={receipt.recordedAt}>{displayTime(receipt.recordedAt)}</time>
+        </p>
+        <p className="break-all text-xs text-muted-foreground">Manifest SHA-256 <span className="font-mono">{receipt.manifestSha256}</span></p>
+      </li>;
+    })}
+  </ul>;
+}
 
 export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveReview; error?: string }) {
   const context = review.context;
@@ -66,20 +84,11 @@ export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveR
         <Button type="submit" variant="ghost" size="sm">Refresh archive list</Button>
       </form>}
       {review.reviews.length > 0 && <div className="space-y-2">
-        <p className="text-sm font-medium">Saved archive reviews</p>
-        <ul className="divide-y rounded-md border">
-          {review.reviews.map((receipt) => {
-            const current = context && receipt.caseId === context.caseId
-              && receipt.caseVersion === context.caseVersion && receipt.intakeVersion === context.intakeVersion;
-            return <li key={receipt.reviewId} className="space-y-1 px-3 py-2 text-sm">
-              <p className="break-all font-medium">{filename(receipt.exportId)}</p>
-              <p className="text-muted-foreground">
-                {current ? "Current pause and review" : "Earlier pause or review"} · <time dateTime={receipt.recordedAt}>{displayTime(receipt.recordedAt)}</time>
-              </p>
-              <p className="break-all text-xs text-muted-foreground">Manifest SHA-256 <span className="font-mono">{receipt.manifestSha256}</span></p>
-            </li>;
-          })}
-        </ul>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p className="font-medium">Saved archive reviews</p>
+          <Link className="underline underline-offset-4" href={archiveReviewHistoryPath}>View archive review history</Link>
+        </div>
+        <ArchiveReviewReceipts reviews={review.reviews} context={context} />
       </div>}
     </CardContent>
   </Card>;

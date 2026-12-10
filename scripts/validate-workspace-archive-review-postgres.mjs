@@ -84,6 +84,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const audit = (workspace, item, action) => JSON.parse(sql(`select to_jsonb(a) from audit.audit_events a
     where a.organization_id=${workspace} and a.resource_id=${quote(item.exportId)} and a.action_code=${quote(action)};`) || "null");
   const archiveReview = (workspace, who, aal) => command(who, `get_workspace_archive_review(${workspace})`, aal);
+  const history = (workspace, who, before, limit = 25, aal) => command(who,
+    `get_workspace_archive_review_history(${workspace},${before ? quote(before) : "null"},${limit})`, aal);
   function generate(workspace, who, snapshot) {
     assert.equal(actor(who, `select public.authorize_portfolio_export_download(${workspace},${quote(snapshot.exportId)},
       ${quote(snapshot.snapshotSha256)});`), "t");
@@ -144,6 +146,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(archiveReview(org, owner).candidates, []);
   assert.deepEqual(archiveReview(org, owner).reviews, [receipt]);
   assert.deepEqual(archiveReview(org, otherOwner).reviews, []);
+  assert.deepEqual(history(org, owner), { organizationId: org.slice(1, -1), context, items: [receipt], nextId: null });
 
   const refreshed = command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${context.caseVersion},'review',${quote(randomUUID())})`);
   const refreshedContext = { ...context, caseVersion: refreshed.caseVersion };
@@ -172,6 +175,56 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(archiveReview(foreign, outside).reviews, []);
   assert.equal(sql(`select count(*) from private.workspace_archive_reviews where organization_id=${foreign};`), "0");
 
+  function seedHistoricalReceipts(workspace, who, historicalContext, count) {
+    // Populate enough tied historical records to cross both different register limits.
+    // The first real receipt above still comes from the public prepare/generate/review flow.
+    const tiedAt = "2020-01-01T01:00:00+00:00";
+    const expected = Array.from({ length: count }, () => {
+      const [reviewId, generationAuditId, exportId, snapshotId, operationId] = Array.from({ length: 5 }, () => randomUUID());
+      return { reviewId, generationAuditId, exportId, snapshotId, operationId, manifestSha256: hash(exportId),
+        recordedAt: tiedAt, ...historicalContext };
+    });
+    const audits = expected.flatMap((item) => [[item.snapshotId, "snapshot_prepared"], [item.generationAuditId, "archive_generated"]]
+      .map(([id, code]) => `(${quote(id)},${workspace},${who},'user',${quote("portfolio_export." + code)},'portfolio_export',
+        ${quote(item.exportId)},${quote(item.exportId)},${quote(tiedAt)})`));
+    const reviews = expected.map((item) => `(${quote(item.reviewId)},${workspace},${who},${quote(item.caseId)},${item.caseVersion},${item.intakeVersion},
+      ${quote(item.generationAuditId)},${quote(item.snapshotId)},${quote(item.exportId)},${quote(item.manifestSha256)},${quote(item.operationId)},${quote(tiedAt)})`);
+    sql(`begin;
+      insert into audit.audit_events(id,organization_id,actor_user_id,actor_type,action_code,resource_type,resource_id,correlation_id,occurred_at)
+      values ${audits.join(",")};
+      insert into private.workspace_archive_reviews(id,organization_id,actor_user_id,case_id,case_version,intake_version,generation_audit_id,
+        snapshot_audit_id,export_id,manifest_sha256,operation_id,recorded_at) values ${reviews.join(",")};
+      commit;`);
+    return expected.map(({ reviewId, generationAuditId, exportId, manifestSha256, recordedAt, caseId, caseVersion, intakeVersion }) =>
+      ({ reviewId, generationAuditId, exportId, manifestSha256, recordedAt, caseId, caseVersion, intakeVersion }))
+      .sort((a, b) => b.reviewId.localeCompare(a.reviewId));
+  }
+
+  const older = seedHistoricalReceipts(org, owner, context, 27);
+  const coOwner = seedHistoricalReceipts(org, otherOwner, context, 1)[0];
+  const otherWorkspace = seedHistoricalReceipts(foreign, outside, outsideContext, 1)[0];
+  const all = [receipt, ...older];
+  const page = history(org, owner);
+  assert.deepEqual(page, { organizationId: org.slice(1, -1), context: null, items: all.slice(0, 25), nextId: all[24].reviewId });
+  assert.deepEqual(history(org, owner, page.nextId), { ...page, items: all.slice(25), nextId: null });
+  assert.deepEqual(archiveReview(org, owner).reviews, all.slice(0, 12));
+  assert.deepEqual(history(org, otherOwner).items, [coOwner]);
+  assert.deepEqual(history(foreign, outside).items, [otherWorkspace]);
+  assert.throws(() => history(org, owner, coOwner.reviewId), /ARCHIVE_REVIEW_HISTORY_CURSOR_UNAVAILABLE/);
+  assert.throws(() => history(org, owner, otherWorkspace.reviewId), /ARCHIVE_REVIEW_HISTORY_CURSOR_UNAVAILABLE/);
+  assert.throws(() => history(org, owner, null, 26), /INVALID_ARCHIVE_REVIEW_HISTORY_PAGE/);
+  assert.throws(() => history(org, owner, null, 25, "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => history(org, outside), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => actor(owner, `set crecy.active_organization_id=${foreign}; select public.get_workspace_archive_review_history(${org});`),
+    /ORGANIZATION_SCOPE_DENIED/);
+  for (const role of ["anon", "service_role"]) {
+    assert.throws(() => sql(`set role ${role}; select public.get_workspace_archive_review_history(${org});`), /permission denied/);
+  }
+  assert.deepEqual(command(owner, action), receipt);
+  sql(`update public.organization_memberships set status='revoked' where organization_id=${org} and user_id=${owner};`);
+  assert.throws(() => history(org, owner), /ORGANIZATION_SCOPE_DENIED/);
+  assert.deepEqual(history(org, otherOwner).items, [coOwner]);
+
   process.stdout.write(`${JSON.stringify({ postgres, migrations, snapshotContext: true, staleAssemblyDenied: true, readAndWriteScope: true,
-    checksumAcknowledged: true, exactReplay: true, historicalReceipt: true, resumeRace: true })}\n`);
+    checksumAcknowledged: true, exactReplay: true, historicalReceipt: true, historyPages: [25, 3], originatorBound: true, resumeRace: true })}\n`);
 });
