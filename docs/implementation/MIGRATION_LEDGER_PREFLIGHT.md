@@ -22,6 +22,10 @@ node scripts/reconcile-migration-ledger.mjs --sql > observe-migration-ledger.sql
 
 An authorized reviewer runs the emitted read-only query in the nominated environment and saves its single JSON value as `observed.json`. One statement captures the ledger and catalog together. The ledger reports exact recorded versions, names, and hashes of stored statement arrays when available. The capture contains catalog metadata and fingerprints without statement bodies or tenant data. Preserve the environment and release identity alongside the capture. [Catalog inventory](./SCHEMA_INVENTORY_PREFLIGHT.md)
 
+Strict release verification with `canonicalStatements` requires both catalog captures in version 2.
+Archived version 1 captures remain comparable for the historical structural check. Capture both
+catalogs again to review view definitions and function ownership for a strict release.
+
 ## Review exceptions
 
 Investigate unexpected historical entries with the release reviewer. Approval for a logical alias must cover the precise recorded row, the precise repository migration, and their equivalence at the staged catalog breakpoint. Record the approval and its evidence reference in the plan. The example hashes and identities below are synthetic.

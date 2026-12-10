@@ -8,11 +8,17 @@ node scripts/schema-inventory.mjs > expected-catalog.json
 node scripts/validate-schema-inventory-postgres.mjs
 ```
 
-The manifest includes the ordered migration fingerprint, relation DML grants and RPC execution grants for the API roles,
-RPC signatures and definition hashes, RLS settings, policy roles and predicate hashes, constraints,
-indexes, and triggers. The policy inventory includes `storage.objects` and `storage.buckets`.
-The query selects PostgreSQL catalog metadata and hashes definitions in the database. The output
-contains catalog identities and fingerprints.
+The version 2 manifest includes the ordered migration fingerprint, relation DML grants and RPC execution grants for the API roles,
+function signatures, owners and definition hashes, view owners, definition hashes and options,
+RLS settings, policy roles and predicate hashes, constraints, indexes, and triggers. The policy
+inventory includes `storage.objects` and `storage.buckets`. The query hashes deparsed definitions
+in PostgreSQL with a fixed search path. Owners use role names so the report can compare independent
+databases. The output contains catalog identities, metadata, and fingerprints.
+The deparsed SELECT and function definitions omit view options and object owners. View owner and
+invoker settings determine which privileges are used for underlying relations. A security-definer
+function runs with its owner's privileges. [PostgreSQL catalog inspectors](https://www.postgresql.org/docs/17/functions-info.html)
+· [View authority](https://www.postgresql.org/docs/17/sql-createview.html)
+· [Function authority](https://www.postgresql.org/docs/17/sql-createfunction.html)
 
 `--sql` prints the read-only catalog query. An approved reviewer can run it in the nominated
 environment and save the single JSON result as a sanitized manifest. The comparison consumes two
@@ -25,7 +31,10 @@ node scripts/schema-inventory.mjs --compare expected-catalog.json observed-catal
 ```
 
 Compare manifests captured for the same migration phase. Review PostgreSQL and managed Storage
-versions when interpreting definition hashes. Generate a prefix inventory and reconcile recorded
+versions and use equivalent role bootstraps when interpreting definition and owner changes.
+Two archived version 1 manifests still compare under their original field coverage. For a current
+comparison, capture both catalogs in version 2. The tool rejects mixed-format inputs.
+Generate a prefix inventory and reconcile recorded
 migration identities with the [migration ledger preflight](./MIGRATION_LEDGER_PREFLIGHT.md).
 Deployment alias and commit binding, worker drain, backup and restore provenance, and provider
 evidence require separate records.

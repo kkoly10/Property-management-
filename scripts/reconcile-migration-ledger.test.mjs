@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { migrationObservationSql, reconcileMigrationLedger } from "./reconcile-migration-ledger.mjs";
 import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
-import { inventorySql } from "./schema-inventory.mjs";
+import { compareInventories, currentInventoryFormatVersion, inventorySql } from "./schema-inventory.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const { selected: [first, second] } = schemaMigrationPlan();
@@ -24,8 +24,8 @@ const alias = {
   reviewEvidence: "synthetic-approved-stage-evidence",
 };
 
-function fixture(overrides = {}) {
-  const inventory = { formatVersion: 1, relations: [], functions: [], policies: [], constraints: [], indexes: [], triggers: [] };
+function fixture(overrides = {}, formatVersion = currentInventoryFormatVersion) {
+  const inventory = { formatVersion, relations: [], functions: [], policies: [], constraints: [], indexes: [], triggers: [] };
   return {
     review: { phase, aliases: [], ...overrides },
     expected: { migrations: { counts, sha256 }, inventory },
@@ -85,10 +85,28 @@ test("rejects duplicate, stale, unreviewed, and canonical-conflicting alias appr
 test("requires a phase-bound catalog and blocks drift despite exact ledger identities", () => {
   const input = fixture();
   assert.throws(() => compare({ ...input, expected: { ...input.expected, migrations: { counts, sha256: "other" } } }), /does not match/);
-  input.observed.inventory.relations.push({ identity: "public.synthetic_catalog_drift" });
+  input.observed.inventory.relations.push({ identity: "public.synthetic_catalog_drift", kind: "r", view: null });
   const result = compare(input);
   assert.equal(result.matchesStage, false);
   assert.deepEqual(result.catalog.differences.relations.unexpected, ["public.synthetic_catalog_drift"]);
+});
+
+test("keeps archived v1 comparisons and requires current metadata for strict release", () => {
+  const legacy = fixture({}, 1);
+  assert.equal(compareInventories(legacy.expected, legacy.observed).matches, true);
+  assert.equal(compare(legacy).matchesStage, true);
+  legacy.observed.inventory.relations.push({ identity: "public.synthetic_legacy_relation", kind: "r" });
+  assert.deepEqual(compare(legacy).catalog.differences.relations.unexpected, ["public.synthetic_legacy_relation"]);
+  assert.throws(() => compareInventories(legacy.expected, fixture().observed), /Catalog inventory formats differ/);
+  assert.throws(() => compare(fixture({ canonicalStatements: [firstReview, secondReview] }, 1)),
+    /Strict release requires two catalog inventory v2 captures/);
+
+  const incomplete = fixture({ canonicalStatements: [firstReview, secondReview] });
+  incomplete.observed.inventory.functions.push({ identity: "public.synthetic_missing_owner()" });
+  assert.throws(() => compare(incomplete), /invalid catalog inventory v2 metadata: functions/);
+  incomplete.observed.inventory.functions.length = 0;
+  incomplete.observed.inventory.relations.push({ identity: "private.synthetic_missing_definition", kind: "v" });
+  assert.throws(() => compare(incomplete), /invalid catalog inventory v2 metadata: relations/);
 });
 
 test("keeps structural matches separate from reviewed canonical statement integrity", () => {
@@ -182,6 +200,11 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
     assert.equal(run().status, 1);
     input.review.phase = { expandThrough: second.version };
     assert.equal(run().status, 2);
+    input.review.phase = phase;
+    input.observed.inventory.formatVersion = 1;
+    const oldCatalog = run();
+    assert.equal(oldCatalog.status, 2);
+    assert.match(oldCatalog.stderr, /Strict release requires two catalog inventory v2 captures/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

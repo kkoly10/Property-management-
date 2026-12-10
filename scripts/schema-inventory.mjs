@@ -5,14 +5,17 @@ import { isDeepStrictEqual } from "node:util";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 import { reviewedMigrationPhase } from "./schema-migration-plan.mjs";
 
-const formatVersion = 1;
+export const currentInventoryFormatVersion = 2;
 const sections = ["relations", "functions", "policies", "constraints", "indexes", "triggers"];
+const viewKinds = ["v", "m"];
+const sha256Pattern = /^[a-f0-9]{64}$/;
 
 // Catalog metadata only. Keep exact definition fingerprints without exporting function bodies or
 // policy predicates. A fixed search path makes deparsed identities and definitions comparable.
 export const inventoryQuery = `
 with scoped_relations as (
-  select r.oid, n.nspname || '.' || r.relname as identity, r.relkind, r.relrowsecurity, r.relforcerowsecurity
+  select r.oid, n.nspname || '.' || r.relname as identity, r.relkind, r.relrowsecurity, r.relforcerowsecurity,
+    r.relowner,r.reloptions
   from pg_class r join pg_namespace n on n.oid=r.relnamespace
   where n.nspname in ('public','private','audit','reporting') and r.relkind in ('r','p','v','m','f')
     and not exists(select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=r.oid and d.deptype='e')
@@ -24,9 +27,15 @@ with scoped_relations as (
     and not exists(select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
 ), api_roles(role) as (values ('anon'),('authenticated'),('service_role'))
 select jsonb_build_object(
-  'formatVersion', ${formatVersion},
+  'formatVersion', ${currentInventoryFormatVersion},
   'relations', (select coalesce(jsonb_agg(jsonb_build_object(
     'identity',r.identity,'kind',r.relkind,'rowLevelSecurity',r.relrowsecurity,'forceRowLevelSecurity',r.relforcerowsecurity,
+    'view',case when r.relkind in ('v','m') then jsonb_build_object(
+      'owner',pg_get_userbyid(r.relowner),
+      'definitionSha256',encode(sha256(convert_to(pg_get_viewdef(r.oid,false),'UTF8')),'hex'),
+      'options',(select coalesce(jsonb_object_agg(option_name,option_value),'{}'::jsonb)
+        from pg_options_to_table(r.reloptions))
+    ) end,
     'columns',(select coalesce(jsonb_agg(jsonb_build_object(
       'name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'nullable',not a.attnotnull
     ) order by a.attnum),'[]'::jsonb) from pg_attribute a where a.attrelid=r.oid and a.attnum>0 and not a.attisdropped),
@@ -35,7 +44,7 @@ select jsonb_build_object(
       where has_table_privilege(role,r.oid,privilege))) from api_roles)
   ) order by r.identity collate "C"),'[]'::jsonb) from scoped_relations r),
   'functions', (select coalesce(jsonb_agg(jsonb_build_object(
-    'identity',p.identity,'securityDefiner',p.prosecdef,
+    'identity',p.identity,'securityDefiner',p.prosecdef,'owner',pg_get_userbyid(p.proowner),
     'definitionSha256',encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex'),
     'execute',(select jsonb_object_agg(role,has_function_privilege(role,p.oid,'EXECUTE')) from api_roles)
       || jsonb_build_object('PUBLIC',exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
@@ -73,13 +82,28 @@ ${inventoryQuery};
 rollback;
 `;
 
-function indexManifest(document) {
-  const inventory = document?.inventory ?? document;
-  if (inventory?.formatVersion !== formatVersion) throw new Error("Unsupported catalog inventory format.");
+function isNamed(owner) {
+  return typeof owner === "string" && owner.length > 0;
+}
+
+function hasCurrentMetadata(section, row) {
+  if (section === "functions") return isNamed(row.owner);
+  if (section !== "relations") return true;
+  if (!viewKinds.includes(row.kind)) return ["r", "p", "f"].includes(row.kind) && row.view === null;
+  const view = row.view;
+  return isNamed(view?.owner) && typeof view.definitionSha256 === "string" && sha256Pattern.test(view.definitionSha256)
+    && view.options !== null && typeof view.options === "object" && !Array.isArray(view.options)
+    && Object.values(view.options).every((value) => typeof value === "string");
+}
+
+function indexManifest(inventory) {
   return Object.fromEntries(sections.map((section) => {
     const rows = inventory[section];
     if (!Array.isArray(rows) || rows.some((row) => typeof row?.identity !== "string" || !row.identity)) {
       throw new Error(`Invalid catalog inventory section: ${section}.`);
+    }
+    if (inventory.formatVersion === currentInventoryFormatVersion && rows.some((row) => !hasCurrentMetadata(section, row))) {
+      throw new Error(`Missing or invalid catalog inventory v2 metadata: ${section}.`);
     }
     const entries = new Map(rows.map((row) => [row.identity, row]));
     if (entries.size !== rows.length) throw new Error(`Duplicate catalog identities in ${section}.`);
@@ -88,8 +112,17 @@ function indexManifest(document) {
 }
 
 export function compareInventories(expectedDocument, observedDocument) {
-  const expected = indexManifest(expectedDocument);
-  const observed = indexManifest(observedDocument);
+  const expectedInventory = expectedDocument?.inventory ?? expectedDocument;
+  const observedInventory = observedDocument?.inventory ?? observedDocument;
+  const supported = [1, currentInventoryFormatVersion];
+  if (!supported.includes(expectedInventory?.formatVersion) || !supported.includes(observedInventory?.formatVersion)) {
+    throw new Error("Unsupported catalog inventory format.");
+  }
+  if (expectedInventory.formatVersion !== observedInventory.formatVersion) {
+    throw new Error("Catalog inventory formats differ. Capture both catalogs with the same inventory tool.");
+  }
+  const expected = indexManifest(expectedInventory);
+  const observed = indexManifest(observedInventory);
   const differences = Object.fromEntries(sections.flatMap((section) => {
     const reference = expected[section];
     const actual = observed[section];

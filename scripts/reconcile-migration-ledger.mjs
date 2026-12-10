@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { compareInventories, inventoryQuery } from "./schema-inventory.mjs";
+import { compareInventories, currentInventoryFormatVersion, inventoryQuery } from "./schema-inventory.mjs";
 import { reviewedMigrationPhase, schemaMigrationPlan } from "./schema-migration-plan.mjs";
 
 const versionPattern = /^\d{14}$/;
@@ -116,6 +116,11 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   if (selected.length === 0) throw new Error("Review plan must select at least one migration.");
   if (!isDeepStrictEqual(expectedCatalog?.migrations, { counts, sha256 })) {
     throw new Error("Expected native catalog does not match the reviewed migration phase and current checkout.");
+  }
+  if (review.canonicalStatements !== undefined
+    && (expectedCatalog?.inventory?.formatVersion !== currentInventoryFormatVersion
+      || observed?.inventory?.formatVersion !== currentInventoryFormatVersion)) {
+    throw new Error(`Strict release requires two catalog inventory v${currentInventoryFormatVersion} captures for this phase.`);
   }
   const rows = observed?.ledger?.migrations;
   if (observed?.ledger?.formatVersion !== 1 || !Array.isArray(rows) || rows.some((row) =>
