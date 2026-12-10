@@ -1,5 +1,19 @@
 # Connected browser verification
 
+## Integrated 235-migration check — December 10, 2026
+
+The exact `46beadc7b5b521c330d5447912efe37252bb8891` production build passed **25 required connected
+cases** across 15 specs, with zero failures and skips. All four database readbacks passed, and
+all five provider counters were zero during the strict run. A separate full unit run passed
+1,294 tests across 199 files. Fresh PostgreSQL 17.12 and disposable Supabase applied 235 expand
+and seven contract migrations with ordered SHA-256
+`63613553dc6cceaa6c1cbe8a04b94a2a3c59b2afdfe061b3adc245235f731742`.
+
+The configured operator case on the same build recorded and reopened the earlier exact remittance
+and verified the original statement CSV and unrelated-scope denials. The native history fixture
+returned 26 receipts with tied dates and timestamps in pages of 20 and six through the indexed
+seek. [Connected remittance test](../../e2e-local/owner-remittance-series.spec.ts) · [Native history fixture](../../scripts/validate-operator-owner-remittance-history-postgres.mjs)
+
 ## Cloud demo checkpoint — December 10, 2026
 
 The active Cloud preview at `882e7bdb630c70fd10d3d2f98f59635814921713` passed all **363 browser
