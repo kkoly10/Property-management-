@@ -192,3 +192,23 @@ identities found zero matches. The corresponding supplemental evidence manifest 
 `a4c3da45848c88212d998b19a7a8df9820075aed79b6b7eaf95d04fe39086296`. The strict comparator still
 fails the observed hosted stage. Resolve the routine bodies and ledger identities through
 reviewed evidence before any production migration.
+
+### Historical branch comparison
+
+The Cloud checkpoint contains identical checked-in bytes for the seven rental migrations
+on `origin/feat/homeowner-rental-batch-a` at `fd89f60`. Connected first use and reservation
+fixtures exercise the current application paths through those migrations. The October
+worktree cited in the plan remains unavailable in Cloud.
+[Landlord first use](../../e2e-local/landlord-first-use.spec.ts) · [Future reservation](../../e2e-local/future-listing-reservation.spec.ts)
+
+The older export branch at `e8ad10c` produced payment CSVs. The active route uses the explicit
+organization-scoped RPC, verifies the response scope and row count, and exercises the original
+spreadsheet formula neutralization in the route test. The November contract retires the old
+signature after caller and stage verification.
+[Current route](../../src/app/api/v1/payments/export/route.ts) · [Export tests](../../src/app/api/v1/payments/export/route.test.ts) · [Scope migration](../../supabase/migrations/20261122143914_scope_payment_export_to_explicit_organization.sql)
+
+The scanner branch at `6c2d2df` added a direct Cloudmersive adapter and documented the
+need to cover the full product file-size limit. The current scanner retains the direct
+adapter, the relay and Vercel Sandbox options, and bounded reads. A configured provider's
+capacity for the 26,214,400-byte maximum belongs in the sandbox certification record.
+[Scanner tests](../../src/lib/documents/scanner.test.ts) · [Upload limit](../../src/lib/validation/documents.ts) · [Provider configuration](../../.env.example)
