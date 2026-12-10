@@ -6614,6 +6614,8 @@ async function validateRecurringCharges() {
     "20261204022530_link_dashboard_owner_approval_actions.sql",
     "20261204022540_page_workspace_closure_deposit_blockers.sql",
     "20261204022550_list_owner_remittance_statement_series.sql",
+    "20261204022600_page_operator_resident_directory.sql",
+    "20261204022620_page_workspace_archive_review_history.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
