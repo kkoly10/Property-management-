@@ -6,13 +6,14 @@ import { prepareRepeatTenancy, type RecordedEpisode } from "./repeat-tenancy-fix
 
 const newLease = "/app/leases/record";
 const activationPath = "/api/v1/tenancies/activate-existing-lease";
+const manualPaymentPath = "/api/v1/manual-payments";
 const closeout = (tenancyId: string) => `/app/tenancies/${tenancyId}/closeout`;
 const money = (minor: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(minor / 100);
 const capturePost = (page: Page, path: string) => page.waitForResponse(
   (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
 );
 const deliveryPath = (id: string, version: string) => `/api/v1/document-deliveries/${id}/download?version=${version}`;
-type ConnectedEpisode = RecordedEpisode & { deliveryId: string; receiptDocumentId: string };
+type ConnectedEpisode = RecordedEpisode & { chargeId: string; deliveryId: string; receiptDocumentId: string };
 
 async function verifyExactFile(page: Page, path: string, digest: string) {
   const downloaded = await page.request.get(path);
@@ -135,7 +136,7 @@ test("three households use one unit in order while former residents retain their
 
       const scoped = fixture.connectAndCharge(active, episode.person, episode.start);
       const payment = await fixture.recordPayment(active.tenancyId, scoped.chargeId, episode.paid);
-      results.push({ ...active, deliveryId: scoped.deliveryId, receiptDocumentId: payment.receiptDocumentId });
+      results.push({ ...active, ...scoped, receiptDocumentId: payment.receiptDocumentId });
 
       if (episode.returned) {
         const returnedOn = episode.returned;
@@ -211,6 +212,85 @@ test("three households use one unit in order while former residents retain their
       }
     });
 
+    const former = results[0];
+    const last = results.at(-1)!;
+    const formerEpisode = fixture.episodes[0];
+    const finalAmount = formerEpisode.rent - formerEpisode.paid;
+    const finalReceipt = await test.step("record the former household's final external check after the incoming handover", async () => {
+      const evidence = await fixture.storeFinalCheckEvidence();
+      const externalReference = "SYNTHETIC-FINAL-CHECK-AFTER-HANDBACK";
+      await page.goto("/app/payments");
+      await page.getByRole("link", { name: "Record payment", exact: true }).first().click();
+      const tenancy = page.getByLabel("Resident and home");
+      const evidencePicker = page.getByLabel("Scanned-clean evidence");
+      await tenancy.selectOption(former.tenancyId);
+      await expect(tenancy.locator("option:checked")).toHaveText(/Ana fixture household .* Former tenancy$/);
+      await expect(page.getByText(`${money(finalAmount)} remaining`)).toBeVisible();
+      await page.getByLabel("Method", { exact: true }).selectOption("check");
+      await page.getByLabel("Amount (USD)", { exact: true }).fill((finalAmount / 100).toFixed(2));
+      await page.getByLabel("External reference", { exact: true }).fill(externalReference);
+      await page.getByLabel("Reason", { exact: true }).fill("Final check already received after the household returned possession.");
+      await evidencePicker.selectOption(evidence.documentId);
+      await page.locator(`#allocation-${former.chargeId}`).fill((finalAmount / 100).toFixed(2));
+      await page.getByRole("button", { name: "Review payment", exact: true }).click();
+      await expect(page.getByText("Final review", { exact: true })).toBeVisible();
+      const captured = capturePost(page, manualPaymentPath);
+      await page.getByRole("button", { name: "Confirm and record payment", exact: true }).click();
+      const response = await captured;
+      expect(response.status(), await response.text()).toBe(201);
+      const body = response.request().postDataJSON();
+      const allocation = { chargeId: former.chargeId, amountMinor: finalAmount };
+      expect(body).toMatchObject({ organizationId: fixture.organizationId, tenancyId: former.tenancyId, source: "check",
+        amountMinor: finalAmount, currencyCode: "USD", evidenceDocumentId: evidence.documentId, externalReference, allocations: [allocation] });
+      expect(Date.parse(body.receivedAt)).toBeGreaterThan(Date.parse(formerEpisode.returned!));
+      const receipt = await response.json() as { paymentId: string; receiptDocumentId: string; publicReference: string };
+      await expect(page.getByRole("link", { name: "Open receipt", exact: true })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
+      const replay = await page.request.post(manualPaymentPath, { data: body,
+        headers: { "idempotency-key": response.request().headers()["idempotency-key"] } });
+      expect(replay.status()).toBe(201);
+      expect(await replay.json()).toEqual(receipt);
+      const dimensions = { book: fixture.accountingBookId, property: fixture.propertyId, unit: fixture.unitId,
+        tenancy: former.tenancyId, receivable: former.receivableAccountId };
+      expect(fixture.readManualPayment(receipt.paymentId)).toEqual({ accountingBookId: fixture.accountingBookId, tenancyId: former.tenancyId,
+        receivableAccountId: former.receivableAccountId, actor: fixture.owner.id, amountMinor: finalAmount, source: "check",
+        status: "succeeded", reconciliationStatus: "unreconciled", receiptDocumentId: receipt.receiptDocumentId,
+        receiptTenancyId: former.tenancyId, evidenceDocumentId: evidence.documentId, evidenceUnitId: fixture.unitId,
+        reference: externalReference, allocations: [allocation], entries: [
+          { ...dimensions, account: "1010", debit: finalAmount, credit: 0 },
+          { ...dimensions, account: "1100", debit: 0, credit: finalAmount },
+        ] });
+      return { ...receipt, externalReference };
+    });
+
+    await test.step("show the settled former balance and exact receipt only to the correct household", async () => {
+      const formerResident = residentContexts[0].pages()[0];
+      const incomingResident = residentContexts.at(-1)!.pages()[0];
+      const receiptPath = `/receipts/${finalReceipt.receiptDocumentId}`;
+      await formerResident.goto("/home");
+      const history = formerResident.getByRole("region", { name: "Past tenancy balances" });
+      await expect(history.getByRole("listitem")).toHaveCount(1);
+      await expect(history.getByText("$0.00", { exact: true })).toBeVisible();
+      const formerPayments = formerResident.getByRole("region", { name: "Recent payments" });
+      await expect(formerPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveCount(2);
+      await formerPayments.locator(`a[href="${receiptPath}"]`).click();
+      await expect(formerResident.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
+      await expect(formerResident.getByText(formerEpisode.person.household, { exact: true })).toBeVisible();
+      await expect(formerResident.getByText(finalReceipt.externalReference, { exact: true })).toBeVisible();
+      await expect(formerResident.getByText(money(finalAmount), { exact: true }).first()).toBeVisible();
+
+      await incomingResident.goto("/home");
+      await expect(incomingResident.getByRole("region", { name: "Past tenancy balances" })).toHaveCount(0);
+      const incomingEpisode = fixture.episodes.at(-1)!;
+      const incomingBalance = incomingResident.getByText("Current balance", { exact: true }).locator("..");
+      await expect(incomingBalance.getByText(money(incomingEpisode.rent - incomingEpisode.paid), { exact: true })).toBeVisible();
+      const incomingPayments = incomingResident.getByRole("region", { name: "Recent payments" });
+      await expect(incomingPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveCount(1);
+      await expect(incomingPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveAttribute("href", `/receipts/${last.receiptDocumentId}`);
+      await incomingResident.goto(receiptPath);
+      await expect(incomingResident.getByText("Receipt unavailable", { exact: true })).toBeVisible();
+      await expect(incomingResident.getByText(finalReceipt.externalReference, { exact: true })).toHaveCount(0);
+    });
+
     const trace = fixture.trace();
     expect(deniedActivation).toEqual([409, 409]);
     expect(deniedListing).toEqual([422]);
@@ -230,7 +310,9 @@ test("three households use one unit in order while former residents retain their
       republishedFutureDates: fixture.futureDates, formerResidentReceipts: 2,
       formerResidentBalancesMinor: fixture.episodes.filter(({ returned }) => returned).map(({ rent, paid }) => rent - paid),
       exactResidentDownloads: 3,
-      successorReceiptDenials: 2, successorDocumentDenials: 2 }, null, 2) + "\n");
+      successorReceiptDenials: 2, successorDocumentDenials: 2,
+      formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
+        exactReplay: true, successorReceiptDenied: true, balancedJournal: true } }, null, 2) + "\n");
     await testInfo.attach("repeat tenancy readback", { path: output, contentType: "application/json" });
   } finally {
     await Promise.all([visitorContext.close(), ...residentContexts.map((context) => context.close())]);

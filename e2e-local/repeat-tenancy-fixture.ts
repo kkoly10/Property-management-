@@ -143,6 +143,29 @@ export async function prepareRepeatTenancy() {
     return result;
   }
 
+  function storeFinalCheckEvidence() {
+    const title = "Synthetic final check after handback";
+    return storeClean("payment_evidence", title, "final-check.pdf", "application/pdf", syntheticPdf(title));
+  }
+
+  function readManualPayment(paymentId: string) {
+    return sql(`select jsonb_build_object(
+      'accountingBookId',p.accounting_book_id,'tenancyId',p.tenancy_id,'receivableAccountId',p.receivable_account_id,
+      'actor',p.created_by,'amountMinor',p.amount_minor,'source',p.payment_source,'status',p.status,
+      'reconciliationStatus',p.reconciliation_status,'receiptDocumentId',p.receipt_document_id,'receiptTenancyId',r.tenancy_id,
+      'evidenceDocumentId',p.manual_evidence_document_id,'evidenceUnitId',d.unit_id,'reference',p.manual_external_reference,
+      'allocations',(select jsonb_agg(jsonb_build_object('chargeId',a.charge_id,'amountMinor',a.amount_minor))
+        from public.payment_allocations a where a.organization_id=p.organization_id and a.payment_id=p.id and a.reversed_at is null),
+      'entries',(select jsonb_agg(jsonb_build_object('account',a.account_code,'debit',e.debit_minor,'credit',e.credit_minor,
+        'book',e.accounting_book_id,'property',e.property_id,'unit',e.unit_id,'tenancy',e.tenancy_id,'receivable',e.receivable_account_id)
+        order by a.account_code) from public.journal_entries e join public.ledger_accounts a
+        on a.organization_id=e.organization_id and a.accounting_book_id=e.accounting_book_id and a.id=e.ledger_account_id
+        where e.organization_id=p.organization_id and e.journal_transaction_id=p.journal_transaction_id))
+      from public.payments p join public.documents r on r.organization_id=p.organization_id and r.id=p.receipt_document_id
+      join public.documents d on d.organization_id=p.organization_id and d.id=p.manual_evidence_document_id
+      where p.organization_id=${org} and p.id=${quote(paymentId)};`);
+  }
+
   function trace() {
     return sql<{ episodes: unknown[]; overlaps: number; handovers: number; handbacks: number; unbalanced: number }>(`select jsonb_build_object(
       'episodes',(select coalesce(jsonb_agg(jsonb_build_object('tenancy',t.id,'lease',l.id,'household',t.household_id,'receivable',s.receivable_account_id,
@@ -161,6 +184,6 @@ export async function prepareRepeatTenancy() {
         group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatches));`);
   }
 
-  return { postgres, owner, propertyId, unitId, episodes, title, publicId: draft.publicId,
-    futureDates: dates.nextAvailability, connectAndCharge, recordPayment, trace };
+  return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
+    publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence, readManualPayment, trace };
 }
