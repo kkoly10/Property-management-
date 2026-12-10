@@ -1,5 +1,32 @@
 # Connected browser verification
 
+## Integrated Spanish pricing check — December 10, 2026
+
+The exact `b353d12ce831bc21abfda560dfbcb93f993b82f2` production build passed all **25
+required connected cases** across 15 specs and four database readbacks. The new disposable
+PostgreSQL 17.12 and Supabase stack replayed the same 239 expand and seven contract files.
+The v2 catalog covered all 651 function owners and the three scoped private views. Its projection
+to the earlier inventory format exactly matched the `4839646` managed catalog. All five provider
+counters stayed at zero, and 1,337 unit tests plus lint, TypeScript, migration structure and
+scheduler checks passed. The Cloud connected manifest has SHA-256
+`e58438bee3b15ebe23ef1a8306907224e916c463ecc23f0dd254b40b2e2d0bd2`.
+[Strict browser configuration](../../playwright.connected.full.config.ts) · [Catalog preflight](./SCHEMA_INVENTORY_PREFLIGHT.md)
+
+Eight focused Chromium cases used byte-identical application and browser test files in an
+offline production build. Both 320px Spanish recovery flows used localized pricing controls and
+kept the selected country and period through signup. Six English cases exercised the price books,
+billing periods and signup navigation.
+[Spanish signup recovery](../../e2e/signup-recovery.spec.ts) · [English pricing](../../e2e/marketing.spec.ts)
+
+The same revision passed all **365 standalone browser cases** with zero failures, skips or retries.
+The active Cloud preview serves that build. Through the existing proxy, 25 route and content
+checks and ten GET probes passed. The probes included exact recovery and receipt behavior and
+Spanish and English signup links for the same Canadian annual Starter price. The standalone
+and live verification manifests have respective SHA-256 digests
+`faefaf4cae2591a33dbc3b6f6b926ca88d0f057c6db1910be8c3f31506aa6959` and
+`5ce4aac667e543a935e9d2eafef95a6d409a31227ca7be9237ca9bdb2ddde8d6`.
+[Standalone browser configuration](../../playwright.config.ts)
+
 ## Integrated 239-migration check — December 10, 2026
 
 The corrected `48396466330fb879a33cb6bd108a953f25dcd6e4` production build passed **25
@@ -24,7 +51,7 @@ before and after each case. The Cloud qualification manifest has SHA-256
 
 The standalone build at `4839646` passed all **365 demo browser cases** and one focused
 320px Spanish pricing recovery case with zero failures, skips or retries. The Cloud preview
-now serves that production build. Its live proxy passed 25 route and content checks and eight
+served that production build. Its live proxy passed 25 route and content checks and eight
 GET probes for password recovery, historical receipts and stale pricing selection. The
 standalone and live evidence manifests have respective SHA-256 digests
 `354fbed2f5b8e62d2f670e87a12fcedc390cb30a8aac45ba90be1ca8d0f9c3a7` and

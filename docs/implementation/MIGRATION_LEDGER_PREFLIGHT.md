@@ -133,8 +133,10 @@ The local replay used previously verified deployed source `2255ceed` through
 `20261123130632`, with the two older contracts through `20260918130000`. The stage check
 reported one missing canonical row and 53 unexpected recorded identities. The vendor difference
 above accounts for the missing identity. Of the 53 unexpected rows, 34 recorded hashes match a
-canonical SQL file encoded as one statement. The remaining representations and the historical
-identity decisions require review. The comparison used an empty approved alias list.
+canonical SQL file encoded as one statement. Fifty-two unexpected identities share migration
+names with exact canonical identities that are already present in the ledger. Their stored digests
+differ from the corresponding exact entries. The remaining statement representations and all
+historical identity decisions require review. The comparison used an empty approved alias list.
 
 The only catalog differences were 226 function-definition hashes. The recorded owners,
 API execution grants, security modes, view definitions, relation columns and grants, indexes, constraints, triggers
