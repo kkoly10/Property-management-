@@ -23,4 +23,23 @@ returns jsonb language sql stable set search_path='' as $$
   where mr.id=p_request_id
 $$;
 
+-- Keep the original workspace reader on the same projection as paged and exact reads.
+create or replace function public.get_resident_maintenance_workspace()
+returns jsonb language sql stable security definer set search_path='' as $$
+  select jsonb_build_object(
+    'tenancies',coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'tenancyId',t.id,'organizationId',t.organization_id,'propertyName',p.name,'unitCode',u.unit_code
+      ) order by p.name,u.unit_code)
+      from public.tenancies t join public.properties p on p.id=t.property_id join public.units u on u.id=t.unit_id
+      where t.status in ('scheduled','active','notice_given','move_out_in_progress') and private.is_resident_for_tenancy(t.id)
+    ),'[]'::jsonb),
+    'items',coalesce((
+      select jsonb_agg(private.resident_maintenance_item(mr.id) order by mr.created_at desc)
+      from public.maintenance_requests mr
+      where mr.tenancy_id is not null and private.is_resident_for_tenancy(mr.tenancy_id)
+    ),'[]'::jsonb)
+  )
+$$;
+
 commit;
