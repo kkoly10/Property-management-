@@ -38,7 +38,7 @@ async function signIn(page: Page, email: string, password: string, next: string)
   await page.goto(next);
 }
 
-test("historical owner settlement requires browser MFA and preserves the finalized statement", async ({ browser, baseURL }, testInfo) => {
+test("historical settlement and resident receipts survive canceled and recovered billing", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3192");
   const sql = (statement: string) => localSql(databaseUrl, statement);
   const read = <T>(statement: string) => JSON.parse(sql(statement)) as T;
@@ -55,15 +55,18 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
     if (!result.data.user?.email_confirmed_at || result.error) throw new Error(`Could not create synthetic identity ${label}.`);
     identities.push({ id: result.data.user.id, email });
   }
-  const { admin, predecessor, successor, ownerA, ownerB, owners, property, primaryProperty, separateProperty, episode, book,
+  const { admin, predecessor, successor, ownerA, ownerB, resident, owners, property, primaryProperty, separateProperty, episode, book,
     org, today, command } = prepareMaintenancePostgresFixture(localSql, databaseUrl, identities);
   const ownerId = owners[0].ownerEntityId;
   const organizationId = org.slice(1, -1);
   const ownerPath = `${listPath}/${ownerId}?propertyId=${primaryProperty}`;
   const exportPath = (id: string) => `/api/v1/owner-statements/${id}/export`;
   const remittance = { amountMinor: 12525, currencyCode: "USD", paidOn: today, externalReference: `SYNTHETIC-${nonce}` };
-  expect(service<{ generatedCount: number }>(`generate_recurring_charges(${quote(today)},array[${quote(episode.chargeScheduleId)}]::uuid[],
-    ${quote(`historical-settlement-rent-${nonce}`)})`).generatedCount).toBe(1);
+  const rent = service<{ generatedCount: number; chargeIds: string[] }>(`generate_recurring_charges(${quote(today)},
+    array[${quote(episode.chargeScheduleId)}]::uuid[],${quote(`historical-settlement-rent-${nonce}`)})`);
+  expect(rent.generatedCount).toBe(1);
+  const [chargeId] = rent.chargeIds;
+  expect(chargeId).toMatch(/^[0-9a-f-]{36}$/);
   const [original, sibling] = owners.map(({ ownerEntityId }) => {
     const args = `${org},${book},${quote(ownerEntityId)},${property},${quote(today)},${quote(today)}`;
     const draft = command(admin, `get_owner_statement_draft(${args})`);
@@ -73,11 +76,11 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
   });
   expect(original.sha256).toMatch(/^[0-9a-f]{64}$/);
 
-  async function storeEvidence(title: string, site: string) {
+  async function storeEvidence(title: string, site: string, type = documentType) {
     const bytes = syntheticPdf(title);
     const sha256 = digest(bytes);
     const filename = title.toLowerCase().replaceAll(" ", "-") + ".pdf";
-    const grant = command(admin, `create_document_upload_grant(${org},'property',${quote(site)},${quote(documentType)},
+    const grant = command(admin, `create_document_upload_grant(${org},'property',${quote(site)},${quote(type)},
       ${quote(title)},${quote(filename)},'application/pdf',${bytes.length},${quote(randomUUID())})`);
     const stored = await localAdmin.storage.from("private-documents").upload(grant.storagePath, bytes, { contentType: "application/pdf" });
     expect(stored.error).toBeNull();
@@ -98,30 +101,55 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
       'connected_fixture',${quote(randomUUID())})`);
   }
   markEvidenceClean(siblingEvidence);
+  const rentEvidence = await storeEvidence("Synthetic resident check", primaryProperty, "payment_evidence");
+  markEvidenceClean(rentEvidence);
+  const rentReference = `T25-HISTORICAL-CHECK-${nonce}`;
+  const rentAmountMinor = 22500;
+  const priorPayment = command(admin, `record_manual_payment(${org},${quote(episode.tenancyId)},'check',${rentAmountMinor},'USD',now(),
+    'Synthetic prior resident check',${quote(rentEvidence.documentId)},${quote(JSON.stringify([{ chargeId, amountMinor: rentAmountMinor }]))}::jsonb,
+    ${quote(rentReference)},${quote(randomUUID())})`);
+  const residentReceiptPath = `/receipts/${priorPayment.receiptDocumentId}`;
+  const residentReceipt = () => command(resident, `get_payment_receipt(${quote(priorPayment.receiptDocumentId)})`);
+  const originalResidentReceipt = residentReceipt();
+  expect(originalResidentReceipt).toMatchObject({ paymentId: priorPayment.paymentId, externalReference: rentReference,
+    amountMinor: rentAmountMinor, allocations: [expect.objectContaining({ chargeId, amountMinor: rentAmountMinor })] });
+  const residentBalance = () => command(resident, "get_resident_balance_summary()").items
+    .find((item: { tenancyId: string }) => item.tenancyId === episode.tenancyId).balanceMinor;
+  expect(residentBalance()).toBe(87500);
 
   const billingAccount = quote(`acct_Settlement${nonce}`);
   const subscription = quote(`sub_Settlement${nonce}`);
   const customer = quote(`cus_Settlement${nonce}`);
   const price = quote(`price_Settlement${nonce}`);
-  const { attemptId } = service<{ attemptId: string }>(`prepare_platform_billing_checkout(${quote(admin.id)},'aal2',${org},
-    ${billingAccount},'US','pro','month',${price})`);
-  expect(service(`record_platform_billing_checkout(${quote(attemptId)},${billingAccount},${quote(`cs_test_Settlement${nonce}`)},false)`)).toBe(true);
-  function applyBillingEvent(type: string, suffix: string, status: string, matchingAttempt: string) {
+  function reserveBilling(suffix: string) {
+    const attempt = service<{ attemptId: string; customerId: string | null }>(`prepare_platform_billing_checkout(${quote(admin.id)},'aal2',${org},
+      ${billingAccount},'US','pro','month',${price})`);
+    expect(service(`record_platform_billing_checkout(${quote(attempt.attemptId)},${billingAccount},
+      ${quote(`cs_test_Settlement${nonce}${suffix}`)},false)`)).toBe(true);
+    return attempt;
+  }
+  const { attemptId } = reserveBilling("original");
+  function applyBillingEvent(type: string, suffix: string, providerSubscription: string, status: string, paid: boolean, matchingAttempt = "null") {
     const event = quote(`evt_Settlement${nonce}${suffix}`);
     const match = service<{ attemptId: string; generation: string }>(`claim_platform_billing_event(${billingAccount},${event},
-      ${quote(type)},${subscription},${matchingAttempt})`);
-    expect(service(`apply_platform_billing_event(${billingAccount},${event},${quote(match.attemptId)},${match.generation},
-      ${subscription},${customer},${price},${quote(status)},true,now(),now()+interval '30 days',false)`)).toBe(true);
+      ${quote(type)},${providerSubscription},${matchingAttempt})`);
+    expect(match.attemptId).toBeTruthy();
+    const apply = `apply_platform_billing_event(${billingAccount},${event},${quote(match.attemptId)},${match.generation},
+      ${providerSubscription},${customer},${price},${quote(status)},${paid},now(),now()+interval '30 days',false)`;
+    expect(service(apply)).toBe(true);
+    expect(service(apply)).toBe(true);
   }
+  const billingWorkspace = () => command(admin, `get_platform_billing_workspace(${org})`);
   const ownerRow = () => command(admin, `get_operator_owner_statement_workspace(${org})`).owners
     .find((owner: { ownerEntityId: string }) => owner.ownerEntityId === ownerId);
-  applyBillingEvent("invoice.paid", "paid", "active", quote(attemptId));
-  expect(command(admin, `get_platform_billing_workspace(${org})`).status).toBe("active");
+  applyBillingEvent("invoice.paid", "paid", subscription, "active", true, quote(attemptId));
+  expect(billingWorkspace().status).toBe("active");
   expect(ownerRow().settlementOnly).toBe(false);
-  applyBillingEvent("customer.subscription.deleted", "cancel", "canceled", "null");
-  expect(command(admin, `get_platform_billing_workspace(${org})`).status).toBe("canceled");
+  applyBillingEvent("customer.subscription.deleted", "cancel", subscription, "canceled", true);
+  expect(billingWorkspace().status).toBe("canceled");
   expect(ownerRow()).toMatchObject({ settlementOnly: true, ownerPayableMinor: 55000, latestStatement: { statementSnapshotId: original.id } });
-  const statementBefore = () => read<unknown>(`select to_jsonb(s) from reporting.owner_statement_snapshots s where s.id=${quote(original.id)};`);
+  const statementBefore = () => read<unknown>(`select jsonb_agg(to_jsonb(s) order by s.id) from reporting.owner_statement_snapshots s
+    where s.organization_id=${org} and s.id in (${quote(original.id)},${quote(sibling.id)});`);
   const snapshot = statementBefore();
   const financialState = () => read<Record<string, number>>(`select jsonb_build_object(
     'payments',(select count(*) from public.payments where organization_id=${org}),
@@ -133,9 +161,9 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
     'entries',(select count(*) from public.journal_entries where organization_id=${org}),
     'remittances',(select count(*) from public.owner_remittance_records where organization_id=${org}));`);
   const baseline = financialState();
-  expect(baseline).toMatchObject({ transactions: 3, entries: 6, remittances: 0, payments: 0, attempts: 0, connections: 0, mailDeliveries: 0 });
-  const contexts = await Promise.all(Array.from({ length: 5 }, () => browser.newContext({ baseURL })));
-  const [page, samePropertyPage, otherPropertyPage, ownerPage, siblingOwnerPage] = await Promise.all(contexts.map((context) => context.newPage()));
+  expect(baseline).toMatchObject({ transactions: 4, entries: 8, remittances: 0, payments: 1, attempts: 0, connections: 0, mailDeliveries: 0 });
+  const contexts = await Promise.all(Array.from({ length: 6 }, () => browser.newContext({ baseURL })));
+  const [page, samePropertyPage, otherPropertyPage, ownerPage, siblingOwnerPage, residentPage] = await Promise.all(contexts.map((context) => context.newPage()));
   try {
     const grantInput = { organizationId, parent: { type: "property", id: primaryProperty },
       documentType, title: "Synthetic original receipt", originalFilename: "owner-remittance.pdf", mimeType: "application/pdf" };
@@ -245,7 +273,7 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
       expect(financialState()).toEqual(baseline);
     });
 
-    await test.step("record and replay one exact external remittance with a balanced journal", async () => {
+    const settled = await test.step("record and replay one exact external remittance with a balanced journal", async () => {
       await page.getByLabel("Amount (USD)", { exact: true }).fill("125.25");
       await page.getByLabel("Paid date").fill(remittance.paidOn);
       await page.getByLabel("External reference").fill(remittance.externalReference);
@@ -285,13 +313,96 @@ test("historical owner settlement requires browser MFA and preserves the finaliz
         and action_code='owner_remittance.recorded';`)).toBe("1");
       const csv = await ownerPage.request.get(exportPath(original.id));
       expect(csv.status()).toBe(200);
-      expect(await csv.text()).toContain(`Integrity SHA-256,${original.sha256}`);
-      expect(await csv.text()).toContain("Net owner position,550.00");
-      expect(await csv.text()).toContain("Current owner payable,424.75");
-      expect(await csv.text()).toContain(`${receipt.publicReference},${remittance.paidOn},125.25,${remittance.externalReference}`);
+      const ownerCsv = await csv.text();
+      expect(ownerCsv).toContain(`Integrity SHA-256,${original.sha256}`);
+      expect(ownerCsv).toContain("Net owner position,550.00");
+      expect(ownerCsv).toContain("Current owner payable,424.75");
+      expect(ownerCsv).toContain(`${receipt.publicReference},${remittance.paidOn},125.25,${remittance.externalReference}`);
       await testInfo.attach("owner-settlement-proof.json", { contentType: "application/json", body: JSON.stringify({
         postgresVersion, statementDigest: original.sha256, statementNetMinor: 55000, externalRemittanceMinor: 12525,
         remainingOwnerPayableMinor: 42475, postings, ownerRemittances: 1, mailDeliveries: 0,
+      }) });
+      return { receipt, idempotencyKey, ownerCsv };
+    });
+
+    await test.step("recover paid inventory authority without changing resident or owner history", async () => {
+      const propertyPath = `/app/properties/${primaryProperty}`;
+      const newUnitCode = `T25-recovered-${nonce}`;
+      const unitCount = () => sql(`select count(*) from public.units where organization_id=${org}
+        and property_id=${property} and unit_code=${quote(newUnitCode)};`);
+      const remainingFinances = financialState();
+      const rentSideEffects = () => read<unknown>(`select jsonb_build_object(
+        'schedules',(select jsonb_agg(to_jsonb(s) order by s.id) from public.charge_schedules s where s.organization_id=${org}),
+        'outbox',(select jsonb_agg(e.id order by e.id) from private.outbox_events e where e.organization_id=${org}
+          and (e.event_type ~ '^(payment|rent|mandate|autopay)[.]' or e.event_type='notification.requested')),
+        'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}));`);
+      const existingRent = rentSideEffects();
+      async function verifyResidentHistory() {
+        await residentPage.goto("/home");
+        const balance = residentPage.getByText("Current balance", { exact: true }).locator("..");
+        await expect(balance.getByText("$875.00", { exact: true })).toBeVisible();
+        const paymentHistory = residentPage.getByRole("region", { name: "Recent payments", exact: true });
+        const receiptLink = paymentHistory.locator(`a[href="${residentReceiptPath}"]`);
+        await expect(receiptLink).toBeVisible();
+        await receiptLink.click();
+        await expect(residentPage.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
+        await expect(residentPage.getByText(rentReference, { exact: true })).toBeVisible();
+        expect(residentReceipt()).toEqual(originalResidentReceipt);
+        expect(residentBalance()).toBe(87500);
+      }
+      async function submitUnit() {
+        await page.goto(propertyPath);
+        await page.getByLabel("Unit code", { exact: true }).fill(newUnitCode);
+        await page.getByRole("button", { name: "Add unit", exact: true }).click();
+      }
+      async function expectInventoryDenied() {
+        await submitUnit();
+        await expect(page.getByText(/Your workspace cannot add units on its current subscription/)).toBeVisible();
+        expect(unitCount()).toBe("0");
+      }
+      await signIn(residentPage, resident.email, password, "/home");
+      await verifyResidentHistory();
+      await expectInventoryDenied();
+
+      // These are synthetic service-role events against disposable PostgreSQL, without a Stripe HTTP request.
+      const replacement = reserveBilling("replacement");
+      expect(replacement.attemptId).not.toBe(attemptId);
+      expect(replacement.customerId).toBe(customer.slice(1, -1));
+      const replacementSubscription = quote(`sub_Settlement${nonce}Replacement`);
+      applyBillingEvent("customer.subscription.created", "replacementIncomplete", replacementSubscription, "incomplete", false,
+        quote(replacement.attemptId));
+      expect(billingWorkspace()).toMatchObject({ status: "restricted", hasSubscription: true });
+      expect(ownerRow()).toMatchObject({ settlementOnly: true, ownerPayableMinor: 42475 });
+      await expectInventoryDenied();
+      await verifyResidentHistory();
+
+      applyBillingEvent("invoice.paid", "replacementPaid", replacementSubscription, "active", true);
+      expect(billingWorkspace()).toMatchObject({ status: "active", plan: "pro", hasSubscription: true });
+      expect(ownerRow()).toMatchObject({ settlementOnly: false, ownerPayableMinor: 42475, latestStatement: { statementSnapshotId: original.id } });
+      await submitUnit();
+      await expect(page).toHaveURL((url) => url.pathname === propertyPath && url.searchParams.get("unit_created") === "1");
+      await expect(page.getByText("Unit added", { exact: true })).toBeVisible();
+      expect(unitCount()).toBe("1");
+      const offScope = await otherPropertyPage.goto(propertyPath);
+      expect(offScope?.status()).toBe(404);
+      await expect(otherPropertyPage.getByRole("button", { name: "Add unit", exact: true })).toHaveCount(0);
+      await verifyResidentHistory();
+
+      const remittanceReplay = await post(page, {}, settled.idempotencyKey);
+      expect(remittanceReplay.status()).toBe(201);
+      expect(await remittanceReplay.json()).toEqual(settled.receipt);
+      const ownerExport = await ownerPage.request.get(exportPath(original.id));
+      expect(ownerExport.status()).toBe(200);
+      expect(await ownerExport.text()).toBe(settled.ownerCsv);
+      expect((await siblingOwnerPage.request.get(exportPath(original.id))).status()).toBe(404);
+      expect(statementBefore()).toEqual(snapshot);
+      expect(financialState()).toEqual(remainingFinances);
+      expect(rentSideEffects()).toEqual(existingRent);
+      await testInfo.attach("billing-recovery-proof.json", { contentType: "application/json", body: JSON.stringify({
+        originalStatementSha256: original.sha256, recoveredOwnerCsvSha256: digest(Buffer.from(settled.ownerCsv)),
+        residentReceiptSha256: digest(Buffer.from(JSON.stringify(originalResidentReceipt))), residentBalanceMinor: 87500,
+        remainingOwnerPayableMinor: 42475, billingStates: ["canceled", "restricted", "active"], exactInventoryCreated: 1,
+        rentPaymentAttempts: remainingFinances.attempts, mailDeliveries: remainingFinances.mailDeliveries,
       }) });
     });
   } finally {
