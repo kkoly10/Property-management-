@@ -68,6 +68,40 @@ it("keeps the bounded dashboard alert count distinct from the workspace queue an
   expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
 });
 
+it("keeps dashboard filters on reports and labels workspace-wide destinations", async () => {
+  const propertyId = requestId;
+  const accountingBookId = workOrderId;
+  const fromDate = "2026-11-01";
+  const toDate = "2026-12-01";
+  services.dashboard.mockResolvedValueOnce({
+    ...dashboard,
+    scope: { ...dashboard.scope, propertyId, accountingBookId },
+    domains: { ...dashboard.domains, finance: true },
+    metrics: {
+      ...dashboard.metrics,
+      currency: [{ currencyCode: "USD", collectedMinor: 2500, overdueMinor: 1000 }],
+      expiringLeases: 2,
+    },
+  }).mockResolvedValueOnce(dashboard);
+
+  const { rerender } = render(await DashboardPage({
+    searchParams: Promise.resolve({ propertyId, bookId: accountingBookId, from: fromDate, to: toDate }),
+  }));
+  const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
+  expect(services.dashboard).toHaveBeenCalledWith(organizationId, { propertyId, accountingBookId, fromDate, toDate });
+  expect(summary.getByText("Leases expiring")).toBeVisible();
+  expect(summary.queryByRole("link", { name: /Leases expiring/ })).not.toBeInTheDocument();
+  expect(summary.queryByRole("link", { name: /Units within recorded tenancy dates|Open work orders/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Workspace payments" })).toHaveAttribute("href", "/app/payments");
+  expect(screen.getByRole("link", { name: "All properties" })).toHaveAttribute("href", "/app/properties");
+  expect(screen.queryByRole("link", { name: "Review ledger" })).not.toBeInTheDocument();
+
+  rerender(await DashboardPage({ searchParams: noSearch() }));
+  const workspaceSummary = within(screen.getByRole("region", { name: "Summary metrics" }));
+  expect(workspaceSummary.getByRole("link", { name: /Units within recorded tenancy dates/ })).toHaveAttribute("href", "/app/properties");
+  expect(workspaceSummary.getByRole("link", { name: /Open work orders/ })).toHaveAttribute("href", "/app/maintenance");
+});
+
 it("describes the recorded tenancy date count and distinguishes zero units in both property layouts", async () => {
   const label = "Units within recorded tenancy dates";
   const properties = [
@@ -118,7 +152,8 @@ it("hides the recorded tenancy date summary when portfolio access is restricted"
   });
   render(await DashboardPage({ searchParams: noSearch() }));
   const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
-  const metric = summary.getByRole("link", { name: /^Units within recorded tenancy dates/ });
+  const metric = summary.getByText("Units within recorded tenancy dates", { exact: true }).parentElement!;
+  expect(summary.queryByRole("link", { name: /^Units within recorded tenancy dates/ })).not.toBeInTheDocument();
   expect(within(metric).getByText("Restricted")).toBeVisible();
   expect(within(metric).getByText("Portfolio access required")).toBeVisible();
   expect(within(metric).queryByText("7 of 14 non-retired units")).not.toBeInTheDocument();

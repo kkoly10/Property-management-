@@ -71,13 +71,6 @@ function recordedTenancyDates(totalUnits: number | null, unitsWithinDates: numbe
   };
 }
 
-function workspaceHref(path: string, filters: DashboardFilters) {
-  const query = new URLSearchParams({ from: filters.fromDate, to: filters.toDate });
-  if (filters.propertyId) query.set("propertyId", filters.propertyId);
-  if (filters.accountingBookId) query.set("bookId", filters.accountingBookId);
-  return `${path}?${query}`;
-}
-
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const context = await getOrganizationContext();
   if (context.state === "active" && context.active.customerPath === "self_managing") {
@@ -98,7 +91,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     accountingBookId: dashboard.scope.accountingBookId ?? parsed.filters.accountingBookId,
   };
   const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt) : "Not connected";
-  const { portfolio } = dashboard.domains;
+  const { portfolio, maintenance } = dashboard.domains;
+  const wholePortfolio = !filters.propertyId && !filters.accountingBookId;
   const tenancyDates = recordedTenancyDates(portfolio ? dashboard.metrics.totalUnits : null,
     portfolio ? dashboard.metrics.occupiedUnits : null);
 
@@ -107,20 +101,19 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       label: recordedTenancyDatesLabel,
       value: tenancyDates.value,
       detail: portfolio ? tenancyDates.detail : "Portfolio access required",
-      href: workspaceHref("/app/properties", filters),
+      href: portfolio && wholePortfolio ? "/app/properties" : undefined,
     },
     {
       label: "Open work orders",
-      value: dashboard.domains.maintenance ? dashboard.metrics.openWorkOrders : "Restricted",
-      detail: "Active work across the selected scope",
-      href: workspaceHref("/app/maintenance", filters),
+      value: maintenance ? dashboard.metrics.openWorkOrders : "Restricted",
+      detail: maintenance ? "Active work across the selected scope" : "Maintenance access required",
+      href: maintenance && wholePortfolio ? "/app/maintenance" : undefined,
       emphasis: dashboard.metrics.openWorkOrders > 0 ? "warning" : "default",
     },
     {
       label: "Leases expiring",
       value: dashboard.domains.portfolio ? dashboard.metrics.expiringLeases : "Restricted",
       detail: "Active leases ending within 90 days",
-      href: workspaceHref("/app/leases", filters),
     },
     {
       label: "Owner approvals",
@@ -179,7 +172,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       <MetricStrip items={metrics} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,.75fr)]">
-        <FinancePulse dashboard={dashboard} filters={filters} />
+        <FinancePulse dashboard={dashboard} />
         <WorkspacePanel
           title="Needs attention"
           description="Priority alerts for the selected dashboard scope."
@@ -217,7 +210,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
-        <PropertyPerformance dashboard={dashboard} filters={filters} />
+        <PropertyPerformance dashboard={dashboard} />
         <ActivityTimeline dashboard={dashboard} />
       </div>
     </div>
@@ -289,13 +282,7 @@ function DashboardScopeBar({
   );
 }
 
-function FinancePulse({
-  dashboard,
-  filters,
-}: {
-  dashboard: DashboardState;
-  filters: DashboardFilters;
-}) {
+function FinancePulse({ dashboard }: { dashboard: DashboardState }) {
   return (
     <WorkspacePanel
       title="Payments & reconciliation"
@@ -308,8 +295,8 @@ function FinancePulse({
             </Badge>
           ) : null}
           <Button asChild variant="ghost" size="sm">
-            <Link href={workspaceHref("/app/payments", filters)}>
-              Open payments <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            <Link href="/app/payments">
+              Workspace payments <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </Button>
         </div>
@@ -322,7 +309,7 @@ function FinancePulse({
             {dashboard.metrics.currency.map((metric, index) => (
               <div
                 key={metric.currencyCode}
-                className="grid gap-5 px-5 py-5 sm:grid-cols-[minmax(0,1.25fr)_minmax(160px,.75fr)_auto] sm:items-end sm:px-6"
+                className="grid gap-5 px-5 py-5 sm:grid-cols-[minmax(0,1.25fr)_minmax(160px,.75fr)] sm:items-end sm:px-6"
               >
                 <div>
                   <div className="flex items-center gap-2">
@@ -342,12 +329,6 @@ function FinancePulse({
                   <p className="mt-1 text-xs text-muted-foreground">Overdue now</p>
                 </div>
 
-                <Link
-                  href={workspaceHref("/app/payments", filters)}
-                  className="text-sm font-semibold text-primary hover:underline"
-                >
-                  Review ledger
-                </Link>
               </div>
             ))}
           </div>
@@ -368,20 +349,14 @@ function FinancePulse({
   );
 }
 
-function PropertyPerformance({
-  dashboard,
-  filters,
-}: {
-  dashboard: DashboardState;
-  filters: DashboardFilters;
-}) {
+function PropertyPerformance({ dashboard }: { dashboard: DashboardState }) {
   return (
     <WorkspacePanel
       title="Portfolio performance"
       description="Property health in the selected scope, using only domains your role can read."
       actions={
         <Button asChild variant="ghost" size="sm">
-          <Link href={workspaceHref("/app/properties", filters)}>
+          <Link href="/app/properties">
             All properties <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>
         </Button>
