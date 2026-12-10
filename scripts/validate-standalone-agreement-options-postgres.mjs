@@ -38,9 +38,10 @@ function session(connect, database) {
 await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const database = "crecy_standalone_agreement_options";
   psql("postgres", `create database ${database}`);
-  const { selected, counts, sha256 } = schemaMigrationPlan({ expandThrough: currentPdfMigration });
+  const { selected, counts, sha256 } = schemaMigrationPlan();
   const migrationIndex = selected.findIndex(({ version }) => version === currentPdfMigration);
   assert.ok(migrationIndex > 0, "The current standalone PDF migration is missing.");
+  const { counts: pdfUpgradeCounts, sha256: pdfUpgradeSha256 } = schemaMigrationPlan({ expandThrough: currentPdfMigration });
   const baseline = replayCurrentSchema(psql, database, { phase: { expandThrough: selected[migrationIndex - 1].version } });
   const { sql, actor, command, org, book, primaryProperty, separateProperty, admin, predecessor, resident, episode } =
     prepareMaintenancePostgresFixture(psql, database);
@@ -249,6 +250,10 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(pinned(freshId), clean);
   assert.deepEqual(artifacts(agreementId), originalArtifacts);
 
+  // Preserve the staged PDF assertions above, then run the races against the current schema.
+  const laterExpands = selected.slice(migrationIndex + 1).filter(({ directory }) => directory === "migrations");
+  for (const migration of laterExpands) sql(migration.sql);
+
   async function begin(connection, { owner = false, repeatableRead = false } = {}) {
     const credentials = owner ? `set local role authenticated; set local request.jwt.claim.sub=${quote(admin.id)};
       set local request.jwt.claim.aal='aal2';` : "";
@@ -431,7 +436,9 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   sql(`update auth.users set email_confirmed_at=null where id=${quote(admin.id)};`);
   assert.throws(() => read("properties"), /AGREEMENT_ISSUE_FORBIDDEN/);
 
-  console.log(JSON.stringify({ postgres, baseline, migrations: { counts, sha256 }, originalVersionCap: oldVersionIds.length, properties, units, documents,
+  console.log(JSON.stringify({ postgres, baseline, pdfUpgrade: { counts: pdfUpgradeCounts, sha256: pdfUpgradeSha256 },
+    migrations: { counts, sha256 }, laterExpandFiles: laterExpands.map(({ file }) => file),
+    originalVersionCap: oldVersionIds.length, properties, units, documents,
     unrelatedNewerVersionsHidEligibleV1: true, exactPropertyWideVersionAndNativeReplay: true, ownerVerificationAndMfa: true,
     independentPropertyPermissions: true, bothWorkspacePaths: true, noAccountingBookRequirement: true,
     everyNewerVersionBlocksFreshEarlierPin: true, cleanLatestCanIssue: true, preUpgradeArtifactAndRosterPreserved: true,
