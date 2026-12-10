@@ -28,6 +28,18 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 247-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed `1f59e86` with 247 expand and seven contract migrations and ordered
+SHA-256 `bf622ca10dfab58ed2addacfe1554d0a046309d26b1f49024dce0b6c0d072cd4`. The populated
+upgrade started with the sealed physical backup from 245 migrations. The clean and restored
+v2 catalogs matched apart from the fixture marker. The two existing document and receipt reader
+definitions changed and the exact scan retry wrapper gained authenticated-only execution. All
+655 existing function owners and grants, 30 record sets, balanced journals and both Storage
+file checksums matched. The local restore and verification took 1.300 seconds. The manifest
+has SHA-256 `ba8deef5b42322d50812ba43667b0954c74885ad9a2e37fc62d4fb6930c83009`.
+[Scan recovery fixture](../../scripts/validate-worker-cutover-postgres.mjs) · [Receipt movement fixture](../../scripts/validate-payment-review-cash-postgres.mjs)
+
 ## Cloud 245-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed `1fd7b0e` with 245 expand and seven contract migrations and ordered
