@@ -29,21 +29,6 @@ vi.mock("@/lib/notifications/sender", () => ({
     unsubscribable: false,
   }),
 }));
-vi.mock("@/lib/notifications/html-email", () => ({ renderEmailHtml: () => "<html>signup</html>" }));
-vi.mock("@/lib/notifications/auth-email", () => ({
-  renderAuthEmail: ({ confirmUrl }: { confirmUrl: string }) => ({
-    subject: "Confirm your email address",
-    body: `Confirm: ${confirmUrl}`,
-    preheader: "Confirm your account",
-    paragraphs: ["Confirm your account"],
-    heading: "Confirm your email address",
-    ctaLabel: "Confirm my email",
-    ctaUrl: confirmUrl,
-    securityNote: "Ignore this message if you did not sign up.",
-    language: "en",
-  }),
-}));
-
 const { signupAction } = await import("./actions");
 
 function form(
@@ -138,9 +123,9 @@ describe("signup activation", () => {
   });
 
   it.each([
-    ["English", "", ""],
-    ["Mexican Spanish", "es-MX", "&lang=es-MX"],
-  ])("stores only the pricing preference and sends an opaque receipt for %s", async (_language, locale, localeQuery) => {
+    ["English", "", "", "en", "Confirm your email address", "Confirm my email"],
+    ["Mexican Spanish", "es-MX", "&lang=es-MX", "es", "Confirma tu correo electrónico", "Confirmar mi correo"],
+  ])("stores only pricing preference and sends the localized exact confirmation for %s", async (_name, locale, localeQuery, language, subject, button) => {
     const intentId = "20000000-0000-4000-8000-000000000001";
     rpc.mockResolvedValueOnce({ data: { allowed: true }, error: null })
       .mockResolvedValueOnce({ data: intentId, error: null });
@@ -168,11 +153,14 @@ describe("signup activation", () => {
       p_price_book: "CA",
       p_billing_period: "annual",
     });
-    const body = String(sendViaResend.mock.calls[0][0].text);
-    expect(body).toContain(`next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager`);
-    expect(body).not.toContain("period=annual");
-    if (localeQuery) expect(body).toContain(localeQuery);
-    else expect(body).not.toContain("lang=");
+    const message = sendViaResend.mock.calls[0][0];
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=signup&next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager${localeQuery}`;
+    expect(message.to).toBe("pricing@example.com");
+    expect(message.subject).toBe(subject);
+    expect(message.text).toContain(`${button}: ${destination}`);
+    expect(message.text).not.toContain("period=annual");
+    expect(message.html).toContain(`<html lang="${language}">`);
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
   });
 
   it("uses an identical check-email URL shape if the account link is unavailable", async () => {
@@ -185,7 +173,10 @@ describe("signup activation", () => {
     expect(sendViaResend).not.toHaveBeenCalled();
   });
 
-  it("gives an existing account the same neutral completion state and sends a one-time sign-in link", async () => {
+  it.each([
+    ["en-US", "", "en", "Your Crecy sign-in link", "Sign in"],
+    ["es-MX", "&lang=es-MX", "es", "Tu enlace de acceso a Crecy", "Iniciar sesión"],
+  ])("keeps the neutral completion state and sends a one-time sign-in link in %s for an existing account", async (locale, suffix, language, subject, button) => {
     generateLink
       .mockResolvedValueOnce({
         data: null,
@@ -196,15 +187,19 @@ describe("signup activation", () => {
         error: null,
       });
 
-    await expect(signupAction({ status: "idle" }, form("existing@example.com"))).rejects.toThrow(
-      "REDIRECT:/signup?check_email=1",
-    );
+    const data = form("existing@example.com");
+    data.set("lang", locale);
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(`REDIRECT:/signup?check_email=1${suffix}`);
 
     expect(generateLink).toHaveBeenNthCalledWith(2, { type: "magiclink", email: "existing@example.com" });
     expect(sendViaResend).toHaveBeenCalledTimes(1);
     const message = sendViaResend.mock.calls[0][0];
-    expect(String(message.text)).toContain("type=magiclink");
-    expect(String(message.text)).toContain("next=%2Fapp");
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fapp${suffix}`;
+    expect(message.to).toBe("existing@example.com");
+    expect(message.subject).toBe(subject);
+    expect(message.text).toContain(`${button}: ${destination}`);
+    expect(message.html).toContain(`<html lang="${language}">`);
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
     expect(message.idempotencyKey).toMatch(/^auth-magiclink-/);
     expect(deleteUser).not.toHaveBeenCalled();
   });

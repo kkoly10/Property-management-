@@ -140,7 +140,7 @@ export async function requestSignInLinkAction(_previousState: ActionState, formD
 
     const rendered = renderAuthEmail({
       actionType: "magiclink",
-      language: "en",
+      language: locale === "es-MX" ? "es" : "en",
       confirmUrl: confirmUrl.toString(),
     });
     const sender = senderFor("auth_email", surface);
@@ -153,7 +153,7 @@ export async function requestSignInLinkAction(_previousState: ActionState, formD
         subject: rendered.subject,
         body: rendered.body,
         audience: sender.audience,
-        language: "en" as const,
+        language: rendered.language,
         preheader: rendered.preheader,
         paragraphs: rendered.paragraphs,
         heading: rendered.heading,

@@ -29,7 +29,7 @@ export async function sendAuthLink(input: AuthLink) {
     confirmUrl.searchParams.set("next", input.next);
   }
   if (input.locale === "es-MX") confirmUrl.searchParams.set("lang", input.locale);
-  await deliverAuthLink(input.email, input.actionType, input.audience, confirmUrl);
+  await deliverAuthLink(input.email, input.actionType, input.audience, confirmUrl, input.locale);
 }
 
 export async function sendAgreementSignInLink(input: {
@@ -46,8 +46,10 @@ export async function sendAgreementSignInLink(input: {
   return deliverAuthLink(input.email, "magiclink", "resident", url);
 }
 
-async function deliverAuthLink(email: string, actionType: AuthLink["actionType"], audience: LinkAudience, confirmUrl: URL) {
-  const rendered = renderAuthEmail({ actionType, language: "en", confirmUrl: confirmUrl.toString() });
+async function deliverAuthLink(
+  email: string, actionType: AuthLink["actionType"], audience: LinkAudience, confirmUrl: URL, locale?: AuthEntryLocale,
+) {
+  const rendered = renderAuthEmail({ actionType, language: locale === "es-MX" ? "es" : "en", confirmUrl: confirmUrl.toString() });
   const sender = senderFor("auth_email", audience);
   const message = {
     from: sender.from,
@@ -58,7 +60,7 @@ async function deliverAuthLink(email: string, actionType: AuthLink["actionType"]
       subject: rendered.subject,
       body: rendered.body,
       audience: sender.audience,
-      language: "en" as const,
+      language: rendered.language,
       preheader: rendered.preheader,
       paragraphs: rendered.paragraphs,
       heading: rendered.heading,

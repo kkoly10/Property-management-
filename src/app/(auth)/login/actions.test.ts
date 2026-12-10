@@ -34,21 +34,6 @@ vi.mock("@/lib/notifications/sender", () => ({
     unsubscribable: false,
   }),
 }));
-vi.mock("@/lib/notifications/html-email", () => ({ renderEmailHtml: () => "<html>magic</html>" }));
-vi.mock("@/lib/notifications/auth-email", () => ({
-  renderAuthEmail: ({ confirmUrl }: { confirmUrl: string }) => ({
-    subject: "Your Crecy sign-in link",
-    body: `Sign in: ${confirmUrl}`,
-    preheader: "Sign in to Crecy",
-    paragraphs: ["Sign in to Crecy"],
-    heading: "Your sign-in link",
-    ctaLabel: "Sign in",
-    ctaUrl: confirmUrl,
-    securityNote: "Ignore this message if you did not request it.",
-    language: "en",
-  }),
-}));
-
 const { requestSignInLinkAction } = await import("./actions");
 
 function form(email = "known@example.com", next = "") {
@@ -73,15 +58,19 @@ beforeEach(() => {
 });
 
 describe("browser-independent login magic links", () => {
-  it("retains Spanish presentation in the link while keeping public account outcomes neutral", async () => {
+  it("renders Spanish email with the exact sign-in destination while keeping public outcomes neutral", async () => {
     generateLink.mockResolvedValueOnce({ data: { user: { id: "user-es" }, properties: { hashed_token: GOOD_HASH } }, error: null });
     const spanish = form("known@example.com", "/settings/team");
     spanish.set("lang", "es-MX");
     const known = await requestSignInLinkAction({ status: "idle" }, spanish);
     const message = sendViaResend.mock.calls[0][0];
-    expect(message.text).toContain("lang=es-MX");
-    expect(message.text).toContain("next=%2Fsettings%2Fteam");
-    expect(message.subject).toBe("Your Crecy sign-in link");
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fsettings%2Fteam&lang=es-MX`;
+    expect(message.to).toBe("known@example.com");
+    expect(message.subject).toBe("Tu enlace de acceso a Crecy");
+    expect(message.text).toContain(`Iniciar sesión: ${destination}`);
+    expect(message.html).toContain('<html lang="es">');
+    expect(message.html).toContain("Inicia sesión en Crecy");
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
     expect(known.message).toContain("Si ese correo está asociado con una cuenta de Crecy");
     generateLink.mockResolvedValueOnce({ data: null, error: { code: "user_not_found" } });
     spanish.set("email", "unknown@example.com");
@@ -103,10 +92,12 @@ describe("browser-independent login magic links", () => {
 
     const message = sendViaResend.mock.calls[0][0];
     const body = String(message.text);
-    expect(body).toContain("https://app.crecyos.com/auth/confirm?");
-    expect(body).toContain(`token_hash=${GOOD_HASH}`);
-    expect(body).toContain("type=magiclink");
-    expect(body).toContain("next=%2Fapp");
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fapp`;
+    expect(message.to).toBe("known@example.com");
+    expect(message.subject).toBe("Your Crecy sign-in link");
+    expect(body).toContain(`Sign in: ${destination}`);
+    expect(message.html).toContain('<html lang="en">');
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
     expect(body).not.toContain("/auth/callback");
     expect(message.idempotencyKey).toMatch(/^signin-link-user-123-/);
   });
