@@ -74,13 +74,21 @@ it("shows separate status and recovery for a first-time co-lessee", async () => 
   expect(screen.queryByRole("button", { name: "Resend signing invitation" })).toBeNull();
 });
 
-it("links an expired invitation to its exact authorized signing setup", async () => {
-  data.agreement.mockResolvedValue({ mode: "ready", organizationId, agreement: { ...agreement, status: "expired" } });
+it.each(["expired", "declined", "void"] as const)("links a %s invitation to its exact authorized signing setup", async (status) => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId, agreement: { ...agreement, status } });
   data.delivery.mockResolvedValue({ agreementId, state: "failed", reissue: { unitId, applicationId } });
   render(await AgreementDetail({ surface: "operator", agreementId }));
   expect(screen.getByRole("link", { name: "Return to application signing" }))
     .toHaveAttribute("href", `/app/rentals/${unitId}/applications/${applicationId}/agreement`);
   expect(screen.queryByRole("button", { name: "Resend signing invitation" })).toBeNull();
+});
+
+it("withholds the return link when the original setup is unavailable", async () => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId, agreement: { ...agreement, status: "declined" } });
+  data.delivery.mockResolvedValue({ agreementId, state: "accepted", reissue: null });
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(screen.getByText("Accepted by email provider")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Return to application signing" })).toBeNull();
 });
 
 it("withholds operator delivery metadata and gives the renter an expiry recovery step", async () => {

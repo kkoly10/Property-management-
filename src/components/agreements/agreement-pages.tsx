@@ -170,8 +170,8 @@ export async function AgreementDetail({ surface, agreementId }: { surface: Agree
           agreementId={agreement.agreementId} organizationId={organizationId} operationId={crypto.randomUUID()} signer={signer}
         />}
       </div>)}
-      {agreement.status === "expired" && invitation?.reissue && <>
-        <p className="text-sm text-muted-foreground">Return to the application to send a fresh signing request.</p>
+      {["expired", "declined", "void"].includes(agreement.status) && invitation?.reissue && <>
+        <p className="text-sm text-muted-foreground">Open the linked application to review its signing setup.</p>
         <Button asChild variant="outline"><Link href={`/app/rentals/${invitation.reissue.unitId}/applications/${invitation.reissue.applicationId}/agreement`}>
           Return to application signing
         </Link></Button>

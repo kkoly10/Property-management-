@@ -113,5 +113,19 @@ it("submits the exact signed renewal approval when canceling and retains the can
   rerender(<RenewalView organizationId={organizationId} record={{ ...record, renewals: [{ ...approved, state: "canceled" }] }} />);
   expect(screen.getByText("Renewal history")).toBeVisible();
   expect(screen.getByText("canceled", { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
   expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
+});
+
+it("opens exact effective evidence only when the historical read includes it", () => {
+  const effective = { ...signedScheduled.renewals[0], state: "effective" as const };
+  const { rerender } = render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, renewals: [effective] }} />);
+  expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+
+  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, canManage: false,
+    renewals: [{ ...effective, signedDocument: null }], rentChange: null }} />);
+  expect(screen.getByText("effective", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Download reviewed renewal PDF" })).toBeNull();
 });

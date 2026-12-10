@@ -6623,9 +6623,15 @@ async function validateRecurringCharges() {
     "20261204022690_page_operator_finalized_owner_statements.sql",
     "20261204022700_include_inspection_appointments_in_attention.sql",
     "20261204022710_project_manual_payment_reference_correction_history.sql",
+    "20261204022720_page_owner_portal_statement_history.sql",
+    "20261204022730_page_management_agreement_evidence_options.sql",
+    "20261204022740_restore_terminal_application_signing_links.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
+  await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
+  rentalAgreements.terminalApplicationRecovery = true;
+  await db.exec("reset role");
   await db.query("update public.organizations set status='closed' where id=$1", [organization.organizationId]);
   await db.exec(`set role authenticated; set request.jwt.claim.sub='${admin}'; set request.jwt.claim.aal='aal2'`);
   const closureExport = (await db.query(

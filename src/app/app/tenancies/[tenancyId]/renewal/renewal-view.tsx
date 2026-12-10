@@ -204,7 +204,12 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
         {record.renewals.filter((renewal) => renewal.state !== "scheduled").map((renewal) => <li key={renewal.id} className="flex flex-wrap justify-between gap-2 py-3">
           <div><p>{renewal.startOn} to {renewal.endOn}</p>
             {renewal.amendedRent && <p className="text-muted-foreground">Signed rent {formatRent(renewal.amendedRent.amountMinor, record.currency)}</p>}
-            <p className="text-muted-foreground">Previous term {renewal.priorStart} to {renewal.priorEnd}</p></div>
+            <p className="text-muted-foreground">Previous term {renewal.priorStart} to {renewal.priorEnd}</p>
+            {renewal.signedDocument && <a className="inline-block font-medium underline"
+              href={`/api/v1/documents/${renewal.signedDocument.documentId}/download?versionId=${renewal.signedDocument.versionId}`}>
+              Download reviewed renewal PDF
+            </a>}
+          </div>
           <span className="capitalize">{renewal.state}</span>
         </li>)}
       </ul></CardContent>

@@ -216,6 +216,12 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     await expect(page.getByText("$1,375.00 · weekly", { exact: true })).toBeVisible();
     await expect(page.getByText("Renewal effective.", { exact: true })).toBeVisible();
     expect({ charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() }).toEqual(baseline);
+    await page.reload();
+    await expect(page.getByText("Renewal history", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download reviewed renewal PDF" })).toHaveAttribute("href", download);
+    const historical = await page.request.get(download);
+    expect(historical.ok()).toBe(true);
+    expect(createHash("sha256").update(await historical.body()).digest("hex")).toBe(renewal.hash);
     return receipt;
   });
 

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
+  assertTerminalRecovery = false,
   jointBrowserSourceSha256,
 }) {
   await db.exec("reset role");
@@ -10,7 +11,8 @@ export async function validateFirstTimeAgreementSigning(db, {
   const renter = randomUUID();
   const outsider = randomUUID();
   const prefix = jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
-    : jointFirstTime ? "joint-first-time-" : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+    : assertTerminalRecovery ? "terminal-recovery-" : jointFirstTime ? "joint-first-time-"
+      : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
   if (jointBrowserSourceSha256 && (!jointFirstTime || !/^[a-f0-9]{64}$/.test(jointBrowserSourceSha256))) {
     throw new Error("The joint browser seed requires a synthetic PDF digest and two first-time renters.");
   }
@@ -392,6 +394,28 @@ export async function validateFirstTimeAgreementSigning(db, {
   if (assertDelivery) {
     await expectDatabaseError(() => rpc("get_rental_agreement_invitation_delivery(null,$1)", [agreement]), "AGREEMENT_FORBIDDEN");
     await expectDatabaseError(() => rpc("get_rental_agreement_invitation_delivery($1,$2)", [organizationId, agreement]), "ORGANIZATION_SCOPE_DENIED");
+  }
+  if (assertTerminalRecovery) {
+    const pendingSetup = () => rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]);
+    for (const action of ["declined", "void"]) {
+      await db.exec("reset role; begin");
+      try {
+        if (action === "declined") await role("authenticated", renter);
+        else await operator();
+        const receipt = await rpc("close_pending_rental_agreement($1,$2,$3)", [agreement,action,action === "void" ? organizationId : null]);
+        assert(receipt.agreementId===agreement && receipt.status===action, "The requested agreement did not reach its terminal state.");
+        await operator();
+        const recovery = await readDelivery();
+        const setup = await pendingSetup();
+        assert(recovery.reissue?.applicationId===application && recovery.reissue.unitId===unitId && !recovery.resendEligible
+          && setup.setupId===prepared.setupId && setup.unitId===unitId && setup.agreementId===null,
+        `The exact approved application setup was not recoverable after ${action}.`);
+        await role("authenticated", outsider, "aal2");
+        await expectDatabaseError(() => readDelivery(), "ORGANIZATION_SCOPE_DENIED");
+      } finally {
+        await db.exec("rollback; reset role");
+      }
+    }
   }
   await service();
   const applicantSignature = await sign(renter, "Test applicant");
