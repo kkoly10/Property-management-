@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle, ReceiptText, ShieldAlert } from "lucide-react";
@@ -10,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { OperatorOwnerStatementContext, OwnerRemittanceStatement } from "@/lib/data/owner-statements";
+import { ownerRemittanceHistoryPath } from "@/lib/owner-statements/remittance-history";
 
 const money = (amountMinor: number, currency: string) => new Intl.NumberFormat(
   "en-US",
@@ -40,10 +42,11 @@ export function OwnerRemittanceForm({
   const [evidenceDocumentId, setEvidenceDocumentId] = useState(owner.evidenceDocuments[0]?.documentId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{ reference: string; amountMinor: number } | null>(null);
+  const [success, setSuccess] = useState<{ reference: string; amountMinor: number; receiptId: string | null } | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const amountMinor = parseMoneyToMinor(amount);
   const unavailable = disabled || !statement || statement.availableToRemitMinor <= 0 || owner.evidenceDocuments.length === 0;
+  const history = (receipt?: string) => ownerRemittanceHistoryPath(owner.ownerEntityId, owner.propertyId, { receipt });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -84,7 +87,8 @@ export function OwnerRemittanceForm({
       if (!response.ok) {
         setError(result.error ?? "The remittance could not be recorded.");
       } else {
-        setSuccess({ reference: String(result.publicReference), amountMinor: Number(result.amountMinor) });
+        setSuccess({ reference: String(result.publicReference), amountMinor: Number(result.amountMinor),
+          receiptId: typeof result.remittanceId === "string" ? result.remittanceId : null });
         attempt.current = null;
         setAmount("");
         setExternalReference("");
@@ -111,7 +115,10 @@ export function OwnerRemittanceForm({
       {!statement ? <Alert variant="info"><ShieldAlert className="h-5 w-5" /><AlertTitle>Finalize a statement first</AlertTitle><AlertDescription>A remittance can be linked after an immutable statement exists.</AlertDescription></Alert> : null}
       {statement && owner.evidenceDocuments.length === 0 ? <Alert variant="warning"><ShieldAlert className="h-5 w-5" /><AlertTitle>Evidence required</AlertTitle><AlertDescription>Upload a scanned-clean document with type “owner remittance evidence” before recording funds.</AlertDescription></Alert> : null}
       {error ? <Alert variant="destructive"><AlertTitle>Remittance not recorded</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-      {success ? <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertTitle>External remittance recorded</AlertTitle><AlertDescription>{money(success.amountMinor, owner.currencyCode)} was reconciled under {success.reference}.</AlertDescription></Alert> : null}
+      {success ? <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertTitle>External remittance recorded</AlertTitle><AlertDescription>
+        <p>{money(success.amountMinor, owner.currencyCode)} was reconciled under {success.reference}.</p>
+        {success.receiptId ? <Link href={history(success.receiptId)} className="font-medium underline">View recorded remittance</Link> : null}
+      </AlertDescription></Alert> : null}
       <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
         <div className="space-y-2"><Label htmlFor="remittance-amount">Amount ({owner.currencyCode})</Label><Input id="remittance-amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={unavailable || busy} /></div>
         <div className="space-y-2"><Label htmlFor="remittance-paid-on">Paid date</Label><Input id="remittance-paid-on" type="date" max={new Date().toISOString().slice(0, 10)} value={paidOn} onChange={(event) => setPaidOn(event.target.value)} required disabled={unavailable || busy} /></div>
@@ -119,7 +126,7 @@ export function OwnerRemittanceForm({
         <div className="space-y-2"><Label htmlFor="remittance-evidence">Payment evidence</Label><NativeSelect id="remittance-evidence" value={evidenceDocumentId} onChange={(event) => setEvidenceDocumentId(event.target.value)} required disabled={unavailable || busy}>{owner.evidenceDocuments.map((document) => <option key={document.documentId} value={document.documentId}>{document.title} · {document.originalFilename}</option>)}</NativeSelect></div>
         <Button className="md:col-span-2" type="submit" disabled={unavailable || busy || amountMinor === null || amountMinor > (statement?.availableToRemitMinor ?? 0)}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ReceiptText className="h-4 w-4" />}Record funds paid outside Crecy</Button>
       </form>
-      {owner.remittances.length ? <div className="overflow-hidden rounded-lg border"><div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-3 border-b bg-muted/50 px-4 py-2 text-xs font-semibold text-muted-foreground sm:grid"><span>Recent remittance</span><span>Amount</span></div>{owner.remittances.slice(0, 5).map((remittance) => <div key={remittance.remittanceId} className="grid gap-2 border-b px-4 py-3 text-sm last:border-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3"><div><p className="font-medium">{remittance.publicReference}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Paid {new Date(`${remittance.paidOn}T00:00:00`).toLocaleDateString()}{remittance.externalReference ? ` · ${remittance.externalReference}` : ""}</p></div><span className="flex items-center justify-between gap-3 border-t pt-2 font-mono font-medium sm:block sm:border-0 sm:pt-0"><span className="font-sans text-xs font-medium text-muted-foreground sm:sr-only">Amount</span>{money(remittance.amountMinor, remittance.currencyCode)}</span></div>)}</div> : null}
+      {owner.remittances.length ? <div className="overflow-hidden rounded-lg border"><div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-3 border-b bg-muted/50 px-4 py-2 text-xs font-semibold text-muted-foreground sm:grid"><span>Recent remittance</span><span>Amount</span></div>{owner.remittances.map((remittance) => <div key={remittance.remittanceId} className="grid gap-2 border-b px-4 py-3 text-sm last:border-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3"><div><Link href={history(remittance.remittanceId)} className="font-medium underline">{remittance.publicReference}</Link><p className="mt-1 text-xs leading-5 text-muted-foreground">Paid {new Date(`${remittance.paidOn}T00:00:00`).toLocaleDateString()}{remittance.externalReference ? ` · ${remittance.externalReference}` : ""}</p></div><span className="flex items-center justify-between gap-3 border-t pt-2 font-mono font-medium sm:block sm:border-0 sm:pt-0"><span className="font-sans text-xs font-medium text-muted-foreground sm:sr-only">Amount</span>{money(remittance.amountMinor, remittance.currencyCode)}</span></div>)}</div> : null}
     </CardContent>
   </Card>;
 }

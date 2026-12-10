@@ -46,6 +46,7 @@ test("keeps the newest default and offers the exact older payable period", async
   await open();
   expect(screen.getByText("2026-10-01 – 2026-10-31 · v1")).toBeVisible();
   expect(within(screen.getByText("Total owner payable").parentElement!).getByText("$424.75")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Remittance history" })).toHaveAttribute("href", "/app/owner-statements/owner/remittances?propertyId=property");
   expect(screen.getByRole("button", { name: "Record funds paid outside Crecy" })).toBeDisabled();
   expect(screen.getByRole("link", { name: "Select statement for 2026-09-01 – 2026-09-30, version 2" }))
     .toHaveAttribute("href", `${path}&statementId=${older.statementSnapshotId}#owner-remittance`);
@@ -82,8 +83,9 @@ test("still shows the normal newest form when the series projection is unavailab
 test("records against the selected version and uses its exact available amount", async () => {
   workspace.mockResolvedValue({ mode: "ready", owners: [{ ...owner, ownerPayableMinor: 82475 }] });
   listSeries.mockResolvedValue({ mode: "ready", items: [older], selected: older, nextId: null });
+  const remittanceId = "99000000-0000-4000-8000-000000000006";
   const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(
-    async () => Response.json({ publicReference: "REM-FIXTURE", amountMinor: 42475 }),
+    async () => Response.json({ remittanceId, publicReference: "REM-FIXTURE", amountMinor: 42475 }),
   );
   vi.stubGlobal("fetch", request);
   await open({ statementId: older.statementSnapshotId });
@@ -102,4 +104,6 @@ test("records against the selected version and uses its exact available amount",
     propertyId: owner.propertyId, statementSnapshotId: older.statementSnapshotId, amountMinor: 42475,
     evidenceDocumentId: "evidence", externalReference: "SYNTHETIC-CHECK" });
   expect(await screen.findByText("External remittance recorded")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View recorded remittance" })).toHaveAttribute("href",
+    `/app/owner-statements/owner/remittances?propertyId=property&receipt=${remittanceId}`);
 });

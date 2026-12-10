@@ -8,8 +8,8 @@ import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 const remittances = "/api/v1/owner-remittances";
 const key = () => quote(randomUUID());
 
-test("records an external owner remittance on a selected earlier finalized series", async ({ page }, testInfo) => {
-  const { sql, read, command, admin, password, org, book, property, primaryProperty, owners, episode, today } = await prepareLocalMaintenance();
+test("records an external owner remittance on a selected earlier finalized series", async ({ page, browser, baseURL }, testInfo) => {
+  const { sql, read, command, admin, successor, password, org, book, property, primaryProperty, owners, episode, today } = await prepareLocalMaintenance();
   const [{ ownerEntityId }, sibling] = owners;
   const schedule = quote(episode.chargeScheduleId);
   const [start, end] = sql("select current_date-12,current_date-11;").split("|");
@@ -107,8 +107,38 @@ test("records an external owner remittance on a selected earlier finalized serie
   expect(ledger).toEqual({ 1040: -110000, 2100: 110000 });
   expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
   expect(sql(`select count(*) from public.payment_attempts where organization_id=${org};`)).toBe("0");
+
+  await test.step("recover the exact external receipt without widening property authority", async () => {
+    const history = `/app/owner-statements/${ownerEntityId}/remittances?propertyId=${primaryProperty}`;
+    const detail = `${history}&receipt=${receipt.remittanceId}`;
+    const recorded = page.getByRole("link", { name: "View recorded remittance" });
+    await expect(recorded).toHaveAttribute("href", detail);
+    await recorded.click();
+    await expect(page.getByRole("heading", { name: receipt.publicReference, exact: true })).toBeVisible();
+    await expect(page.getByText("Recorded as paid outside Crecy", { exact: true })).toBeVisible();
+    await expect(page.getByText("SYNTHETIC-EARLIER-SERIES-FULL", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download linked statement CSV" }))
+      .toHaveAttribute("href", `/api/v1/owner-statements/${earlier.statementSnapshotId}/export`);
+    await page.getByRole("link", { name: "Remittance history" }).click();
+    await expect(page.getByRole("link", { name: receipt.publicReference, exact: true })).toHaveAttribute("href", detail);
+
+    const otherContext = await browser.newContext({ baseURL });
+    try {
+      const other = await otherContext.newPage();
+      await signIn(other, successor.email, password, "/app/maintenance");
+      const unavailable = await other.request.get(detail);
+      expect(unavailable.status()).toBe(404);
+      expect(await unavailable.text()).not.toContain(receipt.publicReference);
+    } finally {
+      await otherContext.close();
+    }
+    expect(snapshots()).toBe(original);
+    expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
+  });
+
   const report = testInfo.outputPath("older-owner-remittance-evidence.json");
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
-    exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true, providerCalls: 0 }, null, 2) + "\n");
+    exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
+    exactReceiptHistory: true, neighboringPropertyDenied: true, providerCalls: 0 }, null, 2) + "\n");
   await testInfo.attach("older owner remittance evidence", { path: report, contentType: "application/json" });
 });
