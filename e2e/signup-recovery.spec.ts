@@ -52,6 +52,7 @@ for (const width of [320, 1440]) {
     await page.getByRole("button", { name: "Email me a sign-in link instead" }).press("Enter");
 
     const linkEmail = page.getByRole("textbox", { name: "Email", exact: true });
+    await expect(linkEmail).toBeFocused();
     await expect(linkEmail).toHaveValue("invalid-email");
     await page.getByRole("button", { name: "Email me a sign-in link", exact: true }).press("Enter");
     await expect(linkEmail).toBeFocused();
@@ -59,10 +60,31 @@ for (const width of [320, 1440]) {
     await expect(linkEmail).toHaveAttribute("aria-invalid", "true");
     await expect(linkEmail).toHaveAccessibleDescription(/Enter a valid email address\./);
     await page.getByRole("button", { name: "Sign in with a password instead" }).press("Enter");
+    await expect(email).toBeFocused();
     await expect(email).toHaveValue("invalid-email");
     await expect(password).toHaveValue("");
   });
 }
+
+test("320px Spanish sign-in keeps keyboard focus and opens Spanish signup", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`/login?${new URLSearchParams({ next: resume, lang: "es-MX" })}`);
+  const passwordEmail = page.getByRole("textbox", { name: "Correo de trabajo" });
+  await passwordEmail.fill("fixture@example.invalid");
+  await page.getByRole("button", { name: "Usar un enlace de acceso por correo", exact: true }).press("Enter");
+
+  const linkEmail = page.getByRole("textbox", { name: "Correo electrónico", exact: true });
+  await expect(linkEmail).toBeFocused();
+  await expect(linkEmail).toHaveValue("fixture@example.invalid");
+  await expect(page.locator('input[name="next"]')).toHaveValue(resume);
+  await page.getByRole("button", { name: "Usar mi contraseña para iniciar sesión", exact: true }).press("Enter");
+  await expect(passwordEmail).toBeFocused();
+  await expect(passwordEmail).toHaveValue("fixture@example.invalid");
+
+  await page.getByRole("link", { name: "Iniciar una prueba", exact: true }).press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname + url.search === "/signup?lang=es-MX");
+  await expect(page.getByRole("heading", { name: "Crea tu cuenta de Crecy", exact: true })).toBeVisible();
+});
 
 test("320px Spanish signup keeps the selected workspace and remasks a revealed password after validation", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });

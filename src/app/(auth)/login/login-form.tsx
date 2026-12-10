@@ -31,6 +31,7 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
   const [linkState, linkAction] = useActionState(requestSignInLinkAction, initialActionState);
   const [email, setEmail] = useState("");
   const emailInput = useRef<HTMLInputElement>(null);
+  const focusEmailAfterSwitch = useRef(false);
   const feedback = useRef<HTMLDivElement>(null);
   const emailErrors = state.fieldErrors?.email;
   const passwordErrors = state.fieldErrors?.password;
@@ -38,9 +39,20 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
   const activeState = mode === "link" ? linkState : state;
 
   useEffect(() => {
+    if (focusEmailAfterSwitch.current) {
+      focusEmailAfterSwitch.current = false;
+      emailInput.current?.focus();
+      return;
+    }
     if (mode === "link" && activeState.fieldErrors?.email?.length) emailInput.current?.focus();
     else if (activeState.status !== "idle") feedback.current?.focus();
   }, [activeState, mode]);
+
+  function switchMode(nextMode: typeof mode) {
+    focusEmailAfterSwitch.current = true;
+    setMode(nextMode);
+  }
+
   // No client-side default: an absent `next` is resolved on the server from the request host, so a
   // resident is never handed the operator workspace as a landing page.
   const target = next ?? "";
@@ -75,7 +87,7 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
         </div>
         <SubmitButton className="w-full" pendingLabel={copy.working}><Mail className="h-4 w-4" />{copy.signInUsingLink}</SubmitButton>
         <p className="text-center text-sm text-muted-foreground">
-          <button type="button" onClick={() => setMode("password")} className="font-semibold text-primary hover:underline">{copy.signInUsingPasswordInstead}</button>
+          <button type="button" onClick={() => switchMode("password")} className="font-semibold text-primary hover:underline">{copy.signInUsingPasswordInstead}</button>
         </p>
       </form>
     );
@@ -94,7 +106,7 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
       ) : null}
       <div>
         <Label htmlFor="email">{emailLabel}</Label>
-        <Input id="email" name="email" type="email" autoComplete="email" className="mt-2" required
+        <Input ref={emailInput} id="email" name="email" type="email" autoComplete="email" className="mt-2" required
           value={email} onChange={(event) => setEmail(event.target.value)}
           aria-invalid={emailErrors?.length ? true : undefined}
           aria-describedby={emailErrors?.length ? "login-email-error" : undefined} />
@@ -112,10 +124,10 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
       </div>
       <SubmitButton className="w-full" pendingLabel={copy.working}>{copy.signIn}</SubmitButton>
       <p className="text-center text-sm text-muted-foreground">
-        <button type="button" onClick={() => setMode("link")} className="font-semibold text-primary hover:underline">{copy.signInUsingLinkInstead}</button>
+        <button type="button" onClick={() => switchMode("link")} className="font-semibold text-primary hover:underline">{copy.signInUsingLinkInstead}</button>
       </p>
       {showTrialLink ? (
-        <p className="text-center text-sm text-muted-foreground">{copy.needAccount} <Link href="/signup" className="font-semibold text-primary hover:underline">{copy.startTrial}</Link></p>
+        <p className="text-center text-sm text-muted-foreground">{copy.needAccount} <Link href={authEntryPath("/signup", locale)} className="font-semibold text-primary hover:underline">{copy.startTrial}</Link></p>
       ) : null}
     </form>
   );
