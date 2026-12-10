@@ -14,6 +14,29 @@ remittances with the exact demo owner and property. The initial run and the revi
 preview have separate browser reports, build manifests and SHA-256 seals.
 [Mobile route coverage](../../e2e/mobile.spec.ts)
 
+## Revised connected qualification — December 10, 2026
+
+An independent production build at `882e7bdb630c70fd10d3d2f98f59635814921713` matched all 1,563
+tracked source files and passed all **25 required connected cases** across 15 specs. The fresh
+PostgreSQL 17.12/Supabase environment replayed 232 expand and seven contract migrations and matched
+the `962c712` catalog and ordered migration digests. All four database readbacks passed. All
+five provider counters stayed at zero.
+
+Two separate connected runs used the same production build. The vendor case recovered the exact
+original and corrected receipt and denied an unrelated property. The owner case reopened two
+finalized statements with their original CSV digests, denied unrelated scope, and recorded and
+replayed one balanced external fixture remittance. These runs completed without retries, fixture
+overlays or required skips. [Vendor history](../../e2e-local/restricted-vendor-correction.spec.ts) · [Operator statement and remittance](../../e2e-local/owner-remittance-series.spec.ts)
+
+### Distinct local hosts
+
+Chromium at 390px and 1280px used the exact `ea1fa7e` production renderer with synthetic origins.
+The loopback TLS fixture executes the application request proxy for the browser’s exact URL.
+Chromium followed 15 redirects and received six private, uncached 404 responses. It verified four
+host-bound manifests, public rental query continuity, owner Statement history, and community
+inspection navigation. Hosted ingress and authenticated cross-host sessions remain separate
+acceptance cases. [Distinct-host browser fixture](../../e2e-local/distinct-host-routing.spec.ts)
+
 ## Disposable native qualification — December 10, 2026
 
 The production build at `962c712a92527ecd4de9e76f665be478142bcdc9` passed all **25 strict connected

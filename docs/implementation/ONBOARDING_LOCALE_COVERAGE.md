@@ -54,3 +54,10 @@ from signed-out Spanish links. One resumed with a password, and another recovere
 and used a fresh local Auth link. Both returned to the exact Spanish page with the intended workspace,
 CAD book, and saved property choices. Stray workspace and pricing parameters were excluded from the
 resume target. [Cross-device case](../../e2e-local/account-entry-locale.spec.ts)
+
+
+At `e0cc0ef`, a fresh signed-out 390px Chromium context opened the saved Spanish rental setup
+bookmark directly. After password sign-in the landlord recovered the exact Canadian draft, street
+address, Toronto property time zone and selected existing-renter action. The submit carried stored
+revision one and created the private rental once. The normal page shows localized recovery guidance
+when the workspace loads but its draft read is unavailable. [Connected landlord case](../../e2e-local/landlord-first-use.spec.ts) · [Draft-read coverage](../../src/app/app/rentals/new/page.test.tsx)

@@ -23,6 +23,12 @@ verified-account and joint first-time application workflows still produced their
 Direct first-time claims remain subject to the proposal below.
 [Validated workspace bindings](../../supabase/migrations/20261204022750_validate_rental_agreement_workspace_bindings.sql) · [Populated upgrade regression](../../scripts/validate-rental-agreement-workspace-bindings.mjs)
 
+Fresh verified-account issuance now pins the current clean PDF under the shared source-document
+lock. Existing requests retain their pinned source, signatures and replay result. The native
+235-migration fixture verified both upload orders and refusal of a stale repeatable-read snapshot.
+The clean joint application signing fixture also passed.
+[Current PDF migration](../../supabase/migrations/20261204022770_pin_current_pdf_for_fresh_standalone_agreements.sql) · [Native read and issuance race](../../scripts/validate-standalone-agreement-options-postgres.mjs)
+
 ## Proposed direct request
 
 1. **Review.** Use the selected workspace, exact active property and unit, and existing terms validation from the direct tenancy workflow. The owner enters distinct named lessees and confirms the exact PDF, term dates, rent, currency, cadence, and the financially responsible household members the signed record will bind. Present those fields together before issuance. Capture the approved structured terms and named participants in one private, immutable standalone binding to the existing envelope. Keep the existing verified-account command and earlier receipts compatible. [Direct activation contract](../implementation/EXISTING_LEASE_SIGNED_VERSION_BOUNDARY.md)
