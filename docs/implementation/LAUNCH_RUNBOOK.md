@@ -1,26 +1,17 @@
 # Crecy launch runbook
 
-The ordered steps to get Crecy from a green branch to a deployment real pilot operators can use, and
-the external gates that only a human with credentials can open.
+Use the December architecture plan to prepare the release record and evaluate each gate. Record
+the expected environment, application commit, schema phase, and evidence before any hosted change.
+The plan leaves live changes subject to separate approval.
 
-This is a runbook, not a status report. Where a step depends on something Crecy does not have, it says
-so and names what is missing rather than describing a workaround.
+## 0. Deployment and evidence
 
----
-
-## 0. Where things stand
-
-| | |
+| Layer | Evidence to use |
 | --- | --- |
-| Branch | merged to `main` via PR #35 (`89493ce`) |
-| Gate | `npm run check` green |
-| Deployed | **Yes, and it is live.** Vercel `property-management`, deployment `dpl_EvDTZdhG6yjq3yDGRi6X4gLZFEoa`, commit `89493ce`, target production, `READY`. Reachable at `property-management-six-plum.vercel.app`. |
-| Deployed build state | **Setup mode.** No Supabase environment variables are set on the Vercel project, so every product screen renders preview data instead of the database. See §2 step 4. |
-| Supabase | **`Property-management` / `tbivpbbejttacfcqeqia`** — `ACTIVE_HEALTHY`, verified through the connected Supabase API on 2026-09-18. Holds `public.invitations` and `private.notification_jobs`. At that check: 3 organizations, 3 notification jobs. The former `Property` / `alrirkvfcmhqumqaidxj` is **`INACTIVE`** and is not the production database; the "restored, no data" observation this line used to carry was made against it and no longer applies. |
-| Migrations | **The Phase 8 invitation-email migration is NOT in the production ledger** as of 2026-09-18. Verify the ledger against the active project before applying anything — see the contract-release README for the required order. |
-| Providers | Scan relay, mail relay and Stripe Connect are all unconfigured. |
-
----
+| Cloud implementation | The completion ledger records the exact current build and open acceptance cases. Connected browser, clean replay and restore evidence use disposable test data. [Completion ledger](./CRECY_COMPLETION_EVIDENCE.md) · [Connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md) |
+| Hosted baseline | The December 10 read-only capture recorded deployment `dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm`, source `2255ceed` and 179 migration rows in `tbivpbbejttacfcqeqia`. Recheck the aliases, current callers and same-snapshot schema before planning a change. [Hosted capture and drift](./MIGRATION_LEDGER_PREFLIGHT.md) |
+| Recovery | The restore runbook records local PostgreSQL and Storage recovery and the observed hosted backup capabilities. A representative approved hosted restore remains a gate. [Restore evidence](./RESTORE_RUNBOOK.md) |
+| Pilot readiness | The launch-layer spec defines the independent product, runtime, public surface, provider and end-to-end gates. Record the authorized scope for each. [Launch requirements](../crecy-v4/27_LAUNCH_LAYER_AND_RUNTIME_READINESS_SPEC.md) |
 
 ## 1. Environment variables
 
@@ -31,10 +22,9 @@ next one.
 The Supabase project is **`tbivpbbejttacfcqeqia`** ("Property-management"). Dashboard paths below are
 relative to `supabase.com/dashboard/project/tbivpbbejttacfcqeqia`.
 
-> This document previously named `alrirkvfcmhqumqaidxj` ("Property"). **Verified through the connected
-> Supabase API on 2026-09-18:** `tbivpbbejttacfcqeqia` / `Property-management` is `ACTIVE_HEALTHY` and
-> holds Crecy's `public.invitations` and `private.notification_jobs`; `alrirkvfcmhqumqaidxj` /
-> `Property` is `INACTIVE`. Use the active project for every instruction in this runbook.
+Before any hosted operation, verify that the observed application deployment, proposed release
+and database all name the same approved environment. The December capture covered
+`tbivpbbejttacfcqeqia`. [Hosted capture](./MIGRATION_LEDGER_PREFLIGHT.md)
 
 ### Required for the app to work at all
 
@@ -44,7 +34,9 @@ relative to `supabase.com/dashboard/project/tbivpbbejttacfcqeqia`.
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Settings → API Keys → the `sb_publishable_…` key (not the legacy `anon` JWT, and never the secret key) | Same |
 | `SUPABASE_SECRET_KEY` **or** `SUPABASE_SERVICE_ROLE_KEY` | Either works — the first *usable* one wins, and a `replace_me` placeholder counts as unset. `SUPABASE_SECRET_KEY` is Settings → API Keys → **Secret key** (`sb_secret_…`). `SUPABASE_SERVICE_ROLE_KEY` is the legacy JWT the Supabase↔Vercel integration provisions automatically, so a linked Vercel project already has it | Invitation delivery and every worker route fail |
 | `NEXT_PUBLIC_SITE_URL` | The **operator application** origin — production `https://app.crecyos.com`, no trailing slash. Also add it to Supabase → Authentication → URL Configuration → Redirect URLs, or email confirmation links break. This is NOT the marketing origin | Auth callbacks, secure document links, transactional mail links and Stripe return URLs are built from `http://localhost:3000` |
-| `NEXT_PUBLIC_LIVING_ROOT_DOMAIN` | `crecyliving.com` — the Crecy Living resident root. Community portals are `{community-slug}.crecyliving.com` | Resident absolute links fall back to the operator origin, which would send residents into Crecy OS |
+| `NEXT_PUBLIC_LIVING_ROOT_DOMAIN` | Resident root and community hostname classification | The host classifier defaults to `crecyliving.com` |
+| `NEXT_PUBLIC_RENTALS_ORIGIN` | Public listing origin | The host classifier defaults to the rentals subdomain |
+| `NEXT_PUBLIC_OWNER_ORIGIN` | Owner portal origin | The host classifier defaults to the owner subdomain |
 | `NEXT_PUBLIC_MARKETING_ORIGIN` | The **marketing** origin — production `https://crecyos.com` | **Defaults to `https://crecyos.com`.** A build served from a `*.vercel.app` domain advertises canonicals for a domain that does not serve it. A malformed value now throws at module load rather than failing quietly |
 
 `getPublicSupabaseConfig()` treats a value containing `your-project` or `replace_me` as absent, so a
@@ -82,21 +74,21 @@ unlabeled build is treated as production and fails closed. Setting this to anyth
 
 ---
 
-## 1b. Domains — five distinct states, do not conflate them
+## 1b. Domains
 
-A domain is not live because the code knows its name. Track each independently:
+For each origin, capture the deployment alias, DNS, TLS and route smoke result for the expected
+build. The December alias capture identifies the production baseline for comparison.
 
-| Domain | Purpose | Code configured | Added to Vercel | DNS verified | TLS active | Prod smoke-tested |
-| --- | --- | --- | --- | --- | --- | --- |
-| `crecyos.com` | Public Crecy marketing (canonical) | yes | yes | yes | yes | **no** |
-| `www.crecyos.com` | 308 → `https://crecyos.com` | yes | yes | yes | pending | **no** |
-| `app.crecyos.com` | Crecy OS operator app / auth entry | yes | yes | yes | yes | **no** |
-| `crecyliving.com` | Crecy Living resident root | yes | yes | yes | yes | **no** |
-| `*.crecyliving.com` | `{community-slug}` resident portals | partial | yes | pending | pending | **no** |
-| `owner.crecyos.com` | Crecy Owner portal | yes | yes | yes | yes | **no** |
-| `vendor.crecyos.com` | Future Crecy Vendor surface | no | **no** | no | no | no |
+| Origin | Purpose |
+| --- | --- |
+| `crecyos.com` and `www.crecyos.com` | Marketing and its canonical redirect |
+| `app.crecyos.com` | Operator application and auth entry |
+| `rent.crecyos.com` | Public listings |
+| `crecyliving.com` | Resident root |
+| `*.crecyliving.com` | Community portals within the configured rollout |
+| `owner.crecyos.com` | Owner portal |
 
-`crecy.com` and its subdomains are not owned and are not canonical product domains (FD-037).
+Vendor access remains reserved. [Alias capture](./MIGRATION_LEDGER_PREFLIGHT.md) · [Host classifier](../../src/lib/runtime/host.ts)
 
 ### Supabase Auth — required after the domains resolve
 
@@ -193,84 +185,45 @@ and a document for a recipient with no portal). It 404s in production and on any
 `src/lib/notifications/email-fixtures.ts` for the fixture ids and for why the category messages need
 the origin variables set to render their button.
 
-### Stripe — required after the domains resolve
+### Stripe returns
 
-- Connect onboarding return/refresh URLs resolve through `NEXT_PUBLIC_SITE_URL`, so they follow
-  `https://app.crecyos.com` once that variable is set in production.
-- Resident payment return URLs currently also derive from `NEXT_PUBLIC_SITE_URL`. That sends residents to the
-  operator origin. See the launch blockers section — this is an origin-construction defect, not an accounting one.
+Connect onboarding uses the operator application origin. Resident Checkout validates the return
+against the Crecy Living host or community that began the payment. Verify both origins alongside
+the connected account, signed webhook, and reconciliation evidence in the approved test environment.
+[Connect onboarding](../../src/app/api/v1/payment-connections/stripe/onboarding-link/route.ts) · [Resident Checkout](../../src/app/api/v1/resident-payment-sessions/route.ts)
 
-## 2. Deploy order — this ordering is not optional
+## 2. Deploy order
 
-Every migration in `supabase/migrations/` is additive and safe to apply at any time. The one in
-`supabase/migrations-contract/` is not: it revokes `EXECUTE` on surfaces the *currently deployed* code
-still calls with no arguments. Applying it before the compatible build is live takes operator screens
-down with `permission denied`.
+1. **Identify the target.** Record the actual deployed commit and aliases, the expected database
+   project and current expand and contract cutoffs. Capture the ledger and v2 catalog in the same
+   snapshot. Reconcile retained history and exact SQL digests against the reviewed stage. Resolve
+   unexplained entries and function differences before applying migrations.
+   [Migration ledger preflight](./MIGRATION_LEDGER_PREFLIGHT.md)
+2. **Rehearse recovery.** Verify the hosted backup capabilities for database and Storage. Restore
+   a representative, approved copy to isolated staging. Compare record counts, file hashes,
+   financial totals and access. Exercise the planned upgrade, compatible caller versions, and
+   forward recovery. Record exact versions, artifacts and observations.
+   [Restore runbook](./RESTORE_RUNBOOK.md)
+3. **Apply the approved expansion.** After approval, apply the ordered expansions named in the
+   reviewed release record. Compare the resulting stage with the expected ledger and catalog,
+   including grants, constraints and Storage policy. Review existing code and document compatibility
+   before advancing the stage.
+4. **Deploy the compatible application.** Verify the deployed revision and aliases, exercise the
+   scoped callers on the target and record the scheduler and manual worker identities. Confirm
+   legacy claims have completed or been recovered. Preserve exact receipts and actor scope.
+   [Heartbeat reconciliation](./RUNTIME_HEARTBEAT_RECONCILIATION.md) · [Worker recovery](./RUNTIME_WORKER_RECOVERY.md)
+5. **Apply approved contracts individually.** Follow the prerequisites and ordered verification in
+   the contract table. Immediately after each step, recheck grants, constraints, policies, caller
+   scope, exact reads and the relevant denials.
+   [Contract release procedure](../../supabase/migrations-contract/README.md)
+6. **Verify and open only the approved rollout.** Complete the remaining launch gates in the
+   intended environment. Reconcile the observed running revision, catalog, heartbeats and provider
+   outcomes with the release record.
 
-1. **Restore the Supabase project** if it has auto-paused again. Free-tier organizations allow only
-   **2 active projects** and `couranr-market` (a different product, with real users) occupies one, so
-   restoring Crecy may require pausing the empty `Property-management` project first.
-2. **Expand — DONE.** All 26 pending files were applied in timestamp order, and the ledger versions
-   were corrected to match the filenames (`apply_migration` stamps wall-clock time, which would have
-   made `supabase db push` try to re-run every one of them).
-
-   **How it was verified.** The MCP tool takes SQL as a parameter, so the statements passed through an
-   agent rather than a file handle. A syntax error would surface loudly, but "loudly" is not a
-   verification, so `scripts/schema-inventory.mjs` replays all 60 migrations into in-memory Postgres
-   and prints a canonical object inventory; the same query was run against the live database and the
-   two were diffed:
-
-   | | local replay | live | verdict |
-   |---|---:|---:|---|
-   | tables (with columns) | 78 | 78 | identical |
-   | RLS policies | 63 | 63 | identical |
-   | triggers | 43 | 43 | identical |
-   | constraints | 1504 | 799 | explained — see below |
-   | indexes | 350 | 351 | +1, the orphan's index (§6) |
-   | functions | 296 | 260 | explained — see below |
-
-   The constraint gap is exactly 705, and the live database reports exactly **705 not-nullable columns
-   with 0 `pg_constraint` rows of type `n`**: PostgreSQL 17.6 does not catalogue NOT NULL as constraint
-   rows, while the newer engine PGlite embeds does. Every NOT NULL is present. The function gap is
-   extension placement — pgcrypto and citext install into `public` in PGlite and into `extensions` on
-   Supabase — plus the single orphan function in §6. **Nothing in the diff is a missing or altered
-   object.**
-3. **Deploy the application build** from this branch.
-3a. **Deployed on 2026-08-28 and verified as far as it can be.** What was checked against the live
-   host, and what each check proves:
-
-   | check | result |
-   |---|---|
-   | `/`, `/product`, `/pricing`, `/crecy-living`, `/security`, `/pilot` | all `200`, correct `<title>` per page |
-   | `robots.txt`, `sitemap.xml` | served; authenticated prefixes disallowed, marketing routes listed |
-   | cache boundary | marketing pages `public, max-age=0, must-revalidate` + `x-vercel-cache: HIT`; `/login` and `/app` `private, no-cache, no-store` |
-   | all four `api/internal/cron/*` unauthenticated | `401 A valid scheduler credential is required.` |
-   | same, with a forged `Authorization: Bearer` | `401` — the forged secret is not accepted |
-   | `documents/scan/dispatch`, `notifications/dispatch`, `charge-schedules/generate` | `401 A valid internal worker credential is required.` |
-   | Stripe webhook | `503 WEBHOOK_NOT_CONFIGURED` |
-
-   The cron result is the one worth pausing on: `CRON_SECRET` is **unset** on the project, and the
-   endpoints still refuse. Unconfigured fails closed in production, not open.
-
-4. **Verify the deployed build actually calls the scoped RPCs** — **BLOCKED, and this is the current
-   blocker.** `/app` on the live host renders `mode === "setup"` ("Connect Supabase to activate this
-   workspace"), which `getPublicSupabaseConfig()` returns only when the public Supabase env is absent;
-   no Supabase host appears anywhere in the served client chunks, and `NEXT_PUBLIC_*` values are inlined
-   at build time, so this is not a runtime lookup that could still succeed. Until §1's variables are set
-   **and the project is rebuilt**, no screen on the deployed build reaches the database, so there is
-   nothing to observe calling the scoped RPCs. This is the step that makes the contraction safe, so:
-   **do not apply the contraction migration yet.**
-5. **Contract.** Only now apply
-   `supabase/migrations-contract/20260828130000_phase_8_close_unscoped_operator_surfaces.sql`.
-6. **Smoke again immediately.** A contraction is the step most likely to surface a caller nobody knew
-   about, and the window to notice it is right after it runs.
-
-Steps 2–4 are repeatable. Step 5 is not undoable by re-running anything — restoring a grant needs a new
-forward migration.
-
-See `supabase/migrations-contract/README.md` for why the file lives outside the migration path.
-
----
+Record a recovery trigger and compatible forward fix for each step. An application rollback must
+remain compatible with the installed contracts and preserve their grants and invariants. When an
+older path is still reachable, decide containment with the authorized owner before changing a live
+surface.
 
 ## 3. Publishing the legal documents
 
@@ -303,69 +256,46 @@ stored at the time, and rewriting them would invent evidence rather than correct
 
 ## 4. Provider activation
 
-The runtime adapters report 503 until their services are configured.
+Use the authorized provider test accounts and fixtures. Record the project, provider mode, selected
+account, build and observed results. Keep credentials out of evidence.
 
-- **Document scanning.** Deploy the [Crecy-managed ClamAV relay](../../services/document-scanner/README.md)
-  behind HTTPS. Set `CRECY_DOCUMENT_SCAN_RELAY_URL` to its `/scan` endpoint and use the same
-  `CRECY_DOCUMENT_SCAN_RELAY_SECRET` in the relay and the Crecy worker. The connected upload test
-  verifies that a clean verdict releases the exact version and that a scan failure keeps it quarantined.
-- **Transactional mail.** Point `CRECY_NOTIFICATION_RELAY_URL` at a sending service. The worker POSTs
-  rendered messages; it does not embed a vendor SDK.
-- **Stripe Connect.** Test-mode keys plus a webhook endpoint signing secret.
-
----
+- **Document scanning.** Verify clean and rejected verdicts against exact uploaded versions.
+  Verify checksum matching, quarantine during retry and recovery after a lost response. Test the
+  selected adapter with a private synthetic file within the configured upload limit.
+  [Scanner relay](../../services/document-scanner/README.md) · [Worker recovery](./RUNTIME_WORKER_RECOVERY.md)
+- **Transactional mail.** Exercise the approved test inboxes for auth links and invitations,
+  including expiry, reissue and exact portal origins. Verify provider acceptance and actual delivery
+  separately from job completion.
+- **Stripe Connect.** Run the resident Checkout, signed webhook, ledger posting and reconciliation
+  on a designated test connected account. Include delayed failure, terminal retry and any refund
+  or payout cases in the approved scope. Maintain the operator direct-charge relationship.
 
 ## 5. The connected launch journey
 
-Once the project is restored, the build is deployed and the providers above are configured, run the one
-comprehensive journey end to end against the live environment:
+Use approved test actors in the release environment. Carry the operator from marketing, pricing,
+signup and exact consent through workspace, book, property and occupied tenancy or import. Verify
+exact file upload and scan, scheduler-generated rent, resident activation, payment and receipt,
+notification, work order, owner statement and organization switching. Check role and workspace
+denials as well as successful paths. Run the remaining acceptance cases for the agreed pilot scope.
+[Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md) · [Acceptance ledger](./CRECY_COMPLETION_EVIDENCE.md#acceptance-cases)
 
-anonymous marketing visit → pricing → signup → bound legal consent → organization creation →
-entity/book/property → occupied tenancy or import → document upload → real scan lifecycle → recurring
-charge generation through the scheduler → resident activation → resident balance → Stripe test payment →
-webhook and accounting → transactional notification → maintenance → owner statement → organization
-switch isolation.
+## 6. Hosted drift
 
-This is the primary launch smoke. Add tests only where it reveals an actual defect, or where a critical
-invariant turns out to have no protection.
+The December capture found five missing contract versions, the vendor-management timestamp alias
+and other ledger and catalog differences. The strict comparator and individual review records
+govern the staged release. Record each reviewed identity and reconcile exact signatures and caller
+traffic before retiring historical export or worker paths.
+[Ledger and routine differences](./MIGRATION_LEDGER_PREFLIGHT.md)
 
----
+## 7. Release record and approval
 
-## 6. Known database drift
+| Gate | Evidence to record |
+| --- | --- |
+| Hosted stage | Approved target, exact application revision and aliases, same-snapshot ledger and catalog match, expected migration hashes, and explicit reviewed historical identities. |
+| Recovery | Dated representative restore, database and Storage checks, financial totals, tenant access and compatible forward-recovery result. |
+| Runtime | Actual scheduler and manual callers on the supported build, retired in-flight claims, recent deployment-bound heartbeats and alert delivery. |
+| Public and provider scope | Required public routes and localized copy approved for the rollout, published consent artifacts and tested scan, mail and payment provider journeys. |
+| Integrated release | Approved scope, required acceptance checks, post-change denials, release owner, approver, timestamps and the exact verified rollback or forward-recovery trigger. |
 
-`supabase_migrations.schema_migrations` records **`20260725020649_phase_8_payment_csv_export`**, which
-exists on no branch of record — it was added by `e8ad10c` on `origin/codex/phase-8-payment-csv-export`,
-which never merged, and applied to the database anyway. The live schema therefore carries
-`public.get_operator_payment_export`, a function the shipped codebase never calls.
-
-It is harmless — an orphan with no caller — and it is left in place deliberately: removing it is a
-contraction, and contractions get the ordering discipline in §2 rather than a convenient drop. It is
-recorded here so the next person who diffs the schema against the repo is not surprised by it.
-
----
-
-## 7. Launch blockers, in the order they block
-
-0. **The deployed build has no Supabase environment variables.** This blocks every blocker below it:
-   the live product is serving preview data, no screen reaches the database, and nothing about the
-   deployed build's data path can be observed. `NEXT_PUBLIC_*` is inlined at build time, so setting the
-   variables is not enough — the project must be **redeployed** afterwards. Verified live 2026-08-28.
-1. **Legal documents — cleared.** `operator_terms` and `privacy_notice` are published at 1.0.1 and
-   `esign_consent` at 1.0.0 (§3), so this no longer blocks organization creation. The gate itself stays
-   live: creation fails closed again if a required document ever returns to draft.
-2. **`CRON_SECRET` is unset.** No rent generates, no mail sends, no document is ever scanned. The
-   endpoints correctly return `401` rather than running unauthenticated — verified live.
-3. **Scan relay unconfigured.** Every uploaded document stays quarantined and unusable.
-4. **Mail unconfigured.** `RESEND_API_KEY` plus the two verified sending domains plus
-   `CRECY_NOTIFICATION_RELAY_URL`/`_SECRET`. Invitations never arrive, so no resident or owner can be
-   onboarded. Two things travel with this one and are easy to forget because neither produces an error:
-   Resend **click tracking must be off**, or every authentication link arrives rewritten through a
-   redirector. (The Supabase redirect allow-list is **not** among them: the invitation flow sends no
-   `redirect_to` — see *Transactional email* step 5.) Reply-To defaults to
-   `support@crecyos.com` / `support@crecyliving.com`, **neither of which is known to be a monitored
-   inbox** — confirm or override before the first invitation.
-5. **Stripe unconfigured.** Online payments unavailable; manual recording still works, so this is the
-   only one of the five a pilot could survive without.
-
-There is also **no seeded operator** on the database — 0 auth users — so the connected E2E suite has
-nothing to sign in as until one is created.
+The completion ledger records current evidence and outstanding gates.
+[Completion ledger](./CRECY_COMPLETION_EVIDENCE.md#readiness-layers)
