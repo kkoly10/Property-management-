@@ -4,20 +4,19 @@ import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/crecy/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { getOperatorOwnerStatementWorkspace, type OwnerRemittance } from "@/lib/data/owner-statements";
+import { getOperatorOwnerRemittanceHistory, type OperatorRemittanceReceipt } from "@/lib/data/operator-owner-remittance-history";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { ownerRemittanceHistoryPath } from "@/lib/owner-statements/remittance-history";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 
 export const dynamic = "force-dynamic";
 
-const pageSize = 20;
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const timestamp = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
-const money = (receipt: OwnerRemittance) => new Intl.NumberFormat("en-US", { style: "currency", currency: receipt.currencyCode }).format(receipt.amountMinor / 100);
-const paidDate = (receipt: OwnerRemittance) => date.format(new Date(`${receipt.paidOn}T12:00:00Z`));
+const money = (receipt: OperatorRemittanceReceipt) => new Intl.NumberFormat("en-US", { style: "currency", currency: receipt.currencyCode }).format(receipt.amountMinor / 100);
+const paidDate = (receipt: OperatorRemittanceReceipt) => date.format(new Date(`${receipt.paidOn}T12:00:00Z`));
 
-function RemittanceReceipt({ receipt }: { receipt: OwnerRemittance }) {
+function RemittanceReceipt({ receipt }: { receipt: OperatorRemittanceReceipt }) {
   return <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6" aria-label="Recorded external payment">
     <div>
       <p className="text-sm text-muted-foreground">Recorded as paid outside Crecy</p>
@@ -43,23 +42,22 @@ export default async function OwnerRemittanceHistoryPage({ params, searchParams 
   const receiptId = queueRecordId(query.receipt);
   if (!queueRecordId(ownerEntityId) || !propertyId || (query.receipt !== undefined && !receiptId)) notFound();
 
-  const workspace = await getOperatorOwnerStatementWorkspace(organizationId);
-  if (workspace.mode === "error") return <Alert variant="info">
+  const afterId = queueCursorId(query.after, "remittances");
+  const history = await getOperatorOwnerRemittanceHistory({ organizationId, ownerEntityId, propertyId }, afterId, receiptId);
+  if (history.mode === "missing") notFound();
+  if (history.mode === "unavailable") return <Alert variant="info">
     <AlertTitle>Remittance history unavailable</AlertTitle>
-    <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+    <AlertDescription>Refresh and try again. Request {history.requestId}.</AlertDescription>
   </Alert>;
-  const owner = workspace.owners.find((row) => row.ownerEntityId === ownerEntityId && row.propertyId === propertyId
-    && (workspace.mode === "setup" || row.organizationId === organizationId));
-  if (!owner) notFound();
 
   const path = ownerRemittanceHistoryPath(ownerEntityId, propertyId);
   const ownerPath = `/app/owner-statements/${ownerEntityId}?${new URLSearchParams({ propertyId })}`;
-  const afterId = queueCursorId(query.after, "remittances");
-  const description = `${owner.ownerName} · ${owner.propertyName}`;
+  const { items, nextId, cursorAvailable } = history;
+  const description = `${history.ownerName} · ${history.propertyName}`;
   if (receiptId) {
-    const receipt = owner.remittances.find((item) => item.remittanceId === receiptId);
+    const receipt = items.find((item) => item.remittanceId === receiptId);
     if (!receipt) notFound();
-    const back = afterId && owner.remittances.some((item) => item.remittanceId === afterId)
+    const back = afterId && cursorAvailable
       ? ownerRemittanceHistoryPath(ownerEntityId, propertyId, { after: afterId }) : path;
     return <div className="space-y-6">
       <Button asChild variant="ghost" size="sm"><Link href={back}><ArrowLeft aria-hidden="true" className="h-4 w-4" />Remittance history</Link></Button>
@@ -68,12 +66,9 @@ export default async function OwnerRemittanceHistoryPage({ params, searchParams 
     </div>;
   }
 
-  const receipts = owner.remittances.toSorted((left, right) => right.paidOn.localeCompare(left.paidOn)
-    || Date.parse(right.recordedAt) - Date.parse(left.recordedAt) || right.remittanceId.localeCompare(left.remittanceId));
-  const position = afterId ? receipts.findIndex((item) => item.remittanceId === afterId) : -1;
-  const invalidPage = query.after !== undefined && position < 0;
-  const items = invalidPage ? [] : receipts.slice(position + 1, position + 1 + pageSize);
-  const nextId = position + 1 + pageSize < receipts.length ? items.at(-1)?.remittanceId : undefined;
+  const invalidPage = query.after !== undefined && (!afterId || !cursorAvailable);
+  const count = history.mode === "setup" ? history.total : items.length;
+  const wholeHistory = history.mode === "setup" || (!afterId && !nextId);
   return <div className="space-y-6">
     <Button asChild variant="ghost" size="sm"><Link href={ownerPath}><ArrowLeft aria-hidden="true" className="h-4 w-4" />Owner statement</Link></Button>
     <PageHeader title="Remittance history" description={description} />
@@ -81,7 +76,8 @@ export default async function OwnerRemittanceHistoryPage({ params, searchParams 
       <AlertTitle>Remittance page unavailable</AlertTitle>
       <AlertDescription><Link href={path} className="font-medium underline">Start from the first page</Link></AlertDescription>
     </Alert> : <>
-      <p className="text-sm text-muted-foreground">{receipts.length} recorded {receipts.length === 1 ? "remittance" : "remittances"}</p>
+      <p className="text-sm text-muted-foreground">{count} {wholeHistory ? "recorded " : ""}
+        {count === 1 ? "remittance" : "remittances"}{wholeHistory ? "" : " on this page"}</p>
       {items.length ? <ul aria-label="External remittances" className="divide-y rounded-xl border bg-card">
         {items.map((item) => <li key={item.remittanceId} className="flex flex-wrap items-center justify-between gap-4 p-4 text-sm">
           <div>
