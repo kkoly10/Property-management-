@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft, CircleAlert, FileCheck2 } from "lucide-react";
+import { ArrowLeft, CircleAlert } from "lucide-react";
+import { DocumentUploadForm } from "../../documents/document-upload-form";
 import { CreateImportForm } from "../create-import-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -42,10 +43,18 @@ export default async function NewImportPage({ searchParams }: {
         <AlertTitle>{badPage ? copy.sourcePageUnavailable : copy.selectedSourceUnavailable}</AlertTitle>
         <AlertDescription>{copy.useSourceList}</AlertDescription>
       </Alert> : null}
-      {page.mode === "ready" && !exactSource && params.after === undefined && !sources.length ? <Alert variant="warning">
-        <FileCheck2 aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.noSource}</AlertTitle>
-        <AlertDescription><Link href="/app/documents" className="font-semibold underline">{copy.upload}</Link>{copy.afterUpload}</AlertDescription>
-      </Alert> : null}
+      {page.mode === "ready" && page.organizationId && !exactSource && params.after === undefined && !sources.length ? (
+        <Card>
+          <CardHeader><CardTitle>{copy.noSource}</CardTitle><CardDescription>{copy.uploadSourceHelp}</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <DocumentUploadForm key={page.organizationId} organizationId={page.organizationId} properties={[]} disabled={false} spreadsheetLocale={locale} />
+            <form method="get" action="/app/imports/new">
+              {locale === "es-MX" ? <input type="hidden" name="lang" value={locale} /> : null}
+              <Button type="submit" variant="outline">{copy.recheckSources}</Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
       <Card>
         <CardHeader><CardTitle>{copy.source}</CardTitle><CardDescription>{copy.sourceDescription}</CardDescription></CardHeader>
         <CardContent className="space-y-4">

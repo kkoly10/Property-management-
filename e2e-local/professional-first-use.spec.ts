@@ -66,11 +66,13 @@ test("a professional operator resumes setup and imports the first portfolio in S
   const tablet = await browser.newContext({ viewport: { width: 768, height: 920 }, baseURL });
   const first = await phone.newPage();
   const second = await tablet.newPage();
+  const recheckSources = first.getByRole("button", { name: "Busca hojas de cálculo que pasaron el análisis", exact: true });
   const propertyCount = () => nativeSql<number>(`
     select count(*)::integer from public.properties p
     join public.organizations o on o.id=p.organization_id where o.slug=${literal(slug)};
   `);
   let intentId = "";
+  let uploadedDocumentId = "";
   let versionId = "";
   let jobId = "";
   let downloadedOriginalHash = "";
@@ -145,21 +147,34 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await first.getByRole("link", { name: "Importa el portafolio" }).click();
       await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
       await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
-      await first.getByRole("link", { name: "Sube un archivo CSV o Excel del portafolio" }).click();
-      await expect(first).toHaveURL(/\/app\/documents$/);
-      await first.locator("#document-title").fill(sourceTitle);
-      await first.locator("#document-type").selectOption("portfolio_import");
-      await first.locator("#document-file").setInputFiles({ name: sourceFilename, mimeType: "text/csv", buffer: csv });
+      await first.getByLabel("Título de la hoja de cálculo", { exact: true }).fill(sourceTitle);
+      await first.getByLabel("Archivo CSV o Excel", { exact: true }).setInputFiles({ name: sourceFilename, mimeType: "text/csv", buffer: csv });
+      await expectNarrow(first);
       const finalize = first.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
-      await first.getByRole("button", { name: "Upload securely" }).click();
+      await first.getByRole("button", { name: "Sube la hoja de cálculo de forma segura", exact: true }).click();
       const response = await finalize;
       expect(response.ok()).toBe(true);
-      versionId = (await response.json()).versionId;
+      const receipt = await response.json();
+      uploadedDocumentId = receipt.documentId;
+      versionId = receipt.versionId;
+      expect(uploadedDocumentId).toMatch(/^[0-9a-f-]{36}$/);
       expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
-      await expect(first.getByText(/The document is quarantined/)).toBeVisible();
-      await first.goto("/app/imports/new?lang=es-MX");
-      await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
+      await expect(first.getByRole("alert")).toHaveText(/La hoja de cálculo permanece en cuarentena/);
       await expect(first.getByRole("button", { name: "Inicia la importación", exact: true })).toBeDisabled();
+      await recheckSources.click();
+      await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
+      await expect(first.getByText("Hoja de cálculo recibida", { exact: true })).toHaveCount(0);
+      await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
+      await expect(first.getByLabel("Hoja de cálculo aprobada por el análisis", { exact: true })).toBeDisabled();
+      await expect(first.getByRole("button", { name: "Inicia la importación", exact: true })).toBeDisabled();
+      expect(nativeSql<Record<string, unknown>>(`
+        select jsonb_build_object('type', d.document_type, 'organizationWide', d.property_id is null,
+          'uploadStatus', dv.upload_status, 'checksumMatches', dv.sha256_hex=${literal(digest)})
+        from public.documents d
+        join public.organizations o on o.id=d.organization_id and o.slug=${literal(slug)}
+        join public.document_versions dv on dv.organization_id=d.organization_id and dv.document_id=d.id
+        where d.id=${literal(uploadedDocumentId)}::uuid and dv.id=${literal(versionId)}::uuid;`
+      )).toEqual({ type: "portfolio_import", organizationWide: true, uploadStatus: "quarantined", checksumMatches: true });
       expect(propertyCount()).toBe(0);
     });
 
@@ -173,6 +188,13 @@ test("a professional operator resumes setup and imports the first portfolio in S
       // This exercises claim/settlement and checksum admission, without asserting a malware provider verdict.
       serviceCommand(`public.complete_document_scan_attempt(${[job!.documentScanJobId, scanRun,
         "clean", digest, "connected_fixture", randomUUID()].map(literal).join(",")})`);
+      await recheckSources.click();
+      await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
+      const phoneSourcePicker = first.getByLabel("Hoja de cálculo aprobada por el análisis", { exact: true });
+      await phoneSourcePicker.selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
+      await expect(phoneSourcePicker).toHaveValue(uploadedDocumentId);
+      await expect(first.getByText("Última versión disponible: 1", { exact: true })).toBeVisible();
+      await expectNarrow(first);
     });
 
     await test.step("map, validate and authorize the first inventory import on the other browser", async () => {
@@ -184,7 +206,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(second.locator("#import-type")).toHaveValue("portfolio");
       const sourcePicker = second.getByLabel("Hoja de cálculo aprobada por el análisis", { exact: true });
       const [sourceDocumentId] = await sourcePicker.selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
-      expect(sourceDocumentId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sourceDocumentId).toBe(uploadedDocumentId);
       await expect(second.getByText("Última versión disponible: 1", { exact: true })).toBeVisible();
       await second.getByRole("link", { name: "Abre solo este archivo", exact: true }).click();
       await expect(second).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX&sourceDocumentId=${sourceDocumentId}`);
