@@ -50,11 +50,35 @@ node scripts/reconcile-migration-ledger.mjs review-plan.json expected-catalog.js
 
 | Exit | Result |
 | --- | --- |
-| `0` | Every expected migration has one exact or reviewed match. The staged catalog matches. |
+| `0` | Every expected migration has one exact identity or reviewed alias. The staged catalog matches. Any requested statement integrity check also passes. |
 | `1` | The report identifies ledger or catalog divergence, including an unknown or missing row, duplicate coverage, changed alias statements, or an unused approval. |
 | `2` | A file or approval is invalid, or the staged catalog fingerprint does not match the phase and checkout. |
 
 The comparator trusts the operator-supplied review record and capture. Catalog equivalence covers the inventory's scoped definitions and grants. Historical data changes, complete execution order, and deployment or approval authenticity require separate evidence. A matching result supports review of the stage. Migration deployment, repair, contract timing, restore, and worker cutover use their own release procedures. [Restore rehearsal](./RESTORE_RUNBOOK.md) · [Worker cutover](./RUNTIME_WORKER_RECOVERY.md)
+
+## Check reviewed statement integrity
+
+Add `canonicalStatements` to the review plan to require an independently reviewed statement digest for every migration that matches by exact identity. Use the same command. This example adds one reviewed migration with synthetic values.
+
+```json
+{
+  "canonicalStatements": [
+    {
+      "version": "20000102000000",
+      "name": "example_repository_name",
+      "sqlSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "statementsSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reviewEvidence": "reference to the independently reviewed statement evidence"
+    }
+  ]
+}
+```
+
+`sqlSha256` binds the review to the current migration file with LF line endings. `statementsSha256` binds it to the reviewed PostgreSQL ledger statement array representation. Record both values and retain the evidence linking them. A known hash for another statement-array representation requires its own review. Use only the alias list for approved historical names or versions.
+
+`matchesStage` continues to report catalog and ledger structure. With `canonicalStatements` present, `matchesStrictRelease` also requires every canonical row to have its independently reviewed digest and every accepted alias to have a stored digest. The report identifies missing, changed, unreviewed or unused canonical evidence and aliases without a stored digest. An empty array requests the same check. A recorded `null` blocks strict release verification even when the structural alias review is valid. A strict discrepancy exits with status `1`. A malformed or conflicting evidence record exits with status `2`.
+
+The strict result applies to migration statement integrity and the scoped catalog at the reviewed phase. The same-snapshot capture, trusted evidence and release approval remain required.
 
 ## Local regression
 
@@ -68,6 +92,8 @@ The native regression uses the disposable PostgreSQL helper. It stages the full 
 On checkpoint `40eb760`, all seven tests passed using PostgreSQL 17.12. The 191-expand stage replayed with ordered SHA-256 `027d493ca8797e7aed8dcb2d826edbd9e7c3be909be0476ddc532c5d8228ad9c`. The `--at` CLI also replayed that expand prefix and the five contracts through `20261122144145`. The full catalog regression replayed 191 expand and seven contract files with the existing ordered fingerprint and detected grant, function and Storage policy drift. All observations came from disposable local databases.
 
 All seven tests passed again at `4aed410` against the 197-expand phase. The native regression accepted an explicitly recorded synthetic alias at the expected catalog and detected a later catalog change. [Native regression](../../scripts/reconcile-migration-ledger.test.mjs)
+
+Nine offline tests passed for the optional statement integrity check. They verify that an exact version and name with a changed or missing digest can match the catalog and ledger structure while failing strict release verification. They also cover unused reviews, missing alias statements and the CLI exit codes. The run used synthetic inputs and skipped native PostgreSQL. [Offline tests](../../scripts/reconcile-migration-ledger.test.mjs)
 
 ## Hosted baseline observed on December 10, 2026
 

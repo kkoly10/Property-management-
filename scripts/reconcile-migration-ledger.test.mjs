@@ -13,6 +13,11 @@ const { selected: [first, second] } = schemaMigrationPlan();
 const phase = { expandThrough: second.version, contractThrough: null };
 const { counts, sha256 } = schemaMigrationPlan(phase);
 const exact = ({ version, name }) => ({ version, name, statementsSha256: null });
+const canonicalReview = ({ version, name, sqlSha256 }, statementsSha256) => ({
+  version, name, sqlSha256, statementsSha256, reviewEvidence: "synthetic canonical statement evidence",
+});
+const firstReview = canonicalReview(first, "a".repeat(64));
+const secondReview = canonicalReview(second, "b".repeat(64));
 const alias = {
   canonical: { version: second.version, name: second.name, sqlSha256: second.sqlSha256 },
   observed: { version: "20000101000000", name: "synthetic_earlier_name", statementsSha256: "a".repeat(64) },
@@ -86,6 +91,70 @@ test("requires a phase-bound catalog and blocks drift despite exact ledger ident
   assert.deepEqual(result.catalog.differences.relations.unexpected, ["public.synthetic_catalog_drift"]);
 });
 
+test("keeps structural matches separate from reviewed canonical statement integrity", () => {
+  const input = fixture({ canonicalStatements: [firstReview, secondReview] });
+  input.observed.ledger.migrations = [firstReview, secondReview].map(({ version, name, statementsSha256 }) =>
+    ({ version, name, statementsSha256 }));
+  assert.notEqual(firstReview.sqlSha256, firstReview.statementsSha256);
+  const matched = compare(input);
+  assert.equal(matched.matchesStage, true);
+  assert.equal(matched.matchesStrictRelease, true);
+  assert.equal(matched.statementIntegrity.verifiedCanonicalCount, 2);
+
+  const changed = input.observed.ledger.migrations[0];
+  changed.statementsSha256 = firstReview.sqlSha256;
+  input.observed.ledger.migrations[1].statementsSha256 = null;
+  const discrepant = compare(input);
+  assert.equal(discrepant.matchesStage, true);
+  assert.equal(discrepant.matchesStrictRelease, false);
+  assert.deepEqual(discrepant.statementIntegrity.differences.changedCanonicalStatements, [`${first.version}_${first.name}`]);
+  assert.deepEqual(discrepant.statementIntegrity.differences.missingCanonicalStatements, [`${second.version}_${second.name}`]);
+  assert.equal(discrepant.statementIntegrity.verifiedCanonicalCount, 0);
+  delete input.review.canonicalStatements;
+  assert.equal(compare(input).matchesStage, true);
+  assert.equal(compare(input).statementIntegrity, undefined);
+});
+
+test("strict release review requires evidence for each exact row and stored digests for reviewed aliases", () => {
+  const input = fixture({ canonicalStatements: [firstReview], aliases: [alias] });
+  input.observed.ledger.migrations = [{ ...exact(first), statementsSha256: firstReview.statementsSha256 }, alias.observed];
+  const matched = compare(input);
+  assert.equal(matched.matchesStrictRelease, true);
+  assert.equal(matched.statementIntegrity.verifiedCanonicalCount, 1);
+  assert.equal(matched.statementIntegrity.verifiedAliasDigestCount, 1);
+
+  input.review.canonicalStatements = [secondReview];
+  const insufficient = compare(input);
+  assert.equal(insufficient.matchesStrictRelease, false);
+  assert.deepEqual(insufficient.statementIntegrity.differences.unreviewedCanonicalStatements, [`${first.version}_${first.name}`]);
+  assert.deepEqual(insufficient.statementIntegrity.differences.unusedCanonicalReviews, [`${second.version}_${second.name}`]);
+
+  input.review.canonicalStatements = [firstReview];
+  const aliasWithoutStatements = { ...alias.observed, statementsSha256: null };
+  input.review.aliases = [{ ...alias, observed: aliasWithoutStatements }];
+  input.observed.ledger.migrations[1] = aliasWithoutStatements;
+  const missingAlias = compare(input);
+  assert.equal(missingAlias.matchesStage, true);
+  assert.equal(missingAlias.matchesStrictRelease, false);
+  assert.deepEqual(missingAlias.statementIntegrity.differences.aliasesWithoutStatements, [
+    `${alias.observed.version}_${alias.observed.name}`,
+  ]);
+});
+
+test("rejects malformed, stale, duplicate and out-of-phase canonical statement reviews", () => {
+  assert.throws(() => compare(fixture({ canonicalStatements: null })), /must be an array/);
+  assert.throws(() => compare(fixture({ canonicalStatements: [{ ...firstReview, statementsSha256: null }] })),
+    /both digests/);
+  assert.throws(() => compare(fixture({ canonicalStatements: [{ ...firstReview, reviewEvidence: " " }] })),
+    /reviewEvidence reference/);
+  assert.throws(() => compare(fixture({ canonicalStatements: [{ ...firstReview, sqlSha256: "c".repeat(64) }] })),
+    /SQL file changed/);
+  assert.throws(() => compare(fixture({ canonicalStatements: [firstReview, firstReview] })), /Duplicate canonical/);
+  const third = schemaMigrationPlan().selected[2];
+  assert.throws(() => compare(fixture({ canonicalStatements: [canonicalReview(third, "c".repeat(64))] })),
+    /outside the phase/);
+});
+
 test("CLI reports a match, differences, or invalid input without connecting", () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "crecy-migration-ledger-test-"));
   const input = fixture();
@@ -101,6 +170,14 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
     const match = run();
     assert.equal(match.status, 0, match.stderr);
     assert.equal(JSON.parse(match.stdout).matchesStage, true);
+    input.review.canonicalStatements = [firstReview, secondReview];
+    const strictMissing = run();
+    assert.equal(strictMissing.status, 1);
+    assert.equal(JSON.parse(strictMissing.stdout).matchesStage, true);
+    assert.equal(JSON.parse(strictMissing.stdout).matchesStrictRelease, false);
+    input.observed.ledger.migrations[0].statementsSha256 = firstReview.statementsSha256;
+    input.observed.ledger.migrations[1].statementsSha256 = secondReview.statementsSha256;
+    assert.equal(run().status, 0);
     input.observed.ledger.migrations.pop();
     assert.equal(run().status, 1);
     input.review.phase = { expandThrough: second.version };
