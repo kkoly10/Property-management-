@@ -41,7 +41,7 @@ export async function readWorkspaceArchiveReview(supabase: Awaited<ReturnType<ty
   }
 }
 
-export async function getWorkspaceArchiveReviewHistory(beforeId: string | null) {
+export async function getWorkspaceArchiveReviewHistory(beforeId: string | null, invalidCursor: boolean) {
   const context = await getOrganizationContext();
   if (context.state === "setup" || context.state === "error") return { mode: "unavailable" } as const;
   if (context.state !== "active") return { mode: "workspace_required" } as const;
@@ -49,12 +49,17 @@ export async function getWorkspaceArchiveReviewHistory(beforeId: string | null) 
   if (roleCode !== "org_owner") return { mode: "forbidden" } as const;
 
   try {
+    // The RPC checks owner and MFA before rejecting a zero page size and before reading receipts.
     const { data, error } = await (await createClient()).rpc("get_workspace_archive_review_history", {
-      p_organization_id: organizationId, p_before_review_id: beforeId, p_limit: 25,
+      p_organization_id: organizationId, p_before_review_id: beforeId, p_limit: invalidCursor ? 0 : 25,
     });
     if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
-    if (error?.message === "ARCHIVE_REVIEW_HISTORY_CURSOR_UNAVAILABLE") return { mode: "cursor_unavailable" } as const;
     if (error?.code === "42501") return { mode: "forbidden" } as const;
+    if (error?.message === "ARCHIVE_REVIEW_HISTORY_CURSOR_UNAVAILABLE"
+      || (invalidCursor && error?.code === "22023" && error.message === "INVALID_ARCHIVE_REVIEW_HISTORY_PAGE")) {
+      return { mode: "cursor_unavailable" } as const;
+    }
+    if (invalidCursor) return { mode: "unavailable" } as const;
     const result = historyPage.safeParse(data);
     if (!error && result.success && result.data.organizationId === organizationId) {
       return { mode: "ready", workspaceName: displayName, ...result.data } as const;

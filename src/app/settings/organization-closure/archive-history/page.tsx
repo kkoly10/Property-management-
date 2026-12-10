@@ -7,12 +7,13 @@ import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getWorkspaceArchiveReviewHistory } from "@/lib/data/workspace-archive-review";
 import { ArchiveReviewReceipts, archiveReviewHistoryPath as path } from "../archive-review-card";
 
-export default async function WorkspaceArchiveReviewHistoryPage({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
+export default async function WorkspaceArchiveReviewHistoryPage({ searchParams }: { searchParams: Promise<{ before?: string | string[] }> }) {
   const query = await searchParams;
   const before = queueRecordId(query.before);
-  const result = await getWorkspaceArchiveReviewHistory(before);
+  const invalidCursor = query.before !== undefined && before === null;
+  const result = await getWorkspaceArchiveReviewHistory(before, invalidCursor);
   if (result.mode === "workspace_required") redirect("/app");
-  const current = before ? `${path}?before=${before}` : path;
+  const current = query.before === undefined ? path : `${path}?before=${before ?? ""}`;
 
   return <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
     <PageHeader title="Archive review history" description={result.mode === "ready" ? result.workspaceName : undefined}
@@ -27,7 +28,7 @@ export default async function WorkspaceArchiveReviewHistoryPage({ searchParams }
     {result.mode === "unavailable" && <Alert variant="destructive"><AlertTitle>Archive review history is temporarily unavailable</AlertTitle></Alert>}
     {result.mode === "cursor_unavailable" && <Alert variant="info">
       <AlertTitle>This page is unavailable</AlertTitle>
-      <AlertDescription><Link className="underline" href={path}>First page</Link></AlertDescription>
+      <AlertDescription><Link className="underline" href={path} prefetch={false}>First page</Link></AlertDescription>
     </Alert>}
     {result.mode === "ready" && <>
       {result.items.length > 0 ? <ArchiveReviewReceipts reviews={result.items} context={result.context} />
