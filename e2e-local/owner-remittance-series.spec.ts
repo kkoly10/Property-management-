@@ -9,7 +9,7 @@ const remittances = "/api/v1/owner-remittances";
 const key = () => quote(randomUUID());
 
 test("records an external owner remittance on a selected earlier finalized series", async ({ page, browser, baseURL }, testInfo) => {
-  const { sql, read, command, admin, successor, password, org, book, property, primaryProperty, owners, episode, today } = await prepareLocalMaintenance();
+  const { sql, read, command, admin, successor, password, org, book, property, primaryProperty, separateProperty, owners, episode, today } = await prepareLocalMaintenance();
   const [{ ownerEntityId }, sibling] = owners;
   const schedule = quote(episode.chargeScheduleId);
   const [start, end] = sql("select current_date-12,current_date-11;").split("|");
@@ -65,6 +65,35 @@ test("records an external owner remittance on a selected earlier finalized serie
   await expect(page.getByText(`${today} – ${today} · v1`, { exact: true })).toBeVisible();
   await expect(page.getByText("Total owner payable", { exact: true }).locator("..").getByText("$1,100.00", { exact: true })).toBeVisible();
   await expect(page.getByText("Available on selected statement", { exact: true }).locator("..").getByText("$0.00", { exact: true })).toBeVisible();
+  await test.step("recover the original superseded and zero-payable finalized snapshots", async () => {
+    const historyQuery = new URLSearchParams({ propertyId: primaryProperty, bookId: book.slice(1, -1) });
+    const historyPath = `/app/owner-statements/${ownerEntityId}/history?${historyQuery}`;
+    const link = page.getByRole("link", { name: "Finalized statement history", exact: true });
+    await expect(link).toHaveAttribute("href", historyPath);
+    await link.click();
+    const versions = page.getByRole("list", { name: "Finalized statement versions" });
+    await expect(versions.getByRole("listitem")).toHaveCount(3);
+    await expect(versions.getByText("Superseded", { exact: true })).toBeVisible();
+    for (const [snapshot, from, to, position] of [[prior, start, end, "550.00"], [newest, today, today, "0.00"]] as const) {
+      const exportPath = `/api/v1/owner-statements/${snapshot.statementSnapshotId}/export`;
+      await expect(versions.getByRole("link", { name: `Download statement ${from} to ${to}, version 1` })).toHaveAttribute("href", exportPath);
+      const downloaded = await page.request.get(exportPath);
+      expect(downloaded.status()).toBe(200);
+      const csv = await downloaded.text();
+      expect(csv).toContain(`Integrity SHA-256,${snapshot.sha256Hex}`);
+      expect(csv).toContain(`Net owner position,${position}`);
+    }
+    await expect(page.getByRole("button", { name: "Record funds paid outside Crecy" })).toHaveCount(0);
+    await page.goto(`${historyPath}&after=finalized-statements.${siblingStatement.statementSnapshotId}`);
+    await expect(page.getByText("Statement page unavailable", { exact: true })).toBeVisible();
+    await expect(versions).toHaveCount(0);
+    historyQuery.set("propertyId", separateProperty);
+    const outside = await page.request.get(`/app/owner-statements/${ownerEntityId}/history?${historyQuery}`);
+    expect(outside.status()).toBe(404);
+    await page.getByRole("link", { name: "Owner statement", exact: true }).click();
+    expect(snapshots()).toBe(original);
+  });
+
   for (const inaccessible of [prior.statementSnapshotId, siblingStatement.statementSnapshotId]) {
     await page.goto(`${path}&statementId=${inaccessible}`);
     await expect(page.getByText("Selected statement unavailable", { exact: true })).toBeVisible();
@@ -139,6 +168,7 @@ test("records an external owner remittance on a selected earlier finalized serie
   const report = testInfo.outputPath("older-owner-remittance-evidence.json");
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
     exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
-    exactReceiptHistory: true, neighboringPropertyDenied: true, providerCalls: 0 }, null, 2) + "\n");
+    exactReceiptHistory: true, neighboringPropertyDenied: true, originalFinalizedDownloads: 2,
+    foreignStatementCursorDenied: true, providerCalls: 0 }, null, 2) + "\n");
   await testInfo.attach("older owner remittance evidence", { path: report, contentType: "application/json" });
 });

@@ -47,6 +47,7 @@ test("keeps the newest default and offers the exact older payable period", async
   expect(screen.getByText("2026-10-01 – 2026-10-31 · v1")).toBeVisible();
   expect(within(screen.getByText("Total owner payable").parentElement!).getByText("$424.75")).toBeVisible();
   expect(screen.getByRole("link", { name: "Remittance history" })).toHaveAttribute("href", "/app/owner-statements/owner/remittances?propertyId=property");
+  expect(screen.getByRole("link", { name: "Finalized statement history" })).toHaveAttribute("href", "/app/owner-statements/owner/history?propertyId=property&bookId=book");
   expect(screen.getByRole("button", { name: "Record funds paid outside Crecy" })).toBeDisabled();
   expect(screen.getByRole("link", { name: "Select statement for 2026-09-01 – 2026-09-30, version 2" }))
     .toHaveAttribute("href", `${path}&statementId=${older.statementSnapshotId}#owner-remittance`);

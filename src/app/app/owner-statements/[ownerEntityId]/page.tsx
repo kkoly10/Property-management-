@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getOperatorOwnerStatementWorkspace, getOwnerRemittanceStatementSeries, type OwnerRemittanceStatementSeries } from "@/lib/data/owner-statements";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
+import { finalizedStatementHistoryPath } from "@/lib/owner-statements/finalized-statement-history";
 import { ownerRemittanceHistoryPath } from "@/lib/owner-statements/remittance-history";
 import { OwnerRemittanceForm } from "./owner-remittance-form";
 import { OwnerRemittanceStatementOptions } from "./owner-remittance-statement-options";
@@ -55,6 +56,8 @@ export default async function OwnerStatementPreparationPage({
       currency={owner.currencyCode} href={settlementHref} />
     <div className="space-y-4 scroll-mt-6" id="owner-remittance">
       <div className="flex flex-wrap gap-4 text-sm font-medium">
+        {workspace.mode === "ready" && owner.latestStatement ? <Link className="underline"
+          href={finalizedStatementHistoryPath(owner.ownerEntityId, owner.propertyId, owner.accountingBookId)}>Finalized statement history</Link> : null}
         <Link className="underline" href={ownerRemittanceHistoryPath(owner.ownerEntityId, owner.propertyId)}>Remittance history</Link>
         {selectionRequested ? <Link className="underline" href={settlementHref(null)}>Use newest statement</Link> : null}
       </div>

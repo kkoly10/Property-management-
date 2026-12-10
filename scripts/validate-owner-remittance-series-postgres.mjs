@@ -77,6 +77,51 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(context.latestStatement.statementSnapshotId, newest.statementSnapshotId);
   assert.equal(context.latestStatement.availableToRemitMinor, 0);
   assert.equal(context.ownerPayableMinor, 155000);
+
+  const historyCall = ({ after = null, site = property, selectedBook = book } = {}) => `get_operator_finalized_owner_statement_page(
+    ${org},${owner},${site},${selectedBook},${nullableId(after)},2)`;
+  const history = (options, user = admin) => command(user, historyCall(options), "aal1");
+  const financialState = () => sql(`select jsonb_build_object(
+    'statements',(select count(*) from reporting.owner_statement_snapshots where organization_id=${org}),
+    'transactions',(select count(*) from public.journal_transactions where organization_id=${org}),
+    'remittances',(select count(*) from public.owner_remittance_records where organization_id=${org}),
+    'audit',(select count(*) from audit.audit_events where organization_id=${org}),
+    'outbox',(select count(*) from private.outbox_events where organization_id=${org}));`);
+  const beforeHistory = financialState();
+  const newerSnapshots = history();
+  assert.equal(newerSnapshots.nextId, middle.statementSnapshotId);
+  assert.deepEqual(newerSnapshots.items.map(({ statementSnapshotId }) => statementSnapshotId), [newest.statementSnapshotId, middle.statementSnapshotId]);
+  assert.equal(newerSnapshots.items[0].netOwnerPositionMinor, 0);
+  const legacySnapshots = history({ after: newerSnapshots.nextId });
+  assert.equal(legacySnapshots.nextId, null);
+  assert.deepEqual(legacySnapshots.items.map(({ statementSnapshotId, versionNumber, superseded }) => [statementSnapshotId, versionNumber, superseded]), [
+    [v2.statementSnapshotId, 2, false], [v1.statementSnapshotId, 1, true],
+  ]);
+  for (const snapshot of [v1, newest]) {
+    const detail = command(admin, `get_owner_statement_detail(${quote(snapshot.statementSnapshotId)})`, "aal1");
+    assert.equal(detail.statementSnapshotId, snapshot.statementSnapshotId);
+    assert.equal(detail.sha256Hex, snapshot.sha256Hex);
+    assert.equal(detail.snapshot.netOwnerPositionMinor, snapshot.netOwnerPositionMinor);
+  }
+  assert.equal(history(undefined, predecessor), null);
+  assert.equal(history(undefined, successor), null);
+  assert.equal(history({ site: quote(separateProperty) }), null);
+  assert.equal(history({ selectedBook: quote(otherBook) }), null);
+  assert.throws(() => history({ after: siblingStatement.statementSnapshotId }), /INVALID_FINALIZED_OWNER_STATEMENT_CURSOR/);
+  assert.throws(() => actor(admin, `set crecy.active_organization_id=${otherWorkspace}; select public.${historyCall()};`), /ORGANIZATION_SCOPE_DENIED/);
+
+  // The existing exact download and the list share the non-suspended historical fallback.
+  const orgStatus = sql(`select status from public.organizations where id=${org};`);
+  sql(`update public.organization_subscriptions set plan_code='free' where organization_id=${org};`);
+  assert.deepEqual(history({ after: middle.statementSnapshotId }), legacySnapshots);
+  assert.equal(command(admin, `get_owner_statement_detail(${quote(v1.statementSnapshotId)})`, "aal1").sha256Hex, v1.sha256Hex);
+  sql(`update public.organizations set status='suspended' where id=${org};`);
+  assert.equal(history(), null);
+  assert.throws(() => command(admin, `get_owner_statement_detail(${quote(v1.statementSnapshotId)})`, "aal1"), /OWNER_STATEMENT_NOT_FOUND/);
+  sql(`update public.organizations set status=${quote(orgStatus)} where id=${org};
+    update public.organization_subscriptions set plan_code='pro' where organization_id=${org};`);
+  assert.equal(financialState(), beforeHistory);
+
   const firstPage = list({ selected: v2.statementSnapshotId });
   assert.deepEqual(firstPage.items.map((row) => row.statementSnapshotId), [middle.statementSnapshotId]);
   assert.equal(firstPage.nextId, middle.statementSnapshotId);
@@ -100,6 +145,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     items: [], nextId: null, selected: { ...firstPage.selected, remittedMinor: 110000, availableToRemitMinor: 0 },
   });
   assert.equal(command(admin, `get_owner_statement_detail(${quote(v2.statementSnapshotId)})`).remittances.length, 2);
+  assert.deepEqual(history(), newerSnapshots);
+  assert.deepEqual(history({ after: middle.statementSnapshotId }), legacySnapshots);
   const entries = JSON.parse(sql(`select jsonb_agg(jsonb_build_array(a.account_code,e.debit_minor,e.credit_minor,
     e.accounting_book_id,e.property_id,e.owner_entity_id) order by a.account_code) from public.journal_entries e
     join public.ledger_accounts a on a.organization_id=e.organization_id and a.accounting_book_id=e.accounting_book_id and a.id=e.ledger_account_id
@@ -111,5 +158,6 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(sql(`select count(*) from public.payment_attempts where organization_id=${org};`), "0");
   console.log(JSON.stringify({ postgres, migrations, latestAvailableMinor: 0, totalBeforeMinor: 155000, currentOlderVersion: 2,
     availableBeforeMinor: 100000, remainingOwnerPayableMinor: 55000, exactPages: 2, immutableStatements: true,
-    foreignScopeDenied: true, supersededDenied: true, mfaRequired: true, exactReplay: true, providerCalls: 0 }));
+    foreignScopeDenied: true, supersededDenied: true, mfaRequired: true, exactReplay: true, providerCalls: 0,
+    finalizedStatementVersions: 4, exactArchivePinned: true, historicalSuspensionChecked: true, historyReadSideEffects: 0 }));
 });
