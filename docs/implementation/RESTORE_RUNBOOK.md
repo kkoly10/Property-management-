@@ -22,6 +22,20 @@ The September observation showed no hosted backups. Current backup availability 
 
 Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
+## Cloud 237-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed the exact `f73879e` sources with 237 expand and seven contract
+migrations and ordered SHA-256 `6e090ed838d28438002512a52680b2a2be74b303ed03349d349ed63bdeb721ab`.
+The populated upgrade began with the verified 235-migration backup and applied only `22780`
+and `22790`. Only the deposit and renewal reader definitions changed. All 650 normalized
+function ACLs and owners matched. Both readers retained authenticated-only API execution.
+
+The offline restored catalog matched the clean catalog after excluding the fixture identity
+table. All 30 fixture row sets, three balanced journals, two file checksums, and the allowed
+operator and denied outsider payment reads survived. Local restore through verification took
+1.8 seconds. Hosted recovery still needs a representative exercise.
+[Native deposit evidence](../../scripts/validate-deposit-deduction-evidence-postgres.mjs) · [Native renewal evidence](../../scripts/validate-effective-term-finance-postgres.mjs)
+
 ## Cloud 235-migration upgrade and restore on December 10, 2026
 
 A clean PostgreSQL 17.12 replay at `d04a8fbc67975939cdd39d5b2c676278ba9f447e` applied 235 expand
