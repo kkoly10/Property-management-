@@ -6601,6 +6601,7 @@ async function validateRecurringCharges() {
     "20261204022380_include_verified_tour_requests_in_attention.sql",
     "20261204022390_show_operator_owner_approval_rounds.sql",
     "20261204022400_observe_restricted_evidence_queue.sql",
+    "20261204022420_project_assisted_possession_recovery.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
