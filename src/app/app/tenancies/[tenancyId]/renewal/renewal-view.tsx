@@ -43,6 +43,9 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [changeRent, setChangeRent] = useState(false);
   const [documentVersionId, setDocumentVersionId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [ineligibleVersions, setIneligibleVersions] = useState<string[]>([]);
+  const [unavailableRenewalId, setUnavailableRenewalId] = useState<string | null>(null);
   const waiting = change && !record.renewals.some((renewal) => renewal.id === change.id && renewal.state === change.state);
   const locked = busy || !!pending || reload || !!waiting;
   const scheduled = record.renewals.find((renewal) => renewal.state === "scheduled");
@@ -51,7 +54,8 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
     && (!scheduled.amendedRent || record.localToday === scheduled.startOn);
   const signedChangeBlocked = scheduled?.amendedRent && (record.tenancyStatus !== "active" || record.localToday > scheduled.startOn);
   const rent = formatRent(record.rentMinor, record.currency);
-  const selectedDocument = record.documents.find((document) => document.id === documentVersionId);
+  const documents = record.documents.filter((document) => !ineligibleVersions.includes(document.id));
+  const selectedDocument = documents.find((document) => document.id === documentVersionId);
   const mfaHref = "/settings/security/mfa?returnTo=" + encodeURIComponent(`/app/tenancies/${record.tenancyId}/renewal`);
   const canTransition = record.canManage && (!scheduled?.amendedRent || record.rentChange?.mfaVerified);
 
@@ -76,6 +80,17 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
         router.refresh();
       } else if (response.status >= 400 && response.status < 500) {
         setPending(null);
+        if (response.status === 422) {
+          if (command.action === "schedule" && data?.code === "RENEWAL_SOURCE_CHANGED") {
+            setIneligibleVersions((versions) => [...versions, command.documentVersionId]);
+            setDocumentVersionId("");
+            setConfirmed(false);
+            router.refresh();
+          }
+          if (command.action === "apply" && data?.code === "RENEWAL_PIN_UNAVAILABLE") {
+            setUnavailableRenewalId(command.renewalId);
+          }
+        }
         if ([401, 404, 409].includes(response.status)) setReload(true);
         setMessage({ error: true, text: typeof data?.error === "string" ? data.error : "Check the renewal details." });
       } else {
@@ -92,7 +107,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
   function schedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    if (fields.get("confirmed") !== "on") return;
+    if (!selectedDocument || fields.get("confirmed") !== "on") return;
     const reviewedRevision = record.rentChange?.revision;
     const amountMinor = changeRent ? signedRentInMinorUnits(String(fields.get("signedRent")).trim()) : null;
     if (changeRent && (!reviewedRevision || !record.rentChange?.mfaVerified || amountMinor === null
@@ -101,7 +116,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       return;
     }
     void send({ ...scope(), action: "schedule", priorLeaseId: record.currentLeaseId, endOn: String(fields.get("endOn")),
-      firstChargeOn: record.firstContinuingChargeOn, documentVersionId, confirmed: true,
+      firstChargeOn: record.firstContinuingChargeOn, documentVersionId: selectedDocument.id, confirmed: true,
       ...(changeRent && reviewedRevision && amountMinor !== null
         ? { amendedRent: { amountMinor, expectedRevision: reviewedRevision } } : {}) });
   }
@@ -139,15 +154,21 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
             </dl>
             <label className="block space-y-1 text-sm"><span>Renewed term ends</span>
               <Input type="date" name="endOn" min={record.firstContinuingChargeOn ?? record.renewalStart ?? undefined} required /></label>
-            {record.documents.length ? <label className="block space-y-1 text-sm"><span>Signed renewal PDF</span>
-              <NativeSelect name="documentVersionId" value={documentVersionId} onChange={(event) => setDocumentVersionId(event.target.value)} required>
+            {documents.length ? <label className="block space-y-1 text-sm"><span>Signed renewal PDF</span>
+              <NativeSelect name="documentVersionId" value={selectedDocument?.id ?? ""} onChange={(event) => {
+                setDocumentVersionId(event.target.value);
+                setConfirmed(false);
+              }} required>
                 <option value="" disabled>Select scanned PDF</option>
-                {record.documents.map((document) => <option key={document.id} value={document.id}>{document.label}</option>)}
+                {documents.map((document) => <option key={document.id} value={document.id}>{document.label}</option>)}
               </NativeSelect></label> : <Button variant="outline" asChild><Link href="/app/documents">Open documents</Link></Button>}
             {selectedDocument?.documentId && <a className="inline-block text-sm font-medium underline"
               href={`/api/v1/documents/${selectedDocument.documentId}/download?versionId=${selectedDocument.id}`}>
               Download selected renewal PDF
             </a>}
+            {(!documents.length || ineligibleVersions.length > 0) && <Button type="button" variant="outline" onClick={() => router.refresh()}>
+              Refresh scanned PDFs
+            </Button>}
             {record.rentChange?.revision && (record.rentChange.mfaVerified ? <label className="flex items-start gap-3 text-sm">
               <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={changeRent}
                 onChange={(event) => setChangeRent(event.target.checked)} />
@@ -160,12 +181,13 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
               <Input name="signedRent" inputMode="decimal" maxLength={17} required />
             </label>}
             <label className="flex items-start gap-3 text-sm">
-              <input name="confirmed" type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" required />
+              <input name="confirmed" type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)} required />
               {changeRent
                 ? "I reviewed the externally signed renewal and confirm its new rent, dates, and unchanged household, currency, and billing cadence."
                 : "I confirm this signed renewal keeps the same household, rent, currency, and billing dates shown here."}
             </label>
-            <Button type="submit" disabled={!record.documents.length}>Schedule renewal</Button>
+            <Button type="submit" disabled={!selectedDocument || !confirmed}>Schedule renewal</Button>
           </fieldset>
         </form>
       </CardContent>
@@ -183,7 +205,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
         </a>}
       </CardHeader>
       {canTransition ? <CardContent className="flex flex-wrap gap-3">
-        {canApply ? <Button disabled={locked}
+        {canApply ? <Button disabled={locked || unavailableRenewalId === scheduled.id}
           onClick={() => void send({ ...scope(), action: "apply", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
           Apply dated renewal
         </Button> : !scheduled.amendedRent && <p className="basis-full text-sm text-muted-foreground">

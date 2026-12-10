@@ -66,6 +66,30 @@ it("returns the exact local date requirement only for a signed rent change", asy
   expect(await sameRate.json()).toEqual({ error: "Apply the renewal within its term while the same household still holds possession." });
 });
 
+it("returns recoverable evidence errors for scheduling and applying an exact renewal", async () => {
+  mocks.rpc.mockResolvedValue({ error: { code: "23514", message: "RENEWAL_DOCUMENT_NOT_READY" } });
+
+  const schedule = await post(request);
+  expect(schedule.status).toBe(422);
+  expect(await schedule.json()).toEqual({
+    code: "RENEWAL_SOURCE_CHANGED",
+    error: "The selected renewal PDF is no longer eligible. Choose a current clean PDF and confirm your review again.",
+  });
+  expect(mocks.rpc).toHaveBeenNthCalledWith(1, "transition_tenancy_renewal", expect.objectContaining({
+    p_action: "schedule", p_document_version_id: documentVersionId,
+  }));
+
+  const apply = await post({ organizationId, operationKey, action: "apply", renewalId, approvalRevision });
+  expect(apply.status).toBe(422);
+  expect(await apply.json()).toEqual({
+    code: "RENEWAL_PIN_UNAVAILABLE",
+    error: "The PDF reviewed for this scheduled renewal is no longer eligible. Cancel the scheduled renewal before reviewing a current clean PDF.",
+  });
+  expect(mocks.rpc).toHaveBeenNthCalledWith(2, "transition_tenancy_renewal", expect.objectContaining({
+    p_action: "apply", p_document_version_id: null, p_renewal_id: renewalId, p_expected_revision: approvalRevision,
+  }));
+});
+
 it("returns the canceled receipt for the exact signed approval", async () => {
   mocks.rpc.mockResolvedValue({ data: { ...baseReceipt, state: "canceled", amendedRent: changed } });
   const response = await post({ organizationId, operationKey, action: "cancel", renewalId, approvalRevision });

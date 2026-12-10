@@ -66,6 +66,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     if (error.message === "RENEWAL_RETRY_CONFLICT") return reply({ error: "This retry differs from the original request. Reload the renewal." }, 409);
     if (error.code === "40001") return reply({ error: "The reviewed term changed. Reopen the renewal and review the signed terms again." }, 409);
     if (error.message === "RENEWAL_TERM_UNAVAILABLE") return reply({ error: renewalErrors[error.message] }, 409);
+    if (error.message === "RENEWAL_DOCUMENT_NOT_READY") {
+      if (scheduling) return reply({
+        code: "RENEWAL_SOURCE_CHANGED",
+        error: "The selected renewal PDF is no longer eligible. Choose a current clean PDF and confirm your review again.",
+      }, 422);
+      if (command.action === "apply") return reply({
+        code: "RENEWAL_PIN_UNAVAILABLE",
+        error: "The PDF reviewed for this scheduled renewal is no longer eligible. Cancel the scheduled renewal before reviewing a current clean PDF.",
+      }, 422);
+    }
     if (error.message === "RENEWAL_EFFECTIVE_DATE_UNAVAILABLE" && command.action === "apply" && command.approvalRevision) {
       return reply({ error: "Apply the signed rent change on its reviewed effective date in the property's local time while the tenancy is active." }, 422);
     }

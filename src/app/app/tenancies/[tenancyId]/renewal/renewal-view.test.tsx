@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { TenancyRenewal } from "@/lib/validation/tenancy-renewal";
 import { RenewalView } from "./renewal-view";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const tenancyId = "20000000-0000-4000-8000-000000000002";
 const versionId = "30000000-0000-4000-8000-000000000003";
@@ -30,6 +31,7 @@ const signedScheduled: TenancyRenewal = {
 
 afterEach(() => {
   cleanup();
+  refresh.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -54,6 +56,52 @@ it("lets an MFA-verified owner review and submit the already signed amount", asy
     operationKey: expect.any(String), documentVersionId: versionId, firstChargeOn: "2026-12-07",
     amendedRent: { amountMinor: 137500, expectedRevision: revision },
   });
+});
+
+it("refreshes unavailable PDF choices and requires a new review without dropping the draft dates and rent", async () => {
+  const replacementVersionId = "80000000-0000-4000-8000-000000000008";
+  const fetchRenewal = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: "RENEWAL_SOURCE_CHANGED", error: "Choose a current clean PDF and confirm your review again." }, { status: 422 }))
+    .mockResolvedValueOnce(Response.json({
+      tenancyId, renewalId, leaseId: null, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30",
+      amendedRent: { amountMinor: "137500", approvalRevision },
+    }));
+  vi.stubGlobal("fetch", fetchRenewal);
+  const { rerender } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+
+  fireEvent.change(screen.getByLabelText("Renewed term ends"), { target: { value: "2027-04-30" } });
+  fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
+  fireEvent.click(screen.getByLabelText("Record a different rent from the signed renewal"));
+  fireEvent.change(screen.getByLabelText("New signed rent (USD)"), { target: { value: "1375.00" } });
+  fireEvent.click(screen.getByLabelText(/I reviewed the externally signed renewal/));
+  fireEvent.click(screen.getByRole("button", { name: "Schedule renewal" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose a current clean PDF and confirm your review again.");
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("link", { name: "Download selected renewal PDF" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open documents" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Refresh scanned PDFs" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Retry same request" })).not.toBeInTheDocument();
+
+  const refreshed = { ...signedTerm, documents: [{ id: replacementVersionId, documentId, label: "Renewal · version 3" }] };
+  rerender(<RenewalView record={refreshed} organizationId={organizationId} />);
+  expect(screen.getByLabelText("Renewed term ends")).toHaveValue("2027-04-30");
+  expect(screen.getByLabelText("New signed rent (USD)")).toHaveValue("1375.00");
+  expect(screen.getByLabelText("Signed renewal PDF")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: replacementVersionId } });
+  expect(screen.getByRole("link", { name: "Download selected renewal PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${replacementVersionId}`);
+  expect(screen.getByLabelText(/I reviewed the externally signed renewal/)).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Schedule renewal" })).toBeDisabled();
+
+  fireEvent.click(screen.getByLabelText(/I reviewed the externally signed renewal/));
+  fireEvent.click(screen.getByRole("button", { name: "Schedule renewal" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Renewal scheduled.");
+  const [first, second] = fetchRenewal.mock.calls.map(([, { body }]) => JSON.parse(body));
+  expect(first.documentVersionId).toBe(versionId);
+  expect(second).toMatchObject({ documentVersionId: replacementVersionId, endOn: "2027-04-30", confirmed: true,
+    amendedRent: { amountMinor: 137500, expectedRevision: revision } });
+  expect(second.operationKey).not.toBe(first.operationKey);
 });
 
 it("shows the pinned scheduled evidence and requires the property-local date", () => {
@@ -91,6 +139,32 @@ it("keeps signed apply and cancellation behind the exact owner MFA gate", () => 
   rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-08", rentChange: null }} />);
   expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
   expect(screen.queryByText("Cancel the scheduled record to release its reserved PDF.")).not.toBeInTheDocument();
+});
+
+it("keeps the unavailable scheduled pin and permits only the existing exact cancellation", async () => {
+  const approved = signedScheduled.renewals[0];
+  const fetchRenewal = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: "RENEWAL_PIN_UNAVAILABLE", error: "Cancel the scheduled renewal before reviewing a current clean PDF." }, { status: 422 }))
+    .mockResolvedValueOnce(Response.json({
+      tenancyId, renewalId, leaseId: null, state: "canceled", startOn: approved.startOn, endOn: approved.endOn, amendedRent: approved.amendedRent,
+    }));
+  vi.stubGlobal("fetch", fetchRenewal);
+  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: approved.startOn }} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Apply dated renewal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cancel the scheduled renewal before reviewing a current clean PDF.");
+  expect(screen.getByRole("button", { name: "Apply dated renewal" })).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+  expect(screen.queryByLabelText("Signed renewal PDF")).not.toBeInTheDocument();
+
+  const cancel = screen.getByRole("button", { name: "Cancel scheduled renewal" });
+  expect(cancel).toBeEnabled();
+  fireEvent.click(cancel);
+  expect(await screen.findByRole("status")).toHaveTextContent("Scheduled renewal canceled.");
+  expect(JSON.parse(fetchRenewal.mock.calls[1][1].body)).toEqual({
+    organizationId, action: "cancel", renewalId, approvalRevision, operationKey: expect.any(String),
+  });
 });
 
 it("submits the exact signed renewal approval when canceling and retains the canceled history", async () => {
