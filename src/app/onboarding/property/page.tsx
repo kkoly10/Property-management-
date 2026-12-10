@@ -13,6 +13,7 @@ import { PORTFOLIO_SETUP_COPY } from "./portfolio-setup-copy";
 export const dynamic = "force-dynamic";
 
 type PortfolioSetupCopy = (typeof PORTFOLIO_SETUP_COPY)[keyof typeof PORTFOLIO_SETUP_COPY];
+const manualSetupAnchor = "manual-property-setup";
 
 function AssistedImplementationStatus({ state, copy }: {
   state: Awaited<ReturnType<typeof getAssistedWorkspaceCase>>;
@@ -46,6 +47,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
     getPropertySetupOptions(active?.organizationId ?? null),
     active ? getInventorySetupDraft(active.organizationId, "property") : null,
   ]);
+  const draftUnavailable = active !== null && setup.mode === "ready" && draft === null;
   const professional = active?.customerPath !== "self_managing";
   const assisted = active && professional && setup.books.length ? await getAssistedWorkspaceCase(active.organizationId) : null;
   return (
@@ -63,7 +65,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
               <div className="space-y-3 rounded-md border bg-muted/40 p-4">
                 <p className="text-sm">{copy.importDescription}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" asChild><Link href="#manual-property-setup">{copy.manual}</Link></Button>
+                  <Button variant="outline" asChild><Link href={`#${manualSetupAnchor}`}>{copy.manual}</Link></Button>
                   <Button variant="outline" asChild><Link href={locale === "es-MX" ? "/app/imports/new?lang=es-MX" : "/app/imports/new"}>{copy.import}</Link></Button>
                   {active ? <Button variant="ghost" asChild><Link href={locale === "es-MX" ? "/app?lang=es-MX" : "/app"}>{copy.continueLater}</Link></Button> : null}
                 </div>
@@ -71,10 +73,24 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
               </div>
             ) : null}
             {assisted ? <AssistedImplementationStatus state={assisted} copy={copy} /> : null}
-            <section id="manual-property-setup" tabIndex={-1} className="space-y-2">
+            <section id={manualSetupAnchor} tabIndex={-1} className="space-y-2">
               {professional ? <h2 className="font-semibold">{copy.manualHeading}</h2> : null}
-              <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId} workspaceGeography={active ?? undefined}
-                draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} locale={locale} />
+              {draftUnavailable ? (
+                <>
+                  <Alert variant="warning">
+                    <AlertCircle aria-hidden="true" className="h-5 w-5" />
+                    <AlertTitle>{copy.draftUnavailable}</AlertTitle>
+                    <AlertDescription id="property-draft-retry-help">{copy.draftRetryHelp}</AlertDescription>
+                  </Alert>
+                  <form method="get" action={`/onboarding/property#${manualSetupAnchor}`}>
+                    {locale === "es-MX" ? <input type="hidden" name="lang" value={locale} /> : null}
+                    <Button type="submit" variant="outline" aria-describedby="property-draft-retry-help">{copy.retryDraft}</Button>
+                  </form>
+                </>
+              ) : (
+                <PropertyForm key={active?.organizationId} books={setup.books} organizationId={active?.organizationId} workspaceGeography={active ?? undefined}
+                  draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} locale={locale} />
+              )}
             </section>
           </>
         ) : (

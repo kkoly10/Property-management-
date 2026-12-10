@@ -12,6 +12,7 @@ vi.mock("./actions", () => ({ createPropertyAction: vi.fn() }));
 import PropertyOnboardingPage from "./page";
 
 const active = { organizationId: "ab000000-0000-4000-8000-000000000001", customerPath: "property_manager", headquartersCountryCode: "CA" };
+const english = { searchParams: Promise.resolve({}) };
 const spanish = { searchParams: Promise.resolve({ lang: "es-MX" }) };
 const books = [{
   id: "ab000000-0000-4000-8000-000000000002", organizationId: active.organizationId,
@@ -22,7 +23,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getContext.mockResolvedValue({ state: "active", active });
   getOptions.mockResolvedValue({ mode: "ready", books });
-  getDraft.mockResolvedValue(null);
+  getDraft.mockResolvedValue({ revision: 0, fields: {}, operationKey: null });
   getAssistedCase.mockResolvedValue({ mode: "mfa" });
 });
 afterEach(cleanup);
@@ -38,10 +39,73 @@ it("localizes manual, import and continue-later handoffs without changing the se
   expect(book).toHaveValue(books[0].id);
   expect(book).toHaveDisplayValue("Toronto · Operating book · CAD");
   expect(book.closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  const propertyForm = screen.getByRole<HTMLButtonElement>("button", { name: "Crea la propiedad" }).form!;
+  expect(new FormData(propertyForm).get("revision")).toBe("0");
+  expect(screen.getByRole("button", { name: "Guarda el borrador de la propiedad" })).toBeEnabled();
   expect(getAssistedCase).toHaveBeenCalledExactlyOnceWith(active.organizationId);
   expect(screen.getByText(/Verifica tu autenticador/)).toBeVisible();
   expect(screen.queryByText(/no tiene una evaluación vinculada/)).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Abre la configuración de implementación asistida" })).toHaveAttribute("href", "/settings/assisted-implementation");
+});
+
+it.each([
+  {
+    parameters: english, lang: null, unavailable: "Property draft unavailable", retry: "Reload property setup",
+    helper: "Reload this step before entering property details.", create: "Create property", save: "Save property draft",
+    importLabel: "Import portfolio", importPath: "/app/imports/new", defer: "Continue later", deferPath: "/app",
+  },
+  {
+    parameters: spanish, lang: "es-MX", unavailable: "El borrador de la propiedad no está disponible",
+    retry: "Vuelve a cargar la configuración de la propiedad", helper: "Vuelve a cargar este paso antes de ingresar los datos de la propiedad.",
+    create: "Crea la propiedad", save: "Guarda el borrador de la propiedad", importLabel: "Importa el portafolio",
+    importPath: "/app/imports/new?lang=es-MX", defer: "Continúa después", deferPath: "/app?lang=es-MX",
+  },
+])("keeps import and deferral available when the manual draft cannot load ($lang)", async (entry) => {
+  getDraft.mockResolvedValue(null);
+
+  render(await PropertyOnboardingPage(entry.parameters));
+
+  expect(getDraft).toHaveBeenCalledExactlyOnceWith(active.organizationId, "property");
+  expect(screen.getByRole("alert")).toHaveTextContent(entry.unavailable);
+  const retry = screen.getByRole<HTMLButtonElement>("button", { name: entry.retry });
+  expect(retry).toHaveAccessibleDescription(entry.helper);
+  expect(retry.form).toHaveAttribute("method", "get");
+  expect(retry.form).toHaveAttribute("action", "/onboarding/property#manual-property-setup");
+  expect(new FormData(retry.form!).get("lang")).toBe(entry.lang);
+  expect(screen.queryByRole("button", { name: entry.create })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: entry.save })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: entry.importLabel })).toHaveAttribute("href", entry.importPath);
+  expect(screen.getByRole("link", { name: entry.defer })).toHaveAttribute("href", entry.deferPath);
+});
+
+it("restores the returning operator's exact book, data, revision and operation key", async () => {
+  const savedBook = { ...books[0], id: "ab000000-0000-4000-8000-000000000004", label: "Montréal · Operating book" };
+  const operationKey = "ab000000-0000-4000-8000-000000000005";
+  getOptions.mockResolvedValue({ mode: "ready", books: [...books, savedBook] });
+  getDraft.mockResolvedValue({ revision: 3, fields: { accountingBookId: savedBook.id, name: "Duplex Montréal" }, operationKey });
+
+  render(await PropertyOnboardingPage(spanish));
+
+  expect(screen.getByLabelText("Entidad operativa y libro contable")).toHaveValue(savedBook.id);
+  expect(screen.getByLabelText("Nombre de la propiedad")).toHaveValue("Duplex Montréal");
+  const propertyForm = screen.getByRole<HTMLButtonElement>("button", { name: "Crea la propiedad" }).form!;
+  const submitted = new FormData(propertyForm);
+  expect(submitted.get("revision")).toBe("3");
+  expect(submitted.get("idempotencyKey")).toBe(operationKey);
+  expect(submitted.get("organizationId")).toBe(active.organizationId);
+});
+
+it("retains the disconnected preview without reading a workspace draft", async () => {
+  getContext.mockResolvedValue({ state: "setup" });
+  getOptions.mockResolvedValue({ mode: "setup", books });
+
+  render(await PropertyOnboardingPage(spanish));
+
+  expect(getDraft).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Vista previa de la configuración");
+  expect(screen.getByLabelText("Entidad operativa y libro contable")).toHaveValue(books[0].id);
+  expect(screen.queryByRole("button", { name: "Guarda el borrador de la propiedad" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Vuelve a cargar la configuración de la propiedad" })).not.toBeInTheDocument();
 });
 
 it.each([
