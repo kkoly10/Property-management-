@@ -98,6 +98,80 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(actor(successor, `select count(*) from public.documents where id=${quote(wide.doc)};`, "aal1"), "1");
   assert.deepEqual(matches(successor, wide.version), []);
   assert.equal(deliveryCount(), originalDeliveryCount);
+  const notificationState = () => sql(`select jsonb_build_object(
+    'jobs', (select jsonb_agg(to_jsonb(j) order by j.id) from private.notification_jobs j where j.organization_id=${org}),
+    'transportReceipts', (select count(*) from private.notification_deliveries));`);
+  const originalNotificationState = notificationState();
+
+  // Keep the role matrix on an independent property-level document. The resident
+  // and owner can read their portal delivery without sharing the operator's scope.
+  const evidence = prepareDocument(primaryProperty);
+  const replacement = randomUUID(), pending = randomUUID();
+  const candidates = [evidence.version, replacement, pending];
+  const objectPath = (id) => `picker-proof/${id}.pdf`;
+  sql(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+    values (${quote(replacement)},${org},${quote(evidence.doc)},2,'private-documents',${quote(objectPath(replacement))},
+      'application/pdf',128,repeat('b',64),'replacement.pdf',${quote(admin.id)},'clean'),
+    (${quote(pending)},${org},${quote(evidence.doc)},3,'private-documents',${quote(objectPath(pending))},
+      'application/pdf',128,repeat('c',64),'pending.pdf',${quote(admin.id)},'quarantined');
+    insert into storage.objects(bucket_id,name,owner_id) values ${candidates.map((id) =>
+      `('private-documents',${quote(objectPath(id))},${quote(admin.id)})`).join(",")};`);
+
+  const { user: foreignId } = makeUser("foreign-owner");
+  const foreignOwner = { id: foreignId };
+  const foreignOrg = JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(
+    ${quote(foreignId)},'Separate evidence workspace',${quote(`storage-scope-${foreignId.slice(0, 8)}`)},
+    'property_manager','US','en-US','America/New_York',
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef','storage-scope-fixture');`)).organizationId;
+  assert.notEqual(quote(foreignOrg), org);
+  assert.throws(() => matches(foreignOwner, evidence.version), /ORGANIZATION_SCOPE_DENIED/);
+
+  const visibleEvidence = (who, target = evidence, versions = candidates) => JSON.parse(actor(who, `select jsonb_build_object(
+    'versions',array(select v.id from public.document_versions v where v.document_id=${quote(target.doc)} order by v.version_number),
+    'objects',array(select o.name from storage.objects o where o.bucket_id='private-documents'
+      and o.name in (${versions.map((id) => quote(objectPath(id))).join(",")}) order by o.name),
+    'deliveries',array(select d.id from public.document_deliveries d where d.document_version_id=${quote(target.version)} order by d.id));`, "aal1"));
+  // The previous recipient-picker case expires the resident's household row.
+  // Use the separate active household and the second current owner for this delivery.
+  const addressedResident = { id: elsewhere.user };
+  const addressedOwner = owners[1];
+  const residentEvidence = prepareDocument(separateProperty);
+  const noEvidence = { versions: [], objects: [], deliveries: [] };
+  for (const who of [addressedResident, addressedOwner.who, owners[0].who, resident, foreignOwner]) {
+    assert.deepEqual(visibleEvidence(who), noEvidence);
+  }
+  assert.deepEqual(visibleEvidence(predecessor), {
+    versions: candidates, objects: [evidence.version, replacement].map(objectPath).sort(), deliveries: [],
+  });
+  function deliverToPortal(versionId, type, recipient) {
+    const call = `deliver_document_with_purpose(
+      ${org},${quote(versionId)},${quote(type)},${quote(recipient)},'portal',null,${key()},false)`;
+    const { secureLinkToken, ...receipt } = command(admin, call);
+    assert.equal(secureLinkToken, null);
+    assert.deepEqual(command(admin, call), receipt);
+    return receipt;
+  }
+  const ownerReceipt = deliverToPortal(evidence.version, "owner_entity", addressedOwner.ownerEntityId);
+  assert.deepEqual(visibleEvidence(addressedOwner.who), {
+    versions: [evidence.version], objects: [objectPath(evidence.version)], deliveries: [ownerReceipt.documentDeliveryId],
+  });
+  sql(`insert into storage.objects(bucket_id,name,owner_id)
+    values ('private-documents',${quote(objectPath(residentEvidence.version))},${quote(admin.id)});`);
+  const residentReceipt = deliverToPortal(residentEvidence.version, "resident_person", elsewhere.person);
+  assert.deepEqual(visibleEvidence(addressedResident, residentEvidence, [residentEvidence.version]), {
+    versions: [residentEvidence.version], objects: [objectPath(residentEvidence.version)], deliveries: [residentReceipt.documentDeliveryId],
+  });
+  for (const who of [addressedResident, owners[0].who, resident, foreignOwner]) {
+    assert.deepEqual(visibleEvidence(who), noEvidence);
+  }
+  for (const who of [predecessor, addressedOwner.who, foreignOwner]) {
+    assert.deepEqual(visibleEvidence(who, residentEvidence, [residentEvidence.version]), noEvidence);
+  }
+  assert.equal(Number(deliveryCount()) - Number(originalDeliveryCount), 2);
+  assert.equal(notificationState(), originalNotificationState);
   console.log(JSON.stringify({ postgres, migrations, scopedProperty: true, exactUnit: true, exactTenancy: true,
-    inconsistentMetadataDenied: true, expiredAndInvitedExcluded: true, emailFlagOnly: true, readOnlyDenied: true, deliveryRowsCreated: 0 }));
+    inconsistentMetadataDenied: true, expiredAndInvitedExcluded: true, emailFlagOnly: true, readOnlyDenied: true,
+    pickerDeliveryRowsCreated: 0, portalDeliveryRowsCreated: 2, exactOwnerAndResidentStorage: true,
+    undeliveredAndQuarantinedStorageDenied: true, foreignWorkspaceDenied: true, notificationsUnchanged: true }));
 });
