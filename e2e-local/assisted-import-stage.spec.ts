@@ -5,6 +5,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
+import { syntheticPdf } from "./financial-fixture-auth";
 
 const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const databaseUrl = process.env.CRECY_ASSISTED_STAGE_E2E_DB_URL!;
@@ -308,6 +309,24 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
     postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", primaryFirstName: "First", primaryLastName: "Last",
     leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency", openingBalanceMinor: "Opening" };
+  const finalize = async () => {
+    const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+    await page.getByRole("button", { name: "Upload securely" }).click();
+    const upload = await finalized;
+    expect(upload.ok()).toBe(true);
+    return await upload.json() as { documentId: string; versionId: string };
+  };
+  const settleLocalScan = (version: string, checksum: string) => {
+    const scanRun = `assisted-recovery-${nonce}-${version}`;
+    expect(nativeSql<string[]>(`select coalesce(jsonb_agg(document_version_id),'[]'::jsonb)
+      from private.document_scan_jobs where status='queued' and available_at<=now();`)).toEqual([version]);
+    const claimed = nativeSql<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(`
+      begin; set local role service_role; select public.claim_document_scan_jobs(1,${literal(scanRun)}); commit;`);
+    const scan = claimed.jobs.find((item) => item.documentVersionId === version);
+    expect(scan, "The local worker must claim the exact uploaded version").toBeDefined();
+    nativeSql(`begin; set local role service_role; select public.complete_document_scan_attempt(
+      ${[scan!.documentScanJobId, scanRun, "clean", checksum, "connected_fixture", randomUUID()].map(literal).join(",")}); commit;`);
+  };
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/login?next=${encodeURIComponent("/app/imports/new")}`);
@@ -318,20 +337,8 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   await page.locator("#document-title").fill("Original recovery portfolio");
   await page.locator("#document-type").selectOption("portfolio_import");
   await page.locator("#document-file").setInputFiles({ name: "recovery-source.csv", mimeType: "text/csv", buffer: csv });
-  const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
-  await page.getByRole("button", { name: "Upload securely" }).click();
-  const upload = await finalized;
-  expect(upload.ok()).toBe(true);
-  const { documentId, versionId } = await upload.json() as { documentId: string; versionId: string };
-  const scanRun = `assisted-recovery-${nonce}`;
-  expect(nativeSql<string[]>(`select coalesce(jsonb_agg(document_version_id),'[]'::jsonb)
-    from private.document_scan_jobs where status='queued' and available_at<=now();`)).toEqual([versionId]);
-  const claimed = nativeSql<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(`
-    begin; set local role service_role; select public.claim_document_scan_jobs(1,${literal(scanRun)}); commit;`);
-  const scan = claimed.jobs.find((item) => item.documentVersionId === versionId);
-  expect(scan, "The local worker must claim the exact uploaded version").toBeDefined();
-  nativeSql(`begin; set local role service_role; select public.complete_document_scan_attempt(
-    ${[scan!.documentScanJobId, scanRun, "clean", sourceSha256, "connected_fixture", randomUUID()].map(literal).join(",")}); commit;`);
+  const { documentId, versionId } = await finalize();
+  settleLocalScan(versionId, sourceSha256);
 
   asOwner(`claim_assisted_workspace(${org},${assessmentId},${literal(randomUUID())})`);
   const { importJobId } = asOwner<{ importJobId: string }>(`create_import_job(${org},'combined',${literal(documentId)},${literal(versionId)},
@@ -365,6 +372,49 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   expect(first).toMatchObject({ tenancyId: tenancy, unitCode: "1A" });
   const assistedPath = "/settings/assisted-implementation";
   const recoveryPath = `${assistedPath}?possessionProperty=${first.propertyId}`;
+  const held = page.getByRole("heading", { name: "Held recovery property" }).locator("..");
+  const recordCutoverReview = async () => {
+    const button = page.getByRole("button", { name: "Record cutover review", exact: true });
+    await page.locator("form").filter({ has: button }).getByRole("checkbox").check();
+    await button.click();
+  };
+
+  type StageEvidence = {
+    reviews: { id: string; proofHash: string; proof: unknown }[];
+    actions: { id: string; reviewId: string; proofHash: string; version: number; state: string; operationKey: string }[];
+    audits: { operationKey: string; receipt: unknown }[];
+    tenancies: unknown[];
+  };
+  const readStageEvidence = () => nativeSql<StageEvidence>(`begin read only;
+    select jsonb_build_object(
+      'reviews',(select jsonb_agg(jsonb_build_object('id',r.id,'proofHash',r.proof_hash,'proof',r.proof_summary,'actor',r.recorded_by)
+        order by r.recorded_at,r.id) from private.assisted_cutover_reviews r where r.organization_id=${org} and r.assessment_id=${assessmentId}),
+      'actions',(select jsonb_agg(jsonb_build_object('id',s.id,'reviewId',s.review_id,'proofHash',s.proof_hash,'version',s.version,
+        'state',s.state,'actor',s.actor_user_id,'operationKey',s.operation_key,'propertyId',s.property_id,'tenancyIds',s.tenancy_ids,
+        'recordedAt',s.recorded_at) order by s.version) from private.assisted_possession_actions s
+        where s.organization_id=${org} and s.import_job_id=${job}),
+      'audits',(select jsonb_agg(jsonb_build_object('operationKey',a.correlation_id,'receipt',a.after_data)
+        order by (a.after_data->>'version')::integer) from audit.audit_events a where a.organization_id=${org}
+        and a.action_code in ('assisted_implementation.possession_held','assisted_implementation.possession_released')),
+      'tenancies',(select jsonb_agg(jsonb_build_object('id',t.id,'stage',t.assisted_possession_stage,'status',t.status,
+        'signedVersionId',l.signed_document_version_id) order by u.unit_code) from public.tenancies t
+        join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+        join public.units u on u.organization_id=t.organization_id and u.id=t.unit_id where t.organization_id=${org})
+    ); commit;`);
+  const readSideEffects = () => nativeSql<Record<string, unknown>>(`begin read only;
+    select jsonb_build_object(
+      'charges',(select count(*) from public.charges where organization_id=${org}),
+      'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+      'rentSchedules',(select jsonb_agg(to_jsonb(s) order by s.id) from public.charge_schedules s where s.organization_id=${org}),
+      'invitations',(select count(*) from public.invitations where organization_id=${org}),
+      'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
+      'paymentAttempts',(select count(*) from public.payment_attempts where organization_id=${org}),
+      'providerConnections',(select count(*) from public.provider_connections),
+      'providerPaymentWebhooks',(select count(*) from private.provider_webhook_events),
+      'providerBillingWebhooks',(select count(*) from private.platform_billing_events),
+      'providerMailEvents',(select count(*) from private.resend_notification_events),
+      'providerDeliveries',(select count(*) from private.notification_deliveries)
+    ); commit;`);
 
   await test.step("require real owner TOTP for the selected recovery page and verify the original source", async () => {
     await page.goto(`${recoveryPath}#scheduled-possession`);
@@ -393,11 +443,8 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   });
 
   await test.step("review the exact held property, existing move-in page and linked opening balance", async () => {
-    const review = page.getByRole("button", { name: "Record cutover review" });
-    await page.locator("form").filter({ has: review }).getByRole("checkbox").check();
-    await review.click();
+    await recordCutoverReview();
     await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
-    const held = page.getByRole("heading", { name: "Held recovery property" }).locator("..");
     await held.getByRole("checkbox").check();
     await held.getByRole("button", { name: "Hold scheduled possession" }).click();
     await expect(held.getByText(/Hold recorded.*2 of 2 scheduled/)).toBeVisible();
@@ -421,5 +468,99 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(held.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", `${recoveryPath}#scheduled-possession`);
     await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
     expect(readLedger()).toEqual(originalLedger);
+  });
+
+  await test.step("file exact agreements, reject the previous review, and release only the held property", async () => {
+    const heldEvidence = readStageEvidence();
+    const before = readSideEffects();
+    expect(heldEvidence.reviews).toHaveLength(1);
+    expect(heldEvidence.reviews[0].proofHash).toBe(proof.proofHash);
+    expect(heldEvidence.actions).toHaveLength(1);
+    expect(heldEvidence.actions[0]).toMatchObject({ state: "held", version: 1, reviewId: heldEvidence.reviews[0].id });
+
+    const signedVersions: string[] = [];
+    for (const member of [first, second]) {
+      await page.goto(`${recoveryPath}#scheduled-possession`);
+      const unit = held.getByRole("heading", { name: `Unit ${member.unitCode}`, exact: true }).locator("..");
+      await unit.getByRole("link", { name: "Review agreement and handover", exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/app/tenancies/${member.tenancyId}/move-in$`));
+      await page.getByText("Upload a signed lease PDF", { exact: true }).click();
+      const filename = `signed-recovery-${member.unitCode}.pdf`;
+      const pdf = syntheticPdf(filename);
+      await page.locator("#document-title").fill(`Signed agreement ${member.unitCode}`);
+      await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "application/pdf", buffer: pdf });
+      const signed = await finalize();
+      await expect(page.getByText(/document is quarantined/)).toBeVisible();
+      await expect(page.getByLabel("Scanned signed agreement")).toHaveCount(0);
+      settleLocalScan(signed.versionId, createHash("sha256").update(pdf).digest("hex"));
+      await page.reload();
+      await page.getByLabel("Scanned signed agreement").selectOption(signed.versionId);
+      const file = page.getByRole("button", { name: "File signed PDF", exact: true });
+      await page.locator("form").filter({ has: file }).getByRole("checkbox").check();
+      await file.click();
+      await expect(page.getByText("The exact signed PDF version is filed on this tenancy.")).toBeVisible();
+      signedVersions.push(signed.versionId);
+    }
+
+    await page.goto(`${recoveryPath}#scheduled-possession`);
+    await expect(held.getByText(/Hold recorded.*2 of 2 scheduled.*2 signed agreements filed/)).toBeVisible();
+    await expect(page.getByText(/Historical cutover review/)).toBeVisible();
+    const releaseButton = held.getByRole("button", { name: "Release possession hold", exact: true });
+    await expect(releaseButton).toHaveCount(0);
+    await recordCutoverReview();
+    await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
+    const refreshed = readStageEvidence();
+    expect(refreshed.reviews).toHaveLength(2);
+    expect(refreshed.reviews[0]).toEqual(heldEvidence.reviews[0]);
+    expect(refreshed.reviews[1].proofHash).not.toBe(proof.proofHash);
+    expect(refreshed.actions).toEqual(heldEvidence.actions);
+
+    const releaseForm = held.locator("form").filter({ has: releaseButton });
+    // Submit the earlier reviewed values through the real owner action in the current AAL2 session.
+    for (const [field, value] of Object.entries({ reviewId: heldEvidence.reviews[0].id, proofHash: proof.proofHash })) {
+      await releaseForm.locator(`input[name="${field}"]`).evaluate((input: HTMLInputElement, stale) => { input.value = stale; }, value);
+    }
+    await releaseForm.getByRole("checkbox").check();
+    await releaseButton.click();
+    await expect(releaseForm.getByRole("alert")).toHaveText("The cutover proof changed. Review the current import evidence again.");
+    expect(readStageEvidence().actions).toEqual(heldEvidence.actions);
+
+    await page.goto(`${recoveryPath}#scheduled-possession`);
+    await expect(releaseForm.locator('input[name="reviewId"]')).toHaveValue(refreshed.reviews[1].id);
+    await expect(releaseForm.locator('input[name="proofHash"]')).toHaveValue(refreshed.reviews[1].proofHash);
+    await releaseForm.getByRole("checkbox").check();
+    await releaseButton.click();
+    await expect(held.getByText(/Hold released.*2 of 2 scheduled/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Separate recovery property" }).locator("..").getByText(/No hold recorded.*1 of 1 scheduled/)).toBeVisible();
+    await page.getByText("Exact import evidence", { exact: true }).click();
+    await expect(page.getByText(refreshed.reviews[1].proofHash, { exact: true })).toBeVisible();
+    const originalSource = await page.request.get(`/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+    expect(originalSource.ok()).toBe(true);
+    expect(await originalSource.body()).toEqual(csv);
+
+    const released = readStageEvidence();
+    const release = released.actions[1];
+    expect(released.reviews).toEqual(refreshed.reviews);
+    expect(released.actions).toHaveLength(2);
+    expect(released.actions[0]).toEqual(heldEvidence.actions[0]);
+    expect(release).toMatchObject({ propertyId: first.propertyId, tenancyIds: [first.tenancyId, second.tenancyId].sort(),
+      state: "released", version: 2, reviewId: refreshed.reviews[1].id, proofHash: refreshed.reviews[1].proofHash,
+      actor: owner.data.user.id });
+    expect(released.audits).toHaveLength(2);
+    expect(released.audits[0]).toEqual(heldEvidence.audits[0]);
+    expect(released.audits[1]).toMatchObject({ operationKey: release.operationKey, receipt: {
+      stageActionId: release.id, state: "released", version: 2, importJobId, reviewId: release.reviewId, tenancies: 2,
+    } });
+    expect(released.tenancies).toEqual([
+      { id: first.tenancyId, stage: "released", status: "scheduled", signedVersionId: signedVersions[0] },
+      { id: second.tenancyId, stage: "released", status: "scheduled", signedVersionId: signedVersions[1] },
+      { id: separate.tenancyId, stage: null, status: "scheduled", signedVersionId: null },
+    ]);
+    expect(readSideEffects()).toEqual(before);
+    expect(readLedger()).toEqual(originalLedger);
+    await testInfo.attach("native tranche release and unchanged opening entries", {
+      body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before }, null, 2),
+      contentType: "application/json",
+    });
   });
 });
