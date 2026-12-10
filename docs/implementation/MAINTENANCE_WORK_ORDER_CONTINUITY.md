@@ -33,6 +33,21 @@ identity and internal reasons after the staff handoff. The independent native qu
 the same visit transitions against the 150-repair backlog.
 [Connected continuity](../../e2e-local/work-order-continuity.spec.ts) · [Operational queue fixture](../../scripts/validate-operational-queues.mjs)
 
+At `7665b3d`, the exact resident maintenance reader returned the initial booked window before
+the first visit update. The scheduled window and latest recorded update use one database
+snapshot. PostgreSQL confirmed that the active window cleared after a no-show and after work
+started. The most recent recorded update remained readable, and actors outside the resident
+relationship received no window or update. Older detail shapes retain their existing exact
+visit-update read during an upgrade.
+[Native work-order recovery](../../scripts/validate-work-order-recovery-postgres.mjs) · [Read compatibility tests](../../src/lib/data/resident-maintenance-detail.test.ts)
+
+On `9f6e445`, connected Chromium opened the original scheduled visit in the resident portal
+and verified both times in the property's time zone. After the no-show the current window
+cleared and the recorded update remained. The operator restored a current window by
+rescheduling it. Starting work cleared the current window again and preserved the recorded
+replacement and resident scope. The successor later resumed the repair after staff handoff.
+[Connected continuity](../../e2e-local/work-order-continuity.spec.ts)
+
 ## Workspace follow-ups
 
 The command center labels the number of dashboard alerts shown and links to workspace follow-ups. The follow-up queue identifies unassigned items and missing follow-up dates. Maintenance separately identifies open requests that need a target date. A verified tour awaiting scheduling appears in follow-ups as soon as the request is ready for operator attention. The tour keeps the exact link to its authorized rental inbox. Native PostgreSQL checked older requests, property scope, confirmed tours, messages, and cancellation. [Native tour fixture](../../scripts/validate-requested-tour-attention-postgres.mjs) · [Attention route tests](../../src/app/app/operator-attention.test.tsx)

@@ -89,3 +89,12 @@ email field and retains its value. The checks covered English at 320px and 1440p
 Spanish at 320px. The Spanish operator’s trial action opened Spanish signup. The local check
 used browser interactions through the public entry screens. Hosted mail remains a separate gate.
 [Sign-in recovery](../../e2e/signup-recovery.spec.ts) · [Sign-in focus tests](../../src/app/(auth)/login/login-form.test.tsx)
+
+At `9f6e445`, rejected signup and replacement verification links both opened an explicit
+fresh-link form in Mexican Spanish for the original landlord or professional setup destination.
+The redirect carries only the canonical unpriced setup path and presentation language. The
+form retains that setup path through a language switch and sends a replacement only after the
+user submits it. Direct production-build GET checks covered both verification routes. The
+320px Chromium test preserved the destination through a language switch and focused the email
+field. The checks used invalid local credentials and sent zero emails.
+[Signup recovery](../../e2e/signup-recovery.spec.ts) · [Verification route tests](../../src/app/auth/confirm/route.test.ts)

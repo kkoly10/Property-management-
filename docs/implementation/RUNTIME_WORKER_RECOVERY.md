@@ -17,6 +17,12 @@ A scheduled notification tick claims six messages and sends up to three at once.
 
 An interrupted document scan is recorded as a retryable failure for its exact claim. Other jobs in the same wave and later waves still settle. The ordinary relay and Cloudmersive scans allow eight seconds for Storage download and 12 seconds for the provider call. A stalled download returns a retryable failure before any bytes are sent to the provider. When a settlement response is lost, the worker counts the attempt as unsettled and leaves it for claim recovery. The scan scheduler waits for both ordinary and restricted scan work before logging the heartbeat. Tests simulate interrupted and stalled Storage downloads, a lost settlement response and a rejected scan worker. [Dispatch cases](../../src/lib/runtime/scan-dispatch.test.ts) · [Scheduler cases](../../src/app/api/internal/cron/document-scans/route.test.ts)
 
+At `690732b`, the dispatcher also recognizes a status-zero response returned by the installed
+Supabase SDK during an interrupted settlement. It leaves the affected claim for normal recovery.
+The regression uses that SDK with synthetic responses and checks that a healthy sibling settles
+and an explicitly rejected checksum still records its existing nonretryable failure.
+[SDK settlement regression](../../src/lib/runtime/scan-dispatch.test.ts)
+
 ## Disposable PostgreSQL verification
 
 Run `node scripts/validate-worker-cutover-postgres.mjs` with PostgreSQL 17 on `PATH`. Set

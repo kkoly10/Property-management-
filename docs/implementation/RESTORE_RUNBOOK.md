@@ -28,6 +28,18 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 242-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed `9f6e445` with 242 expand and seven contract migrations and ordered
+SHA-256 `f0e3c1e02efeef295360797c293eff37a63b143a675a95151253c1da1f1fa081`. The populated replay
+upgraded the sealed 240 database and recovered it from an offline archive. The clean and
+restored v2 catalogs matched apart from the fixture marker. The resident detail reader gained
+schedule and update fields. Owner distribution history added one authenticated reader and one
+index. All 651 prior function owners and grants, 30 record sets, balanced journals and both
+file checksums matched. The local restore and verification took 2.484 seconds. The evidence
+manifest has SHA-256 `16dd1e4ee60c0ddf8d9b8c6e1765111619371b921273d1a570c5904fc4655e74`.
+[Resident maintenance](./MAINTENANCE_WORK_ORDER_CONTINUITY.md) · [Owner distribution history](./OWNER_PORTAL_REMITTANCE_HISTORY.md)
+
 ## Cloud 240-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed `dc70911` with 240 expand and seven contract migrations and ordered

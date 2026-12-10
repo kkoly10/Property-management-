@@ -1,5 +1,42 @@
 # Connected browser verification
 
+## Integrated 242-migration check on December 10, 2026
+
+The exact `9f6e44588018d954b91f8a8447639ed01c3c2133` production build passed all 25 required
+connected cases across 15 specs and four database readbacks. The disposable PostgreSQL 17.12
+and Supabase stack replayed 242 expand and seven contract migrations. The ordered migration
+manifest has SHA-256 `f0e3c1e02efeef295360797c293eff37a63b143a675a95151253c1da1f1fa081`.
+All five provider counters stayed at zero during the strict run. All 1,389 unit tests across
+211 files, lint, TypeScript, migration structure and scheduler checks passed.
+[Connected configuration](../../playwright.connected.full.config.ts) · [Restore and schema evidence](./RESTORE_RUNBOOK.md)
+
+Four focused cases passed against the same compiled build. The resident saw the original
+appointment before the first visit update, then saw recorded history after the current window
+cleared. After a third household moved in, the operator recovered both earlier households’
+original signed PDFs and their bytes matched. An MFA-verified owner reopened the exact archive
+receipt after intake resumed. An owner reopened an exact historical distribution and its original
+statement across billing changes, with access denied to a second owner on the same property.
+The first three focused cases kept all five provider counters at zero. The final case inserted
+four synthetic billing inbox rows through the local fixture. The other four counters stayed at
+zero and the provider transports stayed unused.
+[Maintenance continuity](../../e2e-local/work-order-continuity.spec.ts) · [Three-household continuity](../../e2e-local/repeat-tenancy.spec.ts) · [Archive review](../../e2e-local/portfolio-archive.spec.ts) · [Owner distributions](../../e2e-local/owner-settlement.spec.ts)
+
+The connected qualification manifest has SHA-256
+`94a6728f02c2191ee73b2379731a4a8471c737d07f7d76791d85a68be0a14d3c`.
+
+The exact standalone production build passed all 368 browser cases with zero retries, skips
+or failures. A 320px Mexican Spanish session recovered the intended setup path from a rejected
+unpriced signup link. The owner distribution screen fit at 390px. The build and test logs had
+zero missing Supabase configuration errors, and the disconnected sample download returned a
+controlled HTTP 503. The standalone qualification manifest has SHA-256
+`7f880326332a332a9a6fcc15f15a1dbf5e35bf22e0d3f396374025f44cd71e1c`.
+[Standalone configuration](../../playwright.config.ts) · [Signup recovery](../../e2e/signup-recovery.spec.ts) · [Mobile owner history](../../e2e/mobile.spec.ts)
+
+The active Cloud preview serves the verified standalone build. Its existing proxy passed 25
+route and content checks and 21 GET checks for recovery, receipts, pricing, documents and
+distribution history. The live evidence manifest has SHA-256
+`92d4cbdf19a75713e23c0eaf180341d20269c9815d5e4f30e4440cbf4df6d853`.
+
 ## Integrated 240-migration check on December 10, 2026
 
 The exact `a810f68ead91208e3f4538cbd277e24420a915a7` standalone production build passed all
@@ -26,7 +63,7 @@ approvals, 100 historical repairs and 185 prospect messages. One private Postgre
 exercised the existing tenancy and staff roles and rolled back all fixture rows.
 [Native queue fixture](../../scripts/validate-operational-queues.mjs) · [Restore and schema evidence](./RESTORE_RUNBOOK.md)
 
-The Cloud preview serves the verified standalone build. Its live proxy passed 25 route and
+The Cloud preview served the verified standalone build. Its live proxy passed 25 route and
 content checks and 15 GET probes for recovery, receipts, pricing, documents and the Spanish
 trial link. The live manifest has SHA-256
 `dd0c73ee498a58981d26c78b62442194516d952c4e8ea0690fe2d772b10e3ba8`.
