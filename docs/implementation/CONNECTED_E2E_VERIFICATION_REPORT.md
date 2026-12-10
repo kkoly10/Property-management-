@@ -1,5 +1,30 @@
 # Connected browser verification
 
+## 245-migration candidate on December 10, 2026
+
+The exact `1fd7b0e1b18209c8862f019102e8b22da43e47b3` candidate passed all 25 strict connected
+cases across 15 specs and four database readbacks on PostgreSQL 17.12 with 245 expand and
+seven contract migrations. The revised residential document case opened the exact delivery,
+acknowledged it in place, returned to the register, and recovered from an invalid cursor.
+The focused three-household case also passed on the same compiled app. Provider counters
+stayed zero. The candidate passed 1,432 unit tests across 214 files, lint, TypeScript, schedule
+and migration checks, and all 369 standalone browser cases with zero retries. The managed and
+standalone evidence manifests have SHA-256 values
+`a23ba396000f6e6bedabc742ff47e34e462a184e95c8de972886f70b92c48a5f` and
+`01c5a7f636b692c757adf7912393e43d123e81499edca7946bb0df2ef31944c7`.
+[Exact document delivery](../../e2e-connected/document-delivery.spec.ts) · [Three-household case](../../e2e-local/repeat-tenancy.spec.ts) · [Restore and schema evidence](./RESTORE_RUNBOOK.md)
+
+The focused enterprise case exposed a response-classification defect. PostgreSQL denied the
+reassigned specialist’s stale close request, and PostgREST returned HTTP 500 for `P0002`.
+The form offered an uncertain retry in place of the established denial. Readback preserved
+revision six, the successor assignment and zero close outbox events. The first trace is
+retained with manifest SHA-256 `7df8ba9ab5622016da478c95a338dd091d02bd28d57770c49333e9242b1683b6`.
+Revision `9841245` distinguishes definitive assessment rejections from uncertain
+responses. All 26 focused tests, including a submitted close form with the observed SQLSTATE
+and HTTP status, passed. Exact connected requalification remains open. The active preview
+continues to serve the verified `9f6e445` build.
+[Enterprise case](../../e2e-local/enterprise-assessment.spec.ts) · [Assessment correction regression](../../src/app/platform/assessments/[assessmentId]/assessment-controls.test.tsx)
+
 ## Integrated 242-migration check on December 10, 2026
 
 The exact `9f6e44588018d954b91f8a8447639ed01c3c2133` production build passed all 25 required
