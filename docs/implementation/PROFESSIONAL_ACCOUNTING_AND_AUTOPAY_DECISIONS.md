@@ -48,17 +48,27 @@ statements for the three scoped owners. [Native fixture](../../scripts/validate-
 
 The browser showed one matched synthetic payout, recorded an earlier external $320.00 vendor
 payment, finalized the selected owner statement, and recorded and replayed an earlier external
-$400.00 owner payment. A vendor correction and replacement left the statement digest and
-expense unchanged. The owner and operator downloaded identical statement CSVs. The other owner
+$400.00 owner payment. The owner and operator downloaded identical statement CSVs. The other owner
 received a 404 for that statement. The property-scoped staff CSV excluded a synthetic $20.00
 receipt in the neighboring property and an explicit foreign filter returned 403. One owner
 remittance remained, the vendor payable was zero, operating clearing was $267.51, and every
 journal balanced.
 
+The follow-up T21 run used the same pinned product build and local schema. It passed in
+Chromium in 24.2 seconds. After recording the independent owner remittance, the operator used
+the ordinary maintenance detail to correct the exact $320.00 external vendor receipt, see the
+payable reopen, and record a replacement reference. A password-only session showed the MFA
+link back to that work order. The assigned property manager could read the receipt, and the
+correction command denied that role. PostgreSQL verified that the reversal swapped the original
+entries in the same book, property and unit. The original accrual, settlement and owner
+remittance journals and the exact owner receipt were preserved. The finalized CSV was identical
+before correction, with the vendor payable reopened, and after replacement. The native fixture
+confirmed exact correction replay and matched the previous report after excluding its generated
+property ID and elapsed timings. [Connected scenario](../../e2e-local/professional-first-cycle.spec.ts)
+
 The $1,000.01 rent receipt, $12.50 processing fee and $987.51 payout came from two synthetic
 provider events passed directly to the local SQL commands. The connected process used only its
-loopback services. No funds moved and no notification delivery ran. The native CLI matched its
-earlier result for the same schema after excluding generated IDs and elapsed timings. Live bank
+loopback services. No funds moved and no notification delivery ran. Live bank
 evidence, disbursable cash policy, management fee treatment and hosted provider certification
 remain separate approval and verification work.
 

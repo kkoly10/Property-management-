@@ -22,13 +22,15 @@ const mapping = {
  *   asUser: (userId: string, statement: string) => string,
  *   asService: (statement: string) => string,
  *   unitCount?: number,
+ *   fixtureKey?: string,
  *   authenticatedUsers?: string[],
  *   prepareImportSource?: (context: { organizationId: string, admin: string, rows: Record<string, string>[] })
  *     => Promise<{ documentId: string, versionId: string }>,
  * }} options
  */
 export async function prepareProfessionalPortfolio({ execute, asUser, asService, unitCount = publishedProUnitLimit,
-  authenticatedUsers, prepareImportSource }) {
+  authenticatedUsers, fixtureKey, prepareImportSource }) {
+  const suffix = fixtureKey ? `-${fixtureKey}` : "";
   // Use the property's local month so the work order's authoritative posting
   // date falls in the same period as the first imported rent cycle.
   const [fixtureDate, periodEnd, localDay] = execute(`select date_trunc('month',local_now)::date,
@@ -42,7 +44,7 @@ export async function prepareProfessionalPortfolio({ execute, asUser, asService,
   }
 
   const organizationId = JSON.parse(asService(`select public.create_organization_as_actor(
-    ${sql(admin)},'Professional benchmark','professional-benchmark','property_manager','US','en-US','America/New_York',
+    ${sql(admin)},'Professional benchmark',${sql(`professional-benchmark${suffix}`)},'property_manager','US','en-US','America/New_York',
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef','benchmark-create-org');`)).organizationId;
   const org = sql(organizationId);
   // The baseline uses published Pro capacity. The larger runs change only this disposable cluster.
@@ -129,7 +131,7 @@ export async function prepareProfessionalPortfolio({ execute, asUser, asService,
   const chargeBatches = [];
   for (let offset = 0; offset < schedules.length; offset += chargeBatchLimit) {
     const ids = schedules.slice(offset, offset + chargeBatchLimit);
-    const runId = sql(`benchmark-${unitCount}-rent-${chargeBatches.length + 1}`);
+    const runId = sql(`benchmark-${unitCount}-rent-${chargeBatches.length + 1}${suffix}`);
     const idArray = `array[${ids.map(sql).join(",")}]::uuid[]`;
     chargeBatches.push({ count: ids.length, command: `select public.generate_recurring_charges(${sql(fixtureDate)},${idArray},${runId});` });
   }

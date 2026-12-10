@@ -104,7 +104,7 @@ test("a 150-unit first cycle reaches scoped statements, settlement, and payment 
 
   const portfolio = await test.step("import the existing 150-unit fixture from actual private CSV bytes", () =>
     prepareProfessionalPortfolio({
-      execute, asUser, asService, authenticatedUsers: actors.map(({ id }) => id),
+      execute, asUser, asService, fixtureKey: nonce, authenticatedUsers: actors.map(({ id }) => id),
       async prepareImportSource({ organizationId, admin, rows }) {
         const bytes = csvFile(rows);
         expect(parseCsv(bytes.toString()).rows).toEqual(rows);
@@ -123,12 +123,13 @@ test("a 150-unit first cycle reaches scoped statements, settlement, and payment 
   expect(properties).toHaveLength(5);
   expect(owners).toHaveLength(3);
 
-  const contexts = await Promise.all(Array.from({ length: 4 }, () => browser.newContext({ baseURL, acceptDownloads: true })));
-  const [operator, staff, ownerPage, otherOwnerPage] = await Promise.all(contexts.map((context) => context.newPage()));
+  const contexts = await Promise.all(Array.from({ length: 5 }, () => browser.newContext({ baseURL, acceptDownloads: true })));
+  const [operator, staff, ownerPage, otherOwnerPage, passwordOnlyOperator] = await Promise.all(contexts.map((context) => context.newPage()));
   const ownerPath = `/app/owner-statements/${ownerId}?propertyId=${propertyId}`;
   const reportQuery = new URLSearchParams({ organizationId, from: fixtureDate, to: localDay, accountingBookId });
   const reportPath = `${paymentsExport}?${reportQuery}`;
   const mfaPath = `/settings/security/mfa?returnTo=${encodeURIComponent("/app/payments")}`;
+  let statementBeforeCorrection = "";
   try {
     await signIn(operator, actors[0].email, password, "/app/payments");
     const requiresMfa = await operator.request.get(reportPath, { maxRedirects: 0 });
@@ -147,6 +148,7 @@ test("a 150-unit first cycle reaches scoped statements, settlement, and payment 
         operatingEntityId: entity.operatingEntityId, propertyId, ownerId, ownerUser: ownerUsers[0], otherOwnerUser: ownerUsers[1],
         periodStart: fixtureDate, periodEnd, localDay,
         connected: {
+          fixtureKey: nonce,
           storeRepairEvidence({ manager, organizationId, workOrderId }) {
             return storeEvidence({ organizationId, actor: manager, parentType: "work_order", parentId: workOrderId,
               documentType: "work_order_evidence", title: "Synthetic repaired fixture evidence", filename: "fixture-repair.png", mime: "image/png",
@@ -162,6 +164,37 @@ test("a 150-unit first cycle reaches scoped statements, settlement, and payment 
             await operator.getByRole("button", { name: "Record external payment" }).click();
             await expect(operator.getByText(`${reference} · ${costDate}`, { exact: true })).toBeVisible();
             await expect(operator.getByText(`${money(amountMinor)} · External payment recorded`, { exact: true })).toBeVisible();
+          },
+          async reverseVendorPayment({ requestId, workOrderId, settlementId, statementId, reason }) {
+            const detailPath = `/app/maintenance/${requestId}`;
+            await signIn(passwordOnlyOperator, actors[0].email, password, detailPath);
+            await expect(passwordOnlyOperator.getByRole("heading", { name: "Vendor payable" })).toBeVisible();
+            await expect(passwordOnlyOperator.getByRole("link", { name: "Verify with MFA to update the payable" }))
+              .toHaveAttribute("href", `/settings/security/mfa?returnTo=${encodeURIComponent(detailPath)}`);
+            await expect(passwordOnlyOperator.getByRole("button", { name: "Record correction" })).toHaveCount(0);
+
+            await staff.goto(detailPath);
+            await expect(staff.getByText("$320.00 · External payment recorded", { exact: true })).toBeVisible();
+            await expect(staff.getByRole("button", { name: "Record correction" })).toHaveCount(0);
+            expect(() => asUser(manager, `select public.record_work_order_vendor_settlement(${org},${quote(workOrderId)},
+              ${quote(randomUUID())},null,null,null,${quote(settlementId)},${quote(reason)});`)).toThrow(/PROPERTY_SCOPE_DENIED/);
+
+            const before = await operator.request.get(ownerCsv(statementId));
+            expect(before.status()).toBe(200);
+            statementBeforeCorrection = await before.text();
+            expect(statementBeforeCorrection).toContain("SYNTHETIC-OWNER-TRANSFER-1");
+
+            await operator.goto(detailPath);
+            await expect(operator.locator('input[name="workOrderId"]')).toHaveValue(workOrderId);
+            await expect(operator.locator('input[name="settlementId"]')).toHaveValue(settlementId);
+            await operator.getByLabel("Correction reason").fill(reason);
+            await operator.getByRole("button", { name: "Record correction" }).click();
+            await expect(operator.getByText(`Corrected · ${reason}`, { exact: true })).toBeVisible();
+            await expect(operator.getByText("$320.00 · Open payable", { exact: true })).toBeVisible();
+            await expect(operator.getByText("Use this form after paying the full posted amount outside Crecy.")).toBeVisible();
+            const after = await operator.request.get(ownerCsv(statementId));
+            expect(after.status()).toBe(200);
+            expect(await after.text()).toBe(statementBeforeCorrection);
           },
           async recordOwnerRemittance({ statementSnapshotId, amountMinor, paidOn, externalReference }) {
             const evidence = await storeEvidence({ organizationId, actor: admin, parentType: "property", parentId: propertyId,
@@ -292,6 +325,7 @@ test("a 150-unit first cycle reaches scoped statements, settlement, and payment 
       expect([operatorCsv.status(), portalCsv.status()]).toEqual([200, 200]);
       const csv = await portalCsv.text();
       expect(await operatorCsv.text()).toBe(csv);
+      expect(csv).toBe(statementBeforeCorrection);
       for (const expected of [
         `Integrity SHA-256,${parsedSnapshot.sha256_hex}`, "Net owner position,29684.65", "Total expenses,320.00",
         "Total management fees,0.00", "Current owner payable,29284.65", "SYNTHETIC-OWNER-TRANSFER-1",

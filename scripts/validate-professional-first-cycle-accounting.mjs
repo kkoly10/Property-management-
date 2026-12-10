@@ -16,9 +16,12 @@ const ownerRemittanceMinor = 40000;
  *   propertyId: string, ownerId: string, ownerUser: string, otherOwnerUser: string,
  *   periodStart: string, periodEnd: string, localDay: string,
  *   connected?: {
+ *     fixtureKey: string,
  *     storeRepairEvidence: (scope: { manager: string, organizationId: string, workOrderId: string })
  *       => Promise<{ documentId: string }>,
  *     recordVendorPayment: (receipt: { requestId: string, workOrderId: string, costDate: string, amountMinor: number, reference: string })
+ *       => Promise<void>,
+ *     reverseVendorPayment: (receipt: { requestId: string, workOrderId: string, settlementId: string, statementId: string, reason: string })
  *       => Promise<void>,
  *     recordOwnerRemittance: (receipt: { organizationId: string, ownerId: string, propertyId: string,
  *       statementSnapshotId: string, amountMinor: number, paidOn: string, externalReference: string })
@@ -44,11 +47,13 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
     order by u.unit_code,c.id limit 1
   ) f;`));
   const resident = randomUUID();
-  execute(`insert into auth.users(id,email) values(${sql(resident)},'first-cycle-resident@example.invalid');
+  const namespace = `ProfessionalFirstCycle${connected?.fixtureKey ?? ""}`;
+  const residentEmail = `first-cycle-resident${connected ? `-${connected.fixtureKey}` : ""}@example.invalid`;
+  execute(`insert into auth.users(id,email) values(${sql(resident)},${sql(residentEmail)});
     insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
     values(${sql(resident)},${org},'resident_person',${sql(charge.person_id)},'active');`);
 
-  const accountName = "acct_ProfessionalFirstCycle";
+  const accountName = `acct_${namespace}`;
   const connectionId = execute(`insert into public.provider_connections(organization_id,operating_entity_id,provider_code,provider_account_id,
     account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled,payouts_enabled)
     values(${org},${sql(operatingEntityId)},'stripe',${sql(accountName)},'standard','full','connected_account','stripe',
@@ -57,16 +62,16 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
   const returnUrl = sql("https://crecyliving.com/payments/new?payment=returned");
   const attempt = readJson(asUser(resident, `select public.prepare_resident_payment_session(${sql(charge.tenancy_id)},${charge.amount},
     'USD',${allocations},'card',${returnUrl},'professional-first-cycle-checkout');`));
-  const checkoutId = "cs_test_ProfessionalFirstCycle";
-  const intentId = "pi_ProfessionalFirstCycle";
-  const providerCharge = "ch_ProfessionalFirstCycle";
+  const checkoutId = `cs_test_${namespace}`;
+  const intentId = `pi_${namespace}`;
+  const providerCharge = `ch_${namespace}`;
   const completed = readJson(asService(`select public.complete_resident_payment_session(${sql(resident)},${org},${sql(attempt.paymentId)},
     ${sql(attempt.paymentAttemptId)},${sql(charge.tenancy_id)},${charge.amount},'USD',${allocations},'card',${returnUrl},
     ${sql(connectionId)},${sql(accountName)},${sql(checkoutId)},${sql(intentId)},'open',
-    'https://checkout.stripe.com/c/pay/cs_test_ProfessionalFirstCycle',now()+interval '30 minutes','professional-first-cycle-checkout');`));
+    ${sql(`https://checkout.stripe.com/c/pay/${checkoutId}`)},now()+interval '30 minutes','professional-first-cycle-checkout');`));
   assert.equal(completed.status, "pending");
   const providerAt = execute("select clock_timestamp()::text;");
-  const paymentEvent = `select public.process_stripe_webhook('evt_ProfessionalFirstCyclePayment',${sql(accountName)},
+  const paymentEvent = `select public.process_stripe_webhook(${sql(`evt_${namespace}Payment`)},${sql(accountName)},
     ${sql("a".repeat(64))},'payment_intent.succeeded',${sql(providerAt)},false,${json({
       organizationId, paymentId: attempt.paymentId, paymentAttemptId: attempt.paymentAttemptId,
       paymentIntentId: intentId, providerStatus: "succeeded", chargeId: providerCharge,
@@ -80,11 +85,11 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
   const feeMinor = 1250;
   const payoutMinor = charge.amount - feeMinor;
   assert.ok(payoutMinor >= vendorCostMinor + ownerRemittanceMinor, "External payments exceed the mock cash available in this proof.");
-  const payoutEvent = `select public.process_stripe_settlement_webhook('evt_ProfessionalFirstCyclePayout',${sql(accountName)},
+  const payoutEvent = `select public.process_stripe_settlement_webhook(${sql(`evt_${namespace}Payout`)},${sql(accountName)},
     ${sql("b".repeat(64))},'payout.paid',${sql(providerAt)},false,${json({
-      providerSettlementId: "po_ProfessionalFirstCycle", providerStatus: "paid", amountMinor: payoutMinor,
+      providerSettlementId: `po_${namespace}`, providerStatus: "paid", amountMinor: payoutMinor,
       currencyCode: "USD", automatic: true, expectedArrivalDate: localDay,
-      items: [{ providerBalanceTransactionId: "txn_ProfessionalFirstCycle", providerSourceId: providerCharge,
+      items: [{ providerBalanceTransactionId: `txn_${namespace}`, providerSourceId: providerCharge,
         transactionType: "charge", reportingCategory: "charge", grossMinor: charge.amount, feeMinor, netMinor: payoutMinor,
         currencyCode: "USD", providerStatus: "available", availableOn: localDay }],
     })});`;
@@ -154,26 +159,45 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
     assert.equal(latest.netOwnerPositionMinor, opening.netOwnerPositionMinor);
     assert.equal(latest.sha256Hex, opening.sha256Hex, "Cash or payable movement altered the owner statement snapshot.");
   };
-  function vendorRecord(operationId, reference) {
-    return `select public.record_work_order_vendor_settlement(${org},${sql(order.workOrderId)},
-      ${sql(operationId)},${sql(payable.costDate)},'bank_transfer',${sql(reference)});`;
+  async function settleVendor(reference) {
+    if (connected) {
+      await connected.recordVendorPayment({ requestId: request.maintenanceRequestId, workOrderId: order.workOrderId,
+        costDate: payable.costDate, amountMinor: vendorCostMinor, reference });
+      return execute(`select id from private.vendor_payable_settlements where organization_id=${org}
+        and work_order_id=${sql(order.workOrderId)} and external_reference=${sql(reference)} and reversal_transaction_id is null;`);
+    }
+    const command = `select public.record_work_order_vendor_settlement(${org},${sql(order.workOrderId)},
+      ${sql(randomUUID())},${sql(payable.costDate)},'bank_transfer',${sql(reference)});`;
+    const id = asUser(admin, command);
+    assert.equal(asUser(admin, command), id);
+    return id;
   }
-  const vendorReference = "SYNTHETIC-VENDOR-TRANSFER-FIRST";
-  let firstSettlementId;
-  if (connected) {
-    await connected.recordVendorPayment({ requestId: request.maintenanceRequestId, workOrderId: order.workOrderId,
-      costDate: payable.costDate, amountMinor: vendorCostMinor, reference: vendorReference });
-    firstSettlementId = execute(`select id from private.vendor_payable_settlements where organization_id=${org}
-      and work_order_id=${sql(order.workOrderId)} and external_reference=${sql(vendorReference)} and reversal_transaction_id is null;`);
-  } else {
-    const settled = vendorRecord(randomUUID(), vendorReference);
-    firstSettlementId = asUser(admin, settled);
-    assert.equal(asUser(admin, settled), firstSettlementId);
-  }
+  const firstSettlementId = await settleVendor("SYNTHETIC-VENDOR-TRANSFER-FIRST");
   const settlement = readJson(execute(`select row_to_json(s)::text from (select settlement_transaction_id as journal,
     cost_transaction_id from private.vendor_payable_settlements where id=${sql(firstSettlementId)}) s;`));
   assert.deepEqual(ledger(settlement.journal), { 1040: -vendorCostMinor, 2000: vendorCostMinor });
   assert.equal(settlement.cost_transaction_id, cost.journalTransactionId);
+  const unitId = execute(`select unit_id from public.work_orders where organization_id=${org} and id=${sql(order.workOrderId)};`);
+  function journal(transactionId) {
+    return readJson(execute(`select jsonb_build_object('transaction',to_jsonb(j),'entries',
+      (select jsonb_agg(to_jsonb(e) order by e.ledger_account_id) from public.journal_entries e
+        where e.organization_id=j.organization_id and e.journal_transaction_id=j.id))
+      from public.journal_transactions j where j.organization_id=${org} and j.id=${sql(transactionId)};`));
+  }
+  function scopedVendorEntries(value) {
+    assert.equal(value.transaction.accounting_book_id, accountingBookId);
+    assert.equal(value.transaction.operating_entity_id, operatingEntityId);
+    assert.equal(value.entries.length, 2);
+    return value.entries.map((entry) => {
+      assert.equal(entry.organization_id, organizationId);
+      assert.equal(entry.accounting_book_id, accountingBookId);
+      assert.equal(entry.property_id, propertyId);
+      assert.equal(entry.unit_id, unitId);
+      return { account: entry.ledger_account_id, debit: entry.debit_minor, credit: entry.credit_minor };
+    });
+  }
+  const originalJournal = journal(settlement.journal);
+  const originalEntries = scopedVendorEntries(originalJournal);
   sameOwnerStatement();
 
   return {
@@ -205,19 +229,48 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
       assert.deepEqual(ledger(remittance.journalTransactionId), { 1040: -ownerRemittanceMinor, 2100: ownerRemittanceMinor });
       assert.equal(readJson(asUser(ownerUser, `select public.get_owner_statement_detail(${statementId});`))?.remittances?.[0]?.amountMinor, ownerRemittanceMinor);
       assert.throws(() => asUser(otherOwnerUser, `select public.get_owner_statement_detail(${statementId});`), /OWNER_STATEMENT_NOT_FOUND/);
-      const reverseSql = `select public.record_work_order_vendor_settlement(${org},${sql(order.workOrderId)},
-        ${sql(randomUUID())},null,null,null,${sql(firstSettlementId)},'External vendor payment receipt was voided.');`;
-      assert.equal(asUser(admin, reverseSql), firstSettlementId);
-      assert.equal(asUser(admin, reverseSql), firstSettlementId);
-      const reversed = readJson(execute(`select row_to_json(s)::text from (select reversal_transaction_id as journal,
-        reversal_reason from private.vendor_payable_settlements where id=${sql(firstSettlementId)}) s;`));
+      const ownerReceipt = () => readJson(execute(`select to_jsonb(r) from public.owner_remittance_records r
+        where r.organization_id=${org} and r.accounting_book_id=${book} and r.owner_entity_id=${owner}
+          and r.property_id=${property} and r.statement_snapshot_id=${statementId} and r.id=${sql(remittance.remittanceId)};`));
+      const originalReceipt = ownerReceipt();
+      assert.equal(originalReceipt.paid_outside_crecy, true);
+      const remittanceJournal = journal(remittance.journalTransactionId);
+      const costJournal = journal(cost.journalTransactionId);
+      const reversalReason = "External vendor payment receipt was voided.";
+      if (connected) {
+        await connected.reverseVendorPayment({ requestId: request.maintenanceRequestId, workOrderId: order.workOrderId,
+          settlementId: firstSettlementId, statementId: finalized.statementSnapshotId, reason: reversalReason });
+      } else {
+        const reverseSql = `select public.record_work_order_vendor_settlement(${org},${sql(order.workOrderId)},
+          ${sql(randomUUID())},null,null,null,${sql(firstSettlementId)},${sql(reversalReason)});`;
+        assert.equal(asUser(admin, reverseSql), firstSettlementId);
+        assert.equal(asUser(admin, reverseSql), firstSettlementId);
+      }
+      const reversed = readJson(execute(`select jsonb_build_object('journal',reversal_transaction_id,'reason',reversal_reason,
+        'actor',reversal_actor_user_id) from private.vendor_payable_settlements where organization_id=${org}
+        and id=${sql(firstSettlementId)} and work_order_id=${sql(order.workOrderId)};`));
+      assert.equal(reversed.reason, reversalReason);
+      assert.equal(reversed.actor, admin);
       assert.deepEqual(ledger(reversed.journal), { 1040: vendorCostMinor, 2000: -vendorCostMinor });
+      const reversal = journal(reversed.journal);
+      assert.equal(reversal.transaction.reversal_of_transaction_id, settlement.journal);
+      assert.deepEqual(scopedVendorEntries(reversal), originalEntries.map(({ account, debit, credit }) => ({ account, debit: credit, credit: debit })));
+      assert.equal(execute(`select count(*) from private.vendor_payable_settlements where organization_id=${org}
+        and work_order_id=${sql(order.workOrderId)} and reversal_transaction_id is null;`), "0");
       sameOwnerStatement();
       const preserved = readJson(execute(`select row_to_json(s)::text from (select expense_minor::int,sha256_hex
         from reporting.owner_statement_snapshots where organization_id=${org} and id=${statementId}) s;`));
       assert.deepEqual(preserved, { expense_minor: vendorCostMinor, sha256_hex: opening.sha256Hex });
-      const replacementId = asUser(admin, vendorRecord(randomUUID(), "SYNTHETIC-VENDOR-TRANSFER-REPLACEMENT"));
+      const replacementId = await settleVendor("SYNTHETIC-VENDOR-TRANSFER-REPLACEMENT");
       assert.notEqual(replacementId, firstSettlementId);
+      const replacementJournal = execute(`select settlement_transaction_id from private.vendor_payable_settlements
+        where organization_id=${org} and work_order_id=${sql(order.workOrderId)} and cost_transaction_id=${sql(cost.journalTransactionId)}
+          and accounting_book_id=${book} and id=${sql(replacementId)} and reversal_transaction_id is null;`);
+      assert.deepEqual(scopedVendorEntries(journal(replacementJournal)), originalEntries);
+      assert.deepEqual(journal(settlement.journal), originalJournal);
+      assert.deepEqual(journal(cost.journalTransactionId), costJournal);
+      assert.deepEqual(journal(remittance.journalTransactionId), remittanceJournal);
+      assert.deepEqual(ownerReceipt(), originalReceipt);
       sameOwnerStatement();
       const payableNet = Number(execute(`select sum(e.credit_minor-e.debit_minor) from public.journal_entries e
         join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
