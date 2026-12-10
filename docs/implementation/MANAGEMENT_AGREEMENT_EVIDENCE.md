@@ -16,6 +16,14 @@ The local PostgreSQL fixture exercises original review, replacement, withdrawal,
 
 ## Connected local check
 
+The scoped picker uses independent filters and exact versions for recording and replacement. The
+native fixture reproduced the former 30-result cap and returned 32 tied files across two pages.
+It verified that a newer quarantined version removes the older selection and that review retains
+the selected digest. On product `962c712` with checked-in fixture `078724e`, Chromium opened an
+off-page exact version, checked the uploaded bytes, selected an independent replacement, and verified
+that history still opened both reviewed PDFs. Journal, payment, and statement readback stayed intact.
+[Migration](../../supabase/migrations/20261204022730_page_management_agreement_evidence_options.sql) · [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md)
+
 The connected journey passed on disposable Supabase with PostgreSQL 17.12, 181 expand migrations and seven contract migrations. It opened the register from the owner directory and exact property holding, enrolled a synthetic operator using local TOTP, withheld quarantined PDF bytes, and excluded a clean agreement from the other property. The original and replacement downloaded byte-for-byte from private Storage before the operator recorded three revisions. A scoped reader could see the exact evidence and the sibling property's staff member was denied both the register and file. Across all three revisions, the original $1,100 rent posting and two entries matched, the owner statement digest and $550 owner position matched, and the outbox contained three sanitized events. [Browser journey](../../e2e-local/management-agreement.spec.ts)
 
 Run a disposable loopback Supabase stack with PostgreSQL 17, Auth, PostgREST, and private Storage. Apply the expand and contract migrations and enable TOTP enrollment and verification in that stack. Configure `NEXT_PUBLIC_SUPABASE_URL` and `CRECY_E2E_SUPABASE_ORIGIN` with the same loopback origin. Pass its local publishable and service keys through `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` and its loopback PostgreSQL URL through `CRECY_MANAGEMENT_AGREEMENT_E2E_DB_URL`. Build the app with this configuration and run `pnpm exec playwright test --config=playwright.management-agreement-local.config.ts`. The opt-in config uses port 3184 and creates fresh synthetic actors. The fixture supplies synthetic PDF bytes and a deterministic local scan verdict. [Browser journey](../../e2e-local/management-agreement.spec.ts)

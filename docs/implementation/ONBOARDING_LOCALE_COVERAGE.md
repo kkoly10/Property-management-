@@ -48,3 +48,9 @@ original verified pricing intent and explicitly continued in Spanish to set up i
 book. PostgreSQL recorded one workspace and one current consent. The original workspace had zero
 book or property writes. Membership is checked again when the operator resumes.
 [Connected recovery case](../../e2e-local/account-entry-locale.spec.ts)
+
+At `962c712`, connected phone-sized contexts reopened the existing book and manual-property drafts
+from signed-out Spanish links. One resumed with a password, and another recovered an expired sign-in
+and used a fresh local Auth link. Both returned to the exact Spanish page with the intended workspace,
+CAD book, and saved property choices. Stray workspace and pricing parameters were excluded from the
+resume target. [Cross-device case](../../e2e-local/account-entry-locale.spec.ts)

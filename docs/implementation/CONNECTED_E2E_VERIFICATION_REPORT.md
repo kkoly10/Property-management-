@@ -2,6 +2,39 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `962c712a92527ecd4de9e76f665be478142bcdc9` passed all **25 strict connected
+cases** across 15 specs. Four focused cases passed on their first attempts. The held-import and
+management PDF cases were re-run from the checked-in `078724e` fixtures on the same byte-verified
+product after correcting disabled-control and select assertions. Both passed. The first attempts and
+the successful replays have separate seals. All five provider counters stayed at zero throughout.
+
+- The local scheduler tests verified authenticated HTTP outcomes and deployment-pinned heartbeats for
+  all four routes, one balanced fixture charge, expiry of one selected grant, and safe repetition.
+  [Scheduled runtime](./RUNTIME_WORKER_RECOVERY.md#identify-the-running-deployment)
+- Fresh phone-sized contexts resumed the existing Spanish book and property setup through password
+  sign-in and a locally generated replacement link. [Account-entry case](../../e2e-local/account-entry-locale.spec.ts)
+- A platform administrator used MFA to close an assessment and its workspace owner canceled the exact
+  held import. The original CSV, validation and audit records remained open to the owner. The sibling
+  job and financial records stayed intact, and both terminal writes were refused.
+  [Assisted cancellation case](../../e2e-local/assisted-import-stage.spec.ts)
+- An operator reached an exact management PDF beyond 25 tied choices, reviewed its private bytes and
+  separately selected the exact replacement. The pinned files and underlying owner statement and
+  journal survived the review. [Management agreement case](../../e2e-local/management-agreement.spec.ts)
+- The owner portal recovered 23 finalized snapshots in two pages, including a corrected original and
+  zero-payable version. The exact CSV retained its original digest.
+  [Owner statement history case](../../e2e-local/owner-portal-statement-history.spec.ts)
+- The effective rent-only renewal reopened the exact signed PDF from historical terms and verified
+  its SHA-256. Original accruals and the first updated charge remained on the same receivable.
+  [Signed renewal case](../../e2e-local/signed-rent-renewal.spec.ts)
+
+All 1,563 source files matched in the production build archive. PostgreSQL 17.12 replayed 232 expand
+and seven contract migrations with ordered SHA-256 `a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`.
+The disposable Supabase catalog SHA-256 was `7f13f5e5deaae9460a71a2c603f7bdda818d1698cc0c95fe69cdf65cc171ab1e`.
+All 1,279 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+The disposable connected services stopped. Five hosted workflows remain outside this evidence.
+
+### Earlier 229-migration checkpoint
+
 The production build at `f41e3fa65118cafcc228cc1840b9e6917d0a5299` passed all **25 strict connected
 cases** across 15 specs and four focused cases without required skips, retries, or source overlays.
 The strict PostgreSQL probes verified the committed import, exact active tenancies, nine balanced

@@ -212,3 +212,12 @@ The `f41e3fa` catalog ran 229 expand and seven contract migrations. Ordered SHA-
 was `fb0a04c3d73a794ee32ca02a8d45e3529be9fdd8d10415c10e05c641b521ca07`. Both differed from their 227
 inventories only in the two existing function definitions that read operational follow-ups and the
 scoped operator payment detail. Their effective grants and security modes matched.
+
+The `962c712` catalog ran 232 expand and seven contract migrations. Ordered SHA-256 was
+`a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`. Clean PostgreSQL 17.12 observed
+649 functions, 75 policies and 616 indexes, with inventory SHA-256
+`3148474ee5143f0c04af91b696d1e2af6b6bd1e64cface2fe589fdc521f5d2be`. The disposable Supabase inventory
+SHA-256 was `7f13f5e5deaae9460a71a2c603f7bdda818d1698cc0c95fe69cdf65cc171ab1e`. Both catalogs added the
+two authenticated scoped readers for owner history and management PDFs, and changed the existing
+application signing recovery projection. Its effective grants and security mode matched the
+229 inventories. All other catalog entries matched.

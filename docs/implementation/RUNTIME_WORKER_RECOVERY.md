@@ -54,6 +54,14 @@ left no fixture work pending. The ordered migration SHA-256 was
 `4db7a28140778b40d5c7b58fc6d4e3e4c2cbf68404f970b7cd83a3c9bfa2b85c`. The Cloud outcome and
 manifest remain in `crecy-pg/t27-worker-cutover-220.we4TRl` under the scratch directory.
 
+The same fixture passed on exact `962c712` with 232 expand and seven contract migrations and ordered
+SHA-256 `a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`. PostgreSQL 17.12 drained
+four legacy claims, retired four grants, and observed two disjoint claim races. Four synthetic scan
+timeouts preceded successful recovery. All eight synthetic notification and scan jobs settled and
+none remained pending. A newer deployment heartbeat survived an older competing tick. The fixture
+ran on its own private Unix socket and the cluster stopped after the run.
+[Native fixture](../../scripts/validate-worker-cutover-postgres.mjs)
+
 ## Checked-in scheduler configuration
 
 At the same revision, `vercel.json` registers four `GET` cron routes. Each checks a cron credential
@@ -87,6 +95,15 @@ at 17:10:18 UTC, notifications at 17:10:40 UTC and the daily sweep at 04:17:04 U
 aliases resolved to `2255ceed`. These times establish recent runtime invocation evidence for that
 baseline. Configured provider delivery, scanning and payment acceptance require separate evidence.
 [Hosted baseline](./MIGRATION_LEDGER_PREFLIGHT.md#hosted-baseline-observed-on-december-10-2026)
+
+On `962c712`, Playwright invoked all four existing routes on a disposable local build. Requests
+without the synthetic credential returned 401 and left the heartbeat record unchanged. Two
+authorized invocations recorded the exact local test deployment and build revision for each job.
+Recurring charges generated one balanced fixture charge and the second invocation retained that
+record. The daily sweep expired only the selected stale grant and left the current control issued.
+The two intentionally unconfigured mail and scan routes recorded HTTP 503 and retained the queued
+notification jobs. All five provider counters stayed at zero.
+[Connected route test](../../e2e-local/scheduled-runtime.spec.ts)
 
 ## Restricted evidence queue
 
