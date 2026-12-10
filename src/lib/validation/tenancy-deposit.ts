@@ -57,6 +57,6 @@ export const tenancyDeposit = z.object({
     remainingMinor: minor.nullable(),
     corrected: z.boolean(),
   })),
-  evidenceOptions: z.array(z.object({ id: z.uuid(), label: z.string() })),
+  evidenceOptions: z.array(z.object({ id: z.uuid(), label: z.string(), documentId: z.uuid().nullable().optional() })),
 });
 export type TenancyDeposit = z.infer<typeof tenancyDeposit>;

@@ -243,6 +243,11 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await register.getByLabel("I confirm that this activity already occurred outside Crecy.").check();
       const refundId = await saveDeposit(4);
       await expect(held).toHaveText("$0.00");
+      const originalDeductionEvidence = register.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true });
+      await expect(originalDeductionEvidence).toHaveAttribute("href", evidence.downloadPath);
+      const pinnedBytes = await operator.request.get(evidence.downloadPath);
+      expect(pinnedBytes.status()).toBe(200);
+      expect(createHash("sha256").update(await pinnedBytes.body()).digest("hex")).toBe(checksum);
       const afterRefund = entries();
       expect(afterRefund).toHaveLength(4);
       expect(afterRefund.slice(0, 3)).toEqual(originalEntries);
@@ -289,7 +294,8 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       expect(trace).toEqual({ tenancyStatus: "closed", returnedOn: localDate, refundRecordedAfterHandback: true,
         refundNoticeRecipient: deliveries[resident.id], refundAudit: 1, noticeOutbox: 1 });
       await testInfo.attach("former resident external deposit refund", { body: JSON.stringify({ ...trace, refundMinor: 7500,
-        remainingHeldMinor: 0, priorEntriesPreserved: true, otherRecipientDenied: true }), contentType: "application/json" });
+        remainingHeldMinor: 0, priorEntriesPreserved: true, otherRecipientDenied: true, originalDeductionEvidenceVerified: true }),
+      contentType: "application/json" });
     });
 
     expect(journalCount()).toBe(originalJournalCount);

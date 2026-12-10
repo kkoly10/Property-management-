@@ -36,6 +36,7 @@ export function DepositRegister({ register, organizationId, property }: {
   const receipts = register.entries.filter((entry) => entry.kind === "receipt" && entry.remainingMinor !== null && entry.remainingMinor !== "0");
   const corrections = register.entries.filter((entry) => entry.kind !== "obligation" && entry.kind !== "correction" && !entry.corrected);
   const byId = new Map(register.entries.map((entry) => [entry.id, entry]));
+  const evidenceByVersion = new Map(register.evidenceOptions.map((option) => [option.id, option]));
   const isDisposition = action === "refund" || action === "deduction" || action === "other";
   const isExternal = action === "receipt" || isDisposition;
   const isRevision = action === "obligation" && register.obligationMinor !== null;
@@ -124,6 +125,7 @@ export function DepositRegister({ register, organizationId, property }: {
         <ul className="divide-y rounded-lg border">
           {register.entries.map((entry) => {
             const target = entry.targetId ? byId.get(entry.targetId) : undefined;
+            const evidence = entry.evidenceVersionId ? evidenceByVersion.get(entry.evidenceVersionId) : undefined;
             return <li key={entry.id} className="space-y-1 break-words px-3 py-3 text-sm">
               <p className="flex flex-wrap items-center justify-between gap-x-3 font-medium">
                 <span>{titles[entry.kind]} · {entry.effectiveOn}{entry.corrected ? " · Corrected" : ""}</span>
@@ -135,8 +137,11 @@ export function DepositRegister({ register, organizationId, property }: {
               {entry.detail && <p>{entry.detail}</p>}
               {entry.noticeReference && <p className="text-muted-foreground">Notice {entry.noticeReference}</p>}
               {entry.approvalReference && <p className="text-muted-foreground">Approval {entry.approvalReference}</p>}
-              {entry.evidenceVersionId && <p className="text-muted-foreground">Evidence {register.evidenceOptions.find((option) =>
-                option.id === entry.evidenceVersionId)?.label ?? entry.evidenceVersionId}</p>}
+              {entry.evidenceVersionId && <p className="text-muted-foreground">
+                Evidence {evidence?.documentId ? <a className="font-medium underline underline-offset-4"
+                  href={`/api/v1/documents/${evidence.documentId}/download?versionId=${entry.evidenceVersionId}`}>{evidence.label}</a>
+                  : evidence?.label ?? entry.evidenceVersionId}
+              </p>}
             </li>;
           })}
         </ul>
