@@ -19,6 +19,7 @@ const readiness = {
     unappliedResidentPayments: 2,
     pendingSettlements: 1,
     reconciliationExceptions: 1,
+    unresolvedDepositTenancies: 2,
     openPrivacyRequests: 3,
     privacyCasesWithHolds: 0,
   },
@@ -37,6 +38,8 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
   for (const name of ["Pending or unreconciled settlements", "Open reconciliation exceptions"]) {
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/app/payments#settlement-reconciliation");
   }
+  expect(screen.getByRole("link", { name: "Tenancies with unresolved recorded deposits" }))
+    .toHaveAttribute("href", "/settings/organization-closure/deposits");
   expect(screen.getByRole("link", { name: "Active privacy requests" }))
     .toHaveAttribute("href", "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure&queue=open");
   expect(screen.queryByRole("link", { name: "Privacy cases with a recorded hold" })).not.toBeInTheDocument();
@@ -48,8 +51,10 @@ it("keeps the same live counts visible when the review action is unavailable", a
 
   expect(screen.getByText("Resident payments awaiting allocation")).toBeVisible();
   expect(screen.getByText("Active privacy requests")).toBeVisible();
+  expect(screen.getByText("Tenancies with unresolved recorded deposits")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Resident payments awaiting allocation" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Active privacy requests" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Tenancies with unresolved recorded deposits" })).not.toBeInTheDocument();
 });
 
 it("shows unavailable live checks separately from completed checks returning zero", async () => {

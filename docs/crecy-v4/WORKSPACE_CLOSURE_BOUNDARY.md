@@ -28,6 +28,8 @@ The due-schedule selector excludes workspaces that stopped admitting work. `gene
 
 Current finance staff with the selected workspace, exact property access and MFA can export the same bounded sanitized payment CSV during `closing` and `closed`. A suspended workspace still denies the download. The closure date does not filter receipts out of their original reporting period. This path reads existing records.
 
+The live unresolved-deposit count links the selected workspace owner to a page of affected tenancies, including retained closed episodes. The list shows property, unit, tenancy status and whether recorded funds await disposition or receipts fall below the recorded obligation. It shares the correction-aware predicate used by the readiness count. Each page requires AAL2, and each row requires current lease and finance access to its existing deposit register. Organization-wide administrators continue to see the aggregate. A saved readiness receipt keeps the count measured at review time. The disposable native fixture covers bounded cursors, authority, disposition, correction and retained receipts. [Native verification](../../scripts/validate-workspace-closure-deposit-blockers-postgres.mjs)
+
 The promoted assisted cohort also acquires the workspace marker before the tenancy unit locks. Closing stops new promotion and recurring accrual. Settlement and append-only corrections have their own authority.
 
 ## Reversible intake pause

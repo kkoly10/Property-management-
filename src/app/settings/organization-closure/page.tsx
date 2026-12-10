@@ -73,6 +73,7 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
   unappliedResidentPayments: "/app/payments#allocation-review",
   pendingSettlements: "/app/payments#settlement-reconciliation",
   reconciliationExceptions: "/app/payments#settlement-reconciliation",
+  unresolvedDepositTenancies: "/settings/organization-closure/deposits",
   openPrivacyRequests: `${workspacePrivacyPath}&queue=open`,
   privacyCasesWithHolds: `${workspacePrivacyPath}&queue=holds`,
 };
