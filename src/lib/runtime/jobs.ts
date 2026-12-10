@@ -297,7 +297,7 @@ export async function runDocumentScanDispatch(
     if (result.ok) {
       // The digest travels with the verdict. complete_document_scan re-proves it against the job AND
       // the live version, so a scanner that read a different object cannot clean this one.
-      const { error } = await supabase.rpc("complete_document_scan_attempt", {
+      const { error, status } = await supabase.rpc("complete_document_scan_attempt", {
         p_document_scan_job_id: job.documentScanJobId,
         p_worker_run_id: claimRunId,
         p_verdict: result.verdict,
@@ -306,7 +306,8 @@ export async function runDocumentScanDispatch(
         p_provider_reference: result.providerReference,
       });
       if (error) {
-        if (error.message.includes("QUEUE_ATTEMPT_STALE")) {
+        // The SDK's status 0 can hide a committed verdict. Leave the claim for normal recovery.
+        if (status === 0 || error.message.includes("QUEUE_ATTEMPT_STALE")) {
           unsettled += 1;
           failed += 1;
           return;

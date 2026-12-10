@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDocumentScanDispatch } from "./jobs";
 import { SCAN_RELAY_TIMEOUT_MS, SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
@@ -278,6 +279,68 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
     expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
       .toEqual(jobs.map(({ documentScanJobId }) => documentScanJobId));
     expect(calls.some(({ name }) => name === "fail_document_scan_attempt")).toBe(false);
+  });
+
+  it("leaves the claim unsettled when the SDK returns a lost response and records definite verdict refusals", async () => {
+    process.env.CRECY_VERCEL_SCAN_AUTO_REFRESH = "";
+    const backendOrigin = "https://scan-db.example.invalid";
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const [lost, mismatch, healthy] = [0, 1, 2].map((index) => ({ ...jobFixture(index),
+      expectedSha256Hex: index === 1 ? "b".repeat(64) : digest }));
+    const jobs = [lost, mismatch, healthy];
+    const calls: Rpc[] = [];
+    const backendFetch: typeof fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      expect(url.origin).toBe(backendOrigin);
+      if (jobs.some(({ storageBucket, storagePath }) => url.pathname === `/storage/v1/object/${storageBucket}/${storagePath}`)) {
+        expect(init?.method).toBe("GET");
+        return new Response(bytes);
+      }
+      const route = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname);
+      if (!route) throw new Error("Unexpected synthetic backend request.");
+      expect(init?.method).toBe("POST");
+      const name = route[1];
+      const args = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({ name, args });
+      switch (name) {
+        case "requeue_stalled_document_scans": return Response.json({ requeued: 0 });
+        case "claim_document_scan_jobs": return Response.json({ jobs });
+        case "complete_document_scan_attempt": {
+          expect(args.p_observed_sha256_hex).toBe(digest);
+          if (args.p_document_scan_job_id === lost.documentScanJobId) throw new TypeError("Synthetic settlement connection lost.");
+          if (args.p_document_scan_job_id === mismatch.documentScanJobId) {
+            return Response.json({ code: "23514", message: "SCAN_TARGET_MISMATCH", details: null, hint: null }, { status: 400 });
+          }
+          expect(args.p_document_scan_job_id).toBe(healthy.documentScanJobId);
+          return Response.json({ status: "succeeded", uploadStatus: "clean" });
+        }
+        case "fail_document_scan_attempt": return Response.json({ status: "dead_letter" });
+        default: throw new Error(`Unexpected synthetic RPC ${name}.`);
+      }
+    };
+    const relayFetch = vi.fn(async (input: string, init: RequestInit) => {
+      expect(input).toBe("https://scanner.example.com/scan");
+      expect(new Headers(init.headers).get("x-crecy-sha256")).toBe(digest);
+      return Response.json({ verdict: "clean", reference: "synthetic-verdict" });
+    });
+    vi.stubGlobal("fetch", relayFetch);
+    const client = createClient(backendOrigin, "synthetic-scan-test-key", {
+      global: { fetch: backendFetch }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+
+    const result = await runDocumentScanDispatch(client, { limit: jobs.length, workerRunId: "sdk-settlement-test", stallMinutes: 30 });
+
+    expect(relayFetch).toHaveBeenCalledTimes(3);
+    const claim = calls.find(({ name }) => name === "claim_document_scan_jobs")?.args.p_worker_run_id;
+    expect(typeof claim).toBe("string");
+    expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) =>
+      [args.p_document_scan_job_id, args.p_worker_run_id])).toEqual(jobs.map(({ documentScanJobId }) => [documentScanJobId, claim]));
+    expect(calls.filter(({ name }) => name === "fail_document_scan_attempt").map(({ args }) => args)).toEqual([{
+      p_document_scan_job_id: mismatch.documentScanJobId, p_worker_run_id: claim,
+      p_error_code: "SCAN_TARGET_MISMATCH", p_retryable: false,
+    }]);
+    expect(result).toMatchObject({ ok: true, summary: { claimed: 3, cleaned: 1, failed: 2, unsettled: 1 } });
   });
 
   it("reports 'not configured' rather than pretending to scan when no relay is set", async () => {
