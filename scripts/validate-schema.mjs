@@ -6609,6 +6609,8 @@ async function validateRecurringCharges() {
     "20261204022480_page_operator_import_register.sql",
     "20261204022490_page_operator_property_register.sql",
     "20261204022500_get_operator_property_workspace.sql",
+    "20261204022510_project_property_control_permissions.sql",
+    "20261204022520_guard_owner_accounting_staff_authority.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
