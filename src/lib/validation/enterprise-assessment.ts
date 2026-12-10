@@ -64,9 +64,14 @@ export const assessmentDetail = assessmentSubmission.extend({
 });
 
 export const assessmentUpdate = z.object({
-  assessmentId: z.uuid(),
+  assessmentId: z.uuid().toLowerCase(),
   expectedRevision: z.coerce.number().int().positive(),
   action: z.enum(["assign", "contact", "accept", "handoff", "close"]),
   assignedActorId: z.union([z.uuid(), z.literal("")]).transform((value) => value || null),
   operationKey: z.uuid(),
+});
+export type AssessmentUpdate = z.infer<typeof assessmentUpdate>;
+
+export const assessmentUpdateReceipt = z.object({
+  assessmentId: z.uuid(), status: status.exclude(["expired"]), revision: z.int().positive(),
 });

@@ -53,7 +53,7 @@ export default async function EnterpriseAssessment({
             {item.canAssign ? owner?.label ?? "Needs assignment" : "Assigned to you"} · Review ends {new Date(item.expiresAt).toLocaleDateString()}
           </p>
           {open && item.canAssign ? (
-            <AssessmentControl key={`assign-${item.revision}`} action="assign" operationKey={crypto.randomUUID()}
+            <AssessmentControl key={`${item.assessmentId}-assign-${item.revision}`} action="assign" operationKey={crypto.randomUUID()}
               assessmentId={item.assessmentId} revision={item.revision}
               assignedActorId={owner?.actorId} assignees={item.assignees} />
           ) : null}
@@ -81,18 +81,18 @@ export default async function EnterpriseAssessment({
           {open ? (
             <div className="flex flex-wrap gap-3">
               {item.status === "reviewing" && (!item.canAssign || owner) ? (
-                <AssessmentControl key={`contact-${item.revision}`} action="contact" operationKey={crypto.randomUUID()}
+                <AssessmentControl key={`${item.assessmentId}-contact-${item.revision}`} action="contact" operationKey={crypto.randomUUID()}
                   assessmentId={item.assessmentId} revision={item.revision} />
               ) : null}
               {item.status === "contacted" && item.canAssign && owner ? (
-                <AssessmentControl key={`accept-${item.revision}`} action="accept" operationKey={crypto.randomUUID()}
+                <AssessmentControl key={`${item.assessmentId}-accept-${item.revision}`} action="accept" operationKey={crypto.randomUUID()}
                   assessmentId={item.assessmentId} revision={item.revision} />
               ) : null}
               {item.status === "accepted" && (!item.canAssign || owner) ? (
-                <AssessmentControl key={`handoff-${item.revision}`} action="handoff" operationKey={crypto.randomUUID()}
+                <AssessmentControl key={`${item.assessmentId}-handoff-${item.revision}`} action="handoff" operationKey={crypto.randomUUID()}
                   assessmentId={item.assessmentId} revision={item.revision} />
               ) : null}
-              <AssessmentControl key={`close-${item.revision}`} action="close" operationKey={crypto.randomUUID()}
+              <AssessmentControl key={`${item.assessmentId}-close-${item.revision}`} action="close" operationKey={crypto.randomUUID()}
                 assessmentId={item.assessmentId} revision={item.revision} />
             </div>
           ) : null}

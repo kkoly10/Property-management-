@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { assessmentUpdate } from "@/lib/validation/enterprise-assessment";
+import { assessmentUpdate, assessmentUpdateReceipt, type AssessmentUpdate } from "@/lib/validation/enterprise-assessment";
 
-type UpdateState = { error: string };
+type UpdateState = { error: string; retry?: AssessmentUpdate };
+const nextStatus = { contact: "contacted", accept: "accepted", handoff: "validation_handoff", close: "closed" } as const;
 
 export async function updateAssessment(_state: UpdateState, form: FormData): Promise<UpdateState> {
   const input = assessmentUpdate.safeParse({
@@ -18,8 +19,9 @@ export async function updateAssessment(_state: UpdateState, form: FormData): Pro
   if (!input.success) return { error: "Review the assessment action and try again." };
 
   const value = input.data;
+  const unconfirmed = { error: "The update could not be confirmed. Retry the same action.", retry: value };
   try {
-    const { error } = await (await createClient()).rpc("update_enterprise_assessment", {
+    const { data, error, status } = await (await createClient()).rpc("update_enterprise_assessment", {
       p_assessment_id: value.assessmentId,
       p_expected_revision: value.expectedRevision,
       p_action: value.action,
@@ -30,9 +32,18 @@ export async function updateAssessment(_state: UpdateState, form: FormData): Pro
     if (error?.message === "ASSESSMENT_REVISION_CHANGED") return { error: "Someone updated this assessment. Refresh before continuing." };
     if (error?.message === "ASSESSMENT_TRANSITION_UNAVAILABLE") return { error: "This action is unavailable at the current stage. Refresh and review the assessment." };
     if (error?.message === "ASSESSMENT_ASSIGNEE_UNAVAILABLE") return { error: "That staff member is unavailable. Refresh and choose an active reviewer." };
+    if (error && (status === 0 || status >= 500)) return unconfirmed;
     if (error) return { error: "The assessment could not be updated. Refresh and try again." };
+
+    const receipt = assessmentUpdateReceipt.safeParse(data);
+    if (!receipt.success || receipt.data.assessmentId !== value.assessmentId
+      || receipt.data.revision !== value.expectedRevision + 1) return unconfirmed;
+    const currentStatus = receipt.data.status;
+    const expectedStatus = value.action === "assign" ? (value.assignedActorId ? "reviewing" : "new") : nextStatus[value.action];
+    const retainedStatus = value.action === "assign" && (currentStatus === "contacted" || currentStatus === "accepted" || currentStatus === "validation_handoff");
+    if (currentStatus !== expectedStatus && !retainedStatus) return unconfirmed;
   } catch {
-    return { error: "The update could not be confirmed. Try again with the same details." };
+    return unconfirmed;
   }
 
   revalidatePath("/platform/assessments");
