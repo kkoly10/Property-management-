@@ -28,6 +28,19 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 245-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed `1fd7b0e` with 245 expand and seven contract migrations and ordered
+SHA-256 `a6024646453f48d361878f1cccde8c85725f367e6af422223393bb191f834328`. The populated
+upgrade started from the sealed physical backup at 242 migrations and applied three expansions.
+The clean and restored v2 catalogs matched apart from the fixture marker. Handover and recipient
+document history added three authenticated-only routines and one index. The operator payment
+summary was the sole existing function definition change. All 652 previous function owners and
+grants, 30 record sets, balanced journals and two object checksums matched. The local restore
+and verification took 1.211 seconds. The evidence manifest has SHA-256
+`28527a5ae66dd7093ebd2da2f8a57f982ed6a14fe599a2ddaf3c33cb66d1f04c`.
+[Handover history](../../scripts/validate-tenancy-move-in.mjs) · [Recipient document history](../../scripts/validate-recipient-document-deliveries-postgres.mjs) · [Payment review](../../scripts/validate-payment-review-cash-postgres.mjs)
+
 ## Cloud 242-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed `9f6e445` with 242 expand and seven contract migrations and ordered
