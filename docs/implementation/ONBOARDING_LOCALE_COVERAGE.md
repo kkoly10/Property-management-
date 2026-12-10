@@ -75,3 +75,11 @@ At `6c9b572`, a keyboard user at 320px reopened a stale Spanish setup link. Pric
 Mexican Spanish and the landlord path. The user selected Canada, annual billing, and Starter
 before returning to Spanish signup with a displayed price of C$190 a year. The fresh selection
 provided the pricing information for signup. [Stale setup browser case](../../e2e/signup-recovery.spec.ts)
+
+At `b353d12`, an explicit Mexican Spanish choice also controls the pricing page’s country and
+billing selectors, recurring price period, comparison navigation and signup actions. Both 320px
+recovery journeys selected the same Canadian annual price and reached the same signup destination.
+Six English pricing cases passed on the same offline production build. The existing English
+commercial descriptions, trial and savings text, disclosures and legal artifacts are marked as
+English and require review before localized public launch.
+[Spanish recovery](../../e2e/signup-recovery.spec.ts) · [English pricing](../../e2e/marketing.spec.ts) · [Release boundary](../crecy-v4/10_PILOT_MVP_SCOPE_AND_RELEASE_BOUNDARY.md)

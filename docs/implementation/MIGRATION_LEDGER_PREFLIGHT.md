@@ -120,3 +120,26 @@ contains 125 expand and seven contract files. Its hosted ledger has 179 entries,
 reconciliation needs the full ledger and catalog from the same snapshot and a reviewed alias
 decision.
 [Repository migration](../../supabase/migrations/20260918090000_phase_6_vendor_management.sql)
+
+## Full hosted catalog and ledger capture — December 10, 2026
+
+The read-only v2 capture observed PostgreSQL 17.6, 179 migration rows and 438 functions.
+Every bounded response carried the full ledger and catalog fingerprints. Both matched across
+the capture window, and the reassembled PostgreSQL JSON matched both hashes byte for byte.
+The Cloud evidence manifest has SHA-256
+`ff22619ad014ff68a689c7143b904073b5d80fd2e05f9442d247488321ba1127`.
+
+The local replay used previously verified deployed source `2255ceed` through
+`20261123130632`, with the two older contracts through `20260918130000`. The stage check
+reported one missing canonical row and 53 unexpected recorded identities. The vendor difference
+above accounts for the missing identity. Of the 53 unexpected rows, 34 recorded hashes match a
+canonical SQL file encoded as one statement. The remaining representations and the historical
+identity decisions require review. The comparison used an empty approved alias list.
+
+The only catalog differences were 226 function-definition hashes. The recorded owners,
+API execution grants, security modes, view definitions, relation columns and grants, indexes, constraints, triggers
+and Storage policies matched. Comparing additional body and attribute digests identified 211 bodies
+that matched after line-ending and outer-whitespace normalization. Fifteen still differed after
+normalization. Normalized comparison is a triage step. Review exact definitions and staged command
+behavior before approving the phase or an alias.
+[Catalog inventory](./SCHEMA_INVENTORY_PREFLIGHT.md) · [Supabase project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia)
