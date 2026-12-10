@@ -173,3 +173,22 @@ that matched after line-ending and outer-whitespace normalization. Fifteen still
 normalization. Normalized comparison is a triage step. Review exact definitions and staged command
 behavior before approving the phase or an alias.
 [Catalog inventory](./SCHEMA_INVENTORY_PREFLIGHT.md) · [Supabase project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia)
+
+### Routine body differences requiring review
+
+The 15 exact identities with body differences fall into three command groups. The table uses
+the last checked-in definition in the deployed migration phase. Later migrations can replace
+those definitions on the Cloud branch. The local fixtures anchor the scope and expected effects
+to compare when the corresponding hosted definitions become available for review.
+
+| Hosted review group | Exact routine names in the capture | Local source and behavior to compare |
+|---|---|---|
+| Imports | `public.validate_occupied_import`, `public.commit_occupied_import`, `public.validate_combined_import`, `public.commit_combined_import`, `public.validate_opening_balance_import`, `public.commit_opening_balance_import`, `public.validate_resident_import`, `public.commit_resident_import` | Verify the reviewed source, operation receipt, occupied units and opening journals stay bound to the exact workspace and import. [Occupied import](../../supabase/migrations/20260727120000_phase_3_occupied_lease_import.sql) · [Combined import](../../supabase/migrations/20260729100000_phase_3_combined_import.sql) · [Resident and balance imports](../../supabase/migrations/20260729110000_phase_3_resident_and_balance_imports.sql) · [Connected fixture](../../e2e-connected/combined-import.spec.ts) |
+| Document delivery | `public.create_document_upload_grant`, `public.deliver_document`, `public.redeem_document_secure_link`, `private.sync_document_delivery_on_notification` | Verify the exact grants, recipient and clean version across upload, delivery and redemption, and preserve the delivery status update. [Upload grant](../../supabase/migrations/20260729120000_phase_3_xlsx_source_documents.sql) · [Delivery channels](../../supabase/migrations/20260728110000_phase_4_document_delivery_channels.sql) · [Secure link](../../supabase/migrations/20260729130000_phase_4_secure_link_raw_token.sql) · [Connected evidence](./DIRECT_RESIDENT_INVITATION_EVIDENCE.md) |
+| Notification workers | `public.complete_notification_job`, `public.fail_notification_job`, `public.requeue_stalled_notification_jobs` | Compare in-flight claim ownership and old caller traffic before contract retirement. Verify one disposition per claim and preserve exact retry state. [Legacy worker](../../supabase/migrations/20260728100000_phase_4_notification_worker.sql) · [Worker cutover evidence](./RUNTIME_WORKER_RECOVERY.md) |
+
+Comparing normalized body hashes against 19 checked-in historical definitions for these
+identities found zero matches. The corresponding supplemental evidence manifest has SHA-256
+`a4c3da45848c88212d998b19a7a8df9820075aed79b6b7eaf95d04fe39086296`. The strict comparator still
+fails the observed hosted stage. Resolve the routine bodies and ledger identities through
+reviewed evidence before any production migration.
