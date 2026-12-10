@@ -1,5 +1,39 @@
 # Connected browser verification
 
+## Integrated 250-migration check on December 10, 2026
+
+Exact build `61ee017a853c98a08acd91db936c77af00b2049c` passed all 25 strict connected
+cases across 15 specs and four database readbacks. PostgreSQL 17.12 replayed 250 expand and
+seven contract migrations. The strict message case committed a resident reply and dropped the
+browser response. The resident confirmed the same text and operation ID and received the
+original receipt. PostgreSQL confirmed one message, one completed receipt, one audit, one
+outbox event and one in-app notification for the intended recipient.
+[Interrupted-send browser case](../../e2e-connected/messaging.spec.ts)
+
+The first strict run matched the recovery alert and the empty route-announcement region.
+The report, trace and exact first-message database evidence remain sealed. Test-only revision
+`337d878` narrowed the selector. The full passing rerun used the original compiled build and
+fresh synthetic accounts. Three focused cases then passed on the same binary. The owner
+followed the original and corrected statement links with matching CSV bytes and unchanged
+accounting. The archive case used the exact ZIP filename and retained its review. The resident
+walked 122 signing requests, recovered from a foreign cursor and downloaded the oldest exact
+PDF. The unrelated account received a denial. All five provider counters stayed zero.
+The managed manifest has SHA-256 `4aaa90a91c7f0672aa1f90ce33dceb76985219dddcdcff7ba7e17070fcf72edd`.
+[Owner statement case](../../e2e-local/owner-portal-statement-history.spec.ts) · [Archive case](../../e2e-local/portfolio-archive.spec.ts) · [Participant agreement case](../../e2e-local/operator-agreement-queue.spec.ts)
+
+All 1,489 unit tests across 220 files passed after test-only revision `4bbd063` updated a
+source assertion for the unchanged messaging endpoint and header. Lint, TypeScript, migration
+and scheduler checks passed. The static manifest has SHA-256
+`816087b0abde946d5b3c6563036bbca9daf658545ad4dc2d86f53217d2981e01`.
+
+The standalone build passed 369 cases with zero retries, skips or failures. The active Cloud
+preview serves the verified standalone build. Its proxy passed 25 route and content checks
+and 33 GET checks, including Spanish property setup, signing cursor recovery, and safe demo
+statement and archive states. The standalone and live manifests have SHA-256 values
+`a8cebd2b9c23a95833550c48482e1dedfd2d955dda5c9c50685b69bcd8851328` and
+`c8d7b5fd63e5a4ddca3e6cf34097a4d1048f4a611df3a0d1f88250bca1cb07bf`.
+[Standalone configuration](../../playwright.config.ts) · [Upgrade and restore](./RESTORE_RUNBOOK.md)
+
 ## Integrated 247-migration check on December 10, 2026
 
 Exact revision `1f59e8646d2fcca910bc6441d78851b1f23849db` passed all 25 required connected
@@ -20,7 +54,7 @@ filled. Both passed after moving their temporary directories. The static evidenc
 SHA-256 `a2abcf26ad36dd19dafec2b4d962f85be28090590a9a6b12ab8009374bcc2b7c`.
 
 The standalone build passed all 369 browser cases with zero retries, skips or failures. The
-active Cloud preview serves that exact build. Its existing proxy passed 25 route and content
+Cloud preview served that exact build. Its existing proxy passed 25 route and content
 checks and 28 GET checks, including both document portals, invalid cursor recovery, unavailable
 exact delivery, and safe handover history in the demo. The standalone and live manifests have
 SHA-256 values `60ee7231372487cdf6316d54f52b3c83098b770a16f89ee5c38170f38fc6e869` and
