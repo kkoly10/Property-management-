@@ -61,3 +61,12 @@ bookmark directly. After password sign-in the landlord recovered the exact Canad
 address, Toronto property time zone and selected existing-renter action. The submit carried stored
 revision one and created the private rental once. The normal page shows localized recovery guidance
 when the workspace loads but its draft read is unavailable. [Connected landlord case](../../e2e-local/landlord-first-use.spec.ts) · [Draft-read coverage](../../src/app/app/rentals/new/page.test.tsx)
+
+
+At exact `f73879e`, Chromium completed password recovery with disposable Auth,
+switched the reset form from Spanish to English and back, and signed in with the new password.
+The canonical return opened the same verified Canadian annual Pro setup in Spanish. The Growth
+trial remained distinct, and PostgreSQL found zero workspaces created. The existing trusted
+origin and proof validation govern the recovery link. The setup destination uses the existing
+route allowlist and retains its separate account check.
+[Connected password recovery](../../e2e-local/account-entry-locale.spec.ts) · [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)
