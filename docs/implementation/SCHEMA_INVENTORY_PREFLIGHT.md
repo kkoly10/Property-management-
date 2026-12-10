@@ -84,3 +84,9 @@ The clean PostgreSQL catalog contained 622 functions, 75 policies and 609 indexe
 `a30138e3d6b8225fe7208173e16d1f8cee314bdb06ea2d23ea7fbee636bf50ae`. The comparison against 198
 expand migrations found no removals. It confirmed RLS and zero API-role DML grants on archive review
 records, with authenticated-only execution for the four new public archive and queue RPCs.
+
+The `b88a84a` catalog ran 202 expand and seven contract migrations. Ordered SHA-256 was
+`c938a97546e21d4357022a46284d37e8b6529a74a2b8db4f9645f1958182e625`, and the canonical inventory
+SHA-256 was `3ceeae97d93d2f7be964c777a77de14daf0d89b59fe8015c7a541902c64267c9`. The 201-to-202
+comparison retained all catalog identities. It added one private staff helper and changed the
+six expected staff invitation and workspace projection definitions.
