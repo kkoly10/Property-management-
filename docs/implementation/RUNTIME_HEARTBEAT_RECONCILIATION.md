@@ -12,6 +12,8 @@ Use the offline comparator to check whether all four latest scheduled job heartb
 
 With a platform administrator session verified by an authenticator, select **Download runtime observations** in **Platform → Operations**. The download from `/api/v1/platform/runtime-observations` includes `generatedAt` and `operations.runtime.heartbeats`. PostgreSQL records `generatedAt` after reading the heartbeats. Collect a fresh download when confirming the current release. [Observation endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Database capture clock](../../supabase/migrations/20261204022000_timestamp_runtime_observations_after_read.sql)
 
+An observation taken after migration 22400 also contains `operations.runtime.restrictedEvidenceScans` with the current ready count and oldest ready time. Review those fields alongside the other queue and provider evidence. The heartbeat comparator evaluates scheduler provenance and outcomes. [Restricted evidence queue](./RUNTIME_WORKER_RECOVERY.md#restricted-evidence-queue)
+
 Run from the repository root with Node.js 22.18 or later. The comparator reads the two local files and requires no application credentials or network access.
 
 ```sh

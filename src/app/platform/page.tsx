@@ -7,7 +7,7 @@ import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-str
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { getBusinessOverview } from "@/lib/data/platform-business";
-import { runtimeJobStatus, runtimeQueueIsDelayed, type RuntimeJob } from "@/lib/runtime/health";
+import { RUNTIME_QUEUE_DELAY_MINUTES, runtimeJobStatus, runtimeQueueIsDelayed, type RuntimeJob } from "@/lib/runtime/health";
 
 export const dynamic = "force-dynamic";
 
@@ -115,11 +115,14 @@ export default async function PlatformOverviewPage() {
   }) : [];
   const mailDelayed = runtimeQueueIsDelayed(runtime?.oldestDueNotificationAt ?? null, nowMs);
   const scansDelayed = runtimeQueueIsDelayed(runtime?.oldestDueScanAt ?? null, nowMs);
+  const restricted = runtime?.restrictedEvidenceScans;
+  const restrictedDelayed = runtimeQueueIsDelayed(restricted?.oldestReadyAt ?? null, nowMs);
   const needsAttention = mailFailures > 0 || operations.documentsQuarantined > 0
-    || mailDelayed || scansDelayed || cronHealth.some(item => item.value !== "On schedule");
+    || mailDelayed || scansDelayed || restrictedDelayed || cronHealth.some(item => item.value !== "On schedule");
   const healthSummary = state.mode === "setup" ? "Preview"
     : needsAttention ? "Needs attention"
-    : runtime ? "On schedule" : "Scheduler status unavailable";
+    : !runtime ? "Scheduler status unavailable"
+    : !restricted ? "Runtime observations incomplete" : "On schedule";
 
   const headline: MetricStripItem[] = [
     { label: "Customers", value: whole(customers.total), detail: `${whole(customers.newLast30Days)} joined in the last 30 days`, emphasis: "brand" },
@@ -131,8 +134,11 @@ export default async function PlatformOverviewPage() {
   const health: MetricStripItem[] = [
     ...cronHealth,
     { label: "Last charge generation", value: operations.lastCompletedChargeRunAt ? "Completed" : "No recorded charges", detail: operations.lastCompletedChargeRunAt ? when(operations.lastCompletedChargeRunAt) : undefined },
-    { label: "Mail job failures", value: whole(mailFailures), detail: mailDelayed ? "Ready mail has been waiting more than 25 minutes" : "Failed or dead-lettered jobs", emphasis: mailFailures > 0 || mailDelayed ? "warning" : "default" },
-    { label: "Quarantined files", value: whole(operations.documentsQuarantined), detail: scansDelayed ? "Ready scans have been waiting more than 25 minutes" : `${whole(operations.documentsRejected)} rejected by the scanner`, emphasis: operations.documentsQuarantined > 0 || scansDelayed ? "warning" : "default" },
+    { label: "Mail job failures", value: whole(mailFailures), detail: mailDelayed ? `Ready mail has been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes` : "Failed or dead-lettered jobs", emphasis: mailFailures > 0 || mailDelayed ? "warning" : "default" },
+    { label: "Quarantined files", value: whole(operations.documentsQuarantined), detail: scansDelayed ? `Ready scans have been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes` : `${whole(operations.documentsRejected)} rejected by the scanner`, emphasis: operations.documentsQuarantined > 0 || scansDelayed ? "warning" : "default" },
+    { label: "Restricted evidence ready for a worker", value: restricted ? whole(restricted.readyCount) : "Unavailable",
+      detail: restricted?.oldestReadyAt ? `Oldest ready since ${when(restricted.oldestReadyAt)}` : undefined,
+      emphasis: restrictedDelayed ? "warning" : "default" },
     { label: "Open support sessions", value: whole(operations.openSupportSessions), detail: "active grants into customer data" },
   ];
 

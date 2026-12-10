@@ -72,6 +72,12 @@ After cutover, compare the recorded identifiers for all four jobs to the expecte
 
 With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. The offline checker compares the four observations with the expected release revision, deployment ID and cutover time. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Reconciliation runbook](./RUNTIME_HEARTBEAT_RECONCILIATION.md)
 
+## Restricted evidence queue
+
+Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.
+
+An item ready for more than 25 minutes changes the dashboard's health to **Needs attention**. If the database has yet to return the measurement, the dashboard shows it as unavailable. The existing MFA-protected download includes the same count and oldest ready time with the database capture time. Those fields contain no file, renter or workspace identifiers. [Queue observation migration](../../supabase/migrations/20261204022400_observe_restricted_evidence_queue.sql) · [Native queue fixture](../../scripts/validate-platform-restricted-evidence-queue-postgres.mjs)
+
 ## Deployment order
 
 1. Apply `20261122144012_queue_attempt_and_runtime_health.sql` to a disposable database and other approved targets before their worker deployment. The existing settlement RPC grants remain active during this step.

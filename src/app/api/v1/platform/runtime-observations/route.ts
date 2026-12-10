@@ -15,9 +15,13 @@ export async function GET() {
     return errorResponse("Runtime observations are unavailable in this environment.", 503);
   }
 
+  const { heartbeats, restrictedEvidenceScans } = state.overview.operations.runtime;
+  const restricted = restrictedEvidenceScans && {
+    readyCount: restrictedEvidenceScans.readyCount, oldestReadyAt: restrictedEvidenceScans.oldestReadyAt,
+  };
   return NextResponse.json({
     generatedAt: state.overview.generatedAt,
-    operations: { runtime: { heartbeats: state.overview.operations.runtime.heartbeats } },
+    operations: { runtime: { heartbeats, restrictedEvidenceScans: restricted } },
   }, {
     headers: {
       "content-disposition": 'attachment; filename="crecy-runtime-observations.json"',

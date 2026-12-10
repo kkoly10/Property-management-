@@ -75,10 +75,18 @@ function normalizeRuntime(raw: unknown): RuntimeHealthSnapshot | null {
       };
     }
   }
+  const restricted = dto.restrictedEvidenceScans as Record<string, unknown> | undefined;
+  const readyCount = restricted?.readyCount;
+  const oldestReadyAt = restricted?.oldestReadyAt;
+  const restrictedEvidenceScans = typeof readyCount === "number" && Number.isSafeInteger(readyCount)
+    && ((readyCount === 0 && oldestReadyAt === null)
+      || (readyCount > 0 && typeof oldestReadyAt === "string" && Number.isFinite(Date.parse(oldestReadyAt))))
+    ? { readyCount, oldestReadyAt } : undefined;
   return {
     heartbeats,
     oldestDueNotificationAt: s(dto.oldestDueNotificationAt),
     oldestDueScanAt: s(dto.oldestDueScanAt),
+    restrictedEvidenceScans,
   };
 }
 

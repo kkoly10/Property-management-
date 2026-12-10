@@ -35,10 +35,12 @@ export const RUNTIME_JOB_FRESHNESS_MINUTES = {
 
 export type RuntimeJob = keyof typeof RUNTIME_JOB_FRESHNESS_MINUTES;
 export type RuntimeHeartbeat = { startedAt?: string; finishedAt: string; status: number; deploymentRevision?: string; deploymentId?: string };
+export type RuntimeReadyQueue = { readyCount: number; oldestReadyAt: string | null };
 export type RuntimeHealthSnapshot = {
   heartbeats: Partial<Record<RuntimeJob, RuntimeHeartbeat>>;
   oldestDueNotificationAt: string | null;
   oldestDueScanAt: string | null;
+  restrictedEvidenceScans?: RuntimeReadyQueue;
 };
 
 export function runtimeJobStatus(job: RuntimeJob, heartbeat: RuntimeHeartbeat | undefined, nowMs: number) {
@@ -51,6 +53,8 @@ export function runtimeJobStatus(job: RuntimeJob, heartbeat: RuntimeHeartbeat | 
   return "On schedule";
 }
 
+export const RUNTIME_QUEUE_DELAY_MINUTES = 25;
+
 export function runtimeQueueIsDelayed(oldestDueAt: string | null, nowMs: number): boolean {
-  return oldestDueAt !== null && nowMs - Date.parse(oldestDueAt) > 25 * minuteMs;
+  return oldestDueAt !== null && nowMs - Date.parse(oldestDueAt) > RUNTIME_QUEUE_DELAY_MINUTES * minuteMs;
 }

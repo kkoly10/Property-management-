@@ -35,4 +35,21 @@ describe("runtime observations export", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({ generatedAt, operations: { runtime: { heartbeats } } });
   });
+
+  it("includes the restricted queue aggregate without exporting an evidence descriptor", async () => {
+    const generatedAt = "2026-12-04T03:30:00Z";
+    const restrictedEvidenceScans = { readyCount: 2, oldestReadyAt: "2026-12-04T02:50:00Z" };
+    getBusinessOverview.mockResolvedValue({ mode: "ready", overview: {
+      generatedAt,
+      operations: { runtime: { heartbeats: {}, restrictedEvidenceScans: {
+        ...restrictedEvidenceScans, objectKey: "private-fixture-object", recipient: "synthetic@example.invalid",
+      } } },
+    } });
+
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ generatedAt, operations: { runtime: {
+      heartbeats: {}, restrictedEvidenceScans,
+    } } });
+  });
 });
