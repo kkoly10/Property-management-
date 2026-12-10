@@ -15,6 +15,8 @@ test.describe.configure({ mode: "serial" });
 
 const FROM_RESIDENT = `Resident ping ${String(Date.now()).slice(-6)}`;
 const FROM_OPERATOR = `Operator reply ${String(Date.now()).slice(-6)}`;
+let residentMessageId: string;
+let operatorMessageId: string;
 
 async function signIn(page: import("@playwright/test").Page, email: string, password: string, next: string) {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
@@ -27,12 +29,33 @@ async function signIn(page: import("@playwright/test").Page, email: string, pass
 async function sendMessage(page: import("@playwright/test").Page, text: string) {
   const box = page.getByRole("textbox", { name: /Message/i });
   await box.fill(text);
+  const sent = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/conversations/${CONV}/messages`);
   await page.getByRole("button", { name: /^Send$/ }).click();
   // The thread only clears the textarea on a persisted send (router.refresh re-renders the
   // server messages); on failure it keeps the text and shows an error alert. Assert the
   // cleared textarea + the rendered message bubble so a failed send cannot false-pass.
   await expect(box).toHaveValue("", { timeout: 30_000 });
   await expect(page.locator("p", { hasText: text })).toBeVisible();
+  const response = await sent;
+  expect(response.status()).toBe(201);
+  const receipt = await response.json() as { messageId: string };
+  expect(receipt.messageId).toMatch(/^[0-9a-f-]{36}$/);
+  return receipt.messageId;
+}
+
+async function openMessageNotification(page: import("@playwright/test").Page, messagesPath: string, messageId: string, text: string) {
+  await page.goto(messagesPath);
+  await page.getByRole("link", { name: "Message notifications", exact: true }).click();
+  const notices = page.getByRole("list", { name: "Received message notifications" });
+  const anchor = `message-${messageId}`;
+  const exactDestination = `${messagesPath}/${CONV}#${anchor}`;
+  const exactLink = notices.locator(`a[href="${exactDestination}"]`);
+  await expect(exactLink).toHaveCount(1);
+  await expect(notices.getByText(text, { exact: true })).toHaveCount(0);
+  await exactLink.click();
+  await page.waitForURL((url) => url.pathname === `${messagesPath}/${CONV}` && url.hash === `#${anchor}`);
+  await expect(page.locator(`#${anchor}`).getByText(text, { exact: true })).toBeVisible();
 }
 
 test("resident confirms a sent message after losing its first receipt", async ({ page }) => {
@@ -76,17 +99,16 @@ test("resident confirms a sent message after losing its first receipt", async ({
     }),
   });
   expect(attempts[1]).toEqual(attempts[0]);
+  residentMessageId = (attempts[0].receipt as { messageId: string }).messageId;
 });
 
 test("operator sees the resident message and replies", async ({ page }) => {
   await signIn(page, EMAIL!, PASSWORD!, `/app/messages/${CONV}`);
-  await page.goto(`/app/messages/${CONV}`);
-  await expect(page.getByText(FROM_RESIDENT).first()).toBeVisible({ timeout: 30_000 });
-  await sendMessage(page, FROM_OPERATOR);
+  await openMessageNotification(page, "/app/messages", residentMessageId, FROM_RESIDENT);
+  operatorMessageId = await sendMessage(page, FROM_OPERATOR);
 });
 
 test("resident sees the operator reply", async ({ page }) => {
   await signIn(page, RES_EMAIL!, RES_PASSWORD!, `/messages/${CONV}`);
-  await page.goto(`/messages/${CONV}`);
-  await expect(page.getByText(FROM_OPERATOR).first()).toBeVisible({ timeout: 30_000 });
+  await openMessageNotification(page, "/messages", operatorMessageId, FROM_OPERATOR);
 });

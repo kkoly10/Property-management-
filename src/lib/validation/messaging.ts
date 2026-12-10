@@ -27,3 +27,5 @@ export const conversationSendRejection = z.object({
 });
 
 export type ConversationSendRejectionCode = z.infer<typeof conversationSendRejection>["code"];
+
+export const conversationMessageAnchor = (messageId: string) => `message-${messageId}`;

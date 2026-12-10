@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { LoaderCircle, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ConversationMessage } from "@/lib/data/messaging";
-import { conversationSendReceipt, conversationSendRejection } from "@/lib/validation/messaging";
+import { conversationMessageAnchor, conversationSendReceipt, conversationSendRejection } from "@/lib/validation/messaging";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -107,7 +107,8 @@ export function ConversationThread({
           {messages.length ? messages.map((message) => (
             <article
               key={message.messageId}
-              className={`grid gap-3 px-5 py-5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:px-6 ${message.isMine ? "border-l-[3px] border-l-primary" : ""}`}
+              id={conversationMessageAnchor(message.messageId)}
+              className={`scroll-mt-24 grid gap-3 px-5 py-5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:px-6 ${message.isMine ? "border-l-[3px] border-l-primary" : ""}`}
             >
               <div>
                 <p className="text-sm font-semibold">{message.senderLabel}</p>
@@ -152,7 +153,8 @@ export function ConversationThread({
     <div className="space-y-4">
       <div aria-live="polite" className="space-y-3">
         {messages.length ? messages.map((message) => (
-          <div key={message.messageId} className={`flex ${message.isMine ? "justify-end" : "justify-start"}`}>
+          <div key={message.messageId} id={conversationMessageAnchor(message.messageId)}
+            className={`flex scroll-mt-24 ${message.isMine ? "justify-end" : "justify-start"}`}>
             <div className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[70%] ${message.isMine ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
               <div className={`flex items-center gap-2 text-xs ${message.isMine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
                 <span className="font-medium">{message.senderLabel}</span>
