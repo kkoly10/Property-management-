@@ -38,6 +38,25 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe("the token-hash confirmation route", () => {
+  it("carries Spanish and an exact signup continuation after redeeming the same OTP", async () => {
+    const intent = "20000000-0000-4000-8000-000000000001";
+    const next = `/onboarding/continue?intent=${intent}&path=property_manager&unrecognized=1`;
+    const query = new URLSearchParams({ type: "signup", token_hash: GOOD_HASH, next, lang: "es-MX" });
+    const response = await GET(confirmRequest(`?${query}`));
+    expect(verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "signup", token_hash: GOOD_HASH });
+    expect(response.headers.get("location")).toBe(`https://app.crecyos.com/onboarding/continue?intent=${intent}&path=property_manager&lang=es-MX`);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("keeps a Spanish landlord destination on neutral link failure", async () => {
+    const query = new URLSearchParams({ type: "magiclink", token_hash: "bad", next: "/onboarding/landlord?token_hash=discard", lang: "es-MX" });
+    const response = await GET(confirmRequest(`?${query}`));
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(Object.fromEntries(location.searchParams)).toEqual({ next: "/onboarding/landlord", auth_error: "1", lang: "es-MX" });
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
   it("redeems a well-formed link and lands on the requested path", async () => {
     const response = await GET(confirmRequest(`?token_hash=${GOOD_HASH}&type=magiclink&next=%2Fsettings%2Fteam%2Faccept`));
     expect(verifyOtp).toHaveBeenCalledWith({ type: "magiclink", token_hash: GOOD_HASH });

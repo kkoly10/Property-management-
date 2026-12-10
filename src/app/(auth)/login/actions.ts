@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { authEntryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { AUTH_SURFACE_COPY, authSurfaceFor } from "@/lib/auth/surface-copy";
@@ -57,7 +57,8 @@ export async function loginAction(_previousState: ActionState, formData: FormDat
     return { status: "error", message: copy.unableToSignIn, requestId: crypto.randomUUID() };
   }
 
-  redirect(safeRedirectPath(result.data.next, await defaultLandingPath()));
+  const next = safeRedirectPath(result.data.next, await defaultLandingPath());
+  redirect(onboardingEntryPath(next, locale) ?? next);
 }
 
 /**
@@ -134,7 +135,7 @@ export async function requestSignInLinkAction(_previousState: ActionState, formD
     }
     confirmUrl.searchParams.set("token_hash", tokenHash);
     confirmUrl.searchParams.set("type", "magiclink");
-    confirmUrl.searchParams.set("next", next);
+    confirmUrl.searchParams.set("next", onboardingEntryPath(next, "en-US") ?? next);
     if (locale === "es-MX") confirmUrl.searchParams.set("lang", locale);
 
     const rendered = renderAuthEmail({

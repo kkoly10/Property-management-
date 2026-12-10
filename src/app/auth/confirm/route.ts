@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
-import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryPath, authEntryQueryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { classifyHost } from "@/lib/runtime/host";
@@ -77,13 +77,14 @@ export async function GET(request: NextRequest) {
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
   const type = request.nextUrl.searchParams.get("type");
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "/");
-  const locale = authEntryLocale(request.nextUrl.searchParams.get("lang"));
+  const locale = authEntryQueryLocale(request.nextUrl.searchParams);
+  const operatorEntry = type === "signup" || type === "magiclink";
   const origin = confirmationOrigin(request);
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
   // someone probing the endpoint. One destination for every rejection.
   const failureUrl = new URL(authEntryPath("/login", locale, { auth_error: "1" }), origin);
-  const signupResume = signupResumeFrom(next);
+  const signupResume = operatorEntry ? onboardingEntryPath(next, "en-US") : signupResumeFrom(next);
   if (signupResume) failureUrl.searchParams.set("next", signupResume);
   const failure = privateRedirect(failureUrl);
 
@@ -112,5 +113,6 @@ export async function GET(request: NextRequest) {
 
   // Built from the validated relative path and this request's ORIGIN only. The incoming query string —
   // which still holds the token hash — is deliberately not carried over.
-  return privateRedirect(new URL(next, origin));
+  const destination = operatorEntry ? onboardingEntryPath(next, locale) ?? next : next;
+  return privateRedirect(new URL(destination, origin));
 }

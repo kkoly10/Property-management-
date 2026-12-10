@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authEntryLocale, authEntryPath } from "./entry-locale";
+import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath } from "./entry-locale";
 
 describe("account entry locale continuity", () => {
   it("keeps only allowed language and navigation parameters", () => {
@@ -21,5 +21,19 @@ describe("account entry locale continuity", () => {
     expect(authEntryPath("/signup", "en-US", options)).toBe(expected);
     expect(authEntryPath("/signup", "es-MX", { signup: { ...signup, intent: "//other.invalid" } }))
       .toBe("/signup?check_email=1&path=property_manager&plan=pro&country=MX&period=annual&lang=es-MX");
+  });
+
+  it("carries only validated setup parameters on the three exact destinations", () => {
+    const intent = "20000000-0000-4000-8000-000000000001";
+    expect(onboardingEntryPath(`/onboarding/continue?path=property_manager&intent=${intent}&token_hash=discard#other`, "es-MX"))
+      .toBe(`/onboarding/continue?intent=${intent}&path=property_manager&lang=es-MX`);
+    expect(onboardingEntryPath("/onboarding/landlord?path=property_manager&intent=invalid", "es-MX"))
+      .toBe("/onboarding/landlord?lang=es-MX");
+    expect(onboardingEntryPath("/onboarding/organization?path=self_managing&path=property_manager&lang=es-MX", "en-US"))
+      .toBe("/onboarding/organization");
+    for (const next of ["//others.invalid/onboarding/organization", "/onboarding/organization/extra", "/onboarding/entity", "/app", "/auth/../onboarding/organization"]) {
+      expect(onboardingEntryPath(next, "es-MX")).toBeNull();
+    }
+    expect(authEntryQueryLocale(new URLSearchParams("lang=es-MX&lang=es-MX"))).toBe("en-US");
   });
 });

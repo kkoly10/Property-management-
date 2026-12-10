@@ -88,6 +88,7 @@ async function claimSignupAttempt(
 }
 
 export async function signupAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
+  const locale = authEntryLocale(formData.get("lang"));
   const pricing = pricingIntentFrom(formData.get("plan"), formData.get("country"), formData.get("period"));
   const result = signupSchema.safeParse({
     email: formData.get("email"),
@@ -139,6 +140,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
           tokenHash,
           next: destination(true),
           audience: "operator",
+          locale,
         });
       }
       // Fail closed on account enumeration: even if the recovery link could not be minted or sent, the
@@ -153,6 +155,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
           tokenHash,
           next: destination(),
           audience: "operator",
+          locale,
         });
       }
     }
@@ -162,7 +165,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
   }
 
   const visiblePath = pricing || customerPath === "self_managing" ? customerPath : null;
-  redirect(authEntryPath("/signup", authEntryLocale(formData.get("lang")), {
+  redirect(authEntryPath("/signup", locale, {
     signup: { path: visiblePath, pricing, checkEmail: true, intent: recoveryIntent },
   }));
 }

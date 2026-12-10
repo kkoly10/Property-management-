@@ -76,6 +76,15 @@ describe("the session proxy, with Supabase configured", () => {
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toBe("/app/properties");
 
+    const intent = "20000000-0000-4000-8000-000000000001";
+    const setup = await gated(request(`/onboarding/organization?intent=${intent}&path=property_manager&lang=es-MX&token_hash=discard`));
+    const setupLogin = new URL(setup.headers.get("location")!);
+    expect(setupLogin.pathname).toBe("/login");
+    expect(Object.fromEntries(setupLogin.searchParams)).toEqual({
+      next: `/onboarding/organization?path=property_manager&intent=${intent}`,
+      lang: "es-MX",
+    });
+
     // The way in must stay open, or nobody can ever authenticate.
     for (const path of ["/login", "/signup", "/invitations/accept", "/documents/secure/token-abc"]) {
       const open = await gated(request(path));

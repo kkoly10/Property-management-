@@ -1,11 +1,37 @@
 import { safeRedirectPath } from "./redirect";
-import { signupIntentIdFrom, signupPath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import { customerPathFrom, signupIntentIdFrom, signupPath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 export type AuthEntryLocale = "en-US" | "es-MX";
 export type AuthEntryRoute = "/login" | "/forgot-password" | "/reset-password" | "/signup";
 
 export function authEntryLocale(value: unknown): AuthEntryLocale {
   return value === "es-MX" ? "es-MX" : "en-US";
+}
+
+function singleQueryValue(search: URLSearchParams, name: string) {
+  const values = search.getAll(name);
+  return values.length === 1 ? values[0] : undefined;
+}
+
+export function authEntryQueryLocale(search: URLSearchParams) {
+  return authEntryLocale(singleQueryValue(search, "lang"));
+}
+
+export function onboardingEntryPath(next: string, locale: AuthEntryLocale): string | null {
+  const safe = safeRedirectPath(next, "");
+  const pathname = safe.split(/[?#]/, 1)[0];
+  if (pathname !== "/onboarding/continue" && pathname !== "/onboarding/landlord" && pathname !== "/onboarding/organization") return null;
+
+  const input = new URL(safe, "https://crecy.invalid").searchParams;
+  const intent = signupIntentIdFrom(singleQueryValue(input, "intent"));
+  const path = customerPathFrom(singleQueryValue(input, "path"));
+  const search = new URLSearchParams();
+  // Keep canonical parameter order for existing resume links and bookmarks.
+  if (pathname === "/onboarding/continue" && intent) search.set("intent", intent);
+  if (path && pathname !== "/onboarding/landlord") search.set("path", path);
+  if (pathname !== "/onboarding/continue" && intent) search.set("intent", intent);
+  if (locale === "es-MX") search.set("lang", locale);
+  return search.size ? `${pathname}?${search}` : pathname;
 }
 
 export function authEntryPath(route: AuthEntryRoute, locale: AuthEntryLocale, options: {

@@ -171,7 +171,8 @@ describe("signup activation", () => {
     const body = String(sendViaResend.mock.calls[0][0].text);
     expect(body).toContain(`next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager`);
     expect(body).not.toContain("period=annual");
-    expect(body).not.toContain("lang=");
+    if (localeQuery) expect(body).toContain(localeQuery);
+    else expect(body).not.toContain("lang=");
   });
 
   it("uses an identical check-email URL shape if the account link is unavailable", async () => {

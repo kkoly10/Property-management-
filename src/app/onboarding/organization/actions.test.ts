@@ -100,4 +100,24 @@ describe("createOrganizationAction consent binding", () => {
     expect(state.message).toMatch(/changed while you were on this page/i);
     expect(rpc).not.toHaveBeenCalled();
   });
+
+  it("gives Spanish validation feedback while keeping workspace locale and exact legal binding independent", async () => {
+    const form = formWith(currentBinding());
+    form.set("lang", "es-MX");
+    form.set("headquartersCountryCode", "CA");
+    form.set("defaultLocale", "fr-CA");
+    form.set("defaultTimeZone", "America/Toronto");
+    form.delete("acceptedTerms");
+    expect(await createOrganizationAction({ status: "idle" }, form)).toMatchObject({
+      status: "error", message: "Revisa los campos marcados.",
+      fieldErrors: { acceptedTerms: ["Acepta los documentos legales enlazados para continuar."] },
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    form.set("acceptedTerms", "on");
+    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/onboarding/entity");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
+      p_terms_version: currentBinding(), p_headquarters_country_code: "CA", p_default_locale: "fr-CA", p_default_time_zone: "America/Toronto",
+    }));
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty("lang");
+  });
 });

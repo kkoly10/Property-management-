@@ -10,7 +10,7 @@ test("workspace geography suggests regional settings while an explicit locale st
   await expect(country).toHaveValue("US");
   await expect(locale).toHaveValue("en-US");
   await expect(timeZone).toHaveValue("America/New_York");
-  await expect(locale).toHaveAccessibleDescription(/Setup and account recovery are available in English/);
+  await expect(locale).toHaveAccessibleDescription(/Setup and account language is separate/);
 
   await country.selectOption("CA");
   await expect(locale).toHaveValue("en-CA");

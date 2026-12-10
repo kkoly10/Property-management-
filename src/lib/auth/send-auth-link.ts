@@ -13,7 +13,8 @@ type AuthLink = {
   email: string;
   tokenHash: string;
   audience: LinkAudience;
-} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery"; locale?: AuthEntryLocale });
+  locale?: AuthEntryLocale;
+} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery" });
 
 export async function sendAuthLink(input: AuthLink) {
   const origin = originForAudience(input.audience);
@@ -22,13 +23,12 @@ export async function sendAuthLink(input: AuthLink) {
   const confirmUrl = input.actionType === "recovery"
     ? passwordRecoveryUrl(origin, input.tokenHash)
     : new URL("/auth/confirm", origin);
-  if (input.actionType === "recovery") {
-    if (input.locale === "es-MX") confirmUrl.searchParams.set("lang", input.locale);
-  } else {
+  if (input.actionType !== "recovery") {
     confirmUrl.searchParams.set("token_hash", input.tokenHash);
     confirmUrl.searchParams.set("type", input.actionType);
     confirmUrl.searchParams.set("next", input.next);
   }
+  if (input.locale === "es-MX") confirmUrl.searchParams.set("lang", input.locale);
   await deliverAuthLink(input.email, input.actionType, input.audience, confirmUrl);
 }
 

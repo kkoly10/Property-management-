@@ -1,6 +1,8 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
+import { resolveOrganizationConsent } from "../src/lib/legal/registry";
+import { signupResumePath } from "../src/lib/marketing/acquisition";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
 
 const next = "/onboarding/organization";
@@ -121,4 +123,98 @@ test("Spanish guidance and a real local recovery credential complete without sen
   await page.getByLabel("Contraseña", { exact: true }).fill(updated);
   await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
   await expect(page).toHaveURL(new RegExp("/onboarding/organization|/app$"));
+});
+
+test("Spanish signup verification and cross-device setup retain the exact price preference and English consent", async ({ browser, baseURL }) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const nonce = randomUUID();
+  const email = `spanish-setup-${nonce}@example.invalid`;
+  const password = `local-setup-${nonce}`;
+  const api = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
+  const admin = createClient(api.origin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const minted = await admin.auth.admin.generateLink({ type: "signup", email, password });
+  const token = minted.data?.properties?.hashed_token;
+  const actor = minted.data?.user?.id;
+  if (minted.error || !token || !actor) throw new Error("Could not mint the disposable signup fixture.");
+  const preference = await admin.rpc("create_signup_pricing_intent", {
+    p_actor_user_id: actor, p_customer_path: "property_manager", p_plan: "pro", p_price_book: "CA", p_billing_period: "annual",
+  });
+  const intent = preference.data;
+  if (preference.error || typeof intent !== "string") throw new Error("Could not bind the disposable pricing preference.");
+  const resume = signupResumePath(intent, "property_manager");
+  const setup = `/onboarding/organization?path=property_manager&intent=${intent}`;
+  const workspaceName = `Espacio de prueba ${nonce.slice(0, 8)}`;
+  const legal = resolveOrganizationConsent({ requirePublished: true });
+  if (!legal.ok) throw new Error("The expected English workspace artifacts did not resolve.");
+
+  const phone = await browser.newContext({ baseURL, viewport: { width: 320, height: 780 } });
+  const desktop = await browser.newContext({ baseURL, viewport: { width: 1440, height: 920 } });
+  try {
+    const first = await phone.newPage();
+    const confirmation = new URLSearchParams({ type: "signup", token_hash: token, next: resume, lang: "es-MX" });
+    const redeemed = await first.request.get(`/auth/confirm?${confirmation}`, { maxRedirects: 0 });
+    expect(redeemed.status()).toBe(307);
+    expect(redeemed.headers().location).toBe(`${baseURL}${resume}&lang=es-MX`);
+    expect(redeemed.headers()["referrer-policy"]).toBe("no-referrer");
+    await first.goto(`${resume}&lang=es-MX`);
+    await expect(first).toHaveURL(`${baseURL}${setup}&lang=es-MX`);
+    await expect(first.getByRole("heading", { name: "Crea tu espacio de trabajo", exact: true })).toBeVisible();
+    await expect(first.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+    await expect(first.getByText("Prueba de Growth · 30 días", { exact: true })).toBeVisible();
+    const country = first.getByLabel("País de la oficina principal");
+    const locale = first.getByLabel("Configuración regional del espacio de trabajo");
+    const zone = first.getByLabel("Zona horaria", { exact: true });
+    await expect(country).toHaveValue("CA");
+    await expect(locale).toHaveValue("en-CA");
+    await expect(zone).toHaveValue("America/Toronto");
+    await expect.poll(() => first.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    const name = first.getByLabel("Nombre del espacio de trabajo");
+    await first.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).press("Enter");
+    await expect(first.locator(":focus")).toContainText("Revisa los campos marcados.");
+    await expect(name).toHaveAccessibleDescription("Escribe un nombre de hasta 160 caracteres.");
+    await name.fill(workspaceName);
+    await locale.selectOption("fr-CA");
+    await first.getByRole("checkbox", { name: /Acepto los documentos/ }).check();
+    await first.getByRole("button", { name: "Guarda el borrador" }).click();
+    await expect(first.getByRole("status")).toContainText("Borrador guardado.");
+
+    const second = await desktop.newPage();
+    await second.goto(`${setup}&lang=es-MX`);
+    await expect(second).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("lang") === "es-MX" && url.searchParams.get("next") === setup);
+    await second.getByLabel("Correo de trabajo").fill(email);
+    await second.getByLabel("Contraseña", { exact: true }).fill(password);
+    await second.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+    await expect(second).toHaveURL(`${baseURL}${setup}&lang=es-MX`);
+    await expect(second.getByLabel("Nombre del espacio de trabajo")).toHaveValue(workspaceName);
+    await expect(second.getByLabel("Configuración regional del espacio de trabajo")).toHaveValue("fr-CA");
+    await expect(second.getByLabel("País de la oficina principal")).toHaveValue("CA");
+    const checkbox = second.getByRole("checkbox", { name: /Acepto los documentos/ });
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toHaveAccessibleDescription("Los documentos enlazados están en inglés.");
+    await expect(second.locator('input[name="consentVersion"]')).toHaveValue(legal.binding.version);
+    for (const document of legal.binding.documents) {
+      const link = second.getByTestId(`consent-link-${document.code}`);
+      await expect(link).toHaveText(document.title);
+      await expect(link).toHaveAttribute("href", document.route);
+      await expect(link).toHaveAttribute("hreflang", "en-US");
+      await expect(second.getByTestId("consent-statement")).toContainText(`v${document.version}, vigente desde ${document.effectiveDate}`);
+    }
+    await checkbox.check();
+    await second.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).click();
+    await expect(second).toHaveURL(`${baseURL}/onboarding/entity`);
+
+    const receipt = await admin.from("consent_records").select("legal_document_version,locale,organization_id,evidence_hash,status")
+      .eq("user_id", actor).eq("purpose_code", "workspace_creation").single();
+    expect(receipt.error).toBeNull();
+    expect(receipt.data).toMatchObject({ legal_document_version: legal.binding.version, locale: "fr-CA", status: "granted" });
+    expect(receipt.data?.evidence_hash).toMatch(/^[0-9a-f]{64}$/);
+    if (!receipt.data?.organization_id) throw new Error("No workspace was linked to the consent receipt.");
+    const organization = await admin.from("organizations").select("display_name,headquarters_country_code,default_locale,default_time_zone")
+      .eq("id", receipt.data.organization_id).single();
+    expect(organization.error).toBeNull();
+    expect(organization.data).toEqual({ display_name: workspaceName, headquarters_country_code: "CA", default_locale: "fr-CA", default_time_zone: "America/Toronto" });
+  } finally {
+    await phone.close();
+    await desktop.close();
+  }
 });

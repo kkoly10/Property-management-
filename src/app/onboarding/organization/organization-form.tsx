@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { createOrganizationAction } from "@/app/onboarding/organization/actions";
 import { FieldError } from "@/components/forms/field-error";
@@ -12,7 +12,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { InfoHint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { initialActionState, type ActionState } from "@/lib/actions/state";
-import type { PriceBook } from "@/lib/marketing/pricing";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
+import { PRICE_BOOKS, type PriceBook } from "@/lib/marketing/pricing";
+import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { operatingGeography } from "@/lib/organization/operating-geography";
 import type { organizationDraftSchema } from "@/lib/validation/onboarding";
 import type { z } from "zod";
@@ -25,6 +28,7 @@ function suggestIdentifier(name: string) {
 export type ConsentDocumentSummary = {
   code: string;
   title: string;
+  locale: string;
   version: string;
   effectiveDate: string;
   route: string;
@@ -32,6 +36,7 @@ export type ConsentDocumentSummary = {
 };
 
 export function OrganizationForm({
+  presentationLocale = "en-US",
   consentDocuments,
   consentVersion,
   consentBlockedReason,
@@ -41,6 +46,7 @@ export function OrganizationForm({
   idempotencyKey,
   savedDraft,
 }: {
+  presentationLocale?: AuthEntryLocale;
   consentDocuments: ConsentDocumentSummary[];
   consentVersion: string | null;
   consentBlockedReason: string | null;
@@ -50,6 +56,8 @@ export function OrganizationForm({
   idempotencyKey: string;
   savedDraft?: { revision: number; fields: z.infer<typeof organizationDraftSchema> };
 }) {
+  const copy = WORKSPACE_SETUP_COPY[presentationLocale];
+  const priceBookLabel = AUTH_SIGNUP_COPY[presentationLocale].priceBook;
   const [state, action, pending] = useActionState<ActionState & { revision?: number }, FormData>(createOrganizationAction, initialActionState);
   const [name, setName] = useState(savedDraft?.fields.displayName ?? "");
   const [editedIdentifier, setEditedIdentifier] = useState<string | null>(savedDraft?.fields.slug || null);
@@ -59,14 +67,19 @@ export function OrganizationForm({
   const [locale, setLocale] = useState<string>(savedDraft?.fields.defaultLocale ?? operatingGeography[restoredCountry].locale);
   const [timeZone, setTimeZone] = useState<string>(savedDraft?.fields.defaultTimeZone ?? operatingGeography[restoredCountry].timeZones[0]);
   const acceptance = useRef<HTMLInputElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
   const timeZones = Array.from(new Set([...operatingGeography[country].timeZones, timeZone]));
   const draftDocuments = consentDocuments.filter((document) => document.state !== "published");
   const suggestedIdentifier = name.trim() ? `${suggestIdentifier(name) || "workspace"}-${idempotencyKey.slice(0, 8)}` : "";
+  useEffect(() => {
+    if (state.status === "error") feedback.current?.focus();
+  }, [state]);
   return (
     <form action={action} onReset={(event) => {
       event.preventDefault();
       if (acceptance.current) acceptance.current.checked = false;
     }} className="space-y-6" noValidate>
+      <input type="hidden" name="lang" value={presentationLocale} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       {savedDraft ? (
         <>
@@ -79,51 +92,52 @@ export function OrganizationForm({
       {consentBlockedReason ? (
         <Alert variant="destructive" data-testid="consent-blocked">
           <AlertCircle aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Workspace creation is unavailable</AlertTitle>
-          <AlertDescription>
-            Crecy&rsquo;s binding legal documents are not published on this deployment, so no workspace can be
-            created here. This is a configuration gate, not a problem with your details.
-          </AlertDescription>
+          <AlertTitle>{copy.blockedTitle}</AlertTitle>
+          <AlertDescription>{copy.blockedBody}</AlertDescription>
         </Alert>
       ) : null}
-      {state.status === "error" ? <Alert variant="destructive"><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>Workspace not created</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
+      {state.status === "error" ? <Alert variant="destructive" ref={feedback} tabIndex={-1}><AlertCircle aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.formErrorTitle}</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` ${copy.request} ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
       {state.status === "success" ? <p role="status" className="text-sm text-muted-foreground">{state.message}</p> : null}
       <div className="grid gap-5 sm:grid-cols-2">
-        <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><Label htmlFor="displayName">Workspace name</Label><InfoHint label="The name residents, owners, and staff see across Crecy." /></div>
-          <Input id="displayName" name="displayName" className="mt-2" placeholder={path === "self_managing" ? "My rentals" : "Northstar Property Group"} required value={name}
+        <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><Label htmlFor="displayName">{copy.displayName}</Label><InfoHint label={copy.displayNameHelp} /></div>
+          <Input id="displayName" name="displayName" className="mt-2" placeholder={path === "self_managing" ? copy.rentalExample : copy.managementExample} required value={name}
             onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(state.fieldErrors?.displayName)}
             aria-describedby={state.fieldErrors?.displayName ? "workspace-name-error" : undefined} />
           <FieldError id="workspace-name-error" messages={state.fieldErrors?.displayName} />
         </div>
-        <div className="sm:col-span-2"><Label htmlFor="slug">Workspace identifier</Label>
+        <div className="sm:col-span-2"><Label htmlFor="slug">{copy.slug}</Label>
           <Input id="slug" name="slug" className="mt-2" placeholder="northstar" required
             value={editedIdentifier ?? suggestedIdentifier} onChange={(event) => setEditedIdentifier(event.target.value)}
             aria-invalid={Boolean(state.fieldErrors?.slug)} aria-describedby={state.fieldErrors?.slug ? "workspace-slug-error" : undefined} />
           <FieldError id="workspace-slug-error" messages={state.fieldErrors?.slug} />
         </div>
         <div>
-          <Label htmlFor="customerPath">How you operate</Label>
+          <Label htmlFor="customerPath">{copy.customerPath}</Label>
           <NativeSelect id="customerPath" name="customerPath" className="mt-2" value={path} onChange={(event) => {
             const value = event.target.value;
             if (value === "self_managing" || value === "property_manager") setPath(value);
-          }}><option value="property_manager">Property manager</option><option value="self_managing">Self-managing owner</option></NativeSelect>
-          <FieldError messages={state.fieldErrors?.customerPath} />
+          }} aria-invalid={Boolean(state.fieldErrors?.customerPath)} aria-describedby={state.fieldErrors?.customerPath ? "workspace-path-error" : undefined}>
+            <option value="property_manager">{copy.propertyManager}</option><option value="self_managing">{copy.selfManaging}</option>
+          </NativeSelect>
+          <FieldError id="workspace-path-error" messages={state.fieldErrors?.customerPath} />
         </div>
         <div>
-          <div className="flex items-center gap-1.5"><Label htmlFor="headquartersCountryCode">{path === "self_managing" ? "Country" : "Headquarters country"}</Label>
-            <InfoHint label="Sets the workspace’s starting billing country and suggests a language and time zone." /></div>
+          <div className="flex items-center gap-1.5"><Label htmlFor="headquartersCountryCode">{path === "self_managing" ? copy.country : copy.headquartersCountry}</Label>
+            <InfoHint label={copy.countryHelp} /></div>
           <NativeSelect id="headquartersCountryCode" name="headquartersCountryCode" className="mt-2" value={country} onChange={(event) => {
             const value = event.target.value;
             if (value !== "US" && value !== "CA" && value !== "MX") return;
             setCountry(value);
             setLocale((current) => current === operatingGeography[country].locale ? operatingGeography[value].locale : current);
             setTimeZone(operatingGeography[value].timeZones[0]);
-          }}><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option></NativeSelect>
-          <FieldError messages={state.fieldErrors?.headquartersCountryCode} />
-          {initialCountry !== country && signupIntentId ? <p className="mt-2 text-sm text-muted-foreground">Your selected price book was {initialCountry}. Confirm the billing country when you choose a subscription.</p> : null}
+          }} aria-invalid={Boolean(state.fieldErrors?.headquartersCountryCode)} aria-describedby={state.fieldErrors?.headquartersCountryCode ? "workspace-country-error" : undefined}>
+            {Object.values(PRICE_BOOKS).map((book) => <option key={book.code} value={book.code}>{priceBookLabel(book)}</option>)}
+          </NativeSelect>
+          <FieldError id="workspace-country-error" messages={state.fieldErrors?.headquartersCountryCode} />
+          {initialCountry !== country && signupIntentId ? <p className="mt-2 text-sm text-muted-foreground">{copy.priceCountryNotice(initialCountry)}</p> : null}
         </div>
         <div>
-          <Label htmlFor="defaultLocale">Workspace locale</Label>
+          <Label htmlFor="defaultLocale">{copy.defaultLocale}</Label>
           <NativeSelect id="defaultLocale" name="defaultLocale" className="mt-2" value={locale}
             onChange={(event) => setLocale(event.target.value)} aria-invalid={Boolean(state.fieldErrors?.defaultLocale)}
             aria-describedby={state.fieldErrors?.defaultLocale ? "workspace-locale-hint workspace-locale-error" : "workspace-locale-hint"}>
@@ -132,11 +146,11 @@ export function OrganizationForm({
             <option value="en-CA" lang="en-CA">English (Canada)</option>
             <option value="fr-CA" lang="fr-CA">Français (Canada)</option>
           </NativeSelect>
-          <p id="workspace-locale-hint" className="mt-1.5 text-xs text-muted-foreground">Used by some workspace notifications. Setup and account recovery are available in English.</p>
+          <p id="workspace-locale-hint" className="mt-1.5 text-xs text-muted-foreground">{copy.defaultLocaleHelp}</p>
           <FieldError id="workspace-locale-error" messages={state.fieldErrors?.defaultLocale} />
         </div>
         <div>
-          <Label htmlFor="defaultTimeZone">Time zone</Label>
+          <Label htmlFor="defaultTimeZone">{copy.timeZone}</Label>
           <NativeSelect id="defaultTimeZone" name="defaultTimeZone" className="mt-2" value={timeZone} onChange={(event) => setTimeZone(event.target.value)}
             aria-invalid={Boolean(state.fieldErrors?.defaultTimeZone)} aria-describedby={state.fieldErrors?.defaultTimeZone ? "workspace-timezone-error" : undefined}>
             {timeZones.map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
@@ -148,33 +162,36 @@ export function OrganizationForm({
           It previously said "the Terms" and "the Privacy Notice" while linking to nothing at all. */}
       <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/40 p-4 text-sm leading-5">
-          <input ref={acceptance} type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary" />
+          <input ref={acceptance} type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary"
+            aria-invalid={Boolean(state.fieldErrors?.acceptedTerms)}
+            aria-describedby={[copy.legalLanguage && consentDocuments.length ? "workspace-terms-language" : null, state.fieldErrors?.acceptedTerms ? "workspace-terms-error" : null].filter(Boolean).join(" ") || undefined} />
           <span data-testid="consent-statement">
-            I agree to the{" "}
+            {copy.legalAccept}{" "}
             {consentDocuments.map((document, index) => (
               <span key={document.code}>
-                {index > 0 ? (index === consentDocuments.length - 1 ? " and " : ", ") : null}
-                <a href={document.route} target="_blank" rel="noreferrer" className="font-medium underline" data-testid={`consent-link-${document.code}`}>
+                {index > 0 ? (index === consentDocuments.length - 1 ? copy.legalAnd : ", ") : null}
+                <a href={document.route} lang={document.locale} hrefLang={document.locale} target="_blank" rel="noreferrer" className="font-medium underline" data-testid={`consent-link-${document.code}`}>
                   {document.title}
                 </a>{" "}
-                <span className="text-muted-foreground">(v{document.version}, effective {document.effectiveDate})</span>
+                <span className="text-muted-foreground">(v{document.version}, {copy.legalEffective} {document.effectiveDate})</span>
               </span>
             ))}
-            {consentDocuments.length ? " for this workspace." : "Crecy legal documents. No documents are available on this deployment."}
+            {" "}{consentDocuments.length ? copy.legalForWorkspace : copy.legalUnavailable}
           </span>
         </label>
+        {copy.legalLanguage && consentDocuments.length ? (
+          <p id="workspace-terms-language" className="text-xs text-muted-foreground">{copy.legalLanguage}</p>
+        ) : null}
         {draftDocuments.length ? (
           <p className="text-xs text-warning-foreground" data-testid="consent-draft-warning">
-            {draftDocuments.map((document) => document.title).join(" and ")}{" "}
-            {draftDocuments.length === 1 ? "is" : "are"} still a draft pending legal review. Consent recorded
-            here is bound to that draft version and is not a production acceptance.
+            {copy.legalDraft(draftDocuments.map((document) => document.title).join(copy.legalAnd), draftDocuments.length)}
           </p>
         ) : null}
-        <FieldError messages={state.fieldErrors?.acceptedTerms} />
+        <FieldError id="workspace-terms-error" messages={state.fieldErrors?.acceptedTerms} />
       </div>
       <div className="flex flex-wrap justify-end gap-3">
-        <SubmitButton>Create Crecy workspace</SubmitButton>
-        {savedDraft ? <Button type="submit" name="saveDraft" value="yes" disabled={pending} variant="outline">Save workspace draft</Button> : null}
+        <SubmitButton pendingLabel={copy.pending}>{copy.createSubmit}</SubmitButton>
+        {savedDraft ? <Button type="submit" name="saveDraft" value="yes" disabled={pending} variant="outline">{copy.saveDraft}</Button> : null}
       </div>
     </form>
   );

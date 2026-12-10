@@ -40,6 +40,16 @@ it("lets an existing operator choose between current workspaces and separate set
   );
 });
 
+it("preserves Spanish separately from the actor's verified preference and geographic price book", async () => {
+  getContext.mockResolvedValue({ state: "active" });
+  render(await ContinueSignupPage({ searchParams: Promise.resolve({ intent: intentId, path: "self_managing", lang: "es-MX" }) }));
+  expect(screen.getByRole("heading", { name: "Continúa la configuración de tu espacio de trabajo" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Crea un espacio de trabajo separado" })).toHaveAttribute(
+    "href", `/onboarding/organization?path=property_manager&intent=${intentId}&lang=es-MX`,
+  );
+});
+
 it("offers recovery without exposing another actor's plan preference", async () => {
   getContext.mockResolvedValue({ state: "active" });
   getIntent.mockResolvedValue(null);
