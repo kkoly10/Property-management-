@@ -7,6 +7,7 @@ import { assessmentUpdate, assessmentUpdateReceipt, type AssessmentUpdate } from
 
 type UpdateState = { error: string; retry?: AssessmentUpdate };
 const nextStatus = { contact: "contacted", accept: "accepted", handoff: "validation_handoff", close: "closed" } as const;
+const assessmentRejectionCodes = new Set(["22023", "23505", "40001", "42501", "55000", "P0002"]);
 
 export async function updateAssessment(_state: UpdateState, form: FormData): Promise<UpdateState> {
   const input = assessmentUpdate.safeParse({
@@ -32,7 +33,8 @@ export async function updateAssessment(_state: UpdateState, form: FormData): Pro
     if (error?.message === "ASSESSMENT_REVISION_CHANGED") return { error: "Someone updated this assessment. Refresh before continuing." };
     if (error?.message === "ASSESSMENT_TRANSITION_UNAVAILABLE") return { error: "This action is unavailable at the current stage. Refresh and review the assessment." };
     if (error?.message === "ASSESSMENT_ASSIGNEE_UNAVAILABLE") return { error: "That staff member is unavailable. Refresh and choose an active reviewer." };
-    if (error && (status === 0 || status >= 500)) return unconfirmed;
+    // PostgREST can return HTTP 500 for a definitive SQL rejection such as P0002.
+    if (error && !assessmentRejectionCodes.has(error.code) && (status === 0 || status >= 500)) return unconfirmed;
     if (error) return { error: "The assessment could not be updated. Refresh and try again." };
 
     const receipt = assessmentUpdateReceipt.safeParse(data);

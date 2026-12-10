@@ -100,6 +100,16 @@ it("accepts the matching receipt after retrying a thrown RPC response with the s
   expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(`${queue}/${assessmentId}`);
 });
 
+it("shows the reassigned reviewer's scope denial when PostgREST maps P0002 to HTTP 500", async () => {
+  mocks.rpc.mockResolvedValue({ data: null, status: 500, error: { code: "P0002", message: "ASSESSMENT_NOT_FOUND" } });
+  render(<AssessmentControl assessmentId={assessmentId} revision={revision} action="close" operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("button", { name: "Close assessment" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The assessment could not be updated. Refresh and try again.");
+  expect(screen.queryByRole("button", { name: "Close assessment again" })).not.toBeInTheDocument();
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
 it.each([
   ["MFA_STEP_UP_REQUIRED", 403, "Verify with MFA and try again."],
   ["ASSESSMENT_REVISION_CHANGED", 409, "Someone updated this assessment. Refresh before continuing."],
