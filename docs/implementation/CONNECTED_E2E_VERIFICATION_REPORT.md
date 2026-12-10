@@ -24,9 +24,15 @@ is preserved alongside the passing rerun. The four billing events in each run we
 the local service fixture. The four transport-related provider counters remained zero.
 [Standalone picker](../../e2e-local/standalone-agreement-picker.spec.ts) · [Billing recovery](../../e2e-local/owner-settlement.spec.ts)
 
+The separate standalone build at the same `46beadc` revision passed all **363 demo browser cases**
+with zero failures, skips or retries and all eight focused smoke cases. Its source and dependency
+hashes matched before and after. The active personal preview now uses that build. Through the
+preview proxy, 18 page headings and four exact content checks passed, and three invalid history
+requests returned HTTP 404. [Demo browser configuration](../../playwright.config.ts)
+
 ## Cloud demo checkpoint — December 10, 2026
 
-The active Cloud preview at `882e7bdb630c70fd10d3d2f98f59635814921713` passed all **363 browser
+The preceding Cloud preview at `882e7bdb630c70fd10d3d2f98f59635814921713` passed all **363 browser
 cases** in 21 specs. Playwright reported zero failures, skips or retries. All eight focused browser
 cases, 1,285 unit tests, lint, and the Turbopack production build with TypeScript passed. The
 preview proxy returned 18 intended page headings and four expected content checks. It denied
