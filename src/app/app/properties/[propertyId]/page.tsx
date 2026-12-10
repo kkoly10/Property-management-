@@ -1,5 +1,5 @@
 import { getOrganizationContext } from "@/lib/organization/context";
-import Link from "next/link";
+import Link, { type LinkProps } from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
@@ -19,7 +19,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getOperatorLivingCommunityProfile } from "@/lib/data/living-community";
-import { getPropertyWorkspace } from "@/lib/data/portfolio";
+import { getPropertyWorkspace, propertyTenancyViews, type PropertyWorkspaceTenancy, type PropertyWorkspaceUnit } from "@/lib/data/property-workspace";
+import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 
 export const dynamic = "force-dynamic";
 
@@ -29,60 +30,94 @@ const rent = (amountMinor: number, currencyCode: string) => new Intl.NumberForma
   maximumFractionDigits: 0,
 }).format(amountMinor / 100);
 
+const tenancyLabels = { active: "Started tenancy", scheduled: "Scheduled tenancy", closed: "Closed tenancy",
+  notice_given: "Notice given", move_out_in_progress: "Move-out in progress" };
+const termLabels = { current: "Includes today", upcoming: "Future term", ended: "Recorded term ended" };
+
+function UnitPossession({ possession }: { possession: PropertyWorkspaceUnit["possession"] }) {
+  const label = !possession ? "Tenancy records restricted" : {
+    confirmed: "Handover confirmed", unconfirmed: "Handover not recorded",
+    conflict: "Conflicting possession records", none: "No current tenancy recorded",
+  }[possession.state];
+  return (
+    <div>
+      <p className="text-sm font-medium">{possession?.householdName ?? label}</p>
+      {possession?.householdName && <p className="text-xs text-muted-foreground">{label}{possession.handedOverOn ? ` · ${possession.handedOverOn}` : ""}</p>}
+      {possession?.scheduledStart && <p className="mt-1 text-xs text-muted-foreground">Next recorded start {possession.scheduledStart}</p>}
+    </div>
+  );
+}
+
+function handoverLabel(tenancy: PropertyWorkspaceTenancy) {
+  if (tenancy.handedOverOn) return `Handover confirmed ${tenancy.handedOverOn}`;
+  if (tenancy.handoverState === "no_show") return `No-show recorded ${tenancy.plannedOn ?? ""}`.trim();
+  if (tenancy.handoverState === "planned") return `Handover planned ${tenancy.plannedOn ?? ""}`.trim();
+  return "Handover not recorded";
+}
+
+function SectionPages({ section, first, next }: { section: string; first: LinkProps["href"] | null; next: LinkProps["href"] | null }) {
+  if (!first && !next) return null;
+  return <nav aria-label={`${section} pages`} className="flex flex-wrap gap-2 px-5 py-4">
+    {first && <Button size="sm" variant="outline" asChild><Link href={first}>First page</Link></Button>}
+    {next && <Button size="sm" variant="outline" asChild><Link href={next} rel="next">Next page</Link></Button>}
+  </nav>;
+}
+
 export default async function PropertyWorkspacePage({
   params,
   searchParams,
 }: {
   params: Promise<{ propertyId: string }>;
-  searchParams: Promise<{ unit_created?: string }>;
+  searchParams: Promise<{ unit_created?: string; unitAfter?: string; tenancyView?: string; tenancyAfter?: string }>;
 }) {
   const [{ propertyId }, query] = await Promise.all([params, searchParams]);
-  const [workspace, livingCommunity, context] = await Promise.all([
-    getPropertyWorkspace(propertyId),
-    getOperatorLivingCommunityProfile(propertyId),
+  const view = propertyTenancyViews.find((option) => option === query.tenancyView) ?? "current";
+  const unitAfterId = queueRecordId(query.unitAfter);
+  const tenancyAfterId = queueCursorId(query.tenancyAfter, view);
+  const [context, livingCommunity] = await Promise.all([
     getOrganizationContext(),
+    getOperatorLivingCommunityProfile(propertyId),
   ]);
+  const result = await getPropertyWorkspace(context.state === "active" ? context.active.organizationId : null,
+    propertyId, { unitAfterId, tenancyView: view, tenancyAfterId });
 
-  if (workspace.mode === "ready" && !workspace.property) notFound();
-  if (!workspace.property) {
+  if (result.mode === "ready" && !result.workspace) notFound();
+  if (result.mode === "error") {
     return (
       <Alert variant="destructive">
         <CircleAlert aria-hidden="true" className="h-5 w-5" />
         <AlertTitle>Property unavailable</AlertTitle>
-        <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+        <AlertDescription>Refresh and try again. Request {result.requestId}.</AlertDescription>
       </Alert>
     );
   }
 
-  const property = workspace.property;
+  const { property, units, tenancies } = result.workspace;
   const showLeasing = context.state === "active" && context.active.organizationId === property.organizationId
     && context.active.customerPath === "property_manager" && ["org_owner", "org_admin", "property_manager", "leasing_agent"].includes(context.active.roleCode);
-  const unitLeasingLink = (unit: (typeof workspace.units)[number]) => showLeasing && unit.status === "active"
+  const unitLeasingLink = (unit: PropertyWorkspaceUnit) => showLeasing && unit.status === "active"
     ? <Link href={`/app/rentals/${unit.id}`} className="mt-1 inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-4 hover:underline">Leasing</Link>
     : null;
-  const occupancyByUnit = new Map<string, (typeof workspace.occupancies)[number]>();
-  for (const occupancy of workspace.occupancies) {
-    const displayed = occupancyByUnit.get(occupancy.unitId);
-    if (!displayed || (displayed.tenancyStatus === "scheduled"
-      && (occupancy.tenancyStatus !== "scheduled" || occupancy.leaseStart < displayed.leaseStart))) {
-      occupancyByUnit.set(occupancy.unitId, occupancy);
-    }
-  }
-  const occupancyRate = property.unitCount > 0
-    ? Math.round((workspace.occupancies.length / property.unitCount) * 100)
-    : null;
+  const unitCursorInvalid = Boolean(query.unitAfter && !unitAfterId) || units.invalidCursor;
+  const tenancyCursorInvalid = Boolean(query.tenancyAfter && !tenancyAfterId) || (tenancies?.invalidCursor ?? false);
+  const pageHref = (hash: "units" | "residents", unitAfter: string | null, tenancyView: typeof view, tenancyAfter: string | null) => ({
+    pathname: `/app/properties/${property.id}`, hash,
+    query: { unitAfter: unitAfter ?? undefined, tenancyView, tenancyAfter: tenancyAfter ? `${tenancyView}.${tenancyAfter}` : undefined },
+  });
+  const listedTenancies = tenancies ? tenancies.counts.current + tenancies.counts.scheduled : null;
+  const possession = tenancies?.possessionCounts;
 
   const metrics: MetricStripItem[] = [
     {
       label: "Units",
       value: property.unitCount,
-      detail: "Active operational units",
+      detail: "Non-retired units",
     },
     {
-      label: "Occupancy",
-      value: occupancyRate == null ? "—" : `${occupancyRate}%`,
-      detail: `${workspace.occupancies.length} occupied relationship${workspace.occupancies.length === 1 ? "" : "s"}`,
-      emphasis: occupancyRate != null && occupancyRate < 90 ? "warning" : "default",
+      label: "Confirmed handovers",
+      value: possession?.confirmed ?? "Restricted",
+      detail: possession ? `${possession.unconfirmed} current without handover${possession.conflicts ? ` · ${possession.conflicts} conflicting` : ""}`
+        : "Tenancy access required",
     },
     {
       label: "Book currency",
@@ -124,7 +159,7 @@ export default async function PropertyWorkspacePage({
         }
       />
 
-      {workspace.mode === "setup" ? (
+      {result.mode === "setup" ? (
         <Alert variant="info">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>Property preview</AlertTitle>
@@ -146,8 +181,8 @@ export default async function PropertyWorkspacePage({
         {[
           ["Foundation", "#foundation"],
           ["Resident portal", "#resident-portal"],
-          [`Units · ${workspace.units.length}`, "#units"],
-          [`Residents & leases · ${workspace.occupancies.length}`, "#residents"],
+          [`Units · ${units.total}`, "#units"],
+          [listedTenancies === null ? "Residents & leases" : `Residents & leases · ${listedTenancies}`, "#residents"],
         ].map(([label, href]) => (
           <a
             key={href}
@@ -231,18 +266,15 @@ export default async function PropertyWorkspacePage({
 
           <WorkspacePanel
             title="Units"
-            description="Operational status and current household occupancy."
+            description="Operational status, recorded handovers, and scheduled starts."
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
             <div id="units">
-              {workspace.units.length ? (
-                /* Narrow containers keep the unit and its occupancy state, and fold the
-                   specification and the household under the unit code. */
+              {unitCursorInvalid ? <p className="px-5 py-4 text-sm">This unit page is unavailable.</p> : units.items.length ? (
                 <div role="region" aria-label="Units" tabIndex={0} className="@container overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40">
                   <div className="divide-y @xl:hidden">
-                    {workspace.units.map((unit) => {
-                      const occupancy = occupancyByUnit.get(unit.id);
+                    {units.items.map((unit) => {
                       const details = [
                         unit.unitType,
                         unit.bedrooms !== null ? String(unit.bedrooms) + " bd" : null,
@@ -257,13 +289,12 @@ export default async function PropertyWorkspacePage({
                               <p className="font-semibold tracking-[-0.01em]">Unit {unit.unitCode}</p>
                               <p className="mt-1 text-xs leading-5 text-muted-foreground">{details}</p>
                             </div>
-                            <Badge variant={occupancy ? "info" : unit.status === "active" ? "success" : "neutral"}>
-                              {occupancy ? "occupied" : unit.status.replaceAll("_", " ")}
+                            <Badge variant={unit.status === "active" ? "success" : "neutral"}>
+                              {unit.status.replaceAll("_", " ")}
                             </Badge>
                           </div>
                           <div className="mt-3 rounded-lg bg-[var(--surface-subtle)] px-3 py-2.5">
-                            <p className="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">Household</p>
-                            <p className="mt-1 text-sm font-medium">{occupancy?.householdName ?? "Vacant"}</p>
+                            <UnitPossession possession={unit.possession} />
                           </div>
                           {unitLeasingLink(unit)}
                         </article>
@@ -276,13 +307,12 @@ export default async function PropertyWorkspacePage({
                       <tr>
                         <th scope="col" className="px-5 py-3 sm:px-6">Unit</th>
                         <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Details</th>
-                        <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Household</th>
-                        <th scope="col" className="px-4 py-3">Status</th>
+                        <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Possession record</th>
+                        <th scope="col" className="px-4 py-3">Operational status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {workspace.units.map((unit) => {
-                        const occupancy = occupancyByUnit.get(unit.id);
+                      {units.items.map((unit) => {
                         const details = [
                           unit.unitType,
                           unit.bedrooms !== null ? `${unit.bedrooms} bd` : null,
@@ -296,13 +326,12 @@ export default async function PropertyWorkspacePage({
                               <p>Unit {unit.unitCode}</p>
                               {unitLeasingLink(unit)}
                               <p className="mt-1 text-xs font-normal text-muted-foreground @xl:hidden">{details}</p>
-                              <p className="mt-1 text-xs font-normal @xl:hidden">{occupancy?.householdName ?? <span className="text-muted-foreground">Vacant</span>}</p>
                             </td>
                             <td className="hidden px-4 py-4 text-muted-foreground @xl:table-cell">{details}</td>
-                            <td className="hidden px-4 py-4 @xl:table-cell">{occupancy?.householdName ?? <span className="text-muted-foreground">Vacant</span>}</td>
+                            <td className="hidden px-4 py-4 @xl:table-cell"><UnitPossession possession={unit.possession} /></td>
                             <td className="px-4 py-4">
-                              <Badge variant={occupancy ? "info" : unit.status === "active" ? "success" : "neutral"}>
-                                {occupancy ? "occupied" : unit.status.replaceAll("_", " ")}
+                              <Badge variant={unit.status === "active" ? "success" : "neutral"}>
+                                {unit.status.replaceAll("_", " ")}
                               </Badge>
                             </td>
                           </tr>
@@ -317,72 +346,70 @@ export default async function PropertyWorkspacePage({
                   description="Add the first operational unit from the property controls."
                 />
               )}
+              <SectionPages section="Unit"
+                first={query.unitAfter ? pageHref("units", null, view, tenancyAfterId) : null}
+                next={!unitCursorInvalid && units.nextId ? pageHref("units", units.nextId, view, tenancyAfterId) : null} />
             </div>
           </WorkspacePanel>
 
           <WorkspacePanel
             title="Residents & leases"
-            description="Active and scheduled household relationships in this property."
+            description="Recorded lease terms, tenancy status, and physical handover."
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
             <div id="residents">
-              {workspace.occupancies.length ? (
-                <div className="divide-y">
-                  {workspace.occupancies.map((occupancy) => (
-                    <div
-                      key={occupancy.tenancyId}
-                      className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:items-center sm:px-6"
-                    >
+              {!tenancies ? <p className="px-5 py-4 text-sm text-muted-foreground">Tenancy records require resident and lease access to this property.</p> : <>
+                <nav aria-label="Tenancy views" className="flex flex-wrap gap-2 border-b px-5 py-4 sm:px-6">
+                  {propertyTenancyViews.map((option) => <Button key={option} asChild size="sm" variant={view === option ? "default" : "outline"}>
+                    <Link href={pageHref("residents", unitAfterId, option, null)} aria-current={view === option ? "page" : undefined}>
+                      {{ current: "Current", scheduled: "Scheduled", history: "History" }[option]} ({tenancies.counts[option]})
+                    </Link>
+                  </Button>)}
+                </nav>
+                {tenancyCursorInvalid ? <p className="px-5 py-4 text-sm">This tenancy page is unavailable.</p> : tenancies.items.length ? (
+                  <ul className="divide-y">
+                    {tenancies.items.map((tenancy) => <li key={tenancy.id}
+                      className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-start sm:px-6">
                       <div className="min-w-0">
-                        <p className="truncate font-semibold tracking-[-0.01em]">{occupancy.householdName}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">Unit {occupancy.unitCode}</p>
+                        <p className="break-words font-semibold tracking-[-0.01em]">{tenancy.householdName}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">Unit {tenancy.unitCode}</p>
+                        <Badge className="mt-2" variant={tenancy.status === "active" ? "success" : "neutral"}>
+                          {tenancy.reservationReleased ? "Reservation released" : tenancyLabels[tenancy.status]}
+                        </Badge>
                       </div>
-                      <div className="text-sm">
-                        <p>{occupancy.leaseStart} → {occupancy.leaseEnd ?? "ongoing"}</p>
-                        <p data-financial-value className="mt-1 text-xs font-medium text-muted-foreground">
-                          {rent(occupancy.rentAmountMinor, occupancy.currencyCode)}
+                      <div className="space-y-1 text-sm">
+                        <p>Recorded term {tenancy.termStart} to {tenancy.termEnd ?? "open-ended"}</p>
+                        {tenancy.status !== "closed" && <p className="text-xs text-muted-foreground">{termLabels[tenancy.termPosition]}</p>}
+                        {tenancy.status === "scheduled" && <p className="text-xs text-muted-foreground">
+                          {tenancy.possessionStart <= tenancies.localToday ? "Recorded start due" : "Scheduled start"} {tenancy.possessionStart}
+                        </p>}
+                        <p>{handoverLabel(tenancy)}</p>
+                        {tenancy.status === "closed" && !tenancy.reservationReleased && <p>
+                          {tenancy.returnedOn ? `Handback recorded ${tenancy.returnedOn}` : "Handback date unrecorded"}
+                        </p>}
+                        <p data-financial-value className="text-xs font-medium text-muted-foreground">
+                          {rent(tenancy.rentAmountMinor, tenancy.currencyCode)}
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                        <Badge variant={occupancy.tenancyStatus === "active" ? "success" : "neutral"}>
-                          {occupancy.tenancyStatus.replaceAll("_", " ")}
-                        </Badge>
-                        <Button asChild size="sm" variant="outline">
-                          <Link href={`/app/tenancies/${occupancy.tenancyId}/closeout`}>Closeout</Link>
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <EmptyState
-                  title="No resident relationships yet"
-                  description="Activate an existing signed lease to connect a household to a unit."
-                  action={
-                    <Button asChild variant="outline" size="sm">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/app/tenancies/${tenancy.id}/closeout`}>View closeout</Link>
+                      </Button>
+                    </li>)}
+                  </ul>
+                ) : (
+                  <EmptyState title={{ current: "No current tenancies", scheduled: "No scheduled tenancies", history: "No past tenancies" }[view]}
+                    description={view === "current" && !listedTenancies ? "Record an existing signed lease to connect a household to a unit." : undefined}
+                    action={view === "current" && !listedTenancies ? <Button asChild variant="outline" size="sm">
                       <Link href={`/app/leases/record?propertyId=${property.id}`}>
                         Record lease <ArrowRight aria-hidden="true" className="h-4 w-4" />
                       </Link>
-                    </Button>
-                  }
-                />
-              )}
-              {!!workspace.pastTenancies?.length && <section className="border-t">
-                <h3 className="px-5 pt-4 text-sm font-semibold sm:px-6">Past tenancies</h3>
-                <ul className="divide-y">
-                  {workspace.pastTenancies.map((tenancy) => <li key={tenancy.tenancyId}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6">
-                    <div className="min-w-0 break-words">
-                      <p className="text-sm font-medium">{tenancy.householdName} · Unit {tenancy.unitCode}</p>
-                      <p className="text-xs text-muted-foreground">{tenancy.leaseStart} to {tenancy.leaseEnd ?? "open-ended"}</p>
-                    </div>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`/app/tenancies/${tenancy.tenancyId}/closeout`}>View closeout</Link>
-                    </Button>
-                  </li>)}
-                </ul>
-              </section>}
+                    </Button> : undefined} />
+                )}
+                <SectionPages section="Tenancy"
+                  first={query.tenancyAfter ? pageHref("residents", unitAfterId, view, null) : null}
+                  next={!tenancyCursorInvalid && tenancies.nextId ? pageHref("residents", unitAfterId, view, tenancies.nextId) : null} />
+              </>}
             </div>
           </WorkspacePanel>
         </div>
