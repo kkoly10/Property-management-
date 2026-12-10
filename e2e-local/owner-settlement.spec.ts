@@ -383,9 +383,12 @@ test("historical settlement and resident receipts survive canceled and recovered
       await expect(page).toHaveURL((url) => url.pathname === propertyPath && url.searchParams.get("unit_created") === "1");
       await expect(page.getByText("Unit added", { exact: true })).toBeVisible();
       expect(unitCount()).toBe("1");
-      const offScope = await otherPropertyPage.goto(propertyPath);
-      expect(offScope?.status()).toBe(404);
+      await otherPropertyPage.goto(propertyPath);
+      await expect(otherPropertyPage.getByText("This page could not be found.", { exact: true })).toBeVisible();
+      await expect(otherPropertyPage.getByRole("heading", { name: "Handoff fixture primary", exact: true })).toHaveCount(0);
       await expect(otherPropertyPage.getByRole("button", { name: "Add unit", exact: true })).toHaveCount(0);
+      expect(await otherPropertyPage.content()).not.toContain(newUnitCode);
+      expect(command(successor, `get_operator_property_workspace(${org},${property},null,'current',null,25)`, "aal1")).toBeNull();
       await verifyResidentHistory();
 
       const remittanceReplay = await post(page, {}, settled.idempotencyKey);
