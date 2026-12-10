@@ -170,6 +170,23 @@ test("three households use one unit in order while former residents retain their
       }
     }
 
+    await test.step("reopen former households’ recorded PDFs from the property’s possession history", async () => {
+      const propertyHistory = `/app/properties/${fixture.propertyId}?tenancyView=history#residents`;
+      for (const [index, episode] of fixture.episodes.entries()) {
+        if (!episode.returned) continue;
+        await page.goto(propertyHistory);
+        const tenancy = page.getByRole("listitem").filter({ hasText: episode.person.household });
+        await expect(tenancy.getByText(`Handback recorded ${episode.returned}`, { exact: true })).toBeVisible();
+        const detail = tenancy.getByRole("link", { name: "View closeout", exact: true });
+        await expect(detail).toHaveAttribute("href", closeout(results[index].tenancyId));
+        await detail.click();
+        const pdfPath = `/api/v1/documents/${episode.pdf.documentId}/download?versionId=${episode.pdf.versionId}`;
+        const signed = page.getByRole("link", { name: "Download recorded lease PDF", exact: true });
+        await expect(signed).toHaveAttribute("href", pdfPath);
+        await verifyExactFile(page, pdfPath, episode.pdf.digest);
+      }
+    });
+
     await test.step("read exact receipts and signed documents through separate resident sessions", async () => {
       for (const [index, episode] of fixture.episodes.entries()) {
         const context = await browser.newContext({ baseURL });
