@@ -13,6 +13,24 @@ counters remained zero in the strict run. All 1,336 unit tests across 203 files,
 TypeScript, migration structure and scheduler checks passed.
 [Combined import](../../e2e-connected/combined-import.spec.ts) · [Strict browser configuration](../../playwright.connected.full.config.ts)
 
+The same compiled build passed all four focused reruns with fresh synthetic fixtures. The former
+resident opened the exact older receipt at 390px and the successor was denied. A reassigned operator
+saw the replacement visit in the property's time zone while the submitted instant stayed exact. The
+assisted CSV case exercised row errors, stale approval and atomic commit. The renewal case applied
+the exact signed rent and retained the original charges. All five provider counters stayed at zero
+before and after each case. The Cloud qualification manifest has SHA-256
+`3d000e0ae5e3de5603932516ee7377b8a0ca77ddc919d0d80ecabf556d6d05e2`.
+[Resident receipt history](../../e2e-local/resident-receipt-history.spec.ts) · [Work order continuity](../../e2e-local/work-order-continuity.spec.ts) · [Assisted imports](../../e2e-local/assisted-import-stage.spec.ts) · [Signed rent renewal](../../e2e-local/signed-rent-renewal.spec.ts)
+
+The standalone build at `4839646` passed all **365 demo browser cases** and one focused
+320px Spanish pricing recovery case with zero failures, skips or retries. The Cloud preview
+now serves that production build. Its live proxy passed 25 route and content checks and eight
+GET probes for password recovery, historical receipts and stale pricing selection. The
+standalone and live evidence manifests have respective SHA-256 digests
+`354fbed2f5b8e62d2f670e87a12fcedc390cb30a8aac45ba90be1ca8d0f9c3a7` and
+`a0a2ba112663c149fec4b0524d35a3d21ec6532d174d80f261c8aacb44cf54ca`.
+[Standalone browser configuration](../../playwright.config.ts) · [Locale and recovery coverage](./ONBOARDING_LOCALE_COVERAGE.md)
+
 ## First 239-migration check — December 10, 2026
 
 The initial `6c9b572e001936a644dfa9aee9bc4f5af741145c` build passed 24 of 25 strict

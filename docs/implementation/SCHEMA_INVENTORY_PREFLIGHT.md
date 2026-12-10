@@ -230,3 +230,13 @@ SHA-256 was `7f13f5e5deaae9460a71a2c603f7bdda818d1698cc0c95fe69cdf65cc171ab1e`. 
 two authenticated scoped readers for owner history and management PDFs, and changed the existing
 application signing recovery projection. Its effective grants and security mode matched the
 229 inventories. All other catalog entries matched.
+
+At `2fb3c7f`, PostgreSQL 17.12 replayed 239 expand and seven contract files with ordered SHA-256
+`c4dd6c8ef266937a697cac8fe0f7c5be960ac44500d4cbfe7dd3ac7741be2a57`. The v2 regression detected
+four separate changes to the same test objects. These changed a view's query with the same columns,
+its invoker option, its owner and a function owner. The existing grant, function definition and
+Storage policy assertions also passed. Removing the test objects restored the original inventory.
+The archived managed v1 catalog remained comparable under the updated CLI. All 11 ledger tests
+passed, including the native combined capture. The Cloud evidence manifest has SHA-256
+`579323a0f7add2ff04475c587daf444a30f91bb6d5ca641903f44de85f5604ce`.
+[Native catalog regression](../../scripts/validate-schema-inventory-postgres.mjs) · [Ledger tests](../../scripts/reconcile-migration-ledger.test.mjs)
