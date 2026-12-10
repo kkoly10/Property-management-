@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
+import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
+
+const database = "crecy_owner_remittance_series";
+const nullableId = (id) => id === null ? "null" : quote(id);
+const key = () => quote(randomUUID());
+
+await withLocalPostgres(async ({ psql, postgres }) => {
+  psql("postgres", `create database ${database}`);
+  const migrations = replayCurrentSchema(psql, database);
+  const { sql, command, actor, admin, predecessor, successor, owners, org, book, property, separateProperty, episode, today } =
+    prepareMaintenancePostgresFixture(psql, database);
+  const [{ ownerEntityId }, sibling] = owners;
+  const owner = quote(ownerEntityId);
+  const [first, correctedDay, middleDay] = sql("select current_date-12,current_date-11,current_date-8;").split("|");
+  const schedule = quote(episode.chargeScheduleId);
+  // Give the isolated schedule three historical due dates. The posting and statement commands still build the journals.
+  sql(`update public.charge_schedules set starts_on=${quote(first)} where organization_id=${org} and id=${schedule};`);
+  function postDue(day) {
+    sql(`update public.charge_schedules set next_run_on=${quote(day)} where organization_id=${org} and id=${schedule};`);
+    const result = JSON.parse(sql(`set role service_role; select public.generate_recurring_charges(${quote(day)},array[${schedule}]::uuid[],${key()});`));
+    assert.equal(result.generatedCount, 1);
+  }
+  function finalize(start, end, entity = owner, reason = "null") {
+    const args = [org, book, entity, property, quote(start), quote(end)].join(",");
+    const draft = command(admin, `get_owner_statement_draft(${args})`);
+    return command(admin, `finalize_owner_statement(${args},${quote(draft.sha256Hex)},${key()},${reason})`);
+  }
+  const evidence = key();
+  sql(`insert into public.documents(id,organization_id,property_id,document_type,title,created_by)
+    values(${evidence},${org},${property},'owner_remittance_evidence','Synthetic external owner receipt',${quote(admin.id)});
+    insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,
+      sha256_hex,original_filename,uploaded_by,upload_status) values(${org},${evidence},1,'private-documents',
+      'fixture/owner-receipt.pdf','application/pdf',128,${quote("a".repeat(64))},'owner-receipt.pdf',${quote(admin.id)},'clean');`);
+  const remittance = (id, amount, reference) => `record_owner_remittance(${org},${owner},${property},${quote(id)},${amount},
+    'USD',${quote(today)},${quote(reference)},${evidence},${key()})`;
+
+  postDue(first);
+  const v1 = finalize(first, correctedDay);
+  assert.equal(v1.netOwnerPositionMinor, 55000);
+  const priorReceipt = command(admin, remittance(v1.statementSnapshotId, 10000, "SYNTHETIC-EARLIER-RECEIPT"));
+  postDue(correctedDay);
+  const v2 = finalize(first, correctedDay, owner, quote("Include the second posted rent charge"));
+  assert.equal(v2.versionNumber, 2);
+  assert.equal(v2.statementSeriesId, v1.statementSeriesId);
+  assert.equal(v2.netOwnerPositionMinor, 110000);
+  postDue(middleDay);
+  const middle = finalize(middleDay, middleDay);
+  assert.equal(middle.netOwnerPositionMinor, 55000);
+  const newest = finalize(today, today);
+  assert.equal(newest.netOwnerPositionMinor, 0);
+  const siblingStatement = finalize(first, correctedDay, quote(sibling.ownerEntityId));
+  const otherBook = command(admin, `create_operating_entity_and_book(${org},'Statement fixture separate book','Separate','US',
+    'company','USD','Separate statement book',${key()})`).accountingBookId;
+  const otherWorkspace = quote(JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(${quote(admin.id)},
+    'Second statement fixture','second-statement-fixture','property_manager','US','en-US','America/New_York',
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()});`)).organizationId);
+
+  const listing = ({ selected = null, after = null, limit = 1, site = property, selectedBook = book, entity = owner } = {}) =>
+    `get_operator_owner_remittance_statement_series(${org},${entity},${site},${selectedBook},${nullableId(selected)},${nullableId(after)},${limit})`;
+  const list = (options, user = admin) => command(user, listing(options));
+  const empty = { items: [], nextId: null, selected: null };
+  assert.throws(() => actor(admin, `set crecy.active_organization_id=${otherWorkspace}; select public.${listing()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.deepEqual(list({ selected: v2.statementSnapshotId }, predecessor), empty);
+  assert.deepEqual(list({ selected: v2.statementSnapshotId }, successor), empty);
+  assert.deepEqual(list({ site: quote(separateProperty), selected: v2.statementSnapshotId }), empty);
+  assert.deepEqual(list({ selectedBook: quote(otherBook), selected: v2.statementSnapshotId }), empty);
+  assert.equal(list({ selected: siblingStatement.statementSnapshotId }).selected, null);
+  assert.throws(() => list({ after: siblingStatement.statementSnapshotId }), /INVALID_OWNER_REMITTANCE_SERIES_CURSOR/);
+  assert.equal(list({ selected: v1.statementSnapshotId }).selected, null);
+
+  sql(`update public.organization_subscriptions set status='restricted' where organization_id=${org} and plan_code='pro';`);
+  const context = command(admin, `get_operator_owner_statement_workspace(${org})`).owners.find((row) => row.ownerEntityId === ownerEntityId);
+  assert.equal(context.settlementOnly, true);
+  assert.equal(context.latestStatement.statementSnapshotId, newest.statementSnapshotId);
+  assert.equal(context.latestStatement.availableToRemitMinor, 0);
+  assert.equal(context.ownerPayableMinor, 155000);
+  const firstPage = list({ selected: v2.statementSnapshotId });
+  assert.deepEqual(firstPage.items.map((row) => row.statementSnapshotId), [middle.statementSnapshotId]);
+  assert.equal(firstPage.nextId, middle.statementSnapshotId);
+  assert.equal(firstPage.selected.statementSnapshotId, v2.statementSnapshotId);
+  assert.equal(firstPage.selected.remittedMinor, 10000);
+  assert.equal(firstPage.selected.availableToRemitMinor, 100000);
+  const secondPage = list({ after: firstPage.nextId });
+  assert.deepEqual(secondPage.items, [firstPage.selected]);
+  assert.equal(secondPage.nextId, null);
+
+  const snapshots = () => sql(`select jsonb_agg(to_jsonb(s) order by id) from reporting.owner_statement_snapshots s where organization_id=${org};`);
+  const saved = snapshots();
+  const post = remittance(v2.statementSnapshotId, 100000, "SYNTHETIC-COMPLETE-OLDER-PERIOD");
+  assert.throws(() => command(admin, post, "aal1"), /OWNER_REMITTANCE_MFA_REQUIRED/);
+  assert.throws(() => command(admin, remittance(v1.statementSnapshotId, 1, "SYNTHETIC-SUPERSEDED")), /OWNER_STATEMENT_VERSION_SUPERSEDED/);
+  const receipt = command(admin, post);
+  assert.deepEqual(command(admin, post), receipt);
+  assert.equal(receipt.availableOwnerPayableMinor, 55000);
+  assert.equal(snapshots(), saved);
+  assert.deepEqual(list({ after: firstPage.nextId, selected: v2.statementSnapshotId }), {
+    items: [], nextId: null, selected: { ...firstPage.selected, remittedMinor: 110000, availableToRemitMinor: 0 },
+  });
+  assert.equal(command(admin, `get_owner_statement_detail(${quote(v2.statementSnapshotId)})`).remittances.length, 2);
+  const entries = JSON.parse(sql(`select jsonb_agg(jsonb_build_array(a.account_code,e.debit_minor,e.credit_minor,
+    e.accounting_book_id,e.property_id,e.owner_entity_id) order by a.account_code) from public.journal_entries e
+    join public.ledger_accounts a on a.organization_id=e.organization_id and a.accounting_book_id=e.accounting_book_id and a.id=e.ledger_account_id
+    where e.organization_id=${org} and e.journal_transaction_id=${quote(receipt.journalTransactionId)};`));
+  const dimension = [book.slice(1, -1), property.slice(1, -1), ownerEntityId];
+  assert.deepEqual(entries, [["1040", 0, 100000, ...dimension], ["2100", 100000, 0, ...dimension]]);
+  assert.equal(sql(`select count(*) from public.owner_remittance_records where organization_id=${org}
+    and id in (${quote(priorReceipt.remittanceId)},${quote(receipt.remittanceId)});`), "2");
+  assert.equal(sql(`select count(*) from public.payment_attempts where organization_id=${org};`), "0");
+  console.log(JSON.stringify({ postgres, migrations, latestAvailableMinor: 0, totalBeforeMinor: 155000, currentOlderVersion: 2,
+    availableBeforeMinor: 100000, remainingOwnerPayableMinor: 55000, exactPages: 2, immutableStatements: true,
+    foreignScopeDenied: true, supersededDenied: true, mfaRequired: true, exactReplay: true, providerCalls: 0 }));
+});

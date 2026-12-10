@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { getRelationshipInvitationDelivery, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 import { createClient } from "@/lib/supabase/server";
@@ -78,6 +79,30 @@ export type OperatorOwnerStatementContext = {
     finalizedAt: string;
   } | null;
 };
+
+export type OwnerRemittanceStatement = NonNullable<OperatorOwnerStatementContext["latestStatement"]>;
+
+const remittanceStatementSchema = z.object({
+  statementSnapshotId: z.uuid(),
+  statementSeriesId: z.uuid(),
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  versionNumber: z.int().positive(),
+  netOwnerPositionMinor: z.int(),
+  remittedMinor: z.int().nonnegative(),
+  availableToRemitMinor: z.int().nonnegative(),
+  finalizedAt: z.string(),
+});
+
+const remittanceSeriesSchema = z.object({
+  items: z.array(remittanceStatementSchema),
+  selected: remittanceStatementSchema.nullable(),
+  nextId: z.uuid().nullable(),
+});
+
+export type OwnerRemittanceStatementSeries =
+  | ({ mode: "ready" } & z.infer<typeof remittanceSeriesSchema>)
+  | { mode: "unavailable" | "cursorUnavailable" };
 
 export type OwnerStatementLine = {
   accountCode: string;
@@ -396,5 +421,30 @@ export async function getOwnerStatementDetail(statementSnapshotId: string): Prom
     return { mode: "ready", item: normalizeDetail(data) };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOwnerRemittanceStatementSeries(
+  owner: Pick<OperatorOwnerStatementContext, "organizationId" | "ownerEntityId" | "propertyId" | "accountingBookId">,
+  selectedId: string | null,
+  afterId: string | null,
+): Promise<OwnerRemittanceStatementSeries> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_owner_remittance_statement_series", {
+      p_organization_id: owner.organizationId,
+      p_owner_entity_id: owner.ownerEntityId,
+      p_property_id: owner.propertyId,
+      p_accounting_book_id: owner.accountingBookId,
+      p_selected_id: selectedId,
+      p_after_id: afterId,
+      p_limit: 20,
+    });
+    if (error?.code === "22023" && error.message === "INVALID_OWNER_REMITTANCE_SERIES_CURSOR") return { mode: "cursorUnavailable" };
+    if (error) return { mode: "unavailable" };
+    const series = remittanceSeriesSchema.safeParse(data);
+    return series.success ? { mode: "ready", ...series.data } : { mode: "unavailable" };
+  } catch {
+    return { mode: "unavailable" };
   }
 }
