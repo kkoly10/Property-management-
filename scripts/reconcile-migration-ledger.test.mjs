@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { migrationObservationSql, reconcileMigrationLedger } from "./reconcile-migration-ledger.mjs";
+import { migrationObservationSql, migrationObservationWithStorageBucketsSql, reconcileMigrationLedger } from "./reconcile-migration-ledger.mjs";
 import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 import { compareInventories, currentInventoryFormatVersion, inventorySql } from "./schema-inventory.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
@@ -40,6 +40,25 @@ function fixture(overrides = {}, formatVersion = currentInventoryFormatVersion) 
 
 function compare({ review, expected, observed }) {
   return reconcileMigrationLedger(review, expected, observed);
+}
+
+const documentBucket = {
+  id: "private-documents", public: false, fileSizeLimit: 26214400,
+  allowedMimeTypes: ["application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+};
+const rentalEvidenceBucket = {
+  id: "private-rental-evidence", public: false, fileSizeLimit: 8388608,
+  allowedMimeTypes: ["application/pdf", "image/jpeg", "image/png"],
+};
+
+function storageFixture(expandThrough = "20261123055139", buckets = [documentBucket, rentalEvidenceBucket]) {
+  const reviewPhase = { expandThrough, contractThrough: null };
+  const plan = schemaMigrationPlan(reviewPhase);
+  const input = fixture({ phase: reviewPhase, storageBuckets: structuredClone(buckets) });
+  input.expected.migrations = { counts: plan.counts, sha256: plan.sha256 };
+  input.observed.ledger.migrations = plan.selected.map(exact);
+  input.observed.storageBuckets = structuredClone(buckets);
+  return input;
 }
 
 function retainedFixture(entry = retained) {
@@ -104,6 +123,75 @@ test("requires a phase-bound catalog and blocks drift despite exact ledger ident
   const result = compare(input);
   assert.equal(result.matchesStage, false);
   assert.deepEqual(result.catalog.differences.relations.unexpected, ["public.synthetic_catalog_drift"]);
+});
+
+test("optionally compares the two phase buckets without changing the v2 inventory", () => {
+  const input = storageFixture();
+  input.observed.storageBuckets.reverse();
+  input.observed.storageBuckets[0].allowedMimeTypes.reverse();
+  assert.equal(compare(input).matchesStage, true);
+  assert.deepEqual(compare(input).storageBuckets, {
+    matches: true, captureMissing: false, missing: [], unexpected: [], changed: [],
+  });
+  delete input.review.storageBuckets;
+  assert.equal(compare(input).storageBuckets, undefined);
+  assert.doesNotMatch(migrationObservationSql, /'storageBuckets'/);
+  assert.match(migrationObservationWithStorageBucketsSql, /^\s*begin read only;/);
+  assert.match(migrationObservationWithStorageBucketsSql,
+    /from storage\.buckets where id in \('private-documents','private-rental-evidence'\)/);
+});
+
+test("reports missing storage captures, rows, and values as mismatches", () => {
+  const input = storageFixture();
+  delete input.observed.storageBuckets;
+  assert.deepEqual(compare(input).storageBuckets, {
+    matches: false, captureMissing: true, missing: [documentBucket.id, rentalEvidenceBucket.id], unexpected: [], changed: [],
+  });
+  input.observed.storageBuckets = [{ id: documentBucket.id, public: null, allowedMimeTypes: null }];
+  assert.deepEqual(compare(input).storageBuckets, {
+    matches: false, captureMissing: false, missing: [rentalEvidenceBucket.id], unexpected: [],
+    changed: [{ id: documentBucket.id, fields: ["public", "fileSizeLimit", "allowedMimeTypes"] }],
+  });
+});
+
+test("reports storage setting drift even when the ledger, catalog and statement reviews match", () => {
+  const input = storageFixture();
+  const { selected } = schemaMigrationPlan(input.review.phase);
+  input.review.canonicalStatements = selected.map((row) => canonicalReview(row, "d".repeat(64)));
+  input.observed.ledger.migrations = selected.map((row) => ({ ...exact(row), statementsSha256: "d".repeat(64) }));
+  assert.equal(compare(input).matchesStrictRelease, true);
+  input.observed.storageBuckets[0] = { ...documentBucket, public: true, fileSizeLimit: 1, allowedMimeTypes: ["application/pdf"] };
+  const drift = compare(input);
+  assert.equal(drift.matchesStage, true);
+  assert.equal(drift.statementIntegrity.matches, true);
+  assert.equal(drift.matchesStrictRelease, false);
+  assert.deepEqual(drift.storageBuckets.changed, [{ id: documentBucket.id, fields: ["public", "fileSizeLimit", "allowedMimeTypes"] }]);
+  input.observed.storageBuckets[0] = { ...documentBucket, allowedMimeTypes: ["application/pdf", { toString: null }] };
+  assert.deepEqual(compare(input).storageBuckets.changed, [{ id: documentBucket.id, fields: ["allowedMimeTypes"] }]);
+});
+
+test("requires complete reviewed bucket settings for the selected phase", () => {
+  const early = storageFixture(phase.expandThrough, []);
+  assert.equal(compare(early).storageBuckets.matches, true);
+  early.observed.storageBuckets = null;
+  assert.equal(compare(early).storageBuckets.matches, false);
+  const documentsOnly = storageFixture("20260720113426", [{ ...documentBucket, allowedMimeTypes: ["application/pdf"] }]);
+  assert.equal(compare(documentsOnly).storageBuckets.matches, true);
+  documentsOnly.observed.storageBuckets.push(rentalEvidenceBucket);
+  assert.deepEqual(compare(documentsOnly).storageBuckets.unexpected, [rentalEvidenceBucket.id]);
+  documentsOnly.review.storageBuckets.push(rentalEvidenceBucket);
+  assert.throws(() => compare(documentsOnly), /exactly the buckets established/);
+  const incomplete = storageFixture(undefined, [documentBucket]);
+  assert.throws(() => compare(incomplete), /exactly the buckets established/);
+  const invalid = storageFixture();
+  invalid.review.storageBuckets[0].public = true;
+  assert.throws(() => compare(invalid), /needs private visibility/);
+  invalid.review.storageBuckets[0].public = false;
+  invalid.observed.storageBuckets.push(documentBucket);
+  assert.throws(() => compare(invalid), /bucket is duplicated/);
+  invalid.observed.storageBuckets.pop();
+  invalid.observed.storageBuckets.push({ id: "other-bucket" });
+  assert.throws(() => compare(invalid), /outside the reviewed scope/);
 });
 
 test("keeps archived v1 comparisons and requires current metadata for strict release", () => {
@@ -372,6 +460,16 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
     const oldCatalog = run();
     assert.equal(oldCatalog.status, 2);
     assert.match(oldCatalog.stderr, /Strict release requires two catalog inventory v2 captures/);
+    Object.assign(input, storageFixture());
+    assert.equal(run().status, 0);
+    delete input.observed.storageBuckets;
+    const missingBuckets = run();
+    assert.equal(missingBuckets.status, 1);
+    assert.equal(JSON.parse(missingBuckets.stdout).storageBuckets.captureMissing, true);
+    const bucketSql = spawnSync(process.execPath,
+      [resolve(import.meta.dirname, "reconcile-migration-ledger.mjs"), "--sql-with-storage-buckets"], { encoding: "utf8" });
+    assert.equal(bucketSql.status, 0, bucketSql.stderr);
+    assert.equal(bucketSql.stdout, migrationObservationWithStorageBucketsSql);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -54,11 +54,21 @@ node scripts/reconcile-migration-ledger.mjs review-plan.json expected-catalog.js
 
 | Exit | Result |
 | --- | --- |
-| `0` | Every expected migration has one exact identity or reviewed alias. The staged catalog matches. Any requested statement integrity check also passes. |
-| `1` | The report identifies ledger or catalog divergence, including an unknown or missing row, duplicate coverage, changed historical statements, or an unused approval. |
+| `0` | Every expected migration has one exact identity or reviewed alias. The staged catalog and any requested statement or Storage settings checks pass. |
+| `1` | The report identifies divergence, including an unknown or missing ledger row, duplicate coverage, changed historical statements, an unused approval, or differences in requested Storage settings. |
 | `2` | A file or approval is invalid, or the staged catalog fingerprint does not match the phase and checkout. |
 
 The comparator trusts the operator-supplied review record and capture. Catalog equivalence covers the inventory's scoped definitions and grants. Historical data changes, complete execution order, and deployment or approval authenticity require separate evidence. A matching result supports review of the stage. Migration deployment, repair, contract timing, restore, and worker cutover use their own release procedures. [Restore rehearsal](./RESTORE_RUNBOOK.md) · [Worker cutover](./RUNTIME_WORKER_RECOVERY.md)
+
+## Check private Storage bucket settings
+
+Add a `storageBuckets` array to the review plan with one entry per private bucket established by the reviewed expand phase. Each entry carries `id`, `public: false`, `fileSizeLimit` in bytes, and the full `allowedMimeTypes` array. A phase that establishes neither bucket uses `[]`. Use the reviewed local replay or the defining migrations for the expected settings. The current byte limits are `26214400` for `private-documents` and `8388608` for `private-rental-evidence`. [Document bucket](../../supabase/migrations/20260720113426_phase_2_document_ingestion.sql) · [XLSX allowlist](../../supabase/migrations/20260729120000_phase_3_xlsx_source_documents.sql) · [Rental evidence bucket](../../supabase/migrations/20261123055139_rental_application_private_evidence.sql)
+
+```sh
+node scripts/reconcile-migration-ledger.mjs --sql-with-storage-buckets > observe-migration-ledger.sql
+```
+
+This read-only query captures the settings of the two named buckets alongside the ledger and v2 catalog in one snapshot. Run the usual comparison against that observation. `storageBuckets` reports missing captures, missing and unexpected buckets, and changed fields. Absent or null observed values and changed settings fail the comparison. MIME order is immaterial. The requested Storage check contributes to the CLI exit status and to `matchesStrictRelease` when statement review is enabled. `matchesStage` continues to describe ledger and catalog structure.
 
 ## Check reviewed statement integrity
 

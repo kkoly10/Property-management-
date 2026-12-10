@@ -13,10 +13,20 @@ const validIdentity = (row) => matches(versionPattern, row?.version) && matches(
 const validStatementsDigest = (value) => value === null || matches(sha256Pattern, value);
 const hasReviewEvidence = (entry) => typeof entry.reviewEvidence === "string" && !!entry.reviewEvidence.trim();
 const identity = ({ version, name }) => `${version}_${name}`;
+const storageBucketMigrations = new Map([
+  ["private-documents", "20260720113426"],
+  ["private-rental-evidence", "20261123055139"],
+]);
+
+const storageBucketSettingsQuery = `select coalesce(jsonb_agg(jsonb_build_object(
+    'id',id,'public',public,'fileSizeLimit',file_size_limit,'allowedMimeTypes',allowed_mime_types
+  ) order by id collate "C"),'[]'::jsonb)
+  from storage.buckets where id in (${[...storageBucketMigrations.keys()].map((id) => `'${id}'`).join(",")})`;
 
 // One read-only statement keeps ledger rows and catalog definitions in the same MVCC snapshot.
 // Recorded SQL stays in the database. Compare its text[] digest to a reviewed observation only.
-export const migrationObservationSql = `
+function observationSql(extraFields = "") {
+  return `
 begin read only;
 set local search_path = pg_catalog;
 select jsonb_build_object(
@@ -25,10 +35,61 @@ select jsonb_build_object(
     'version',version,'name',name,
     'statementsSha256',encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex')
   ) order by version collate "C",name collate "C"),'[]'::jsonb)) from supabase_migrations.schema_migrations),
-  'inventory',(${inventoryQuery})
+  'inventory',(${inventoryQuery})${extraFields}
 ) as observation;
 rollback;
 `;
+}
+
+export const migrationObservationSql = observationSql();
+export const migrationObservationWithStorageBucketsSql = observationSql(`,\n  'storageBuckets',(${storageBucketSettingsQuery})`);
+
+function indexStorageBuckets(rows, label) {
+  if (!Array.isArray(rows)) throw new Error(`${label} storageBuckets must be an array.`);
+  const buckets = new Map();
+  for (const row of rows) {
+    if (!storageBucketMigrations.has(row?.id)) throw new Error(`${label} storage bucket is outside the reviewed scope.`);
+    if (buckets.has(row.id)) throw new Error(`${label} storage bucket is duplicated: ${row.id}.`);
+    buckets.set(row.id, row);
+  }
+  return buckets;
+}
+
+function compareStorageBuckets(reviewed, captured, selectedByVersion) {
+  const expectedIds = [...storageBucketMigrations].filter(([, version]) => selectedByVersion.has(version)).map(([id]) => id);
+  const expected = indexStorageBuckets(reviewed, "Reviewed");
+  if (expected.size !== expectedIds.length || expectedIds.some((id) => !expected.has(id))) {
+    throw new Error("Reviewed storageBuckets must cover exactly the buckets established in the migration phase.");
+  }
+  for (const { id, public: visibility, fileSizeLimit, allowedMimeTypes } of expected.values()) {
+    if (visibility !== false || !Number.isSafeInteger(fileSizeLimit) || fileSizeLimit <= 0
+      || !Array.isArray(allowedMimeTypes) || allowedMimeTypes.length === 0
+      || allowedMimeTypes.some((mime) => typeof mime !== "string" || !mime || mime !== mime.trim())
+      || new Set(allowedMimeTypes).size !== allowedMimeTypes.length) {
+      throw new Error(`Reviewed storage bucket ${id} needs private visibility, a byte limit, and a unique MIME allowlist.`);
+    }
+  }
+
+  const captureMissing = captured == null;
+  const observed = indexStorageBuckets(captureMissing ? [] : captured, "Observed");
+  const missing = expectedIds.filter((id) => !observed.has(id));
+  const unexpected = [...observed.keys()].filter((id) => !expected.has(id)).sort();
+  const changed = expectedIds.flatMap((id) => {
+    if (!observed.has(id)) return [];
+    const actual = observed.get(id);
+    const desired = expected.get(id);
+    const fields = [];
+    if (actual.public !== desired.public) fields.push("public");
+    if (actual.fileSizeLimit !== desired.fileSizeLimit) fields.push("fileSizeLimit");
+    if (!Array.isArray(actual.allowedMimeTypes) || actual.allowedMimeTypes.some((mime) => typeof mime !== "string")
+      || !isDeepStrictEqual([...actual.allowedMimeTypes].sort(), [...desired.allowedMimeTypes].sort())) {
+      fields.push("allowedMimeTypes");
+    }
+    return fields.length ? [{ id, fields }] : [];
+  });
+  const matches = !captureMissing && !missing.length && !unexpected.length && !changed.length;
+  return { matches, captureMissing, missing, unexpected, changed };
+}
 
 function indexReviewedAliases(aliases, selectedByVersion, checkoutByVersion) {
   if (!Array.isArray(aliases)) throw new Error("Review plan needs an explicit aliases array.");
@@ -190,6 +251,8 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   }
   const selectedByVersion = new Map(selected.map((row) => [row.version, row]));
   const checkoutByVersion = new Map([...selected, ...pending].map((row) => [row.version, row]));
+  const storageBuckets = review.storageBuckets === undefined ? null
+    : compareStorageBuckets(review.storageBuckets, observed.storageBuckets, selectedByVersion);
   const canonicalReviews = review.canonicalStatements === undefined ? null
     : indexCanonicalStatementReviews(review.canonicalStatements, selectedByVersion);
   const aliasesByObserved = indexReviewedAliases(review.aliases, selectedByVersion, checkoutByVersion);
@@ -258,7 +321,11 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
     ledgerDifferences,
     catalog,
     ...(retained && { retainedEntries: retained.retainedEntries }),
-    ...(statementIntegrity && { matchesStrictRelease: matchesStage && statementIntegrity.matches, statementIntegrity }),
+    ...(statementIntegrity && {
+      matchesStrictRelease: matchesStage && statementIntegrity.matches && (storageBuckets?.matches ?? true),
+      statementIntegrity,
+    }),
+    ...(storageBuckets && { storageBuckets }),
   };
 }
 
@@ -275,11 +342,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const args = process.argv.slice(2);
     if (args.length === 1 && args[0] === "--sql") {
       process.stdout.write(migrationObservationSql);
+    } else if (args.length === 1 && args[0] === "--sql-with-storage-buckets") {
+      process.stdout.write(migrationObservationWithStorageBucketsSql);
     } else {
-      if (args.length !== 3) throw new Error("Use node scripts/reconcile-migration-ledger.mjs <review-plan.json> <expected-catalog.json> <observed.json>, or use --sql.");
+      if (args.length !== 3) throw new Error("Use node scripts/reconcile-migration-ledger.mjs <review-plan.json> <expected-catalog.json> <observed.json>, or use --sql or --sql-with-storage-buckets.");
       const report = reconcileMigrationLedger(readJson(args[0], "review plan"), readJson(args[1], "expected catalog"), readJson(args[2], "observation"));
       console.log(JSON.stringify(report, null, 2));
-      if (!(report.matchesStrictRelease ?? report.matchesStage)) process.exitCode = 1;
+      if (!(report.matchesStrictRelease ?? report.matchesStage) || report.storageBuckets?.matches === false) process.exitCode = 1;
     }
   } catch (error) {
     console.error(error.message);
