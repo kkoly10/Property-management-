@@ -117,3 +117,10 @@ expand migrations found four expected projection changes and one new authenticat
 detail RPC. All earlier catalog identities and effective grants remained present.
 Native Supabase observed the same structural delta, with managed catalog SHA-256
 `1e778e084a04c17407cd5b8bb0ef6f18bf27c155c917099c4511df56433786aa`.
+
+The `d166394` catalog ran 210 expand and seven contract migrations. Ordered SHA-256 was
+`758f35d5cd85a9a8750ef7fc6f5a76c4007340082ec89e7646f7a4cfbc52aa49`. Clean PostgreSQL 17.12 observed
+628 functions, 75 policies and 611 indexes, with inventory SHA-256
+`a4434b7d5cb2a697e1c59a5d45fda64a84755be00753bed9d7fa2ed804f63e03`. The comparison against 208
+expand found two authenticated-only scoped document RPCs and one valid register index. All prior
+catalog identities were present.
