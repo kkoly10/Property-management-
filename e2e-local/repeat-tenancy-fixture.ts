@@ -148,8 +148,18 @@ export async function prepareRepeatTenancy() {
     return storeClean("payment_evidence", title, "final-check.pdf", "application/pdf", syntheticPdf(title));
   }
 
+  async function inviteReadOnlyAuditor() {
+    const auditor = await identity("auditor");
+    const token = sha256(randomUUID());
+    const invitation = op<{ membershipId: string }>(`invite_staff_member(${org},${quote(auditor.id)},${quote(auditor.email)},
+      'read_only_auditor',array[${quote(propertyId)}]::uuid[],now(),null,false,'en-US',${quote(token)},
+      ${quote(token.slice(0, 10))},'Synthetic review of the exact property',${key()})`);
+    expect(as(auditor.id, `accept_staff_invitation(${quote(token)})`)).toMatchObject({ membershipId: invitation.membershipId, status: "active" });
+    return auditor;
+  }
+
   function readManualPayment(paymentId: string) {
-    return sql(`select jsonb_build_object(
+    return sql<Record<string, unknown>>(`select jsonb_build_object(
       'accountingBookId',p.accounting_book_id,'tenancyId',p.tenancy_id,'receivableAccountId',p.receivable_account_id,
       'actor',p.created_by,'amountMinor',p.amount_minor,'source',p.payment_source,'status',p.status,
       'reconciliationStatus',p.reconciliation_status,'receiptDocumentId',p.receipt_document_id,'receiptTenancyId',r.tenancy_id,
@@ -185,5 +195,6 @@ export async function prepareRepeatTenancy() {
   }
 
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
-    publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence, readManualPayment, trace };
+    publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
+    inviteReadOnlyAuditor, readManualPayment, trace };
 }

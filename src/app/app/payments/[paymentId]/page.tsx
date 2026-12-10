@@ -44,7 +44,37 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
         <Card><CardHeader className="border-b"><CardTitle>Allocation history</CardTitle><CardDescription>Reversed rows are retained; only unreversed rows affect charge status.</CardDescription></CardHeader><CardContent className="p-0">{payment.allocations.length ? <div className="divide-y">{payment.allocations.map((allocation) => <div key={allocation.allocationId} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-center"><div><p className="font-medium">{allocation.description}</p><p className="mt-1 text-xs text-muted-foreground">Due {allocation.dueDate} · allocated {new Date(allocation.allocatedAt).toLocaleString()}</p>{allocation.reversalReason ? <p className="mt-1 text-xs text-warning">{allocation.reversalReason}</p> : null}</div><div className="text-left sm:text-right"><p className="font-mono font-semibold">{money(allocation.amountMinor, payment.currencyCode)}</p><Badge className="mt-1" variant={allocation.reversedAt ? "warning" : "success"}>{allocation.reversedAt ? "reversed" : "active"}</Badge></div></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No allocation rows.</p>}</CardContent></Card>
         <Card><CardHeader className="border-b"><CardTitle>Refund history</CardTitle><CardDescription>Provider requests reserve refundable value; only succeeded refunds change the ledger and receivable.</CardDescription></CardHeader><CardContent className="p-0">{payment.refunds.length ? <div className="divide-y">{payment.refunds.map((refund) => <div key={refund.refundId} className="px-5 py-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono font-semibold">{money(refund.amountMinor, payment.currencyCode)}</p><Badge variant={badgeVariant(refund.status)}>{label(refund.status)}</Badge></div><p className="mt-2 text-sm">{refund.reason}</p><p className="mt-2 text-xs text-muted-foreground">Requested {new Date(refund.requestedAt).toLocaleString()}{refund.completedAt ? ` · completed ${new Date(refund.completedAt).toLocaleString()}` : ""}{refund.correctiveJournalTransactionId ? ` · journal ${refund.correctiveJournalTransactionId}` : ""}{refund.failureCode ? ` · ${label(refund.failureCode)}` : ""}</p></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No refunds have been requested.</p>}</CardContent></Card>
         <Card><CardHeader className="border-b"><CardTitle>Return and dispute history</CardTitle><CardDescription>Provider events preserve the original payment and show every involuntary reversal or recovery.</CardDescription></CardHeader><CardContent className="p-0">{payment.disputes.length ? <div className="divide-y">{payment.disputes.map((dispute) => <div key={dispute.disputeId} className="px-5 py-4"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><p className="font-mono font-semibold">{money(dispute.amountMinor, dispute.currencyCode)}</p><Badge variant="neutral">{label(dispute.kind)}</Badge></div><Badge variant={badgeVariant(dispute.status)}>{label(dispute.status)}</Badge></div><p className="mt-2 text-sm">{label(dispute.reasonCode)}</p><p className="mt-2 text-xs text-muted-foreground">Opened {new Date(dispute.openedAt).toLocaleString()}{dispute.evidenceDueAt ? ` · evidence due ${new Date(dispute.evidenceDueAt).toLocaleString()}` : ""}{dispute.closedAt ? ` · closed ${new Date(dispute.closedAt).toLocaleString()}` : ""}</p>{dispute.reversalJournalTransactionId || dispute.recoveryJournalTransactionId ? <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{dispute.reversalJournalTransactionId ? `Reversal ${dispute.reversalJournalTransactionId}` : ""}{dispute.recoveryJournalTransactionId ? ` · recovery ${dispute.recoveryJournalTransactionId}` : ""}</p> : null}</div>)}</div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No returns or disputes have been reported.</p>}</CardContent></Card>
-        <Card><CardHeader className="border-b"><CardTitle>Correction timeline</CardTitle><CardDescription>Each event is written with audit and outbox records in the financial transaction.</CardDescription></CardHeader><CardContent className="p-0">{payment.corrections.length ? <div className="divide-y">{payment.corrections.map((correction) => <div key={correction.correctionId} className="px-5 py-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold capitalize">{label(correction.correctionType)}</p><Badge variant={badgeVariant(correction.paymentStatus)}>version {correction.version}</Badge></div><p className="mt-2 text-sm">{correction.reason}</p><p className="mt-2 text-xs text-muted-foreground">{new Date(correction.correctedAt).toLocaleString()}{correction.correctiveJournalTransactionId ? ` · journal ${correction.correctiveJournalTransactionId}` : " · no economic journal"}</p></div>)}</div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No corrections have been posted.</p>}</CardContent></Card>
+        <Card role="region" aria-labelledby="payment-correction-timeline">
+          <CardHeader className="border-b">
+            <CardTitle id="payment-correction-timeline">Correction timeline</CardTitle>
+            <CardDescription>Each event is written with audit and outbox records in the financial transaction.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            {payment.corrections.length ? <ol className="divide-y">
+              {payment.corrections.map((correction) => <li key={correction.correctionId} className="px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold capitalize">{label(correction.correctionType)}</p>
+                  <Badge variant={badgeVariant(correction.paymentStatus)}>version {correction.version}</Badge>
+                </div>
+                <p className="mt-2 text-sm">{correction.reason}</p>
+                {correction.referenceChange ? <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Prior external reference</dt>
+                    <dd className="mt-1 break-all font-mono">{correction.referenceChange.before ?? "None recorded"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Corrected external reference</dt>
+                    <dd className="mt-1 break-all font-mono">{correction.referenceChange.after ?? "Cleared"}</dd>
+                  </div>
+                </dl> : null}
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {new Date(correction.correctedAt).toLocaleString()}
+                  {correction.correctiveJournalTransactionId ? ` · journal ${correction.correctiveJournalTransactionId}` : " · no economic journal"}
+                </p>
+              </li>)}
+            </ol> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No corrections have been posted.</p>}
+          </CardContent>
+        </Card>
       </div>
       <aside aria-label="Payment actions" className="order-first space-y-6 lg:order-none lg:self-start">
         {result.mode === "ready" && (Boolean(payment.unappliedTargets?.length) || Boolean(payment.reversibleCashApplications?.length))

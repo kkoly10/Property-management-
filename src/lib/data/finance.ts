@@ -54,6 +54,7 @@ export type PaymentReceipt = Omit<PaymentSummaryItem, "receivedAt" | "receiptDoc
   unappliedMinor?: number;
   allocations: { chargeId: string; description: string; dueDate: string; amountMinor: number }[];
 };
+type PaymentReferenceChange = { before: string | null; after: string | null };
 export type PaymentDetail = PaymentSummaryItem & {
   organizationId: string; version: number; reason: string | null; journalTransactionId: string | null; canCorrect: boolean;
   canRefund: boolean; refundableMinor: number;
@@ -69,7 +70,10 @@ export type PaymentDetail = PaymentSummaryItem & {
     recoveryJournalTransactionId: string | null }[];
   settlements: SettlementSummaryItem[];
   attempts: PaymentAttemptItem[];
-  corrections: { correctionId: string; correctionType: string; reason: string; paymentStatus: string; version: number; correctiveJournalTransactionId: string | null; correctedAt: string }[];
+  corrections: {
+    correctionId: string; correctionType: string; reason: string; paymentStatus: string; version: number;
+    correctiveJournalTransactionId: string | null; correctedAt: string; referenceChange?: PaymentReferenceChange;
+  }[];
 };
 type DataMode = "setup" | "ready" | "error";
 
@@ -144,6 +148,14 @@ function normalizeOptions(data: unknown): ManualPaymentOption[] {
   });
 }
 
+function normalizePaymentReferenceChange(value: unknown): PaymentReferenceChange | undefined {
+  if (!value || typeof value !== "object") return;
+  const { before, after } = value as Record<string, unknown>;
+  if ((before === null || typeof before === "string") && (after === null || typeof after === "string") && before !== after) {
+    return { before, after };
+  }
+}
+
 function normalizePaymentDetail(data: unknown): PaymentDetail | null {
   const item = data as Record<string, unknown> | null;
   if (!item || !isCurrency(item.currencyCode)) return null;
@@ -179,11 +191,19 @@ function normalizePaymentDetail(data: unknown): PaymentDetail | null {
       failureCode: value.failureCode ? String(value.failureCode) : null,
     }; }),
     disputes: [], settlements: [], attempts: [],
-    corrections: objects(item, "corrections").map((raw) => { const value = raw as Record<string, unknown>; return {
-      correctionId: String(value.correctionId), correctionType: String(value.correctionType), reason: String(value.reason), paymentStatus: String(value.paymentStatus),
-      version: Number(value.version), correctiveJournalTransactionId: value.correctiveJournalTransactionId ? String(value.correctiveJournalTransactionId) : null,
-      correctedAt: String(value.correctedAt),
-    }; }),
+    corrections: objects(item, "corrections").map((raw) => {
+      const value = raw as Record<string, unknown>;
+      const referenceChange = value.correctionType === "metadata_correction" && item.source !== "provider"
+        ? normalizePaymentReferenceChange(value.referenceChange)
+        : undefined;
+      return {
+        correctionId: String(value.correctionId), correctionType: String(value.correctionType), reason: String(value.reason),
+        paymentStatus: String(value.paymentStatus), version: Number(value.version),
+        correctiveJournalTransactionId: value.correctiveJournalTransactionId ? String(value.correctiveJournalTransactionId) : null,
+        correctedAt: String(value.correctedAt),
+        ...(referenceChange && { referenceChange }),
+      };
+    }),
   };
 }
 

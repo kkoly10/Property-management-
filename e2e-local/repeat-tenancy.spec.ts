@@ -306,6 +306,63 @@ test("three households use one unit in order while former residents retain their
       await expect(incomingResident.getByText(finalReceipt.externalReference, { exact: true })).toHaveCount(0);
     });
 
+    await test.step("recover both audited external reference changes on the same former receipt", async () => {
+      const detailPath = `/app/payments/${finalReceipt.paymentId}`;
+      const receiptPath = `/receipts/${finalReceipt.receiptDocumentId}`;
+      const correctionPath = `/api/v1/payments/${finalReceipt.paymentId}/corrections`;
+      const correctedReference = "SYNTHETIC-CORRECTED-FINAL-CHECK";
+      const originalPosting = fixture.readManualPayment(finalReceipt.paymentId);
+      const timeline = page.getByRole("region", { name: "Correction timeline" });
+
+      for (const [reference, reason, version] of [
+        [correctedReference, "Correct the check number on the synthetic bank statement", 2],
+        ["", "Clear the synthetic reference after the check evidence review", 3],
+      ] as const) {
+        await page.goto(detailPath);
+        await page.getByLabel("Correction type").selectOption("metadata_correction");
+        await page.getByLabel("Why is this correction required?").fill(reason);
+        await page.getByLabel("Corrected external reference").fill(reference);
+        await page.getByRole("button", { name: "Review correction", exact: true }).click();
+        await expect(page.getByText("Final confirmation", { exact: true })).toBeVisible();
+        const captured = capturePost(page, correctionPath);
+        await page.getByRole("button", { name: "Confirm and post correction", exact: true }).click();
+        const response = await captured;
+        expect(response.status(), await response.text()).toBe(200);
+        expect(await response.json()).toMatchObject({ paymentId: finalReceipt.paymentId, version,
+          correctionType: "metadata_correction", paymentStatus: "succeeded", correctiveJournalTransactionId: null });
+        await expect(page.getByText("Correction posted", { exact: true })).toBeVisible();
+      }
+
+      await page.goto(detailPath);
+      const rows = timeline.getByRole("listitem");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.nth(0).locator("dd")).toHaveText([finalReceipt.externalReference, correctedReference]);
+      await expect(rows.nth(1).locator("dd")).toHaveText([correctedReference, "Cleared"]);
+      await expect(page.getByRole("link", { name: "View historical receipt" })).toHaveAttribute("href", receiptPath);
+      expect(fixture.readManualPayment(finalReceipt.paymentId)).toEqual({ ...originalPosting, reference: null });
+
+      const formerResident = residentContexts[0].pages()[0];
+      await formerResident.goto(receiptPath);
+      await expect(formerResident.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
+      await expect(formerResident.getByText(money(finalAmount), { exact: true }).first()).toBeVisible();
+      await expect(formerResident.getByText("Not provided", { exact: true })).toBeVisible();
+      await expect(formerResident.getByText(correctedReference, { exact: true })).toHaveCount(0);
+
+      const auditor = await fixture.inviteReadOnlyAuditor();
+      const auditorContext = await browser.newContext({ baseURL });
+      try {
+        const auditorPage = await auditorContext.newPage();
+        await signIn(auditorPage, auditor.email, auditor.password, detailPath);
+        const auditorTimeline = auditorPage.getByRole("region", { name: "Correction timeline" });
+        await expect(auditorTimeline.getByRole("listitem")).toHaveCount(2);
+        await expect(auditorTimeline.getByText("Prior external reference", { exact: true })).toHaveCount(0);
+        await expect(auditorTimeline.getByText(finalReceipt.externalReference, { exact: true })).toHaveCount(0);
+        await expect(auditorTimeline.getByText(correctedReference, { exact: true })).toHaveCount(0);
+      } finally {
+        await auditorContext.close();
+      }
+    });
+
     const trace = fixture.trace();
     expect(deniedActivation).toEqual([409, 409]);
     expect(deniedListing).toEqual([422]);
@@ -327,7 +384,8 @@ test("three households use one unit in order while former residents retain their
       exactResidentDownloads: 3,
       successorReceiptDenials: 2, successorDocumentDenials: 2,
       formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
-        exactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true } }, null, 2) + "\n");
+        exactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true,
+        auditedReferenceChanges: 2, explicitClear: true, readOnlyAuditorExcluded: true, correctionJournalChange: false } }, null, 2) + "\n");
     await testInfo.attach("repeat tenancy readback", { path: output, contentType: "application/json" });
   } finally {
     await Promise.all([visitorContext.close(), ...residentContexts.map((context) => context.close())]);
