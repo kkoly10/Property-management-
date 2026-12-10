@@ -31,7 +31,9 @@ test("the property register pages tied names, keeps full totals and opens the ex
     await expect(adminPage.getByRole("link", { name: "All (32)", exact: true })).toHaveAttribute("aria-current", "page");
     const table = adminPage.getByRole("table");
     await expect(table.getByRole("row").filter({ hasText: "Handoff fixture primary" }).getByRole("cell", { name: "1025", exact: true })).toBeVisible();
-    await adminPage.getByRole("link", { name: "Archived (31)", exact: true }).click();
+    const archivedFilter = adminPage.getByRole("link", { name: "Archived (31)", exact: true });
+    await archivedFilter.click();
+    await expect(archivedFilter).toHaveAttribute("aria-current", "page");
     const pageIds = () => table.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")?.split("/").at(-1)));
     await expect(table.getByRole("link")).toHaveCount(25);
     expect(await pageIds()).toEqual(archivedIds.slice(0, 25));
