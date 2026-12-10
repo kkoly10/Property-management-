@@ -267,3 +267,159 @@ test("an assisted workspace owner holds and approves the exact clean import befo
     await context.close();
   }
 });
+
+test("an owner verifies the exact source and opening posting while reviewing a held property's tenancies", async ({ page, baseURL }, testInfo) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  const [organization, entity, book, assessment] = Array.from({ length: 4 }, () => randomUUID());
+  const nonce = organization.slice(0, 12);
+  const email = `assisted-recovery-${nonce}@example.invalid`;
+  const password = `local-fixture-${randomUUID()}`;
+  const owner = await createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } })
+    .auth.admin.createUser({ email, password, email_confirm: true });
+  if (owner.error || !owner.data.user?.email_confirmed_at) throw new Error("Could not seed the confirmed recovery owner.");
+  const actor = literal(owner.data.user.id);
+  const org = literal(organization), assessmentId = literal(assessment);
+  const claims = literal(JSON.stringify({ sub: owner.data.user.id, aal: "aal2", role: "authenticated" }));
+  const asOwner = <T,>(command: string) => nativeSql<T>(`begin; set local role authenticated;
+    set local request.jwt.claims=${claims};
+    select public.${command}; commit;`);
+  const json = (value: unknown) => `${literal(JSON.stringify(value))}::jsonb`;
+  nativeSql(`insert into public.organizations(id,display_name,slug,headquarters_country_code,default_locale,default_time_zone,customer_path,created_by)
+    values(${org},'Assisted recovery fixture',${literal("assisted-recovery-" + nonce)},'US','en-US','UTC','property_manager',${actor});
+    insert into public.organization_memberships(organization_id,user_id,role_code,status) values(${org},${actor},'org_owner','active');
+    insert into public.organization_subscriptions(organization_id,plan_code,country_price_book,status) values(${org},'growth','US','active');
+    insert into public.operating_entities(id,organization_id,legal_name,display_name,country_code,entity_type,status,created_by)
+      values(${literal(entity)},${org},'Synthetic recovery entity','Synthetic recovery entity','US','company','active',${actor});
+    insert into public.accounting_books(id,organization_id,operating_entity_id,name,functional_currency_code)
+      values(${literal(book)},${org},${literal(entity)},'Synthetic opening book','USD');
+    insert into private.enterprise_assessments(id,operation_key,request_hash,company_name,contact_name,contact_email,regions,
+      unit_range,property_range,current_system,needs,status,accepted_at,validation_handoff_at)
+      values(${assessmentId},gen_random_uuid(),'synthetic recovery','Synthetic company','Synthetic contact',${literal(email)},
+        array['US'],'500_to_999','10_to_49','property_software',array['migration'],'validation_handoff',now(),now());`);
+  const start = nativeSql<string>("select to_json(current_date + 10);");
+  const row = { Property: "Held recovery property", Type: "multifamily", Address: "590 Synthetic Avenue", City: "Richmond", State: "VA",
+    Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "1A", First: "Synthetic", Last: "Resident",
+    Start: start, Rent: "135000", Freq: "monthly", Currency: "USD", Opening: "90000" };
+  const rows = [row, { ...row, Unit: "2B", First: "Second", Opening: "0" },
+    { ...row, Property: "Separate recovery property", Address: "591 Synthetic Avenue", Unit: "9C", Opening: "0" }];
+  const csv = Buffer.from([Object.keys(row).join(","), ...rows.map((record) => Object.values(record).join(",")), ""].join("\n"));
+  const sourceSha256 = createHash("sha256").update(csv).digest("hex");
+  const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
+    postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", primaryFirstName: "First", primaryLastName: "Last",
+    leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency", openingBalanceMinor: "Opening" };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/login?next=${encodeURIComponent("/app/imports/new")}`);
+  await page.getByLabel("Work email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
+  await page.locator("#document-title").fill("Original recovery portfolio");
+  await page.locator("#document-type").selectOption("portfolio_import");
+  await page.locator("#document-file").setInputFiles({ name: "recovery-source.csv", mimeType: "text/csv", buffer: csv });
+  const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
+  await page.getByRole("button", { name: "Upload securely" }).click();
+  const upload = await finalized;
+  expect(upload.ok()).toBe(true);
+  const { documentId, versionId } = await upload.json() as { documentId: string; versionId: string };
+  const scanRun = `assisted-recovery-${nonce}`;
+  expect(nativeSql<string[]>(`select coalesce(jsonb_agg(document_version_id),'[]'::jsonb)
+    from private.document_scan_jobs where status='queued' and available_at<=now();`)).toEqual([versionId]);
+  const claimed = nativeSql<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(`
+    begin; set local role service_role; select public.claim_document_scan_jobs(1,${literal(scanRun)}); commit;`);
+  const scan = claimed.jobs.find((item) => item.documentVersionId === versionId);
+  expect(scan, "The local worker must claim the exact uploaded version").toBeDefined();
+  nativeSql(`begin; set local role service_role; select public.complete_document_scan_attempt(
+    ${[scan!.documentScanJobId, scanRun, "clean", sourceSha256, "connected_fixture", randomUUID()].map(literal).join(",")}); commit;`);
+
+  asOwner(`claim_assisted_workspace(${org},${assessmentId},${literal(randomUUID())})`);
+  const { importJobId } = asOwner<{ importJobId: string }>(`create_import_job(${org},'combined',${literal(documentId)},${literal(versionId)},
+    ${json(Object.keys(row))},${json(rows)},${literal(randomUUID())})`);
+  const job = literal(importJobId);
+  const validated = asOwner<{ status: string; validationHash: string }>(`validate_combined_import(${job},${json(mapping)},
+    ${json({ dedupeMode: "strict", dateLocale: "en-US" })})`);
+  expect(validated.status).toBe("ready");
+  const validationHash = literal(validated.validationHash);
+  asOwner(`record_assisted_import_validation(${org},${assessmentId},0,${job},${validationHash},${literal(randomUUID())})`);
+  expect(asOwner(`commit_combined_import(${job},${validationHash})`)).toMatchObject({ status: "completed", committed: {
+    properties: 2, tenancies: 3, openingBalances: 1,
+  } });
+  const proof = nativeSql<{ proofHash: string; reportDocumentId: string }>(`select private.assisted_cutover_proof(${org},${assessmentId});`);
+  const readLedger = () => nativeSql<{ id: string; tenancy: string; source: string; account: string; debit: number; credit: number }[]>(`
+    select jsonb_agg(jsonb_build_object('id',e.id,'tenancy',e.tenancy_id,'source',j.source_id,
+      'account',a.account_code,'debit',e.debit_minor,'credit',e.credit_minor) order by a.account_code)
+      from public.journal_transactions j join public.journal_entries e on e.organization_id=j.organization_id and e.journal_transaction_id=j.id
+      join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
+      where j.organization_id=${org} and j.transaction_type='opening_balance' and j.metadata->>'importJobId'=${job};`);
+  const originalLedger = readLedger();
+  const tenancy = originalLedger[0].tenancy;
+  expect(originalLedger).toMatchObject([
+    { tenancy, source: tenancy, account: "1100", debit: 90000, credit: 0 },
+    { tenancy, source: tenancy, account: "3900", debit: 0, credit: 90000 },
+  ]);
+  const cohorts = nativeSql<{ propertyId: string; unitCode: string; tenancyId: string }[]>(`
+    select jsonb_agg(jsonb_build_object('tenancyId',t.id,'propertyId',t.property_id,'unitCode',u.unit_code) order by u.unit_code)
+    from public.tenancies t join public.units u on u.organization_id=t.organization_id and u.id=t.unit_id where t.organization_id=${org};`);
+  const [first, second, separate] = cohorts;
+  expect(first).toMatchObject({ tenancyId: tenancy, unitCode: "1A" });
+  const assistedPath = "/settings/assisted-implementation";
+  const recoveryPath = `${assistedPath}?possessionProperty=${first.propertyId}`;
+
+  await test.step("require real owner TOTP for the selected recovery page and verify the original source", async () => {
+    await page.goto(`${recoveryPath}#scheduled-possession`);
+    await expect(page.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Continue to security check" }).click();
+    await page.getByRole("button", { name: "Set up authenticator" }).click();
+    await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
+    const factor = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
+    if (!factor) throw new Error("The local recovery MFA enrollment secret was missing.");
+    await page.getByLabel("Six-digit code").fill(authenticatorCode(factor));
+    await page.getByRole("button", { name: "Verify and continue" }).click();
+    await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL((url) => `${url.pathname}${url.search}${url.hash}` === `${recoveryPath}#scheduled-possession`);
+    await page.getByText("Exact import evidence", { exact: true }).click();
+    for (const evidence of [validated.validationHash, versionId, sourceSha256, proof.proofHash, proof.reportDocumentId]) {
+      await expect(page.getByText(evidence, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByText("1 original postings verified · 0 later reversed", { exact: true })).toBeVisible();
+    const download = page.getByRole("link", { name: "Download exact source file" });
+    await expect(download).toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+    const original = await page.request.get((await download.getAttribute("href"))!);
+    expect(original.ok()).toBe(true);
+    expect(await original.body()).toEqual(csv);
+  });
+
+  await test.step("review the exact held property, existing move-in page and linked opening balance", async () => {
+    const review = page.getByRole("button", { name: "Record cutover review" });
+    await page.locator("form").filter({ has: review }).getByRole("checkbox").check();
+    await review.click();
+    await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
+    const held = page.getByRole("heading", { name: "Held recovery property" }).locator("..");
+    await held.getByRole("checkbox").check();
+    await held.getByRole("button", { name: "Hold scheduled possession" }).click();
+    await expect(held.getByText(/Hold recorded.*2 of 2 scheduled/)).toBeVisible();
+    asOwner(`record_tenancy_move_in(${org},${literal(second.tenancyId)},0,${literal(randomUUID())},'plan',${literal(start)},null,null,false)`);
+    await held.getByRole("link", { name: "Review imported tenancies" }).click();
+    const openingUnit = held.getByRole("heading", { name: "Unit 1A" }).locator("..");
+    const plannedUnit = held.getByRole("heading", { name: "Unit 2B" }).locator("..");
+    await expect(openingUnit.getByText(/Signed agreement needs review · No handover recorded/)).toBeVisible();
+    await expect(plannedUnit.getByText(/Signed agreement needs review · Handover planned/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Unit 9C" })).toHaveCount(0);
+    await expect(held.getByRole("button", { name: "Release possession hold" })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("390px-assisted-possession-recovery.png"), fullPage: true });
+    await openingUnit.getByRole("link", { name: "Review agreement and handover" }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/tenancies/${tenancy}/move-in$`));
+    await expect(page.getByRole("heading", { name: "Signed agreement for this import" })).toBeVisible();
+    await page.goBack();
+    await openingUnit.getByRole("link", { name: "Review tenancy accounting" }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/tenancies/${tenancy}/closeout#tenancy-accounting$`));
+    await expect(page.getByText("$900.00 owed", { exact: true })).toBeVisible();
+    await page.goto(`${recoveryPath}&possessionAfter=${separate.tenancyId}#scheduled-possession`);
+    await expect(held.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", `${recoveryPath}#scheduled-possession`);
+    await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    expect(readLedger()).toEqual(originalLedger);
+  });
+});
