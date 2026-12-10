@@ -1,0 +1,181 @@
+import { writeFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { renderNotification } from "@/lib/notifications/templates";
+import { prepareDirectResidentInvitation, sha256 } from "./direct-resident-invitation-fixture";
+import { signIn } from "./maintenance-fixture";
+
+const recordPath = "/app/leases/record";
+const activatePath = "/api/v1/tenancies/activate-existing-lease";
+const invitePath = "/api/v1/invitations";
+const acceptPath = "/invitations/accept";
+const capturePost = (page: Page, path: string) => page.waitForResponse(
+  (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
+);
+
+async function openSyntheticLink(page: Page, url: URL) {
+  try {
+    await page.goto(url.href);
+  } catch {
+    throw new Error("The synthetic invitation navigation failed on the disposable app.");
+  }
+  expect(new URL(page.url()).pathname).toBe(acceptPath);
+  expect(new URL(page.url()).searchParams.has("token_hash")).toBe(false);
+}
+
+async function acceptInvitation(page: Page, status: 200 | 403) {
+  await expect(page.getByRole("button", { name: "Accept invitation", exact: true })).toBeEnabled();
+  const captured = capturePost(page, `${invitePath}/accept`);
+  await page.getByRole("button", { name: "Accept invitation", exact: true }).click();
+  const response = await captured;
+  expect(response.status()).toBe(status);
+  return response.json();
+}
+
+test("a first-time resident accepts the exact direct lease portal invitation", async ({ browser, baseURL }, testInfo) => {
+  const fixture = await prepareDirectResidentInvitation();
+  const { organizationId, owner, renter, otherAccount, propertyId, unitId, pdf } = fixture;
+  const origin = new URL(baseURL!).origin;
+  const allowedOrigins = new Set([origin, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin]);
+  const contexts = await Promise.all([{}, { viewport: { width: 390, height: 844 } }, {}].map((options) =>
+    browser.newContext({ ...options, baseURL })));
+  const providerBefore = fixture.providerCounts();
+
+  try {
+    await Promise.all(contexts.map((context) => context.route("**/*", async (route) => {
+      if (allowedOrigins.has(new URL(route.request().url()).origin)) await route.continue();
+      else await route.abort();
+    })));
+    const [operator, resident, unrelated] = await Promise.all(contexts.map((context) => context.newPage()));
+    const activated = await test.step("record the exact previously signed lease through the professional wizard", async () => {
+      await signIn(operator, owner.email, owner.password, recordPath);
+      await operator.getByLabel("Property", { exact: true }).selectOption(propertyId);
+      await operator.getByLabel("Unit", { exact: true }).selectOption(unitId);
+      await operator.locator("#household-name").fill(renter.household);
+      await operator.getByLabel("First name", { exact: true }).fill(renter.firstName);
+      await operator.getByLabel("Last name", { exact: true }).fill(renter.lastName);
+      await operator.getByLabel("Email", { exact: true }).fill(renter.email);
+      await operator.getByLabel("Start date", { exact: true }).fill(fixture.today);
+      await operator.getByLabel("First recurring charge date").fill(fixture.today);
+      await operator.locator("#rent-amount").fill("1200.00");
+      await operator.locator("#signed-document").selectOption(pdf.versionId);
+      const reviewedPdf = `/api/v1/documents/${pdf.documentId}/download?versionId=${pdf.versionId}`;
+      await expect(operator.getByRole("link", { name: "Download selected PDF" })).toHaveAttribute("href", reviewedPdf);
+      const downloaded = await operator.request.get(reviewedPdf);
+      expect(downloaded.status()).toBe(200);
+      expect(sha256(await downloaded.body())).toBe(pdf.digest);
+      await operator.getByRole("button", { name: "Review tenancy", exact: true }).click();
+      await expect(operator.getByText("Final review", { exact: true })).toBeVisible();
+      const submission = capturePost(operator, activatePath);
+      await operator.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
+      const response = await submission;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON()).toMatchObject({ organizationId, propertyId, unitId,
+        lease: { signedDocumentId: pdf.documentId, signedDocumentVersionId: pdf.versionId } });
+      await expect(operator.getByText("Tenancy activated", { exact: true })).toBeVisible();
+      return await response.json() as { tenancyId: string; leaseId: string; householdId: string };
+    });
+    const before = fixture.readScope(activated.tenancyId);
+    const exactLease = { householdId: activated.householdId, leaseId: activated.leaseId,
+      possessionStatus: "active", versionId: pdf.versionId, pdfSha256: pdf.digest, applications: 0 };
+    expect(before).toMatchObject({ ...exactLease, authAccounts: [], relationships: [], invitations: [], deliveries: [],
+      activationAudits: 0, activationEvents: 0 });
+
+    const portal = await test.step("invite the exact new resident and render only that private queued job", async () => {
+      await operator.getByRole("link", { name: "View residents", exact: true }).click();
+      await expect(operator).toHaveURL("/app/residents");
+      await expect(operator.getByText(renter.email, { exact: true })).toBeVisible();
+      const submission = capturePost(operator, invitePath);
+      await operator.getByRole("button", { name: "Invite to portal", exact: true }).click();
+      const response = await submission;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON()).toMatchObject({ organizationId, relationshipId: before.personId,
+        relationshipType: "resident_person", email: renter.email, redirectSurface: "crecy_living" });
+      const { invitationId, deliveryState } = await response.json() as { invitationId: string; deliveryState: string };
+      expect(deliveryState).toBe("queued");
+      await expect(operator.getByText("Invitation queued", { exact: true })).toBeVisible();
+      const pending = fixture.readScope(activated.tenancyId);
+      expect(pending).toMatchObject({ ...exactLease, authAccounts: [{ id: expect.any(String), confirmed: false }],
+        relationships: [{ id: expect.any(String), userId: pending.authAccounts[0]?.id, status: "invited" }],
+        invitations: [{ id: invitationId, status: "pending", exactOwner: true, exactEmail: true }],
+        deliveries: [], activationAudits: 0, activationEvents: 0 });
+      const jobs = fixture.readQueuedInvitation(invitationId);
+      expect(jobs).toHaveLength(1);
+      const job = jobs[0];
+      const { id: jobId, templateCode, locale, status, channel, recipientUserId, recipientAddress } = job;
+      expect({ templateCode, locale, status, channel, recipientUserId, recipientAddress }).toEqual({
+        templateCode: "resident_invitation", locale: "en-US", status: "queued", channel: "email",
+        recipientUserId: pending.authAccounts[0].id, recipientAddress: renter.email,
+      });
+      expect(job.payload.authTokenRequired === true).toBe(true);
+      const rendered = renderNotification(job);
+      if (!rendered?.ctaUrl) throw new Error("No resident invitation link could be rendered from the queued job.");
+      // The renderer is the production template. No worker, Auth email hook, or external transport runs here.
+      const link = new URL(rendered.ctaUrl);
+      expect(link.origin).toBe(origin);
+      expect(link.pathname).toBe("/auth/confirm");
+      expect(link.searchParams.get("type")).toBe("magiclink");
+      expect(link.searchParams.get("token_hash") === job.payload.authTokenHash).toBe(true);
+      const acceptance = new URL(link.searchParams.get("next") ?? "/", origin);
+      expect(acceptance.origin).toBe(origin);
+      expect(acceptance.pathname).toBe(acceptPath);
+      expect(sha256(acceptance.searchParams.get("token") ?? "")).toBe(job.tokenSha256);
+      expect(rendered.body.includes(link.href)).toBe(true);
+      const syntheticReceipt = { rendering: "queued_template_local_capture", transport: "none", invitationId, jobId,
+        templateCode, channel, status, recipientUserId, renderedContentSha256: sha256(rendered.body),
+        credentialPath: link.pathname, acceptancePath: acceptance.pathname };
+      return { link, acceptance, pending, syntheticReceipt };
+    });
+
+    await test.step("keep a different verified account from accepting the resident's invitation", async () => {
+      await signIn(unrelated, otherAccount.email, otherAccount.password, acceptPath);
+      await openSyntheticLink(unrelated, portal.acceptance);
+      expect(await acceptInvitation(unrelated, 403)).toMatchObject({ code: "INVITATION_RECIPIENT_MISMATCH" });
+      await expect(unrelated.getByText("Sign in with the email address that received this invitation.", { exact: true })).toBeVisible();
+      expect(fixture.readScope(activated.tenancyId)).toEqual(portal.pending);
+    });
+
+    const access = await test.step("verify the invited identity, accept explicitly, and download the pinned private PDF", async () => {
+      await openSyntheticLink(resident, portal.link);
+      const verified = fixture.readScope(activated.tenancyId);
+      const recipientId = portal.syntheticReceipt.recipientUserId;
+      expect(verified).toEqual({ ...portal.pending, authAccounts: [{ id: recipientId, confirmed: true }] });
+      const receipt = { organizationId, relationshipId: before.personId, relationshipType: "resident_person",
+        redirectSurface: "crecy_living", status: "active" };
+      expect(await acceptInvitation(resident, 200)).toMatchObject(receipt);
+      await expect(resident.getByText("Your resident portal is now active.", { exact: true })).toBeVisible();
+      await resident.getByRole("link", { name: "Open your home", exact: true }).click();
+      await expect(resident).toHaveURL("/home");
+      await expect(resident.getByText(fixture.propertyName, { exact: true }).first()).toBeVisible();
+
+      const accepted = fixture.readScope(activated.tenancyId);
+      expect(accepted).toMatchObject({ ...exactLease, personId: before.personId,
+        authAccounts: [{ id: recipientId, confirmed: true }], relationships: [{ ...portal.pending.relationships[0], status: "active" }],
+        invitations: [{ ...portal.pending.invitations[0], status: "accepted" }],
+        deliveries: [{ id: expect.any(String), userId: recipientId, versionId: pdf.versionId }],
+        activationAudits: 1, activationEvents: 1 });
+      await resident.goto("/documents");
+      const delivered = resident.getByRole("region", { name: "Delivered documents" });
+      await expect(delivered.getByRole("heading", { name: pdf.title, exact: true })).toBeVisible();
+      const download = `/api/v1/document-deliveries/${accepted.deliveries[0].id}/download`;
+      await expect(delivered.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", download);
+      const pinned = `${download}?version=${pdf.versionId}`;
+      const opened = await resident.request.get(pinned);
+      expect(opened.status()).toBe(200);
+      expect(sha256(await opened.body())).toBe(pdf.digest);
+      const denied = await unrelated.request.get(pinned, { maxRedirects: 0 });
+      expect(denied.status()).toBe(404);
+      expect(denied.headers().location).toBeUndefined();
+      expect(fixture.readQueuedInvitation(portal.syntheticReceipt.invitationId).map(({ status }) => status)).toEqual(["queued"]);
+      return { ...accepted, downloadStatus: opened.status(), unrelatedDownloadStatus: denied.status() };
+    });
+
+    const providerAfter = fixture.providerCounts();
+    expect(providerAfter).toEqual(providerBefore);
+    await writeFile(testInfo.outputPath("direct-resident-invitation-evidence.json"), JSON.stringify({
+      postgres: fixture.postgres, tenancyId: activated.tenancyId, before, pending: portal.pending, access,
+      syntheticReceipt: portal.syntheticReceipt, providerBefore, providerAfter,
+    }, null, 2), { mode: 0o600 });
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
