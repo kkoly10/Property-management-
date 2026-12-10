@@ -2,6 +2,17 @@
 
 ## Disposable native qualification — December 10, 2026
 
+Application and test revision `08d5270acda3ffecdc3dffc7b726f149c350070c` passed **25 of 25 required
+connected cases across 15 spec files**, with zero failures or skips and the standard deadlines.
+All 1,384 archived source files matched. Native Supabase used PostgreSQL 17.12, 205 expand and seven
+contract migrations, ordered migration SHA-256
+`0576236f1de2b75ca57e856191aad29991c7c5fd74e6ea6bcdf97e54de99d798`, and managed catalog SHA-256
+`0e62ecae539957ca38b96764fd6504ffad7375398d8fe24740c6abe4cd1c2865`. The workspace switch finished in
+8.7 seconds. All four native readbacks passed. The nine journals balanced and the exact lease,
+resident deposit evidence and audited TOTP support session matched. Provider activity was zero.
+
+### Earlier 203-migration checkpoint
+
 Application and test revision `5e237af1be188bac79b4fa830e5cec493e61b4c2` passed **25 of 25 required
 connected cases across 15 spec files**, with zero failures or skips and the standard deadlines.
 All 1,371 archived source files matched. Native Supabase used PostgreSQL 17.12, 203 expand and seven

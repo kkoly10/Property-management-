@@ -106,3 +106,5 @@ The `08d5270` catalog ran 205 expand and seven contract migrations. Ordered SHA-
 `ce49b9eaeb47028dec25ee93b7d12b37a08c0a5d9061c2d0f5ef1ccea5010b75`. The comparison against
 203 expand migrations added the operator approval queue index and its two authenticated-only RPCs,
 and changed the follow-up attention projection. All earlier catalog identities were present.
+The native Supabase comparison showed the same structural delta, with managed catalog SHA-256
+`0e62ecae539957ca38b96764fd6504ffad7375398d8fe24740c6abe4cd1c2865`.
