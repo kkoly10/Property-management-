@@ -1,5 +1,30 @@
 # Connected browser verification
 
+## 253-migration candidate on December 10, 2026
+
+Exact candidate `b5998577ffdf2331162cdad444c788f5bb728a6f` passed all 1,549 unit
+tests in 224 files and all 19 ledger tests, including the native PostgreSQL
+capture. Lint, TypeScript, migration and scheduler checks passed. The static
+manifest has SHA-256
+`07f7165a6cb0d4abdeef1897b50037c3761e5ac30dee6346e0f6591c4dee428c`.
+
+PostgreSQL 17.12 verified 253 expand and seven contract migrations. The populated
+upgrade and restore matched the clean catalog and retained every prior function
+grant. The native concurrency runs passed all seven acceptance cases and the work
+order supplement. The application lifecycle verified the qualified owner's exact
+source locator and denied signing access to the prepare-only and unrelated actors.
+The concurrency manifest has SHA-256
+`134cdf58fb49109739b3f5d71f1a1ca75b5a2e2766d381e865e87ee2acfc8453`.
+[Exact application lifecycle](../../scripts/validate-rental-application-full-lifecycle-postgres.mjs) · [Upgrade and restore](./RESTORE_RUNBOOK.md)
+
+The native combined-import regression preserved the exact validation and approval
+under Free, restricted Growth, an expired trial and a competing unit lock. Once
+the eligible plan returned, the job wrote one tenancy and opening journal using
+the existing unit. A later restriction still allowed the completed receipt to
+replay. The native test manifest has SHA-256
+`2a4fe52ff019d0ee1550d87e3e720ea965bfa313606c849e25b612e250f44bd8`.
+[Combined import regression](../../scripts/validate-combined-import-entitlement-postgres.mjs)
+
 ## Integrated 251-migration check on December 10, 2026
 
 Exact build `19027c90272365e4bc7bc0e99973c768f24929ea` passed all 25 required
