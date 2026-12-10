@@ -127,6 +127,113 @@ test("a local Spanish professional sign-in link preserves a returning operator's
     .toMatchObject({ error: null, count: 2 });
 });
 
+test("a lost priced-workspace response resumes the exact created workspace after explicit selection", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const { admin, email, password, actor } = await identity();
+  const nonce = randomUUID().slice(0, 12);
+  const legal = resolveOrganizationConsent({ requirePublished: true });
+  if (!legal.ok) throw new Error("Could not resolve the current published legal binding.");
+  const existing = [];
+  for (const label of ["first", "other"]) {
+    const slug = `claimed-workspace-${label}-${nonce}`;
+    const seeded = await admin.rpc("create_organization_as_actor", {
+      p_actor_user_id: actor, p_display_name: `Synthetic ${label} workspace ${nonce}`, p_slug: slug,
+      p_customer_path: "property_manager", p_headquarters_country_code: "US", p_default_locale: "en-US",
+      p_default_time_zone: "America/New_York", p_terms_version: legal.binding.version, p_idempotency_key: randomUUID(),
+    });
+    if (seeded.error || !seeded.data?.organizationId) throw new Error("Could not prepare the two existing local workspaces.");
+    existing.push({ slug, id: String(seeded.data.organizationId) });
+  }
+  const preference = await admin.rpc("create_signup_pricing_intent", {
+    p_actor_user_id: actor, p_customer_path: "property_manager", p_plan: "pro", p_price_book: "CA", p_billing_period: "annual",
+  });
+  const intent = preference.data;
+  if (preference.error || typeof intent !== "string") throw new Error("Could not prepare the exact workspace claim.");
+  const continuation = `${signupResumePath(intent, "property_manager")}&lang=es-MX`;
+  const organizationSetup = `/onboarding/organization?path=property_manager&intent=${intent}&lang=es-MX`;
+  const createdSlug = `claimed-workspace-new-${nonce}`;
+
+  await page.goto(`/login?${new URLSearchParams({ next: "/app", lang: "es-MX" })}`);
+  await page.getByLabel("Correo de trabajo").fill(email);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+  await page.getByTestId(`organization-choice-${existing[0].slug}`).click();
+  await expect(page.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", existing[0].id);
+
+  // Preserve the pre-submit cookie and Auth session independently of network interception.
+  const recoveryContext = await browser.newContext({ baseURL, storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(continuation);
+    await page.getByRole("link", { name: "Crea un espacio de trabajo separado", exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}${organizationSetup}`);
+    await page.getByLabel("Nombre del espacio de trabajo").fill("Synthetic claimed Canadian workspace");
+    await page.getByLabel("Identificador del espacio de trabajo").fill(createdSlug);
+    await expect(page.locator('input[name="consentVersion"]')).toHaveValue(legal.binding.version);
+    await page.getByRole("checkbox", { name: /Acepto los documentos/ }).check();
+
+    let forwardedStatus: number | undefined;
+    const setupRequest = (url: URL) => url.pathname === "/onboarding/organization" && url.searchParams.get("intent") === intent;
+    await page.route(setupRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const server = await route.fetch({ maxRedirects: 0 });
+      forwardedStatus = server.status();
+      await route.abort("connectionreset");
+    });
+    const lost = page.waitForEvent("requestfailed", (request) => request.method() === "POST" && setupRequest(new URL(request.url())));
+    await page.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy", exact: true }).press("Enter");
+    await lost;
+    await page.unroute(setupRequest);
+    expect([200, 303]).toContain(forwardedStatus);
+    const created = await admin.from("organizations").select("id").eq("created_by", actor).eq("slug", createdSlug).single();
+    if (created.error || !created.data?.id) throw new Error("The interrupted response did not commit the intended workspace.");
+    const createdId = String(created.data.id);
+
+    const recovery = await recoveryContext.newPage();
+    const switcher = recovery.getByTestId("organization-switcher");
+    await recovery.goto("/app");
+    await expect(switcher).toHaveAttribute("data-active-organization-id", existing[0].id);
+    await recovery.goto(continuation);
+    await expect(recovery).toHaveURL(`${baseURL}${organizationSetup}`);
+    await expect(recovery.getByRole("heading", { name: "Ya se creó un espacio de trabajo con este registro.", exact: true })).toBeVisible();
+    await expect(recovery.getByRole("checkbox", { name: /Acepto los documentos/ })).toHaveCount(0);
+    expect((await recoveryContext.cookies()).find(({ name }) => name === "crecy_active_organization")?.value).toBe(existing[0].id);
+    await recovery.getByRole("button", { name: "Continúa al espacio de trabajo creado", exact: true }).press("Enter");
+    await expect(recovery).toHaveURL(`${baseURL}/app?lang=es-MX`);
+    await expect(switcher).toHaveAttribute("data-active-organization-id", createdId);
+    await expect(recovery.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+    await recovery.getByRole("link", { name: "Configura el libro contable", exact: true }).click();
+    await expect(recovery).toHaveURL(`${baseURL}/onboarding/entity?lang=es-MX`);
+    await expect(recovery.locator('input[name="organizationId"]')).toHaveValue(createdId);
+    await expect(recovery.getByLabel("Moneda funcional", { exact: true })).toHaveValue("CAD");
+    await recovery.getByLabel("Nombre legal", { exact: true }).fill("Synthetic Claim Inc");
+    await recovery.getByLabel("Nombre para mostrar", { exact: true }).fill("Synthetic Claim");
+    await recovery.getByLabel("Nombre del libro contable", { exact: true }).fill("Synthetic Claim CAD Book");
+    await recovery.getByRole("button", { name: "Crea la entidad y el libro", exact: true }).click();
+    await expect(recovery).toHaveURL(`${baseURL}/onboarding/property?lang=es-MX`);
+
+    const [organizations, receipts, oldBooks, oldProperties, newBooks] = await Promise.all([
+      admin.from("organizations").select("id", { count: "exact", head: true }).eq("created_by", actor),
+      admin.from("consent_records").select("legal_document_version,status").eq("user_id", actor)
+        .eq("organization_id", createdId).eq("purpose_code", "workspace_creation"),
+      admin.from("accounting_books").select("id", { count: "exact", head: true }).eq("organization_id", existing[0].id),
+      admin.from("properties").select("id", { count: "exact", head: true }).eq("organization_id", existing[0].id),
+      admin.from("accounting_books").select("functional_currency_code").eq("organization_id", createdId),
+    ]);
+    expect(organizations).toMatchObject({ error: null, count: 3 });
+    expect(receipts).toMatchObject({ error: null, data: [{ legal_document_version: legal.binding.version, status: "granted" }] });
+    expect(oldBooks).toMatchObject({ error: null, count: 0 });
+    expect(oldProperties).toMatchObject({ error: null, count: 0 });
+    expect(newBooks).toMatchObject({ error: null, data: [{ functional_currency_code: "CAD" }] });
+    await testInfo.attach("priced workspace recovery", { contentType: "application/json", body: JSON.stringify({
+      responseLost: true, originalWorkspacePreservedUntilExplicitResume: true, exactCreatedWorkspace: true,
+      createdWorkspaces: 1, matchingConsentReceipts: receipts.data?.length, oldWorkspaceBooks: oldBooks.count,
+      oldWorkspaceProperties: oldProperties.count, createdWorkspaceCurrency: newBooks.data?.[0]?.functional_currency_code,
+    }, null, 2) });
+  } finally {
+    await recoveryContext.close();
+  }
+});
+
 test("English manual property setup focuses the error summary at 1440px", async ({ page, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const { admin, email, password } = await identity();
