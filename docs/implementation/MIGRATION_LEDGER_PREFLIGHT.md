@@ -1,6 +1,6 @@
 # Migration ledger preflight
 
-Reconcile the migration ledger against the checkout and schema phase named in the release record. Begin with an empty alias list. An agent or release reviewer can prepare the local files without a database connection to the target. The comparator reads JSON, checks SQL file hashes in the checkout, and prints its findings.
+Reconcile the migration ledger against the checkout and schema phase named in the release record. Begin with an empty alias list and leave retained-entry reviews unset. An agent or release reviewer can prepare the local files without a database connection to the target. The comparator reads JSON, checks SQL file hashes in the checkout, and prints its findings.
 
 ## Prepare the release phase
 
@@ -55,7 +55,7 @@ node scripts/reconcile-migration-ledger.mjs review-plan.json expected-catalog.js
 | Exit | Result |
 | --- | --- |
 | `0` | Every expected migration has one exact identity or reviewed alias. The staged catalog matches. Any requested statement integrity check also passes. |
-| `1` | The report identifies ledger or catalog divergence, including an unknown or missing row, duplicate coverage, changed alias statements, or an unused approval. |
+| `1` | The report identifies ledger or catalog divergence, including an unknown or missing row, duplicate coverage, changed historical statements, or an unused approval. |
 | `2` | A file or approval is invalid, or the staged catalog fingerprint does not match the phase and checkout. |
 
 The comparator trusts the operator-supplied review record and capture. Catalog equivalence covers the inventory's scoped definitions and grants. Historical data changes, complete execution order, and deployment or approval authenticity require separate evidence. A matching result supports review of the stage. Migration deployment, repair, contract timing, restore, and worker cutover use their own release procedures. [Restore rehearsal](./RESTORE_RUNBOOK.md) · [Worker cutover](./RUNTIME_WORKER_RECOVERY.md)
@@ -78,11 +78,37 @@ Add `canonicalStatements` to the review plan to require an independently reviewe
 }
 ```
 
-`sqlSha256` binds the review to the current migration file with LF line endings. `statementsSha256` binds it to the reviewed PostgreSQL ledger statement array representation. Record both values and retain the evidence linking them. A known hash for another statement-array representation requires its own review. Use only the alias list for approved historical names or versions.
+`sqlSha256` binds the review to the current migration file with LF line endings. `statementsSha256` binds it to the reviewed PostgreSQL ledger statement array representation. Record both values and retain the evidence linking them. A known hash for another statement-array representation requires its own review.
 
 `matchesStage` continues to report catalog and ledger structure. With `canonicalStatements` present, `matchesStrictRelease` also requires every canonical row to have its independently reviewed digest and every accepted alias to have a stored digest. The report identifies missing, changed, unreviewed or unused canonical evidence and aliases without a stored digest. An empty array requests the same check. A recorded `null` blocks strict release verification even when the structural alias review is valid. A strict discrepancy exits with status `1`. A malformed or conflicting evidence record exits with status `2`.
 
 The strict result applies to migration statement integrity and the scoped catalog at the reviewed phase. The same-snapshot capture, trusted evidence and release approval remain required.
+
+## Review retained historical entries
+
+A ledger can contain a historical row alongside the exact canonical row for the same migration. After reviewing that historical row and its staged effects, add it to `retainedEntries` with separate evidence. Use the recorded name, either the bare canonical name or the exact canonical filename stem `<canonical-version>_<canonical-name>` without `.sql`. The historical version must be distinct and absent from the checkout, including pending migrations. One historical version can appear in only one alias or retained-entry review. The following values are synthetic.
+
+```json
+{
+  "retainedEntries": [
+    {
+      "observed": {
+        "version": "20000101000000",
+        "name": "example_repository_name",
+        "statementsSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "canonical": {
+        "version": "20000102000000",
+        "name": "example_repository_name",
+        "sqlSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "reviewEvidence": "reference to the signed-off review of the separate historical row"
+    }
+  ]
+}
+```
+
+Include the canonical row's independently reviewed digest in `canonicalStatements` and capture both catalogs in version 2. Only the exact canonical row in the same observation can serve as the witness, and its recorded digest must match the review. The report counts retained rows separately. Equal statement hashes are allowed for separately reviewed identities. The report lists verified retained entries and flags altered historical digests, unused reviews and missing or unverified canonical witnesses. The strict release result still requires an exact catalog match and complete canonical and alias evidence.
 
 ## Local regression
 
@@ -98,6 +124,8 @@ On checkpoint `40eb760`, all seven tests passed using PostgreSQL 17.12. The 191-
 All seven tests passed again at `4aed410` against the 197-expand phase. The native regression accepted an explicitly recorded synthetic alias at the expected catalog and detected a later catalog change. [Native regression](../../scripts/reconcile-migration-ledger.test.mjs)
 
 Nine offline tests passed for the optional statement integrity check. They verify that an exact version and name with a changed or missing digest can match the catalog and ledger structure while failing strict release verification. They also cover unused reviews, missing alias statements and the CLI exit codes. The run used synthetic inputs and skipped native PostgreSQL. [Offline tests](../../scripts/reconcile-migration-ledger.test.mjs)
+
+All 15 tests passed with PostgreSQL 17.12, including the existing native replay of 239 expand migrations and the synthetic retained-entry cases. The new cases cover missing reviews, repeated statement bytes at distinct identities, canonical and historical drift, duplicate rows, alias conflicts, version 1 rejection in strict mode and version 2 catalog drift. [Retained-entry tests](../../scripts/reconcile-migration-ledger.test.mjs)
 
 ## Hosted baseline observed on December 10, 2026
 

@@ -23,6 +23,11 @@ const alias = {
   observed: { version: "20000101000000", name: "synthetic_earlier_name", statementsSha256: "a".repeat(64) },
   reviewEvidence: "synthetic-approved-stage-evidence",
 };
+const retained = {
+  observed: { version: "20000102000000", name: first.name, statementsSha256: "c".repeat(64) },
+  canonical: { version: first.version, name: first.name, sqlSha256: first.sqlSha256 },
+  reviewEvidence: "synthetic retained-entry evidence",
+};
 
 function fixture(overrides = {}, formatVersion = currentInventoryFormatVersion) {
   const inventory = { formatVersion, relations: [], functions: [], policies: [], constraints: [], indexes: [], triggers: [] };
@@ -35,6 +40,16 @@ function fixture(overrides = {}, formatVersion = currentInventoryFormatVersion) 
 
 function compare({ review, expected, observed }) {
   return reconcileMigrationLedger(review, expected, observed);
+}
+
+function retainedFixture(entry = retained) {
+  const input = fixture({ canonicalStatements: [firstReview, secondReview], retainedEntries: [entry] });
+  input.observed.ledger.migrations = [
+    { ...exact(first), statementsSha256: firstReview.statementsSha256 },
+    { ...exact(second), statementsSha256: secondReview.statementsSha256 },
+    { ...entry.observed },
+  ];
+  return input;
 }
 
 test("counts exact matches and accepts explicitly approved timestamp, name, or combined aliases", () => {
@@ -173,6 +188,148 @@ test("rejects malformed, stale, duplicate and out-of-phase canonical statement r
     /outside the phase/);
 });
 
+test("retains only the reviewed extra identity while maintaining exact canonical coverage", () => {
+  const historicalRows = [
+    retained.observed,
+    { ...retained.observed, statementsSha256: firstReview.statementsSha256 },
+    { ...retained.observed, name: `${first.version}_${first.name}` },
+  ];
+  for (const observed of historicalRows) {
+    const entry = { ...retained, observed };
+    const input = retainedFixture(entry);
+    input.observed.ledger.migrations.reverse();
+    const result = compare(input);
+    assert.equal(result.matchesStrictRelease, true);
+    assert.equal(result.migrations.exactCount, 2);
+    assert.equal(result.statementIntegrity.verifiedCanonicalCount, 2);
+    assert.deepEqual(result.retainedEntries, [{
+      observed: `${entry.observed.version}_${entry.observed.name}`,
+      canonical: `${first.version}_${first.name}`,
+      reviewEvidence: entry.reviewEvidence,
+    }]);
+    assert.deepEqual(result.aliases, []);
+
+    delete input.review.retainedEntries;
+    const unapproved = compare(input);
+    assert.equal(unapproved.matchesStrictRelease, false);
+    assert.deepEqual(unapproved.ledgerDifferences.unexpected, [`${entry.observed.version}_${entry.observed.name}`]);
+    assert.equal(unapproved.retainedEntries, undefined);
+  }
+
+  const input = retainedFixture();
+  input.review.aliases = [alias];
+  input.review.canonicalStatements = [firstReview];
+  input.observed.ledger.migrations[1] = alias.observed;
+  const mixed = compare(input);
+  assert.equal(mixed.matchesStrictRelease, true);
+  assert.equal(mixed.migrations.exactCount, 1);
+  assert.equal(mixed.aliases.length, 1);
+  assert.equal(mixed.retainedEntries.length, 1);
+  assert.equal(mixed.statementIntegrity.verifiedAliasDigestCount, 1);
+});
+
+test("retained entries require a separate exact canonical row with reviewed statement integrity", () => {
+  const input = retainedFixture({ ...retained, observed: { ...retained.observed, statementsSha256: firstReview.statementsSha256 } });
+  const canonical = input.observed.ledger.migrations.shift();
+  const historicalIdentity = `${retained.observed.version}_${retained.observed.name}`;
+  const canonicalIdentity = `${first.version}_${first.name}`;
+  const missing = compare(input);
+  assert.equal(missing.matchesStrictRelease, false);
+  assert.deepEqual(missing.ledgerDifferences.missing, [canonicalIdentity]);
+  assert.deepEqual(missing.ledgerDifferences.unverifiedRetainedCanonical, [{
+    observed: historicalIdentity, canonical: canonicalIdentity,
+  }]);
+  assert.deepEqual(missing.retainedEntries, []);
+
+  const canonicalAlias = { ...alias, canonical: retained.canonical };
+  input.review.aliases = [canonicalAlias];
+  input.observed.ledger.migrations.unshift(canonicalAlias.observed);
+  const aliasWitness = compare(input);
+  assert.equal(aliasWitness.aliases.length, 1);
+  assert.equal(aliasWitness.matchesStage, false);
+  assert.equal(aliasWitness.ledgerDifferences.unverifiedRetainedCanonical.length, 1);
+
+  input.review.aliases = [];
+  input.observed.ledger.migrations[0] = canonical;
+  for (const digest of [null, retained.observed.statementsSha256]) {
+    canonical.statementsSha256 = digest;
+    const invalidWitness = compare(input);
+    assert.equal(invalidWitness.matchesStrictRelease, false);
+    assert.equal(invalidWitness.ledgerDifferences.unverifiedRetainedCanonical.length, 1);
+    assert.deepEqual(invalidWitness.retainedEntries, []);
+  }
+
+  canonical.statementsSha256 = firstReview.statementsSha256;
+  input.observed.ledger.migrations[1].statementsSha256 = null;
+  const unrelated = compare(input);
+  assert.equal(unrelated.matchesStage, true);
+  assert.equal(unrelated.matchesStrictRelease, false);
+  assert.deepEqual(unrelated.statementIntegrity.differences.missingCanonicalStatements, [`${second.version}_${second.name}`]);
+});
+
+test("reports exact historical row drift, duplicated observations and an unused retained review", () => {
+  const input = retainedFixture();
+  const history = input.observed.ledger.migrations.pop();
+  const recorded = `${history.version}_${history.name}`;
+  const unused = compare(input);
+  assert.equal(unused.matchesStrictRelease, false);
+  assert.deepEqual(unused.ledgerDifferences.unusedRetainedEntries, [recorded]);
+
+  input.observed.ledger.migrations.push({ ...history, name: "synthetic_renamed_history" });
+  const renamed = compare(input);
+  assert.equal(renamed.matchesStrictRelease, false);
+  assert.deepEqual(renamed.ledgerDifferences.unexpected, [`${history.version}_synthetic_renamed_history`]);
+  assert.deepEqual(renamed.ledgerDifferences.unusedRetainedEntries, [recorded]);
+
+  for (const statementsSha256 of [null, "d".repeat(64)]) {
+    input.observed.ledger.migrations[2] = { ...history, statementsSha256 };
+    const changed = compare(input);
+    assert.equal(changed.matchesStrictRelease, false);
+    assert.deepEqual(changed.ledgerDifferences.changedRetainedStatements, [recorded]);
+  }
+
+  input.observed.ledger.migrations[2] = history;
+  input.observed.ledger.migrations.push(history);
+  const duplicate = compare(input);
+  assert.equal(duplicate.matchesStrictRelease, false);
+  assert.deepEqual(duplicate.ledgerDifferences.duplicates, [recorded]);
+});
+
+test("rejects unbound, conflicting, or malformed retained reviews and requires both v2 catalogs", () => {
+  const input = retainedFixture();
+  const invalid = (entry, pattern) => assert.throws(() => compare({
+    ...input, review: { ...input.review, retainedEntries: [entry] },
+  }), pattern);
+  invalid({ ...retained, reviewEvidence: "" }, /reviewEvidence/);
+  invalid({ ...retained, observed: { ...retained.observed, statementsSha256: null } }, /both digests/);
+  invalid({ ...retained, canonical: { ...retained.canonical, sqlSha256: "d".repeat(64) } }, /canonical file changed/);
+  invalid({ ...retained, observed: { ...retained.observed, version: first.version } }, /distinct non-checkout version/);
+  invalid({ ...retained, observed: { ...retained.observed, name: alias.observed.name } }, /canonical name/);
+  invalid({ ...retained, observed: { ...retained.observed, name: `${second.version}_${first.name}` } },
+    /exact filename stem/);
+  const third = schemaMigrationPlan().selected[2];
+  invalid({ ...retained, observed: { ...retained.observed, version: third.version } }, /distinct non-checkout version/);
+  invalid({ ...retained, canonical: third }, /outside the phase/);
+
+  assert.throws(() => compare(fixture({ retainedEntries: [retained] })), /strict canonical statement reviews/);
+  assert.throws(() => compare(fixture({ retainedEntries: null })), /must be an array/);
+  assert.throws(() => compare(fixture({ retainedEntries: [retained], canonicalStatements: [secondReview] })),
+    /independent canonical statement review/);
+  assert.throws(() => compare(fixture({ retainedEntries: [retained, retained], canonicalStatements: [firstReview] })),
+    /Duplicate or alias-conflicting/);
+  const overlappingAlias = { ...alias, observed: { ...alias.observed, version: retained.observed.version } };
+  assert.throws(() => compare(fixture({
+    retainedEntries: [retained], aliases: [overlappingAlias], canonicalStatements: [firstReview],
+  })), /Duplicate or alias-conflicting/);
+  assert.throws(() => compare(fixture({ retainedEntries: [retained], canonicalStatements: [firstReview] }, 1)),
+    /Strict release requires two catalog inventory v2 captures/);
+
+  input.observed.inventory.relations.push({ identity: "public.synthetic_catalog_drift", kind: "r", view: null });
+  const drift = compare(input);
+  assert.equal(drift.catalog.matches, false);
+  assert.equal(drift.matchesStrictRelease, false);
+});
+
 test("CLI reports a match, differences, or invalid input without connecting", () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "crecy-migration-ledger-test-"));
   const input = fixture();
@@ -196,6 +353,16 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
     input.observed.ledger.migrations[0].statementsSha256 = firstReview.statementsSha256;
     input.observed.ledger.migrations[1].statementsSha256 = secondReview.statementsSha256;
     assert.equal(run().status, 0);
+    input.observed.ledger.migrations.push(retained.observed);
+    assert.equal(run().status, 1);
+    input.review.retainedEntries = [retained];
+    const strictRetained = run();
+    assert.equal(strictRetained.status, 0, strictRetained.stderr);
+    assert.equal(JSON.parse(strictRetained.stdout).retainedEntries.length, 1);
+    input.review.retainedEntries = [{ ...retained, reviewEvidence: "" }];
+    assert.equal(run().status, 2);
+    delete input.review.retainedEntries;
+    input.observed.ledger.migrations.pop();
     input.observed.ledger.migrations.pop();
     assert.equal(run().status, 1);
     input.review.phase = { expandThrough: second.version };

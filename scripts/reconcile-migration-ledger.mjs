@@ -62,7 +62,7 @@ function indexReviewedAliases(aliases, selectedByVersion, checkoutByVersion) {
   return aliasesByObserved;
 }
 
-function checkStatementIntegrity(reviews, selectedByVersion, exactRows, usedAliases, aliasesByObserved) {
+function indexCanonicalStatementReviews(reviews, selectedByVersion) {
   if (!Array.isArray(reviews)) throw new Error("canonicalStatements must be an array of reviewed evidence.");
   const expected = new Map();
   for (const entry of reviews) {
@@ -78,7 +78,11 @@ function checkStatementIntegrity(reviews, selectedByVersion, exactRows, usedAlia
     if (expected.has(recorded)) throw new Error(`Duplicate canonical statement review: ${recorded}.`);
     expected.set(recorded, entry.statementsSha256);
   }
+  return expected;
+}
 
+function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObserved) {
+  const unused = new Set(expected.keys());
   const missingCanonicalStatements = [];
   const unreviewedCanonicalStatements = [];
   const changedCanonicalStatements = [];
@@ -86,7 +90,7 @@ function checkStatementIntegrity(reviews, selectedByVersion, exactRows, usedAlia
   for (const row of exactRows) {
     const recorded = identity(row);
     const reviewedDigest = expected.get(recorded);
-    expected.delete(recorded);
+    unused.delete(recorded);
     if (row.statementsSha256 === null) {
       missingCanonicalStatements.push(recorded);
     } else if (reviewedDigest === undefined) {
@@ -99,7 +103,7 @@ function checkStatementIntegrity(reviews, selectedByVersion, exactRows, usedAlia
   }
   const aliasesWithoutStatements = [...usedAliases].filter((recorded) =>
     aliasesByObserved.get(recorded).observed.statementsSha256 === null);
-  const unusedCanonicalReviews = [...expected.keys()].sort();
+  const unusedCanonicalReviews = [...unused].sort();
   const differences = { missingCanonicalStatements, unreviewedCanonicalStatements, changedCanonicalStatements,
     aliasesWithoutStatements, unusedCanonicalReviews };
   return {
@@ -108,6 +112,63 @@ function checkStatementIntegrity(reviews, selectedByVersion, exactRows, usedAlia
     verifiedAliasDigestCount: usedAliases.size - aliasesWithoutStatements.length,
     differences,
   };
+}
+
+function indexReviewedRetainedEntries(entries, selectedByVersion, checkoutByVersion, aliasesByObserved, canonicalReviews) {
+  if (!Array.isArray(entries)) throw new Error("retainedEntries must be an array of reviewed historical ledger entries.");
+  if (entries.length && !canonicalReviews) throw new Error("Retained entries require strict canonical statement reviews.");
+
+  const aliasVersions = new Set(Array.from(aliasesByObserved.values(), (entry) => entry.observed.version));
+  const retained = new Map();
+  const retainedVersions = new Set();
+  for (const entry of entries) {
+    if (!validIdentity(entry?.observed) || !validIdentity(entry?.canonical)
+      || !matches(sha256Pattern, entry.observed.statementsSha256)
+      || !matches(sha256Pattern, entry.canonical.sqlSha256) || !hasReviewEvidence(entry)) {
+      throw new Error("Each retained entry needs exact identities, both digests, and a reviewEvidence reference.");
+    }
+    const { observed, canonical } = entry;
+    const recorded = identity(observed);
+    const local = selectedByVersion.get(canonical.version);
+    if (!local || local.name !== canonical.name || local.sqlSha256 !== canonical.sqlSha256) {
+      throw new Error(`Retained entry target is outside the phase or its canonical file changed: ${identity(canonical)}.`);
+    }
+    const matchesCanonicalName = observed.name === local.name || observed.name === identity(local);
+    if (!matchesCanonicalName || checkoutByVersion.has(observed.version)) {
+      throw new Error(`Retained entry needs the canonical name or exact filename stem at a distinct non-checkout version: ${recorded}.`);
+    }
+    if (aliasVersions.has(observed.version) || retainedVersions.has(observed.version)) {
+      throw new Error(`Duplicate or alias-conflicting retained entry version: ${recorded}.`);
+    }
+    if (!canonicalReviews.has(identity(canonical))) {
+      throw new Error(`Retained entry needs an independent canonical statement review: ${identity(canonical)}.`);
+    }
+    retainedVersions.add(observed.version);
+    retained.set(recorded, entry);
+  }
+  return retained;
+}
+
+function checkRetainedEntries(reviews, observedRows, exactRows, canonicalReviews) {
+  const exactByVersion = new Map(exactRows.map((row) => [row.version, row]));
+  const retainedEntries = [];
+  const changedRetainedStatements = [];
+  const unusedRetainedEntries = [];
+  const unverifiedRetainedCanonical = [];
+
+  for (const [recorded, { observed, canonical, reviewEvidence }] of reviews) {
+    const row = observedRows.get(recorded);
+    if (!row) {
+      unusedRetainedEntries.push(recorded);
+    } else if (row.statementsSha256 !== observed.statementsSha256) {
+      changedRetainedStatements.push(recorded);
+    } else if (exactByVersion.get(canonical.version)?.statementsSha256 !== canonicalReviews.get(identity(canonical))) {
+      unverifiedRetainedCanonical.push({ observed: recorded, canonical: identity(canonical) });
+    } else {
+      retainedEntries.push({ observed: recorded, canonical: identity(canonical), reviewEvidence });
+    }
+  }
+  return { retainedEntries, differences: { changedRetainedStatements, unusedRetainedEntries, unverifiedRetainedCanonical } };
 }
 
 export function reconcileMigrationLedger(review, expectedCatalog, observed) {
@@ -129,7 +190,13 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   }
   const selectedByVersion = new Map(selected.map((row) => [row.version, row]));
   const checkoutByVersion = new Map([...selected, ...pending].map((row) => [row.version, row]));
+  const canonicalReviews = review.canonicalStatements === undefined ? null
+    : indexCanonicalStatementReviews(review.canonicalStatements, selectedByVersion);
   const aliasesByObserved = indexReviewedAliases(review.aliases, selectedByVersion, checkoutByVersion);
+  const retainedByObserved = indexReviewedRetainedEntries(
+    review.retainedEntries === undefined ? [] : review.retainedEntries,
+    selectedByVersion, checkoutByVersion, aliasesByObserved, canonicalReviews,
+  );
   const catalog = compareInventories(expectedCatalog, observed);
 
   const seenVersions = new Set();
@@ -140,6 +207,7 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   const duplicates = [];
   const changedAliasStatements = [];
   const exactRows = [];
+  const observedRetained = new Map();
   for (const row of rows) {
     const recorded = identity(row);
     if (seenVersions.has(row.version)) {
@@ -147,6 +215,10 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
       continue;
     }
     seenVersions.add(row.version);
+    if (retainedByObserved.has(recorded)) {
+      observedRetained.set(recorded, row);
+      continue;
+    }
     const alias = aliasesByObserved.get(recorded);
     const local = selectedByVersion.get(row.version);
     if (alias && alias.observed.statementsSha256 !== row.statementsSha256) {
@@ -172,17 +244,20 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   }
   const missing = selected.filter((row) => !seenCanonical.has(row.version)).map(identity);
   const unusedAliases = [...aliasesByObserved.keys()].filter((recorded) => !usedAliases.has(recorded)).sort();
-  const matchesStage = catalog.matches && [missing, unexpected, duplicates, changedAliasStatements, unusedAliases]
-    .every((items) => items.length === 0);
-  const statementIntegrity = review.canonicalStatements === undefined ? null
-    : checkStatementIntegrity(review.canonicalStatements, selectedByVersion, exactRows, usedAliases, aliasesByObserved);
+  const retained = retainedByObserved.size
+    ? checkRetainedEntries(retainedByObserved, observedRetained, exactRows, canonicalReviews) : null;
+  const ledgerDifferences = { missing, unexpected, duplicates, changedAliasStatements, unusedAliases, ...retained?.differences };
+  const matchesStage = catalog.matches && Object.values(ledgerDifferences).every((items) => items.length === 0);
+  const statementIntegrity = canonicalReviews
+    ? checkStatementIntegrity(canonicalReviews, exactRows, usedAliases, aliasesByObserved) : null;
   return {
     matchesStage,
     phase,
     migrations: { counts, sha256, exactCount: exactRows.length, pendingInCheckout: pending.length },
     aliases,
-    ledgerDifferences: { missing, unexpected, duplicates, changedAliasStatements, unusedAliases },
+    ledgerDifferences,
     catalog,
+    ...(retained && { retainedEntries: retained.retainedEntries }),
     ...(statementIntegrity && { matchesStrictRelease: matchesStage && statementIntegrity.matches, statementIntegrity }),
   };
 }
