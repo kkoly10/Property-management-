@@ -28,6 +28,19 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 251-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed `19027c9` with 251 expand and seven contract migrations and ordered
+SHA-256 `9ab2399d67d5904eb5db0ccabd47655cfb7df5af3ff65297af442554544984d0`. The populated
+database upgraded from the sealed 250-migration backup. The clean and restored v2 catalogs
+matched apart from the fixture marker. The new authenticated conversation notification reader
+and its paging index were the only database changes. All 658 prior function owners and grants,
+30 record sets, balanced journals and two file checksums matched. The private document and
+rental evidence buckets retained their visibility, limits and MIME allowlists, including XLSX
+in the document bucket. Restore and verification took 1.240 seconds. The manifest has SHA-256
+`530b774e7ac32df3e6fd0dfface4754c9a8fb5073cf0f78f4b519e92a777c2d0`.
+[Notification fixture](../../scripts/validate-conversation-notifications-postgres.mjs) · [Storage settings preflight](./MIGRATION_LEDGER_PREFLIGHT.md#compare-private-storage-bucket-settings)
+
 ## Cloud 250-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed `61ee017` with 250 expand and seven contract migrations and ordered
