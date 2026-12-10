@@ -1,5 +1,20 @@
 # Connected browser verification
 
+## Disposable native qualification — December 10, 2026
+
+Application and test revision `5e237af1be188bac79b4fa830e5cec493e61b4c2` passed **25 of 25 required
+connected cases across 15 spec files**, with zero failures or skips and the standard deadlines.
+All 1,371 archived source files matched. Native Supabase used PostgreSQL 17.12, 203 expand and seven
+contract migrations, ordered migration SHA-256
+`c9116b4f5ca10f76c082f0c3b052103eda51a1dfe0dfcf0fdfcb38e23750ef33` and managed catalog SHA-256
+`96258c71bb86bb78bd2c1a6788a6043b13dafff5ac20d11f31909fadf999a0c9`. The workspace switch finished
+in 9.3 seconds, including the isolation assertion that exceeded the earlier run's deadline.
+
+PostgreSQL readback verified four active tenancies, nine balanced journals, exact lease evidence,
+resident-scoped deposit notices and the audited local TOTP support session. The disposable stack
+stopped after readback. All five provider counters were zero and five hosted cases remain outside
+local qualification. The separate `62a86da` demo-browser run passed all 351 cases.
+
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures

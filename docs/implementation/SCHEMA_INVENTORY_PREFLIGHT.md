@@ -90,3 +90,12 @@ The `b88a84a` catalog ran 202 expand and seven contract migrations. Ordered SHA-
 SHA-256 was `3ceeae97d93d2f7be964c777a77de14daf0d89b59fe8015c7a541902c64267c9`. The 201-to-202
 comparison retained all catalog identities. It added one private staff helper and changed the
 six expected staff invitation and workspace projection definitions.
+
+The `5e237af` catalog ran 203 expand and seven contract migrations. Ordered SHA-256 was
+`c9116b4f5ca10f76c082f0c3b052103eda51a1dfe0dfcf0fdfcb38e23750ef33`. Clean PostgreSQL 17.12 observed
+623 functions, 75 policies and 609 indexes, with inventory SHA-256
+`614575ff9c2babcb43a752a2c20fd51d4ebfa5a7e82a5dd9efb042fa3507b4de`. The comparison against
+201 expand migrations showed one private helper, seven expected definition changes and no removals.
+The restricted evidence scan claim retained service-role-only execution. The disposable native
+Supabase comparison showed the same structural delta, with managed catalog SHA-256
+`96258c71bb86bb78bd2c1a6788a6043b13dafff5ac20d11f31909fadf999a0c9`.
