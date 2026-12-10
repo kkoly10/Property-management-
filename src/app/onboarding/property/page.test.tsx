@@ -33,7 +33,7 @@ it("localizes manual, import and continue-later handoffs without changing the se
   expect(title.closest("[lang]")).toHaveAttribute("lang", "es-MX");
   expect(screen.getByRole("link", { name: "Agrega manualmente" })).toHaveAttribute("href", "#manual-property-setup");
   expect(screen.getByRole("link", { name: "Importa el portafolio" })).toHaveAttribute("href", "/app/imports/new?lang=es-MX");
-  expect(screen.getByRole("link", { name: "Continúa después" })).toHaveAttribute("href", "/app");
+  expect(screen.getByRole("link", { name: "Continúa después" })).toHaveAttribute("href", "/app?lang=es-MX");
   const book = screen.getByLabelText("Entidad operativa y libro contable");
   expect(book).toHaveValue(books[0].id);
   expect(book).toHaveDisplayValue("Toronto · Operating book · CAD");

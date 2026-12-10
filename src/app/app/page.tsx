@@ -1,4 +1,5 @@
 import { RentalOverview } from "@/components/app/rental-overview";
+import { WorkspaceSetupNotice } from "@/components/app/workspace-setup-notice";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import Link from "next/link";
 import {
@@ -20,11 +21,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { getWorkspaceSetup } from "@/lib/organization/setup";
-import { PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +72,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   if (context.state === "active" && context.active.customerPath === "self_managing") {
     return <RentalOverview workspace={await getRentalWorkspace()} />;
   }
-  const parsed = parseDashboardFilters(await searchParams);
+  const params = await searchParams;
+  const parsed = parseDashboardFilters(params);
   const organizationId = await getActiveOrganizationId();
   const [dashboard, setup] = await Promise.all([
     getDashboardState(organizationId, parsed.filters),
@@ -136,21 +138,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       />
 
       {setup && !setup.hasInventory ? (
-        <Alert variant="info">
-          <Building2 aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Continue workspace setup</AlertTitle>
-          <AlertDescription>
-            {setup.hasBook ? "Add properties manually or start with an import." : "Set up an entity and accounting book before adding properties."}
-            {setup.pricing ? (
-              <p className="mt-1">
-                Plan preference {PLAN_LABELS[setup.pricing.plan]} · {PRICE_BOOKS[setup.pricing.country].label} · {setup.pricing.period}.
-              </p>
-            ) : null}
-            <Link href={setup.hasBook ? "/onboarding/property" : "/onboarding/entity"} className="mt-2 inline-block font-semibold underline underline-offset-4">
-              {setup.hasBook ? "Set up portfolio" : "Set up accounting book"}
-            </Link>
-          </AlertDescription>
-        </Alert>
+        <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={authEntryLocale(params.lang)} />
       ) : null}
 
       {dashboard.mode === "setup" ? (

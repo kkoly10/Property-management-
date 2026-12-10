@@ -249,6 +249,7 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     const manual = second.getByRole("link", { name: "Agrega manualmente", exact: true });
     const upload = second.getByRole("link", { name: "Importa el portafolio", exact: true });
     const later = second.getByRole("link", { name: "Continúa después", exact: true });
+    const resumePortfolio = second.getByRole("link", { name: "Configura tu portafolio", exact: true });
     await expect.poll(() => second.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await manual.press("Enter");
     await expect(second).toHaveURL(`${portfolioSetup}#manual-property-setup`);
@@ -263,9 +264,10 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await expect(second.getByRole("heading", { name: "Inicia la importación de una hoja de cálculo", exact: true })).toBeVisible();
     await second.goBack();
     await expect(portfolioTitle).toBeVisible();
-    await later.click();
-    await expect(second).toHaveURL(`${baseURL}/app`);
-    await expect(second.getByRole("link", { name: "Set up portfolio", exact: true })).toHaveAttribute("href", "/onboarding/property");
+    await later.press("Enter");
+    await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
+    await expect(resumePortfolio).toHaveAttribute("href", "/onboarding/property?lang=es-MX");
+    await expect(second.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
     const [properties, imports] = await Promise.all([
       admin.from("properties").select("id", { count: "exact", head: true }).eq("organization_id", receipt.data.organization_id),
       admin.from("import_jobs").select("id", { count: "exact", head: true }).eq("organization_id", receipt.data.organization_id),
@@ -273,7 +275,8 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     expect(properties).toMatchObject({ error: null, count: 0 });
     expect(imports).toMatchObject({ error: null, count: 0 });
 
-    await second.goto(portfolioSetup);
+    await resumePortfolio.press("Enter");
+    await expect(second).toHaveURL(portfolioSetup);
     const propertyName = manualForm.getByLabel("Nombre de la propiedad");
     const street = manualForm.getByLabel("Calle y número");
     const createProperty = manualForm.getByRole("button", { name: "Crea la propiedad", exact: true });
@@ -287,7 +290,10 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await manualForm.getByRole("button", { name: "Guarda el borrador de la propiedad", exact: true }).click();
     await expect(manualForm.getByRole("status")).toHaveText("Borrador guardado. Puedes continuar en otro dispositivo.");
 
-    await second.reload();
+    await later.press("Enter");
+    await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
+    await resumePortfolio.press("Enter");
+    await expect(second).toHaveURL(portfolioSetup);
     await expect(propertyName).toHaveValue("Synthetic Ontario Property");
     await expect(street).toHaveValue("34 Synthetic Avenue");
     await expect(manualForm.getByLabel("Zona horaria")).toHaveValue("America/Vancouver");
