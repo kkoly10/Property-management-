@@ -55,7 +55,9 @@ test("the property register pages tied names, keeps full totals and opens the ex
     await scopedPage.goto(nextPath!);
     await expect(scopedPage.getByText("Property page unavailable", { exact: true })).toBeVisible();
     await expect(scopedPage.getByRole("link", { name: "Archived (0)", exact: true })).toBeVisible();
-    expect((await scopedPage.goto(`${path}/${separateProperty}`))?.status()).toBe(404);
+    await scopedPage.goto(`${path}/${separateProperty}`);
+    await expect(scopedPage.getByText("This page could not be found.", { exact: true })).toBeVisible();
+    await expect(scopedPage.getByRole("heading", { name: archivedName, exact: true })).toHaveCount(0);
 
     sql(`update public.properties set status='inactive' where id=${quote(archivedIds[24])};`);
     await adminPage.goto(nextPath!);
