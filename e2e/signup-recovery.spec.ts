@@ -182,9 +182,13 @@ test("Spanish signup can review the same Canadian annual prices and choose anoth
   await page.goto(`/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intent}&lang=es-MX&token_hash=discard`);
   await page.getByRole("link", { name: "Cambiar de plan", exact: true }).press("Enter");
   await expect(page).toHaveURL((url) => url.pathname + url.search === "/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
-  await expect(page.getByRole("button", { name: "Canada", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Annual", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("link", { name: "Start with Starter", exact: true }).press("Enter");
+  const countries = page.getByRole("group", { name: "Lista de precios por país" });
+  const billing = page.getByRole("group", { name: "Periodo de facturación" });
+  await expect(countries.getByRole("button", { name: "Canadá", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(billing.getByRole("button", { name: "Anual", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("C$190", { exact: true })).toBeVisible();
+  await expect(page.getByText("/ año", { exact: true })).toHaveCount(4);
+  await page.getByRole("link", { name: "Comenzar con Starter", exact: true }).press("Enter");
   await expect(page).toHaveURL((url) => url.pathname + url.search === "/signup?path=property_manager&plan=starter&country=CA&period=annual&lang=es-MX");
   await expect(page.getByText("Starter · Canadá", { exact: true })).toBeVisible();
   await expect(page.locator('input[name="customerPath"]')).toHaveValue("property_manager");
@@ -198,11 +202,14 @@ test("Spanish pricing recovery from a stale setup link keeps the landlord path f
   await expect(page.getByText(/Este enlace no pudo recuperar tu plan preferido/)).toBeVisible();
   await page.getByRole("link", { name: "Consulta los precios", exact: true }).press("Enter");
   await expect(page).toHaveURL((url) => url.pathname + url.search === "/pricing?path=self_managing&lang=es-MX");
-  await expect(page.getByRole("button", { name: "United States", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Canada", exact: true }).press("Enter");
-  await page.getByRole("button", { name: "Annual", exact: true }).press("Enter");
-  await page.getByRole("link", { name: "Start with Starter", exact: true }).press("Enter");
+  const countries = page.getByRole("group", { name: "Lista de precios por país" });
+  const billing = page.getByRole("group", { name: "Periodo de facturación" });
+  await expect(countries.getByRole("button", { name: "Estados Unidos", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(billing.getByRole("button", { name: "Mensual", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await countries.getByRole("button", { name: "Canadá", exact: true }).press("Enter");
+  await billing.getByRole("button", { name: "Anual", exact: true }).press("Enter");
+  await expect(page.getByText("C$190", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Comenzar con Starter", exact: true }).press("Enter");
 
   await expect(page).toHaveURL((url) => url.pathname + url.search === "/signup?path=self_managing&plan=starter&country=CA&period=annual&lang=es-MX");
   await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador" })).toBeVisible();

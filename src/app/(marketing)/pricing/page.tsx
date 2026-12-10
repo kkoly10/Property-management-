@@ -6,6 +6,7 @@ import { PricingExplorer } from "@/components/marketing/pricing-explorer";
 import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
 import { billingPeriodFrom, customerPathFrom, priceBookFrom } from "@/lib/marketing/acquisition";
 import { marketingMetadata } from "@/lib/marketing/metadata";
+import { PRICING_ENTRY_COPY } from "@/lib/marketing/pricing-entry-copy";
 import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, PAYMENT_DISCLOSURE } from "@/lib/marketing/pricing";
 
 export const metadata: Metadata = marketingMetadata({
@@ -137,7 +138,9 @@ export default async function PricingPage({ searchParams }: {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg"><Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: null } })}>Start free</Link></Button>
+            <Button asChild size="lg"><Link lang={locale} href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: null } })}>
+              {PRICING_ENTRY_COPY[locale].startFree}
+            </Link></Button>
             <Button asChild size="lg" variant="outline"><Link href="/pilot">Join the pilot</Link></Button>
           </div>
         </div>

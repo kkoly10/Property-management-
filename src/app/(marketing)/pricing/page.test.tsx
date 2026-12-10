@@ -19,14 +19,37 @@ it("restores the Canadian annual selection and carries Spanish into the newly se
   render(await PricingPage({ searchParams: Promise.resolve({
     country: "CA", period: "annual", lang: "es-MX", path: "property_manager", intent: "stale", plan: "pro", token_hash: "discard",
   }) }));
-  expect(within(billing()).getByRole("button", { name: "Annual" })).toHaveAttribute("aria-pressed", "true");
-  expect(within(countries()).getByRole("button", { name: "Canada" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("Prices are shown in CAD from the Canada price book.", { exact: false })).toBeVisible();
+  const spanishBilling = screen.getByRole("group", { name: "Periodo de facturación" });
+  const spanishCountries = screen.getByRole("group", { name: "Lista de precios por país" });
+  expect(spanishBilling.closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(within(spanishBilling).getByRole("button", { name: "Anual" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(spanishCountries).getByRole("button", { name: "Canadá" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Los precios se muestran en CAD según la lista de precios de Canadá.")).toBeVisible();
   expect(screen.getByText(formatPrice(PRICE_BOOKS.CA, PRICE_BOOKS.CA.plans.starter.annualMinor), { exact: true })).toBeVisible();
-  const starter = screen.getByRole("link", { name: "Start with Starter" });
+  expect(screen.getAllByText("/ año")).toHaveLength(4);
+  const starter = screen.getByRole("link", { name: "Comenzar con Starter" });
   expect(starter).toHaveAttribute("href", "/signup?path=property_manager&plan=starter&country=CA&period=annual&lang=es-MX");
-  fireEvent.click(within(billing()).getByRole("button", { name: "Monthly" }));
+  expect(screen.getAllByRole("link", { name: "Comenzar gratis" }).map((link) => link.getAttribute("href"))).toEqual([
+    "/signup?path=property_manager&plan=free&country=CA&period=annual&lang=es-MX",
+    "/signup?path=property_manager&lang=es-MX",
+  ]);
+  fireEvent.click(within(spanishBilling).getByRole("button", { name: "Mensual" }));
+  expect(screen.getAllByText("/ mes")).toHaveLength(4);
   expect(starter).toHaveAttribute("href", "/signup?path=property_manager&plan=starter&country=CA&period=monthly&lang=es-MX");
+  fireEvent.click(within(spanishCountries).getByRole("button", { name: "México" }));
+  expect(screen.getByText(formatPrice(PRICE_BOOKS.MX, PRICE_BOOKS.MX.plans.starter.monthlyMinor), { exact: true })).toBeVisible();
+  expect(starter).toHaveAttribute("href", "/signup?path=property_manager&plan=starter&country=MX&period=monthly&lang=es-MX");
+});
+
+it("labels the Spanish comparison navigation and keeps approved English commercial content language marked", async () => {
+  render(await PricingPage({ searchParams: Promise.resolve({ lang: "es-MX" }) }));
+  const comparison = screen.getByRole("region", { name: "Comparación de funciones de los planes, con desplazamiento horizontal" });
+  expect(comparison).toHaveAttribute("tabindex", "0");
+  const table = within(comparison).getByRole("table", { name: "Comparación de funciones de los planes Free, Starter, Growth y Pro" });
+  expect(within(table).getByRole("columnheader", { name: "Función" })).toBeVisible();
+  expect(within(table).getByRole("rowheader", { name: "Active units" }).closest("[lang]")).toHaveAttribute("lang", "en");
+  expect(screen.getByText("Growth trial", { exact: true })).toHaveAttribute("lang", "en");
+  expect(screen.getByText("Trial", { exact: true }).closest("[lang]")).toHaveAttribute("lang", "en");
 });
 
 it.each([

@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
 import type { CustomerPath } from "@/lib/marketing/acquisition";
+import { PRICING_ENTRY_COPY } from "@/lib/marketing/pricing-entry-copy";
 import {
   CUSTOM_AGREEMENT_UNITS,
   ENTITLEMENTS,
@@ -44,11 +46,14 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
   const [period, setPeriod] = useState(initialPeriod);
   const [book, setBook] = useState(initialBook);
   const country = PRICE_BOOKS[book];
+  const copy = PRICING_ENTRY_COPY[locale];
+  const countryName = AUTH_SIGNUP_COPY[locale].priceBook;
+  const commercialLanguage = locale === "es-MX" ? "en" : undefined;
 
   return (
-    <div>
+    <div lang={locale}>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div role="group" aria-label="Billing period" className="inline-flex max-w-full flex-wrap rounded-lg border bg-card p-1">
+        <div role="group" aria-label={copy.billingGroup} className="inline-flex max-w-full flex-wrap rounded-lg border bg-card p-1">
             {(["monthly", "annual"] as BillingPeriod[]).map((value) => (
               <button
                 key={value}
@@ -59,12 +64,12 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
                   period === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {value === "monthly" ? "Monthly" : "Annual"}
+                {copy[value]}
               </button>
           ))}
         </div>
 
-        <div role="group" aria-label="Country price book" className="inline-flex max-w-full flex-wrap rounded-lg border bg-card p-1">
+        <div role="group" aria-label={copy.countryGroup} className="inline-flex max-w-full flex-wrap rounded-lg border bg-card p-1">
             {BOOKS.map((value) => (
               <button
                 key={value}
@@ -75,15 +80,15 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
                   book === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {PRICE_BOOKS[value].label}
+                {countryName(PRICE_BOOKS[value])}
               </button>
           ))}
         </div>
       </div>
 
       <p className="mt-4 text-sm text-muted-foreground">
-        Prices are shown in {country.currency} from the {country.label} price book. Crecy uses localized
-        price books rather than converting one currency at checkout.
+        {copy.currencyNotice(country.currency, countryName(country))}{" "}
+        <span lang={commercialLanguage}>Crecy uses localized price books rather than converting one currency at checkout.</span>
       </p>
 
       <div className="mt-8 grid overflow-hidden border-y bg-card sm:grid-cols-2 lg:grid-cols-4">
@@ -106,26 +111,26 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
               } ${featured ? "bg-[var(--brand-subtle)]" : ""}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-base font-semibold">{PLAN_LABELS[plan]}</h3>
+                <h3 className="text-base font-semibold" lang={commercialLanguage}>{PLAN_LABELS[plan]}</h3>
                 {featured ? (
-                  <span className="border-b border-primary/40 pb-0.5 text-xs font-medium text-primary">Growth trial</span>
+                  <span lang={commercialLanguage} className="border-b border-primary/40 pb-0.5 text-xs font-medium text-primary">Growth trial</span>
                 ) : null}
               </div>
 
               <p className="mt-4">
                 <span className="font-mono text-3xl font-semibold tabular-nums tracking-tight">{formatPrice(country, minor)}</span>
-                <span className="ml-1.5 text-sm text-muted-foreground">{period === "monthly" ? "/month" : "/year"}</span>
+                <span className="ml-1.5 text-sm text-muted-foreground">{period === "monthly" ? copy.monthlyPrice : copy.annualPrice}</span>
               </p>
-              <p className="mt-1 h-5 text-xs text-muted-foreground">{saving}</p>
+              <p className="mt-1 h-5 text-xs text-muted-foreground" lang={commercialLanguage}>{saving}</p>
 
-              <p className="mt-3 text-sm font-medium">
+              <p className="mt-3 text-sm font-medium" lang={commercialLanguage}>
                 {price.includedUnits} active unit{price.includedUnits === 1 ? "" : "s"} included
               </p>
-              <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{PLAN_SUMMARY[plan]}</p>
+              <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground" lang={commercialLanguage}>{PLAN_SUMMARY[plan]}</p>
 
               <Button asChild className="mt-6 w-full" variant={featured ? "default" : "outline"}>
                 <Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: { plan, country: book, period } } })}>
-                  {plan === "free" ? "Start free" : `Start with ${PLAN_LABELS[plan]}`}
+                  {plan === "free" ? copy.startFree : <>{copy.startPlan}{" "}<span lang={commercialLanguage}>{PLAN_LABELS[plan]}</span></>}
                 </Link>
               </Button>
             </div>
@@ -133,7 +138,7 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
         })}
       </div>
 
-      <dl className="mt-8 grid border-t text-sm leading-6 sm:grid-cols-3 sm:divide-x">
+      <dl className="mt-8 grid border-t text-sm leading-6 sm:grid-cols-3 sm:divide-x" lang={commercialLanguage}>
         <div className="border-b py-4 sm:border-b-0 sm:pr-6">
           <dt className="font-medium">Above the Pro allowance</dt>
           <dd className="mt-1 text-muted-foreground">
@@ -154,15 +159,15 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
       </dl>
 
       <h2 id="compare" className="mt-20 text-2xl font-semibold tracking-[-0.03em] sm:text-3xl">
-        What each plan includes
+        {copy.compare}
       </h2>
-      <p className="mt-3 max-w-2xl text-muted-foreground">
+      <p className="mt-3 max-w-2xl text-muted-foreground" lang={commercialLanguage}>
         Entitlements are enforced on the server. Hiding a button is not the same as withholding a
         capability, so a plan limit is a limit wherever the request comes from.
       </p>
 
       <p className="mt-6 text-sm text-muted-foreground sm:hidden" aria-hidden="true">
-        Scroll the table sideways to compare all four plans.
+        {copy.compareScroll}
       </p>
       {/* A scrollable region must be reachable by keyboard (WCAG 2.1.1). Without tabIndex a keyboard-only
           visitor cannot scroll this table at all, and on a phone it is the only way to see the Growth and
@@ -170,21 +175,21 @@ export function PricingExplorer({ initialBook, initialPeriod, locale, customerPa
           whether someone buys. role + label make it announce itself rather than being an unnamed stop. */}
       <div
         role="region"
-        aria-label="Plan feature comparison, scrollable"
+        aria-label={copy.compareRegion}
         tabIndex={0}
         className="mt-4 min-w-0 max-w-full overflow-x-auto border-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:mt-8"
       >
         <table className="w-full min-w-[44rem] border-collapse text-sm">
-          <caption className="sr-only">Feature comparison across the Free, Starter, Growth and Pro plans</caption>
+          <caption className="sr-only">{copy.compareCaption}</caption>
           <thead>
             <tr className="bg-muted/50 text-left">
-              <th scope="col" className="px-4 py-3 font-semibold">Capability</th>
+              <th scope="col" className="px-4 py-3 font-semibold">{copy.capability}</th>
               {PLAN_ORDER.map((plan) => (
-                <th key={plan} scope="col" className="px-4 py-3 font-semibold">{PLAN_LABELS[plan]}</th>
+                <th key={plan} scope="col" className="px-4 py-3 font-semibold" lang={commercialLanguage}>{PLAN_LABELS[plan]}</th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody lang={commercialLanguage}>
             {ENTITLEMENTS.map((row) => (
               <tr key={row.capability} className="border-t">
                 <th scope="row" className="px-4 py-3 text-left font-medium">{row.capability}</th>
