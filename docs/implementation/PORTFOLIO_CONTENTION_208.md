@@ -1,0 +1,24 @@
+# Native portfolio contention on the 208-migration checkpoint
+
+PostgreSQL 17.12 replayed 208 expand and seven contract migrations from `2198a2b7455d0dfcf8aa2ed071475e98bda75b6b` with the measurement fixture below. The ordered migration SHA-256 was `631e5c404503a40735599179cea816510f681a640e5502e99538fe605a03c14a`. The runs used private disposable databases and ran sequentially on the same Cloud executor. [Native portfolio fixture](../../scripts/validate-professional-portfolio-postgres.mjs) · [Measurement fixture](../../scripts/measure-professional-portfolio-concurrency.mjs)
+
+The 150-unit first cycle used the published Pro limit. The 500- and 1,000-unit fixtures temporarily increased the limit in their own databases. At both larger sizes an open transaction held the first due rent schedule. PostgreSQL reported the rent worker blocked while two staff sessions successfully read the exact authorized repair IDs and the statement draft for the requested book, owner, property and period. The second cycle posted 500 and 1,000 charges after release. All journals balanced and the top-level RPC plans wrote zero temporary blocks.
+
+| Units | Read | p50 / p95 while rent was blocked | p50 / p95 after lock release |
+|---:|---|---:|---:|
+| 500 | Scoped repair page | 82.52 / 134.95 ms | 86.21 / 137.18 ms |
+| 500 | Owner statement draft | 21.31 / 52.88 ms | 14.27 / 23.66 ms |
+| 1,000 | Scoped repair page | 182.29 / 494.59 ms | 225.66 / 668.87 ms |
+| 1,000 | Owner statement draft | 40.28 / 60.03 ms | 71.97 / 97.21 ms |
+
+The controlled lock windows lasted at least 1,109 ms and 2,537 ms. Each percentile uses 12 server-side samples per phase. At that sample size, the nearest-rank p95 is the sample maximum. The fixture includes one open and one historical repair per unit. Browser and API timing, representative queue load, sustained throughput and provider costs require further qualification. [Earlier measurements](./CRECY_ARCHITECTURE_BUILDOUT.md#synthetic-portfolio-contention)
+
+Each of the three first cycles matched nine independently calculated financial amounts in minor units. The synthetic resident receipt was 100,001, the provider fee 1,250, the payout 98,751, the vendor expense and statement expense 32,000 each, the owner remittance 40,000, the vendor payable zero and the operating clearing balance 26,751. Remaining owner payable was 2,928,465 at 150 units, 9,933,050 at 500 units and 19,948,100 at 1,000 units. Every case finalized five statements and recorded zero provider calls. [First-cycle accounting fixture](../../scripts/validate-professional-first-cycle-accounting.mjs)
+
+With PostgreSQL 17 on `PATH`, run the commands below one at a time. `CRECY_TEST_POSTGRES_BIN` can specify the binary directory.
+
+```sh
+node scripts/validate-professional-portfolio-postgres.mjs
+node scripts/validate-professional-portfolio-postgres.mjs --benchmark 500
+node scripts/validate-professional-portfolio-postgres.mjs --benchmark 1000
+```

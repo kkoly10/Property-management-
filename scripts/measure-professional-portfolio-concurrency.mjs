@@ -26,11 +26,28 @@ function summarize(values) {
   return { samples: sorted.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95) };
 }
 
+function summarizePhases(whileRentBlocked, afterLockRelease) {
+  return { ...summarize([...whileRentBlocked, ...afterLockRelease]),
+    whileRentBlocked: summarize(whileRentBlocked), afterLockRelease: summarize(afterLockRelease) };
+}
+
 export async function measureConcurrentPortfolioWork({ connect, execute, asUser, admin, manager, organization, book,
   property, owner, fixtureDate, periodEnd, schedules, chargeBatchLimit, unitCount, unitsPerProperty, pageSize }) {
   const nextPeriod = `((${fixtureDate}::date + interval '1 month')::date)`;
   const staffQueue = `public.get_operator_maintenance_page(${organization},'open',null,${pageSize})`;
   const staffStatement = `public.get_owner_statement_draft(${organization},${book},${owner},${property},${fixtureDate},${periodEnd})`;
+  // Capture the fixture's expected first page from base records in the assigned property.
+  const expectedQueueIds = execute(`select jsonb_agg(id order by created_at desc,id desc) from (
+    select id,created_at from public.maintenance_requests
+    where organization_id=${organization} and property_id=${property} and status not in ('closed','canceled')
+    order by created_at desc,id desc limit ${pageSize}) first_page;`);
+  assert.equal(JSON.parse(expectedQueueIds).length, pageSize);
+  const queueScope = `payload#>>'{summary,open}'='${unitsPerProperty}' and
+    (select jsonb_agg(item->'maintenanceRequestId' order by position)
+      from jsonb_array_elements(payload->'items') with ordinality as page(item,position))='${expectedQueueIds}'::jsonb`;
+  const statementScope = `(payload->>'incomeMinor')::bigint>0 and payload->>'organizationId'=${organization}
+    and payload->>'accountingBookId'=${book} and payload->>'ownerEntityId'=${owner} and payload->>'propertyId'=${property}
+    and payload->>'periodStart'=${fixtureDate} and payload->>'periodEnd'=${periodEnd}`;
   const held = runSession(connect, "portfolio_schedule_holder", `begin;
     select id from public.charge_schedules where id=${schedules[0]} for update;`);
 
@@ -59,8 +76,8 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
 
   function measureStaff() {
     return Promise.all([
-      measureRead("portfolio_scoped_staff", manager, staffQueue, `payload#>>'{summary,open}'='${unitsPerProperty}'`),
-      measureRead("portfolio_book_staff", admin, staffStatement, "(payload->>'incomeMinor')::bigint>0"),
+      measureRead("portfolio_scoped_staff", manager, staffQueue, queueScope),
+      measureRead("portfolio_book_staff", admin, staffStatement, statementScope),
     ]);
   }
 
@@ -90,9 +107,9 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     held.finish("commit;");
     const [resumedReads, generatedCounts] = await Promise.all([measureStaff(), worker.done]);
     assert.equal(generatedCounts.reduce((total, count) => total + Number(count), 0), unitCount);
-    result = { observedLockWaitMs, secondCycleCharges: unitCount,
-      scopedQueue: summarize([...waitingReads[0], ...resumedReads[0]]),
-      ownerStatementDraft: summarize([...waitingReads[1], ...resumedReads[1]]) };
+    result = { observedLockWaitMs, secondCycleCharges: unitCount, exactScopedQueuePage: true, exactStatementContext: true,
+      scopedQueue: summarizePhases(waitingReads[0], resumedReads[0]),
+      ownerStatementDraft: summarizePhases(waitingReads[1], resumedReads[1]) };
   } finally {
     held.finish();
     await Promise.allSettled([held.done, worker?.done]);
