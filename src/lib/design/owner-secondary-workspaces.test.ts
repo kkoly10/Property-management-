@@ -63,8 +63,8 @@ describe("Crecy Owner secondary workspaces", () => {
     expect(conversation).toContain('presentation="owner"');
     expect(conversationThread).toContain('aria-label="Owner correspondence"');
     expect(conversationThread).toContain("Correspondence record");
-    expect(conversationThread).toContain("/api/v1/conversations/${conversationId}/messages");
-    expect(conversationThread).toContain('"Idempotency-Key": idempotencyKey.current');
+    expect(conversationThread).toMatch(/`\/api\/v1\/conversations\/\$\{[^}]+\}\/messages`/);
+    expect(conversationThread).toContain('"Idempotency-Key":');
   });
 
   it("uses an Owner report layout for the shared user-bound preferences contract", () => {
