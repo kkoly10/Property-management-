@@ -2,6 +2,22 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `2655ef7502479f62a3eebb1c3c79c6f06c1a935b` passed **25 of 25 required
+connected cases across 15 spec files**, with standard deadlines and zero failures or skips. The
+workspace switch finished in 8.9 seconds and all four database readbacks passed. The same compiled
+application passed three landlord cases and three account-language cases, including both Spanish
+first-use paths. All five provider counters remained zero after each phase.
+
+All 1,388 archived source files matched. The 205 expand and seven contract migrations match
+`08d5270`, including ordered SHA-256
+`0576236f1de2b75ca57e856191aad29991c7c5fd74e6ea6bcdf97e54de99d798` and managed catalog SHA-256
+`0e62ecae539957ca38b96764fd6504ffad7375398d8fe24740c6abe4cd1c2865`. The preview build passed
+TypeScript, all 1,067 unit tests, scoped lint and the three onboarding geography and progress
+browser cases. The approval queue, Spanish private rental and Spanish property preview routes
+returned HTTP 200.
+
+### Earlier 205-migration checkpoint
+
 Application and test revision `08d5270acda3ffecdc3dffc7b726f149c350070c` passed **25 of 25 required
 connected cases across 15 spec files**, with zero failures or skips and the standard deadlines.
 All 1,384 archived source files matched. Native Supabase used PostgreSQL 17.12, 205 expand and seven
