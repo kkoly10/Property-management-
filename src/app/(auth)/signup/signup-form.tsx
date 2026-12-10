@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AlertCircle } from "lucide-react";
 import { signupAction } from "@/app/(auth)/signup/actions";
 import { requestSignInLinkAction } from "@/app/(auth)/login/actions";
@@ -85,7 +85,6 @@ export function SignupForm({
   const [email, setEmail] = useState("");
   const [customerPath, setCustomerPath] = useState(initialCustomerPath ?? "");
   const [showPassword, setShowPassword] = useState(false);
-  const passwordInput = useRef<HTMLInputElement>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const emailErrors = state.fieldErrors?.email?.map((message) => signupFeedback(locale, message));
   const passwordErrors = state.fieldErrors?.password?.map((message) => signupFeedback(locale, message));
@@ -94,6 +93,19 @@ export function SignupForm({
   useEffect(() => {
     if (state.status === "error") errorSummary.current?.focus();
   }, [state]);
+
+  const preserveSignupChoices = useCallback((form: HTMLFormElement | null) => {
+    if (!form) return;
+    // React resets action forms during commit, when its delegated events are disabled.
+    const resetPassword = (event: Event) => {
+      event.preventDefault();
+      const password = form.elements.namedItem("password");
+      if (password instanceof HTMLInputElement) password.value = "";
+      setShowPassword(false);
+    };
+    form.addEventListener("reset", resetPassword);
+    return () => form.removeEventListener("reset", resetPassword);
+  }, []);
 
   function rememberMaskedEmail() {
     try {
@@ -106,12 +118,7 @@ export function SignupForm({
   }
 
   return (
-    <form action={action} onSubmit={rememberMaskedEmail} onReset={(event) => {
-      // The native reset clears the workspace select after a server validation response.
-      event.preventDefault();
-      if (passwordInput.current) passwordInput.current.value = "";
-      setShowPassword(false);
-    }} className="space-y-5" noValidate>
+    <form ref={preserveSignupChoices} action={action} onSubmit={rememberMaskedEmail} className="space-y-5" noValidate>
       <input type="hidden" name="lang" value={locale} />
       {pricing ? (
         <>
@@ -159,7 +166,7 @@ export function SignupForm({
             {showPassword ? copy.hidePassword : copy.showPassword}
           </button>
         </div>
-        <Input ref={passwordInput} id="password" name="password" type={showPassword ? "text" : "password"}
+        <Input id="password" name="password" type={showPassword ? "text" : "password"}
           autoComplete="new-password" className="mt-2" required
           aria-invalid={passwordErrors?.length ? true : undefined}
           aria-describedby={passwordErrors?.length ? "signup-password-hint signup-password-error" : "signup-password-hint"} />
