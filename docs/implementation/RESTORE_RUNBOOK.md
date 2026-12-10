@@ -39,7 +39,7 @@ and its paging index were the only database changes. All 658 prior function owne
 rental evidence buckets retained their visibility, limits and MIME allowlists, including XLSX
 in the document bucket. Restore and verification took 1.240 seconds. The manifest has SHA-256
 `530b774e7ac32df3e6fd0dfface4754c9a8fb5073cf0f78f4b519e92a777c2d0`.
-[Notification fixture](../../scripts/validate-conversation-notifications-postgres.mjs) · [Storage settings preflight](./MIGRATION_LEDGER_PREFLIGHT.md#compare-private-storage-bucket-settings)
+[Notification fixture](../../scripts/validate-conversation-notifications-postgres.mjs) · [Storage settings preflight](./MIGRATION_LEDGER_PREFLIGHT.md#check-private-storage-bucket-settings)
 
 ## Cloud 250-migration upgrade and restore on December 10, 2026
 
