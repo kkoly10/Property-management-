@@ -187,12 +187,11 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         <FinancePulse dashboard={dashboard} filters={filters} />
         <WorkspacePanel
           title="Needs attention"
-          description="Highest-impact unresolved work in your authorized scope."
-          actions={
-            <Badge variant={dashboard.attention.length ? "warning" : "success"}>
-              {dashboard.attention.length} open
-            </Badge>
-          }
+          description="Priority alerts for the selected dashboard scope."
+          actions={<>
+            {dashboard.attention.length ? <Badge variant="warning">{dashboard.attention.length} shown</Badge> : null}
+            {context.state === "active" ? <Button asChild variant="outline" size="sm"><Link href="/app/follow-ups">Workspace follow-ups</Link></Button> : null}
+          </>}
           bodyClassName="px-4 sm:px-5"
         >
           {dashboard.attention.length ? (
@@ -215,11 +214,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
             />
           ) : (
             <EmptyState
-              icon={CircleCheckBig}
-              title={dashboard.mode === "ready" ? "Queue is clear" : "No live queue yet"}
-              description={dashboard.mode === "ready"
-                ? "No overdue balances, pending owner approvals, reconciliation exceptions, or draft work orders need attention."
-                : "Operational items will appear here when the workspace is connected."}
+              title={dashboard.mode === "ready" ? "No dashboard alerts" : "No live dashboard alerts yet"}
               className="py-10"
             />
           )}

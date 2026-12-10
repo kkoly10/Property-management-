@@ -1,0 +1,106 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { DashboardState } from "@/lib/data/dashboard";
+import type { OperatorMaintenanceItem } from "@/lib/data/maintenance";
+import DashboardPage from "./page";
+import FollowUpsPage from "./follow-ups/page";
+import OperatorMaintenancePage from "./maintenance/page";
+
+const services = vi.hoisted(() => ({ organization: vi.fn(), activeId: vi.fn(), dashboard: vi.fn(), followUps: vi.fn(), maintenance: vi.fn() }));
+vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: services.organization, getActiveOrganizationId: services.activeId }));
+vi.mock("@/lib/data/dashboard", () => ({ getDashboardState: services.dashboard }));
+vi.mock("@/lib/operations/follow-ups", () => ({ getOperationalAttentionPage: services.followUps }));
+vi.mock("@/lib/data/maintenance", async (load) => ({
+  ...await load<typeof import("@/lib/data/maintenance")>(), getOperatorMaintenanceWorkspace: services.maintenance,
+}));
+
+const organizationId = "10000000-0000-4000-8000-000000000001";
+const requestId = "10000000-0000-4000-8000-000000000002";
+const workOrderId = "10000000-0000-4000-8000-000000000003";
+const conversationId = "10000000-0000-4000-8000-000000000004";
+const inquiryId = "10000000-0000-4000-8000-000000000005";
+const unitId = "10000000-0000-4000-8000-000000000006";
+const createdAt = "2026-12-01T10:00:00Z";
+const noSearch = () => Promise.resolve({});
+
+const dashboard: DashboardState = {
+  mode: "ready", organizationName: "Fixture workspace",
+  scope: { organizationId, propertyId: null, accountingBookId: null, propertyCount: 1, fromDate: "2026-11-01", toDate: "2026-12-01",
+    cutoffAt: createdAt, timeZone: "UTC" },
+  domains: { portfolio: true, finance: false, maintenance: true, owners: true },
+  filters: { properties: [], books: [] },
+  metrics: { currency: [], totalUnits: 1, occupiedUnits: 1, openWorkOrders: 1, expiringLeases: 0,
+    pendingOwnerApprovals: 0, openReconciliationExceptions: 0 },
+  propertyPerformance: [], attention: [], activity: [],
+};
+
+const openRequest: OperatorMaintenanceItem = {
+  maintenanceRequestId: requestId, organizationId, publicReference: "MR-1", propertyName: "Fixture property", unitCode: "A",
+  category: "plumbing", title: "Leaking sink", description: "Needs triage", priorityRequested: null, officialPriority: "low",
+  status: "new", accessPermission: null, preferredTimes: [], createdAt, targetAt: null, evidenceCount: 0, workOrder: null,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  services.organization.mockResolvedValue({ state: "active", active: { organizationId, customerPath: "property_manager", roleCode: "property_manager" } });
+  services.activeId.mockResolvedValue(organizationId);
+});
+afterEach(cleanup);
+
+it("keeps the bounded dashboard alert count distinct from the workspace queue and preserves approval links", async () => {
+  services.dashboard.mockResolvedValueOnce({
+    ...dashboard,
+    metrics: { ...dashboard.metrics, pendingOwnerApprovals: 105 },
+    attention: [{ kind: "owner_approval", title: "Owner approval requested", description: "Fixture property", occurredAt: createdAt,
+      propertyId: null, currencyCode: null, amountMinor: null, href: `/app/maintenance/${requestId}` }],
+  }).mockResolvedValueOnce(dashboard);
+  const { rerender } = render(await DashboardPage({ searchParams: noSearch() }));
+  expect(screen.getByText("1 shown")).toBeVisible();
+  expect(screen.queryByText("1 open")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Owner approval requested/ })).toHaveAttribute("href", `/app/maintenance/${requestId}`);
+  expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
+
+  rerender(await DashboardPage({ searchParams: noSearch() }));
+  expect(screen.getByRole("heading", { name: "No dashboard alerts" })).toBeVisible();
+  expect(screen.queryByText("Queue is clear")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
+});
+
+it("shows unassigned undated follow-ups and preserves their exact scope and destination", async () => {
+  const undated = { propertyName: "Fixture property", assigneeLabel: null, waitingReason: null, overdue: false, dueOn: null,
+    requestId: null, unitId: null };
+  services.followUps.mockResolvedValue({ count: 3, hasMore: false, items: [
+    { ...undated, kind: "work_order", resourceId: workOrderId, requestId, label: "WO-1", overdue: true, dueOn: "2026-12-01" },
+    { ...undated, kind: "conversation", resourceId: conversationId, label: "Resident conversation" },
+    { ...undated, kind: "inquiry", resourceId: inquiryId, unitId, label: "INQ-DCBA98765432", waitingReason: "resident" },
+  ] });
+  render(await FollowUpsPage({ searchParams: noSearch() }));
+
+  expect(services.followUps).toHaveBeenCalledExactlyOnceWith(organizationId, null);
+  const repair = screen.getByRole("link", { name: /WO-1/ });
+  expect(repair).toHaveAttribute("href", `/app/maintenance/${requestId}`);
+  expect(within(repair).getByText("Unassigned")).toBeVisible();
+  expect(within(repair).getByText("Overdue · 2026-12-01")).toBeVisible();
+  expect(within(repair).queryByText("Follow-up date needed")).not.toBeInTheDocument();
+  const conversation = screen.getByRole("link", { name: /Resident conversation/ });
+  expect(conversation).toHaveAttribute("href", `/app/messages/${conversationId}`);
+  const inquiry = screen.getByRole("link", { name: /INQ-DCBA98765432/ });
+  expect(inquiry).toHaveAttribute("href", `/app/rentals/${unitId}/inquiries?ref=INQ-DCBA98765432`);
+  for (const item of [conversation, inquiry]) {
+    expect(within(item).getByText("Unassigned")).toBeVisible();
+    expect(within(item).getByText("Follow-up date needed")).toHaveClass("text-warning");
+    expect(within(item).queryByText(/Overdue/)).not.toBeInTheDocument();
+  }
+});
+
+it("flags an active maintenance request with no target apart from the overdue count", async () => {
+  services.maintenance.mockResolvedValue({ mode: "ready", summary: { open: 2, untriaged: 1, assigned: 0, overdue: 0, history: 0 },
+    nextId: null, items: [openRequest, { ...openRequest, maintenanceRequestId: workOrderId, title: "Completed fixture", status: "completed" }] });
+  render(await OperatorMaintenancePage({ searchParams: noSearch() }));
+  const register = screen.getByRole("region", { name: "Maintenance requests" });
+  expect(within(register).getAllByText("Target date needed")).toHaveLength(2);
+  const open = within(register).getByRole("link", { name: /^Leaking sink.*Target date needed/ });
+  expect(open).toHaveAttribute("href", `/app/maintenance/${requestId}`);
+  expect(within(register).queryByRole("link", { name: /^Completed fixture.*Target date needed/ })).not.toBeInTheDocument();
+  expect(screen.getByText("Past a recorded operating target")).toBeVisible();
+});

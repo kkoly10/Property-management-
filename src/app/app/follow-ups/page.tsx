@@ -56,12 +56,15 @@ export default async function FollowUpsPage({ searchParams }: {
                       <Bell aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
                       <div className="min-w-0 flex-1">
                         <p className="font-medium hover:underline">{item.label}</p>
-                        <p className="text-sm text-muted-foreground">{item.propertyName} · {item.assigneeLabel ?? "Unassigned"}</p>
+                        <p className="text-sm text-muted-foreground">{item.propertyName}{item.assigneeLabel ? ` · ${item.assigneeLabel}` : ""}</p>
                         {item.waitingReason ? <p className="text-sm text-muted-foreground">Waiting for {waitingReasons[item.waitingReason].toLowerCase()}</p> : null}
                       </div>
-                      <Badge variant={item.overdue ? "warning" : "neutral"}>
-                        {item.dueOn ? <time dateTime={item.dueOn}>{item.overdue ? "Overdue · " : ""}{item.dueOn}</time> : "No date set"}
-                      </Badge>
+                      <div className="flex max-w-[45%] shrink-0 flex-wrap justify-end gap-1">
+                        {!item.assigneeLabel ? <Badge variant="warning">Unassigned</Badge> : null}
+                        <Badge variant={!item.dueOn || item.overdue ? "warning" : "neutral"} className="max-w-full whitespace-normal text-right">
+                          {item.dueOn ? <time dateTime={item.dueOn}>{item.overdue ? "Overdue · " : ""}{item.dueOn}</time> : "Follow-up date needed"}
+                        </Badge>
+                      </div>
                     </Link>
                   </li>
                 );

@@ -23,6 +23,11 @@ export const dynamic = "force-dynamic";
 
 const label = (value: string) => value.replaceAll("_", " ");
 
+function MissingTarget({ item }: { item: OperatorMaintenanceItem }) {
+  if (item.targetAt || ["closed", "canceled", "completed"].includes(item.status)) return null;
+  return <Badge variant="warning" className="mt-1">Target date needed</Badge>;
+}
+
 function priority(value: string): OperatorAttentionItem["priority"] {
   if (value === "emergency") return "critical";
   if (value === "high") return "high";
@@ -96,7 +101,7 @@ export default async function OperatorMaintenancePage({
     {
       label: "Overdue",
       value: workspace.summary.overdue,
-      detail: "Past the operating target",
+      detail: "Past a recorded operating target",
       emphasis: workspace.summary.overdue > 0 ? "danger" : "default",
     },
     {
@@ -233,6 +238,7 @@ export default async function OperatorMaintenancePage({
                       <p className="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">Work order</p>
                       <div className="mt-1">
                         {item.workOrder ? <Badge variant="info">{label(item.workOrder.status)}</Badge> : <Badge variant={item.status === "new" ? "warning" : "neutral"}>{item.status === "new" ? "Needs triage" : label(item.status)}</Badge>}
+                        <MissingTarget item={item} />
                       </div>
                     </div>
                   </div>
@@ -286,6 +292,7 @@ export default async function OperatorMaintenancePage({
                       ) : (
                         <Badge variant={item.status === "new" ? "warning" : "neutral"}>{item.status === "new" ? "Needs triage" : label(item.status)}</Badge>
                       )}
+                      <MissingTarget item={item} />
                     </td>
                     <td className="px-4 py-4 text-right">
                       <Link

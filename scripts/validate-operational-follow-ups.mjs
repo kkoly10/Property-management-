@@ -10,9 +10,11 @@ export async function validateOperationalFollowUps(db, {
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [userId]);
   };
   const get = (kind, id) => db.query("select public.get_operational_follow_up($1,$2,$3) as result", [organizationId, kind, id]);
-  const record = (kind, id, revision, operation, assignee, waiting) =>
-    db.query("select public.record_operational_follow_up($1,$2,$3,$4,$5,$6,'2025-01-15',$7) as result",
-      [organizationId, kind, id, revision, operation, assignee, waiting]);
+  const record = (kind, id, revision, operation, assignee, waiting, dueOn = "2025-01-15") =>
+    db.query("select public.record_operational_follow_up($1,$2,$3,$4,$5,$6,$7,$8) as result",
+      [organizationId, kind, id, revision, operation, assignee, dueOn, waiting]);
+  const attention = async (org = organizationId) =>
+    (await db.query("select public.get_operational_attention_page($1) as result", [org])).rows[0].result;
 
 
   await db.exec("reset role");
@@ -35,15 +37,16 @@ export async function validateOperationalFollowUps(db, {
   await expectDatabaseError(() => record("work_order", workOrderId, 0, randomUUID(), null, null), "FOLLOW_UP_REVISION_CONFLICT");
   await expectDatabaseError(() => record("conversation", conversationId, 0, randomUUID(), temporaryMembership, "resident"), "FOLLOW_UP_ASSIGNEE_UNAVAILABLE");
 
-  const operatorMembership = initial.candidates.find((option) => option.isCurrentUser).membershipId;
-  await record("conversation", conversationId, 0, randomUUID(), operatorMembership, "resident");
-  const page = (await db.query("select public.get_operational_attention_page($1) as result", [organizationId])).rows[0].result;
+  await record("conversation", conversationId, 0, randomUUID(), null, "resident", null);
+  const page = await attention();
+  const conversation = page.items.find((item) => item.kind==="conversation" && item.resourceId===conversationId);
   assert(page.items.some((item) => item.resourceId===workOrderId && item.overdue)
-    && page.items.some((item) => item.resourceId===conversationId)
+    && conversation?.assigneeLabel===null && conversation.dueOn===null && !conversation.overdue
     && page.count>=page.items.length, "Attention projection omitted the open exact cases or their independent count.");
   await expectDatabaseError(() => db.query("select public.get_conversation_detail($1,$2)", [otherOrganizationId, conversationId]), "CONVERSATION_NOT_FOUND");
   await actor(resident);
   await expectDatabaseError(() => get("conversation", conversationId), "ORGANIZATION_SCOPE_DENIED");
+  await expectDatabaseError(() => attention(), "ORGANIZATION_SCOPE_DENIED");
   await expectDatabaseError(() => db.query("select * from private.operational_follow_ups"), "permission denied");
 
   await db.exec("reset role");
@@ -52,6 +55,9 @@ export async function validateOperationalFollowUps(db, {
   const after = (await get("work_order", workOrderId)).rows[0].result;
   assert(after.revision===1 && after.assigneeMembershipId===null && after.assignmentEnded && after.dueOn==="2025-01-15",
     "A revoked assignee did not fall back to visible unassigned work with its follow-up date.");
+  const unassigned = (await attention()).items.find((item) => item.kind==="work_order" && item.resourceId===workOrderId);
+  assert(unassigned?.requestId && unassigned.assigneeLabel===null && unassigned.dueOn==="2025-01-15" && unassigned.overdue,
+    "The attention feed lost the exact work order, deadline, or unassigned state after revocation.");
   await expectDatabaseError(() => record("work_order", workOrderId, 1, randomUUID(), temporaryMembership, "vendor"), "FOLLOW_UP_ASSIGNEE_UNAVAILABLE");
   await db.exec("reset role");
   const counts = (await db.query(`select
@@ -66,12 +72,12 @@ export async function validateOperationalFollowUps(db, {
     order by i.id limit 1`)).rows[0];
   assert(inquiry, "The prospect test needs a verified open inquiry.");
   await actor(inquiry.user_id);
-  await db.query("select public.record_operational_follow_up($1,'inquiry',$2,0,$3,$4,'2025-01-15','resident')",
-    [inquiry.organization_id, inquiry.id, randomUUID(), inquiry.membership_id]);
-  const inquiryPage = (await db.query("select public.get_operational_attention_page($1) as result",
-    [inquiry.organization_id])).rows[0].result;
+  await db.query("select public.record_operational_follow_up($1,'inquiry',$2,0,$3,null,null,'resident')",
+    [inquiry.organization_id, inquiry.id, randomUUID()]);
+  const inquiryPage = await attention(inquiry.organization_id);
   assert(inquiryPage.items.some((item) => item.kind==="inquiry" && item.resourceId===inquiry.id &&
-    item.unitId===inquiry.unit_id && item.waitingReason==="resident"), "The exact inquiry did not route to its follow-up.");
+    item.unitId===inquiry.unit_id && item.waitingReason==="resident" && item.assigneeLabel===null && item.dueOn===null && !item.overdue),
+  "The exact verified inquiry did not retain its unassigned, undated follow-up.");
   await db.exec("reset role");
-  return { exactScope: true, revisionReplay: true, fallbackAfterRevoke: true, visibleAttention: true, verifiedProspect: true };
+  return { exactScope: true, revisionReplay: true, fallbackAfterRevoke: true, visibleAttention: true, verifiedProspect: true, undatedAttention: true };
 }
