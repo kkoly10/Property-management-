@@ -1,6 +1,6 @@
 # Connected browser verification
 
-## 253-migration candidate on December 10, 2026
+## Integrated 253-migration check on December 10, 2026
 
 Exact candidate `b5998577ffdf2331162cdad444c788f5bb728a6f` passed all 1,549 unit
 tests in 224 files and all 19 ledger tests, including the native PostgreSQL
@@ -24,6 +24,34 @@ the existing unit. A later restriction still allowed the completed receipt to
 replay. The native test manifest has SHA-256
 `2a4fe52ff019d0ee1550d87e3e720ea965bfa313606c849e25b612e250f44bd8`.
 [Combined import regression](../../scripts/validate-combined-import-entitlement-postgres.mjs)
+
+The exact candidate passed all 25 strict connected cases across 15 specs, four
+independent database readbacks and the messaging singleton checks. The separate
+assisted import case submitted the exact approved validation through the Spanish
+interface and received HTTP 402. The job kept the source, validation receipt
+and approval with zero writes from the denied commit. The same validation
+then committed after eligibility returned. The owner reopened the exact
+opening balance and released the selected property after reviewing signed evidence.
+All five provider counters stayed zero.
+[Assisted plan-change case](../../e2e-local/assisted-import-stage.spec.ts) · [Connected messaging cases](../../e2e-connected/messaging.spec.ts)
+
+Test-only revision `db36586` ran on the same exact compiled candidate. The verified
+owner downloaded two distinct private source PDFs through the signing form. Their
+bytes and hashes matched the selected versions. Changing the selection cleared both
+confirmations and kept the nine-day signing window. A separate verified account
+received HTTP 404 for the exact file. The draft, application and signing queue stayed
+unchanged. The managed seal has SHA-256
+`7859ddbc01b1065f90a8c3355ffa1bb3ba746f9d869c8115bc69da3642db3a7c`.
+[Application PDF browser case](../../e2e-local/application-agreement-review.spec.ts)
+
+After the executor restart, a fresh standalone build from the same commit passed
+all 369 cases with zero retries, skips or failures. Its manifest has SHA-256
+`fb6ed812b9e17560773b175abcd2a2e170f6b36770cd69ddb721f66e8c87eaa5`.
+The active preview served that artifact and passed 25 route and content checks and
+42 live GET checks, including disconnected plan review, signing setup and exact
+PDF refusal. The live seal has SHA-256
+`c54341cc9d81dbcef59356ec303ec6733a0138a486ef245042f7d66fba6342a8`.
+[Standalone configuration](../../playwright.config.ts)
 
 ## Integrated 251-migration check on December 10, 2026
 
@@ -81,7 +109,7 @@ The supplemental browser manifest has SHA-256
 [Import cancellation case](../../e2e-local/workspace-import-cancel.spec.ts) · [Assisted property recovery case](../../e2e-local/assisted-import-stage.spec.ts)
 
 The exact standalone build passed all 369 cases with zero retries, skips or failures.
-The active Cloud preview serves that build. The existing proxy passed 25 route and
+The Cloud preview served that build. The existing proxy passed 25 route and
 content checks and 39 GET checks, including the three notice panes, Mexican Spanish
 import, and payments summary. The standalone and live manifests have SHA-256 values
 `1a724b37da1decbf6efa59273ba8ebcf0b05ca5b5665ef5cf3bc2ef4be1aa7ed` and
