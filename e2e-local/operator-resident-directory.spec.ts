@@ -66,8 +66,8 @@ test("a scoped operator pages tied resident names and opens the exact tenancy", 
     await page.goto(path);
     await current.click();
     await expect(current).toHaveAttribute("aria-current", "page");
-    const thisEpisode = residents.getByRole("link", { name: "Open tenancy for Fixture Resident, unit 101", exact: true });
-    const nextEpisode = residents.getByRole("link", { name: "Open tenancy for Fixture Resident, unit Household successor-1", exact: true });
+    const thisEpisode = page.getByRole("link", { name: "Open tenancy for Fixture Resident, unit 101", exact: true });
+    const nextEpisode = page.getByRole("link", { name: "Open tenancy for Fixture Resident, unit Household successor-1", exact: true });
     await expect(residents.getByRole("listitem")).toHaveCount(20);
     await expect(thisEpisode).toHaveAttribute("href", closeout(known.tenancyId));
     await expect(residents.getByRole("listitem").filter({ has: thisEpisode }).getByText("active", { exact: true })).toBeVisible();
