@@ -1,5 +1,32 @@
 # Connected browser verification
 
+## Integrated 247-migration check on December 10, 2026
+
+Exact revision `1f59e8646d2fcca910bc6441d78851b1f23849db` passed all 25 required connected
+cases across 15 specs and four independent database readbacks. The local PostgreSQL 17.12
+and Supabase stack replayed 247 expand and seven contract migrations with ordered SHA-256
+`bf622ca10dfab58ed2addacfe1554d0a046309d26b1f49024dce0b6c0d072cd4`.
+The original enterprise case passed without fixture changes. PostgREST still classified the
+reassigned reviewer's stale attempt as HTTP 500, the form showed the denial, and the exact
+authorized successor closed revision seven. The readback recorded one close event and only
+the expected receipts and audits. The three-household case passed on the same build. All five
+provider counters stayed at zero. The managed manifest has SHA-256
+`43e154b4e85dab0c28227829bca73ccbf74a601e8ac0cf7678e64a49151f76a4`.
+[Enterprise browser case](../../e2e-local/enterprise-assessment.spec.ts) · [Three-household case](../../e2e-local/repeat-tenancy.spec.ts)
+
+All 1,449 unit tests across 216 files, lint, TypeScript, migration structure and scheduler
+validation passed. Two suites initially stopped before execution when the temporary storage
+filled. Both passed after moving their temporary directories. The static evidence manifest has
+SHA-256 `a2abcf26ad36dd19dafec2b4d962f85be28090590a9a6b12ab8009374bcc2b7c`.
+
+The standalone build passed all 369 browser cases with zero retries, skips or failures. The
+active Cloud preview serves that exact build. Its existing proxy passed 25 route and content
+checks and 28 GET checks, including both document portals, invalid cursor recovery, unavailable
+exact delivery, and safe handover history in the demo. The standalone and live manifests have
+SHA-256 values `60ee7231372487cdf6316d54f52b3c83098b770a16f89ee5c38170f38fc6e869` and
+`e90270b6e1eee33ab90fed7a620fee624a1386293726f7b359d44e13a87ca209`.
+[Standalone configuration](../../playwright.config.ts) · [Exact document delivery](../../e2e-connected/document-delivery.spec.ts) · [Restore and schema evidence](./RESTORE_RUNBOOK.md)
+
 ## 245-migration candidate on December 10, 2026
 
 The exact `1fd7b0e1b18209c8862f019102e8b22da43e47b3` candidate passed all 25 strict connected
@@ -21,8 +48,8 @@ revision six, the successor assignment and zero close outbox events. The first t
 retained with manifest SHA-256 `7df8ba9ab5622016da478c95a338dd091d02bd28d57770c49333e9242b1683b6`.
 Revision `9841245` distinguishes definitive assessment rejections from uncertain
 responses. All 26 focused tests, including a submitted close form with the observed SQLSTATE
-and HTTP status, passed. Exact connected requalification remains open. The active preview
-continues to serve the verified `9f6e445` build.
+and HTTP status, passed. The preview stayed on the verified `9f6e445` build until the
+corrected enterprise case passed on the exact 247-migration candidate.
 [Enterprise case](../../e2e-local/enterprise-assessment.spec.ts) · [Assessment correction regression](../../src/app/platform/assessments/[assessmentId]/assessment-controls.test.tsx)
 
 ## Integrated 242-migration check on December 10, 2026
@@ -57,7 +84,7 @@ controlled HTTP 503. The standalone qualification manifest has SHA-256
 `7f880326332a332a9a6fcc15f15a1dbf5e35bf22e0d3f396374025f44cd71e1c`.
 [Standalone configuration](../../playwright.config.ts) · [Signup recovery](../../e2e/signup-recovery.spec.ts) · [Mobile owner history](../../e2e/mobile.spec.ts)
 
-The active Cloud preview serves the verified standalone build. Its existing proxy passed 25
+The Cloud preview served the verified standalone build. Its existing proxy passed 25
 route and content checks and 21 GET checks for recovery, receipts, pricing, documents and
 distribution history. The live evidence manifest has SHA-256
 `92d4cbdf19a75713e23c0eaf180341d20269c9815d5e4f30e4440cbf4df6d853`.
