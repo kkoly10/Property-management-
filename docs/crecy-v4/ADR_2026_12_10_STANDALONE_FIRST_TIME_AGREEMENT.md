@@ -15,6 +15,14 @@ The December completion plan calls for direct renter signing and separate handli
 
 `rental_agreement_signer_claims.agreement_id` references `rental_agreement_application_links`. `begin_rental_application_signer_access`, `claim_rental_application_agreement`, and invitation recovery join back to a verified application and its frozen setup. The shared summary and signature completion checks already count unclaimed required slots. Moving a UI route or inserting an unverified Auth user would leave the claim source and approved lease terms unresolved. [Standalone signing](../../supabase/migrations/20261122145424_native_rental_agreement_envelopes.sql) · [Application claim schema](../../supabase/migrations/20261123055219_applicant_agreement_claim_and_binding.sql) · [Named slots and recovery](../../supabase/migrations/20261204020130_claim_joint_first_time_agreement_signers.sql) · [Filing](../../supabase/migrations/20261122151535_file_executed_rental_agreements.sql)
 
+The application-linked path now enforces the same workspace from each signer claim through its
+application link to the agreement envelope. Native PostgreSQL 17.12 replayed 233 expand and seven
+contract migrations and validated both foreign keys. The populated regression preserved the digest
+of the existing envelopes, links, slots, signers, signatures, and filings. Existing standalone
+verified-account and joint first-time application workflows still produced their exact evidence.
+Direct first-time claims remain subject to the proposal below.
+[Validated workspace bindings](../../supabase/migrations/20261204022750_validate_rental_agreement_workspace_bindings.sql) · [Populated upgrade regression](../../scripts/validate-rental-agreement-workspace-bindings.mjs)
+
 ## Proposed direct request
 
 1. **Review.** Use the selected workspace, exact active property and unit, and existing terms validation from the direct tenancy workflow. The owner enters distinct named lessees and confirms the exact PDF, term dates, rent, currency, cadence, and the financially responsible household members the signed record will bind. Present those fields together before issuance. Capture the approved structured terms and named participants in one private, immutable standalone binding to the existing envelope. Keep the existing verified-account command and earlier receipts compatible. [Direct activation contract](../implementation/EXISTING_LEASE_SIGNED_VERSION_BOUNDARY.md)

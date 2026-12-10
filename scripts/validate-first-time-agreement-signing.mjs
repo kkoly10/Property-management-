@@ -3,16 +3,16 @@ import { createHash, randomUUID } from "node:crypto";
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
-  assertTerminalRecovery = false,
+  assertTerminalRecovery = false, fixtureNamespace = "",
   jointBrowserSourceSha256,
 }) {
   await db.exec("reset role");
   const owner = randomUUID();
   const renter = randomUUID();
   const outsider = randomUUID();
-  const prefix = jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
+  const prefix = fixtureNamespace + (jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
     : assertTerminalRecovery ? "terminal-recovery-" : jointFirstTime ? "joint-first-time-"
-      : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "";
+      : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "");
   if (jointBrowserSourceSha256 && (!jointFirstTime || !/^[a-f0-9]{64}$/.test(jointBrowserSourceSha256))) {
     throw new Error("The joint browser seed requires a synthetic PDF digest and two first-time renters.");
   }

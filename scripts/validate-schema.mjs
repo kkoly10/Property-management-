@@ -33,6 +33,7 @@ import { validatePrivacyFulfillment } from "./validate-privacy-fulfillment.mjs";
 import { validateTenancyDeposit } from "./validate-tenancy-deposit.mjs";
 import { readFile } from "node:fs/promises";
 import { validateRentalAgreements } from "./validate-rental-agreements.mjs";
+import { validateRentalAgreementWorkspaceBindingUpgrade } from "./validate-rental-agreement-workspace-bindings.mjs";
 import { proveSelectedApplicationAgreement, validateFirstTimeAgreementSigning } from "./validate-first-time-agreement-signing.mjs";
 import { validateDocumentSigningBoundary } from "./validate-document-signing.mjs";
 import { validateRuntimeReliability } from "./validate-runtime-reliability.mjs";
@@ -6631,6 +6632,7 @@ async function validateRecurringCharges() {
   }
   await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
   rentalAgreements.terminalApplicationRecovery = true;
+  Object.assign(rentalAgreements, await validateRentalAgreementWorkspaceBindingUpgrade(db, { assert, expectDatabaseError }));
   await db.exec("reset role");
   await db.query("update public.organizations set status='closed' where id=$1", [organization.organizationId]);
   await db.exec(`set role authenticated; set request.jwt.claim.sub='${admin}'; set request.jwt.claim.aal='aal2'`);
