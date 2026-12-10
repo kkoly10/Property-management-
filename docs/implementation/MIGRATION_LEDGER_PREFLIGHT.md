@@ -71,9 +71,12 @@ All seven tests passed again at `4aed410` against the 197-expand phase. The nati
 
 ## Hosted baseline observed on December 10, 2026
 
-The five production hosts resolved to READY deployment `dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm` at
-`2255ceed20aac4144c3421201d1a846dc7266419`. The active Supabase project recorded 179 ledger entries.
-The five contract versions cited in the December brief remain absent from that ledger.
+The five application hosts in the brief and the additional `www.crecyos.com` alias resolved to
+READY deployment `dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm` at `2255ceed20aac4144c3421201d1a846dc7266419`.
+The deployment alias inventory included marketing `crecyos.com`, operator `app.crecyos.com`,
+listings `rent.crecyos.com`, resident `crecyliving.com`, and owner `owner.crecyos.com`. The
+active Supabase project recorded 179 ledger entries. The five contract versions cited in the
+December brief remain absent from that ledger. Hosted authenticated journeys remain open.
 [Vercel deployment](https://vercel.com/dashboard/deployments/dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm) · [Supabase project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia)
 
 The ledger records `phase_6_vendor_management` at `20260918023819` with stored statement-array
