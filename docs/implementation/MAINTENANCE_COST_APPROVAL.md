@@ -22,6 +22,13 @@ The browser qualification passed against product revision `b9d67c534bc992a643142
 
 The extended Chromium test passed on `2198a2b` with 208 expand and seven contract migrations, schema digest `631e5c404503a40735599179cea816510f681a640e5502e99538fe605a03c14a`. With one decision still pending, the fixture used the existing staff scope and revocation commands to transfer property access. The former operator's session lost access. A property-scoped maintenance coordinator at AAL1 then found the latest $1,250 review in the queue, saw one approval and one pending decision, and opened the original $1,400 rejection with its reason. The second owner approved their own request, and the coordinator saw two approvals before work started. The existing rent journal stayed intact and all five provider readback counters were zero. [Handoff browser scenario](../../e2e-local/work-order-estimate.spec.ts)
 
+The checked-in `433e172` browser case performed the same handoff through Team settings on a verified
+copy of the `f41e3fa` build with 229 expand and seven contract migrations. Both scope and revoke
+requests were refused at AAL1. Local TOTP then let the owner transfer the exact property to the
+successor and revoke the original manager. PostgreSQL matched both audit events and their outbox
+events, four approval records, the unchanged balanced two-line journal, and unchanged invitation
+and notification counts. All five provider counters stayed at zero. [Team browser case](../../e2e-local/work-order-estimate.spec.ts)
+
 For another run, start a disposable loopback Supabase stack and apply the matching expand and contract migrations. Set `NEXT_PUBLIC_SUPABASE_URL` and `CRECY_E2E_SUPABASE_ORIGIN` to that stack, supply its publishable and local service keys through `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`, and set `CRECY_MAINTENANCE_E2E_DB_URL` to the stack's loopback PostgreSQL URL. Build the application with that configuration and run `pnpm exec playwright test --config=playwright.work-order-estimate-local.config.ts`. The test creates confirmed synthetic users through local Auth and uses port 3127 for the test app. [Local test configuration](../../playwright.work-order-estimate-local.config.ts)
 
 The native PostgreSQL scenario exercises vendor no-show, rescheduling, parts delay and resumption after staff revocation, revised actual cost review, and competing estimate revisions. Real email delivery and payment-provider activity are outside these runs. [Native scenario](../../scripts/validate-work-order-recovery-postgres.mjs)

@@ -35,6 +35,12 @@ expected journals, statements, and receipts. The separate Cloud preview passed f
 and 15 route and content checks, including Follow-ups. All disposable services stopped.
 [Native settlement replay](./OWNER_STATEMENT_SETTLEMENT_CONCURRENCY.md)
 
+The follow-up T23 run at `433e172` used a byte-verified independent copy of the sealed `f41e3fa`
+production artifact. All 1,535 runtime and build inputs matched. Through the actual Team screens,
+the owner verified TOTP, scoped the successor to the exact property, and revoked the former
+operator. Native readback confirmed both audit and outbox records, unchanged approval history
+and journal, and zero provider activity. [Maintenance handoff](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
+
 ### Earlier 227-migration checkpoint
 
 The production build at `e8b97c0462710df9ae494017dc8bba66ee44074d` passed all **25 strict connected
