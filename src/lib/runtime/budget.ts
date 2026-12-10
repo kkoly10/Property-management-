@@ -29,6 +29,7 @@ export const SCAN_WORKER_MAX_DURATION_SECONDS = 60;
  * backoff carry it, not to hold the whole batch hostage.
  */
 export const SCAN_RELAY_TIMEOUT_MS = 12_000;
+export const SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS = 8_000;
 
 /** Jobs claimed per run. Sized so the worst case fits the budget with room to spare. */
 export const SCAN_WORKER_BATCH_SIZE = 3;
@@ -62,11 +63,11 @@ export const RENTAL_EVIDENCE_SCAN_RPC_TIMEOUT_MS = 4_000;
 export function worstCaseScanRunSeconds(
   batchSize: number = SCAN_WORKER_BATCH_SIZE,
   concurrency: number = SCAN_WORKER_CONCURRENCY,
-  relayTimeoutMs: number = SCAN_RELAY_TIMEOUT_MS,
+  attemptTimeoutMs: number = SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS + SCAN_RELAY_TIMEOUT_MS,
   overheadSeconds: number = SCAN_WORKER_OVERHEAD_SECONDS,
 ): number {
   const waves = Math.ceil(batchSize / Math.max(concurrency, 1));
-  return waves * (relayTimeoutMs / 1000) + overheadSeconds;
+  return waves * (attemptTimeoutMs / 1000) + overheadSeconds;
 }
 
 /** The margin between the worst case and the pinned budget, as a fraction of the budget. */

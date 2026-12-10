@@ -15,6 +15,7 @@ import {
   SCAN_SANDBOX_CLEANUP_TIMEOUT_MS,
   SCAN_SANDBOX_SESSION_TIMEOUT_MS,
   SCAN_SANDBOX_WORKER_BATCH_SIZE,
+  SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS,
   SCAN_WORKER_BATCH_SIZE,
   SCAN_WORKER_CONCURRENCY,
   SCAN_WORKER_MAX_DURATION_SECONDS,
@@ -57,6 +58,9 @@ describe("the scan worker's execution budget", () => {
     // it claimed sits in 'scanning' until the stall sweep — so a single timeout strands the whole
     // batch for the length of the stall window. The worst case is every job stalling to its timeout.
     const worst = worstCaseScanRunSeconds();
+    const waves = Math.ceil(SCAN_WORKER_BATCH_SIZE / SCAN_WORKER_CONCURRENCY);
+    expect(worst).toBe(waves * (SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS + SCAN_RELAY_TIMEOUT_MS) / 1000
+      + SCAN_WORKER_OVERHEAD_SECONDS);
     expect(worst).toBeLessThan(SCAN_WORKER_MAX_DURATION_SECONDS);
     // Not "technically under" — under with room, because the relay timeout is a ceiling on the
     // network, not on the whole request.

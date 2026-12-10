@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDocumentScanDispatch } from "./jobs";
-import { SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
+import { SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
 
 /**
  * Partial transport stalls: one job in a batch hangs while the others answer.
@@ -13,6 +13,7 @@ import { SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
 type Rpc = { name: string; args: Record<string, unknown> };
 
 function supabaseDouble(jobs: unknown[], calls: Rpc[], options: {
+  download?: (path: string, signal?: AbortSignal) => Promise<void>;
   readBlob?: (path: string) => Promise<ArrayBuffer>;
   missingSettlementResponseFor?: string;
 } = {}) {
@@ -27,10 +28,10 @@ function supabaseDouble(jobs: unknown[], calls: Rpc[], options: {
     },
     storage: {
       from: () => ({
-        download: async (path: string) => ({
-          data: { arrayBuffer: () => options.readBlob?.(path) ?? Promise.resolve(new ArrayBuffer(4)) },
-          error: null,
-        }),
+        async download(path: string, _transformation: undefined, { signal }: { signal?: AbortSignal }) {
+          await options.download?.(path, signal);
+          return { data: { arrayBuffer: () => options.readBlob?.(path) ?? Promise.resolve(new ArrayBuffer(4)) }, error: null };
+        },
       }),
     },
   } as never;
@@ -156,6 +157,34 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
     }]);
     expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
       .toEqual(jobs.filter((_, index) => index !== 1).map(({ documentScanJobId }) => documentScanJobId));
+  });
+
+  it("aborts a stalled storage download before sending the document to the scanner", async () => {
+    const calls: Rpc[] = [];
+    const jobs = [jobFixture(0), jobFixture(1)];
+    const relay = vi.fn(async () => Response.json({ verdict: "clean", reference: "ok" }));
+    vi.stubGlobal("fetch", relay);
+    vi.useFakeTimers();
+
+    const run = runDocumentScanDispatch(supabaseDouble(jobs, calls, {
+      async download(path, signal) {
+        if (path !== jobs[0].storagePath) return;
+        if (!signal) throw new Error("Missing timeout signal");
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    }), { limit: jobs.length, workerRunId: "storage-download-test", stallMinutes: 30 });
+
+    expect(SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS);
+    expect(await run).toMatchObject({ ok: true, summary: { claimed: 2, cleaned: 1, failed: 1, unsettled: 0 } });
+    expect(relay).toHaveBeenCalledOnce();
+    expect(calls.find(({ name }) => name === "fail_document_scan_attempt")?.args).toMatchObject({
+      p_document_scan_job_id: jobs[0].documentScanJobId,
+      p_error_code: "STORAGE_DOWNLOAD_TIMEOUT",
+      p_retryable: true,
+    });
   });
 
   it("keeps a lost settlement response fenced and records the remaining results", async () => {

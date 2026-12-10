@@ -15,7 +15,7 @@ Automatic recovery re-queues stale claims under the existing delay and attempt l
 
 A scheduled notification tick claims six messages and sends up to three at once. Two waves of 15-second relay timeouts plus reserved DB time fit inside the 60-second function budget. Monitor queue age after deployment. The scan relay uses the scanner-specific status mapping where 402 is recoverable within the existing retry bound. Apply the same mapping when integrating the homeowner branch's Cloudmersive adapter.
 
-An interrupted document scan is recorded as a retryable failure for its exact claim. Other jobs in the same wave and later waves still settle. When a settlement response is lost, the worker counts the attempt as unsettled and leaves it for claim recovery. The scan scheduler waits for both ordinary and restricted scan work before logging the heartbeat. Tests simulate an interrupted Storage response, a lost settlement response and a rejected scan worker. [Dispatch cases](../../src/lib/runtime/scan-dispatch.test.ts) · [Scheduler cases](../../src/app/api/internal/cron/document-scans/route.test.ts)
+An interrupted document scan is recorded as a retryable failure for its exact claim. Other jobs in the same wave and later waves still settle. The ordinary relay and Cloudmersive scans allow eight seconds for Storage download and 12 seconds for the provider call. A stalled download returns a retryable failure before any bytes are sent to the provider. When a settlement response is lost, the worker counts the attempt as unsettled and leaves it for claim recovery. The scan scheduler waits for both ordinary and restricted scan work before logging the heartbeat. Tests simulate interrupted and stalled Storage downloads, a lost settlement response and a rejected scan worker. [Dispatch cases](../../src/lib/runtime/scan-dispatch.test.ts) · [Scheduler cases](../../src/app/api/internal/cron/document-scans/route.test.ts)
 
 ## Disposable PostgreSQL verification
 
@@ -46,6 +46,13 @@ contract migrations.
 
 The overlapping claim tests establish disjoint work under this contention case. Per-organization
 fairness under sustained backlog and production-volume queue age require separate measurement.
+
+The same worker cutover fixture exited successfully on PostgreSQL 17.12 using the `2132e03`
+checkpoint with 220 expand and seven contract migrations. It drained four legacy claims, removed
+the four old grants, settled four notifications and four scans, observed two disjoint claim races and
+left no fixture work pending. The ordered migration SHA-256 was
+`4db7a28140778b40d5c7b58fc6d4e3e4c2cbf68404f970b7cd83a3c9bfa2b85c`. The Cloud outcome and
+manifest remain in `crecy-pg/t27-worker-cutover-220.we4TRl` under the scratch directory.
 
 ## Checked-in scheduler configuration
 
