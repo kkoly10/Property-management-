@@ -1,0 +1,295 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
+import { signIn } from "./maintenance-fixture";
+
+const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const database = process.env.CRECY_STANDALONE_AGREEMENT_PICKER_E2E_DB_URL!;
+const operatorPath = "/app/agreements";
+const optionsPath = "/api/v1/rental-agreements/issue-options";
+const consentVersion = "esign_consent@1.0.0#260463bcf84a7827";
+const q = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+function nativeSql<T>(statement: string): T {
+  const source = new URL(api);
+  const db = new URL(database);
+  if (source.hostname !== "127.0.0.1" || source.protocol !== "http:" || source.origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN
+    || db.hostname !== "127.0.0.1" || db.protocol !== "postgresql:" || db.pathname !== "/postgres") {
+    throw new Error("Agreement picker qualification requires the selected disposable loopback stack.");
+  }
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database, "-f", "-"], {
+    env, input: statement, encoding: "utf8", timeout: 15_000,
+  });
+  if (result.status !== 0) throw new Error("Disposable PostgreSQL command failed. " + (result.stderr?.trim() || "No response."));
+  return JSON.parse(result.stdout.trim() || "null") as T;
+}
+
+const choices = (label: string) => Array.from({ length: 28 }, (_, index) => ({
+  id: randomUUID(), name: label + String(index + 1).padStart(2, "0"),
+}));
+
+async function expectPage(select: Locator, ids: string[]) {
+  const options = select.locator('option:not([value=""])');
+  await expect(options).toHaveCount(ids.length);
+  expect(await options.evaluateAll((entries) => entries.map((entry) => (entry as HTMLOptionElement).value))).toEqual(ids);
+}
+
+function sourcePath(propertyId: string, unitId: string, versionId: string) {
+  return operatorPath + "?" + new URLSearchParams({ propertyId, unitId, versionId });
+}
+
+async function expectPrivatePdf(page: Page, path: string, digest: string) {
+  const signed = await page.request.get(path, { maxRedirects: 0 });
+  expect(signed.status()).toBe(303);
+  const download = new URL(signed.headers().location!);
+  expect(download.origin).toBe(new URL(api).origin);
+  const payload = await page.request.get(download.href, { maxRedirects: 0 });
+  expect(payload.status()).toBe(200);
+  expect(hash(await payload.body())).toBe(digest);
+}
+
+test("a verified owner pages standalone agreement sources and only a named verified renter signs the exact PDF", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3261");
+  expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  const service = createClient(api, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const nonce = randomUUID().slice(0, 12);
+  const password = "local-agreement-" + randomUUID();
+  async function identity(role: string, confirmed = true) {
+    const email = "agreement-" + role + "-" + nonce + "@example.invalid";
+    const { data, error } = await service.auth.admin.createUser({ email, password, email_confirm: confirmed });
+    if (error || !data.user || Boolean(data.user.email_confirmed_at) !== confirmed) {
+      throw new Error("Could not create the expected disposable Auth identity.");
+    }
+    return { id: data.user.id, email };
+  }
+  const [owner, staff, renter, unconfirmed] = await Promise.all([
+    identity("owner"), identity("staff"), identity("renter"), identity("unconfirmed", false),
+  ]);
+  const { organizationId } = nativeSql<{ organizationId: string }>(`set role service_role; select public.create_organization_as_actor(
+    ${q(owner.id)},'Synthetic agreement portfolio',${q("agreement-" + nonce)},'property_manager','US','en-US','UTC',
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${q(randomUUID())});`);
+  const org = q(organizationId);
+  const [entity, book, membership] = Array.from({ length: 3 }, () => q(randomUUID()));
+  const property = { id: randomUUID(), name: "ZZ Agreement property" };
+  const rental = { id: randomUUID(), name: "ZZ-Agreement rental" };
+  const properties = [...choices("A Property "), property];
+  const rentals = [...choices("A-"), rental];
+  const files = choices("A Agreement ").map((row) => ({ ...row, versionId: randomUUID() }));
+  const selected = { id: randomUUID(), versionId: randomUUID(), name: "ZZ Whole property agreement" };
+  const neighbor = { id: randomUUID(), versionId: randomUUID(), name: "Neighbor rental agreement" };
+  const filename = "whole-property-agreement.pdf";
+  const storagePath = `organizations/${organizationId}/property/${property.id}/${selected.versionId}/${filename}`;
+  const pdf = syntheticPdf("Exact whole property agreement " + nonce);
+  const digest = hash(pdf);
+  const upload = await service.storage.from("private-documents").upload(storagePath, pdf, { contentType: "application/pdf" });
+  expect(upload.error).toBeNull();
+
+  nativeSql(`begin;
+    insert into public.operating_entities(id,organization_id,legal_name,display_name,country_code,entity_type,created_by)
+      values(${entity},${org},'Synthetic agreement entity','Synthetic agreement entity','US','company',${q(owner.id)});
+    insert into public.accounting_books(id,organization_id,operating_entity_id,name,functional_currency_code)
+      values(${book},${org},${entity},'Agreement book','USD');
+    insert into public.properties(id,organization_id,operating_entity_id,accounting_book_id,country_profile_id,
+      name,property_type,country_code,address_line1,time_zone,status)
+      select ids.id,${org},${entity},${book},(select id from public.country_profiles where code='US_NATIONAL'),
+        ids.name,'multifamily','US','31 Fixture Lane','UTC','active'
+      from (values ${properties.map((row) => `(${q(row.id)}::uuid,${q(row.name)})`).join(",")}) ids(id,name);
+    insert into public.organization_memberships(id,organization_id,user_id,role_code,status)
+      values(${membership},${org},${q(staff.id)},'property_manager','active');
+    insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+      values(${org},${membership},${q(property.id)});
+    insert into public.units(id,organization_id,property_id,unit_code)
+      values ${rentals.map((row) => `(${q(row.id)},${org},${q(property.id)},${q(row.name)})`).join(",")};
+    insert into public.documents(id,organization_id,property_id,unit_id,document_type,title)
+      values ${[...files, selected, neighbor].map((row) => {
+        const unitId = row === selected ? "null" : q(row === neighbor ? rentals[0].id : rental.id);
+        return `(${q(row.id)},${org},${q(property.id)},${unitId},'rental_agreement_source',${q(row.name)})`;
+      }).join(",")};
+    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,upload_status)
+      values ${[...files, selected, neighbor].map((row) => `(${q(row.versionId)},${org},${q(row.id)},1,'private-documents',
+        ${q(row === selected ? storagePath : "fixture/" + row.versionId + ".pdf")},'application/pdf',${pdf.length},${q(digest)},
+        ${q(row === selected ? filename : "fixture.pdf")},'clean')`).join(",")};
+    commit;`);
+  const effects = () => nativeSql<Record<string, number>>(`begin read only;
+    select jsonb_build_object('leases',(select count(*) from public.leases where organization_id=${org}),
+      'tenancies',(select count(*) from public.tenancies where organization_id=${org}),
+      'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+      'rentalClaims',(select count(*) from private.rental_agreement_signer_claims c
+        join private.rental_agreements a on a.id=c.agreement_id where a.organization_id=${org}),
+      'stripeConnections',(select count(*) from public.provider_connections),
+      'paymentWebhooks',(select count(*) from private.provider_webhook_events),
+      'billingWebhooks',(select count(*) from private.platform_billing_events),
+      'mailEvents',(select count(*) from private.resend_notification_events),
+      'notificationDeliveries',(select count(*) from private.notification_deliveries));
+    commit;`);
+  const envelopeCount = () => nativeSql<number>(`select to_json(count(*)) from private.rental_agreements where organization_id=${org};`);
+  const before = effects();
+  expect(before).toMatchObject({ leases: 0, tenancies: 0, journals: 0, rentalClaims: 0 });
+  expect(envelopeCount()).toBe(0);
+
+  const allowed = new Set([baseURL, new URL(api).origin]);
+  const blockedElsewhere = async (target: Page) => {
+    await target.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    await target.setViewportSize({ width: 390, height: 844 });
+  };
+  const staffContext = await browser.newContext({ baseURL });
+  const renterContext = await browser.newContext({ baseURL });
+  try {
+    const staffPage = await staffContext.newPage();
+    const renterPage = await renterContext.newPage();
+    await Promise.all([blockedElsewhere(page), blockedElsewhere(staffPage), blockedElsewhere(renterPage)]);
+    const pdfSelect = page.getByLabel("Agreement PDF version", { exact: true });
+    const issue = page.getByRole("button", { name: "Create signing request", exact: true });
+    const ownerCheck = page.getByRole("link", { name: "Verify with MFA to issue an agreement" });
+    const propertyOptions = { data: { organizationId, kind: "properties" } };
+    await test.step("require current owner authority and a real MFA verification", async () => {
+      await signIn(page, owner.email, password, operatorPath);
+      await expect(ownerCheck).toBeVisible();
+      await expect(issue).toHaveCount(0);
+      await expect(pdfSelect).toHaveCount(0);
+      const lowAssurance = await page.request.post(optionsPath, propertyOptions);
+      expect(lowAssurance.status()).toBe(403);
+      expect(await lowAssurance.json()).toMatchObject({ mode: "mfaRequired" });
+      await ownerCheck.click();
+      await enrollLocalAuthenticator(page);
+      await expect(page).toHaveURL(operatorPath + "?view=open");
+      await expect(ownerCheck).toHaveCount(0);
+      await page.goto(operatorPath);
+
+      await signIn(staffPage, staff.email, password, operatorPath);
+      await staffPage.goto("/settings/security/mfa?returnTo=" + encodeURIComponent(operatorPath));
+      await enrollLocalAuthenticator(staffPage);
+      await expect(staffPage).toHaveURL(operatorPath);
+      await staffPage.goto(sourcePath(property.id, rental.id, selected.versionId));
+      await expect(staffPage.getByLabel("Agreement PDF version", { exact: true })).toHaveCount(0);
+      await expect(staffPage.getByRole("button", { name: "Create signing request", exact: true })).toHaveCount(0);
+      await expect(staffPage.getByRole("link", { name: "Download selected PDF", exact: true })).toHaveCount(0);
+      const forbidden = await staffPage.request.post(optionsPath, propertyOptions);
+      expect(forbidden.status()).toBe(403);
+      expect(await forbidden.json()).toMatchObject({ mode: "forbidden" });
+    });
+
+    const selectedDownload = page.getByRole("link", { name: "Download selected PDF", exact: true });
+    const selectedUrl = sourcePath(property.id, rental.id, selected.versionId);
+    const exactDownload = `/api/v1/documents/${selected.id}/download?versionId=${selected.versionId}`;
+    await test.step("page 29 options in each control and pin the exact whole-property PDF", async () => {
+      const propertySelect = page.getByLabel("Property", { exact: true });
+      const rentalSelect = page.getByLabel("Rental", { exact: true });
+      const stages = [
+        { kind: "properties", label: "property", control: propertySelect, ids: properties.map((row) => row.id), target: property.id },
+        { kind: "units", label: "rental", control: rentalSelect, ids: rentals.map((row) => row.id), target: rental.id },
+        { kind: "documents", label: "agreement pdf version", control: pdfSelect, ids: [...files, selected].map((row) => row.versionId), target: selected.versionId },
+      ];
+      for (const stage of stages) {
+        await expectPage(stage.control, stage.ids.slice(0, 25));
+        const next = page.waitForResponse((response) => {
+          const request = response.request();
+          return new URL(request.url()).pathname === optionsPath && request.method() === "POST"
+            && request.postDataJSON().kind === stage.kind;
+        });
+        await page.getByRole("button", { name: `Load more ${stage.label} options`, exact: true }).click();
+        const response = await next;
+        expect(response.status()).toBe(200);
+        expect(response.request().postDataJSON()).toMatchObject({ afterId: stage.ids[24] });
+        const body = await response.json() as { total: number; items: { id: string }[]; nextId: string | null };
+        expect(body).toMatchObject({ total: 29, nextId: null });
+        expect(body.items.map((item) => item.id)).toEqual(stage.ids.slice(25));
+        await expectPage(stage.control, stage.ids);
+        await stage.control.selectOption(stage.target);
+        await expect(stage.control).toHaveValue(stage.target);
+      }
+      await expect(page).toHaveURL(selectedUrl);
+      await expect(selectedDownload).toHaveAttribute("href", exactDownload);
+      await expectPrivatePdf(page, exactDownload, digest);
+
+      await page.goto(sourcePath(property.id, rental.id, neighbor.versionId));
+      await expect(page.getByText("The requested agreement PDF version is unavailable. Choose the current scanned version.")).toBeVisible();
+      await expect(pdfSelect).toHaveValue("");
+      await expect(selectedDownload).toHaveCount(0);
+      await page.goto(selectedUrl);
+      await expect(pdfSelect).toHaveValue(selected.versionId);
+      await expect(selectedDownload).toHaveAttribute("href", exactDownload);
+    });
+
+    let agreementId = "";
+    await test.step("reject an unconfirmed recipient and issue to the named verified renter", async () => {
+      const emails = page.getByLabel("Renter email addresses", { exact: true });
+      await emails.fill(unconfirmed.email);
+      await page.getByLabel("Days to sign", { exact: true }).fill("7");
+      await page.getByLabel("I have authority to sign for this rental, and this PDF is for the renters listed above.", { exact: true }).check();
+      await issue.click();
+      await expect(page.getByText("Each renter needs a separate verified Crecy account. Check the addresses with the renters before trying again.")).toBeVisible();
+      expect(envelopeCount()).toBe(0);
+      expect(effects()).toEqual(before);
+
+      await emails.fill(renter.email);
+      await page.getByLabel("Days to sign", { exact: true }).fill("7");
+      await page.getByLabel("I have authority to sign for this rental, and this PDF is for the renters listed above.", { exact: true }).check();
+      await issue.click();
+      await expect(page).toHaveURL(/\/app\/agreements\/[a-f0-9-]{36}$/);
+      agreementId = new URL(page.url()).pathname.split("/").at(-1)!;
+      await expect(page.getByRole("heading", { name: "Link for renters" })).toBeVisible();
+      await expect(page.getByText("0 of 2 signed", { exact: false })).toBeVisible();
+    });
+
+    await test.step("only the named renter reads the issued bytes and records published consent", async () => {
+      const participant = `/documents/agreements/${agreementId}`;
+      const source = `/api/v1/rental-agreements/${agreementId}/artifacts?surface=participant&kind=source`;
+      await staffPage.goto(participant);
+      await expect(staffPage.getByText("This agreement is unavailable to your account.")).toBeVisible();
+      expect((await staffPage.request.get(source, { maxRedirects: 0 })).status()).toBe(404);
+      await signIn(renterPage, renter.email, password, participant);
+      await expect(renterPage.getByRole("link", { name: "Download agreement PDF", exact: true })).toHaveAttribute("href", source);
+      await expectPrivatePdf(renterPage, source, digest);
+      await renterPage.getByLabel("Full legal name").fill("Synthetic Named Renter");
+      await renterPage.getByLabel("I have read this version of the agreement PDF.").check();
+      await renterPage.getByLabel(/I consent to the use of electronic records/).check();
+      await renterPage.getByLabel(/I intend my electronic signature to bind me/).check();
+      await renterPage.getByRole("button", { name: "Sign agreement" }).click();
+      await expect(renterPage.getByText("1 of 2 signed", { exact: false })).toBeVisible();
+    });
+
+    const id = q(agreementId);
+    const receipt = nativeSql(`begin read only;
+      select jsonb_build_object('agreementId',a.id,'propertyId',a.property_id,'rentalId',a.unit_id,
+        'sourceVersionId',a.source_version_id,'sha256',a.source_sha256,'issuer',a.created_by,'status',a.status,
+        'durationDays',extract(epoch from (a.expires_at-a.issued_at))/86400,
+        'signers',(select jsonb_agg(jsonb_build_object('id',s.user_id,'capacity',s.capacity) order by s.capacity)
+          from private.rental_agreement_signers s where s.agreement_id=a.id),
+        'signatures',(select jsonb_agg(jsonb_build_object('id',s.user_id,'consentVersion',s.consent_version,'name',s.signed_name))
+          from private.rental_agreement_signatures s where s.agreement_id=a.id),
+        'issueAudit',(select jsonb_build_object('actor',e.actor_user_id,'after',e.after_data) from audit.audit_events e
+          where e.organization_id=${org} and e.resource_id=${id} and e.action_code='rental_agreement.issued'),
+        'signatureAudits',(select count(*) from audit.audit_events e where e.organization_id=${org} and e.resource_id=${id}
+          and e.action_code='rental_agreement.signed' and e.actor_user_id=${q(renter.id)}))
+      from private.rental_agreements a where a.id=${id} and a.organization_id=${org};
+      commit;`);
+    expect(envelopeCount()).toBe(1);
+    expect(receipt).toMatchObject({
+      agreementId, propertyId: property.id, rentalId: rental.id, sourceVersionId: selected.versionId,
+      sha256: digest, issuer: owner.id, status: "open", durationDays: 7, signatureAudits: 1,
+      signers: [{ id: owner.id, capacity: "landlord" }, { id: renter.id, capacity: "lessee" }],
+      signatures: [{ id: renter.id, consentVersion, name: "Synthetic Named Renter" }],
+      issueAudit: { actor: owner.id, after: { sourceVersionId: selected.versionId,
+        unitId: rental.id, requiredCount: 2, landlordAuthorityConfirmed: true } },
+    });
+    const after = effects();
+    expect(after).toEqual(before);
+    await testInfo.attach("standalone-agreement-picker-native-readback", {
+      contentType: "application/json",
+      body: JSON.stringify({ organizationId, receipt, propertyLevelSource: true, pageSizes: [25, 4],
+        ownerMfaRequired: true, staffDenied: true, neighborVersionDenied: true, unconfirmedRecipientRejected: true,
+        participantSourceMatches: true, before, after }, null, 2),
+    });
+  } finally {
+    await Promise.all([staffContext.close(), renterContext.close()]);
+  }
+});
