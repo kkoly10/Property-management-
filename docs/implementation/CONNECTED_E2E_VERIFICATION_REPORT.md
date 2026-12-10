@@ -2,6 +2,28 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `2198a2b7455d0dfcf8aa2ed071475e98bda75b6b` passed all **25 strict connected
+cases** across 15 specs, with standard deadlines and zero failures or skips. PostgreSQL readback
+verified nine balanced journals, exact lease and deposit evidence, and the audited local TOTP
+support session. The workspace-switching case finished in 8.9 seconds. The same compiled app
+passed four focused cases for owner approval handoff, assisted import, Spanish professional import
+and former-resident payment. All five provider counters stayed at zero.
+
+The professional import rerun used only a test heading selector from `dbae61b`. It verified the
+original CSV's bytes after a later clean version and committed one property and two units in the CAD
+book. The former-resident case used only the two fixture files from `47b4745`. It verified an exact
+final external receipt after handback, harmless replay and scope denial for the successor household.
+
+All 1,404 archived source files matched the product revision before the test overlays. The local
+stack used PostgreSQL 17.12, 208 expand and seven contract migrations, ordered SHA-256
+`631e5c404503a40735599179cea816510f681a640e5502e99538fe605a03c14a`, and managed catalog SHA-256
+`1e778e084a04c17407cd5b8bb0ef6f18bf27c155c917099c4511df56433786aa`. The same product revision
+passed the preview build, TypeScript, lint and all 1,082 unit tests. The 208-migration embedded and
+schedule checks passed. The preview served the Spanish import, platform operations and approval
+routes with HTTP 200.
+
+### Earlier 205-migration preview checkpoint
+
 The Cloud preview revision `2655ef7502479f62a3eebb1c3c79c6f06c1a935b` passed **25 of 25 required
 connected cases across 15 spec files**, with standard deadlines and zero failures or skips. The
 workspace switch finished in 8.9 seconds and all four database readbacks passed. The same compiled
