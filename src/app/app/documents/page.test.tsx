@@ -1,16 +1,21 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DocumentCenterItem, DocumentCenterState } from "@/lib/data/documents";
 import DocumentsPage from "./page";
 
-const mocks = vi.hoisted(() => ({ readCenter: vi.fn(), activeOrganization: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readCenter: vi.fn(), activeOrganization: vi.fn(), retryScan: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/data/documents", () => ({
   documentRegisterViews: ["all", "clean", "pending", "rejected"], getDocumentCenterState: mocks.readCenter,
 }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: mocks.activeOrganization }));
 vi.mock("./document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./document-deliver-form", () => ({ DocumentDeliverForm: () => <button>Deliver document</button> }));
-afterEach(cleanup);
+vi.mock("./scan-retry-action", () => ({ retryDocumentScanAction: mocks.retryScan }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const organizationId = "e2000000-0000-4000-8000-000000000021";
 const documentId = "e2000000-0000-4000-8000-000000000022";
@@ -78,4 +83,70 @@ it("opens a read-only record independently of the filter and keeps quarantined a
   expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Deliver document" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: /Delivery history/ })).not.toBeInTheDocument();
+});
+
+const retryJobId = "e2000000-0000-4000-8000-000000000025";
+const scanFailed: DocumentCenterItem = {
+  ...record, uploadStatus: "quarantined", scanFailure: { reasonCode: "SCANNER_TIMEOUT", retryJobId },
+};
+
+it("distinguishes a scan failure in the register and keeps the write on the exact record", async () => {
+  mocks.activeOrganization.mockResolvedValue(organizationId);
+  mocks.readCenter.mockResolvedValueOnce({ ...center, documents: [scanFailed] });
+  render(await DocumentsPage({ searchParams: Promise.resolve({ view: "pending" }) }));
+
+  expect(screen.getByText("Scan failed")).toBeVisible();
+  expect(screen.getByRole("link", { name: record.title })).toHaveAttribute("href", `/app/documents?view=pending&documentId=${documentId}`);
+  expect(screen.queryByRole("button", { name: "Retry scan" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Await scan" })).not.toBeInTheDocument();
+});
+
+it("keeps terminal diagnosis visible to a reader without allowing a retry or download", async () => {
+  mocks.activeOrganization.mockResolvedValue(organizationId);
+  mocks.readCenter.mockResolvedValueOnce({
+    ...center, documents: [{ ...scanFailed, canManage: false, scanFailure: { reasonCode: "SCANNER_TIMEOUT", retryJobId: null } }],
+  });
+  render(await DocumentsPage({ searchParams: Promise.resolve({ documentId }) }));
+
+  expect(screen.getByText("Scan failed")).toBeVisible();
+  expect(screen.getByText("The scanner timed out. This file remains quarantined.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry scan" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+});
+
+it("reuses the exact version, job, reason and operation ID after a lost submission response", async () => {
+  mocks.activeOrganization.mockResolvedValue(organizationId);
+  mocks.readCenter.mockResolvedValueOnce({ ...center, documents: [scanFailed] });
+  mocks.retryScan.mockRejectedValueOnce(new Error("Synthetic connection interrupted")).mockResolvedValueOnce({ status: "queued" });
+  render(await DocumentsPage({ searchParams: Promise.resolve({ documentId }) }));
+
+  const retry = screen.getByRole("button", { name: "Retry scan" });
+  const reason = screen.getByRole("textbox", { name: "Reason for retry" });
+  fireEvent.change(reason, { target: { value: "   Scanner service recovered   " } });
+  fireEvent.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Submit the same request again.");
+  expect(reason).toHaveAttribute("readonly");
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  expect(mocks.retryScan).toHaveBeenLastCalledWith({
+    organizationId, jobId: retryJobId, documentVersionId: versionId,
+    operationId: expect.stringMatching(/^[0-9a-f-]{36}$/), reason: "Scanner service recovered",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Confirm retry" }));
+  await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+  expect(mocks.retryScan).toHaveBeenCalledTimes(2);
+  expect(mocks.retryScan.mock.calls[1]).toEqual(mocks.retryScan.mock.calls[0]);
+  expect(screen.getByRole("status")).toHaveTextContent("The file stays quarantined until a scan passes.");
+  expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+});
+
+it("rejects a too-short reason before submitting scan recovery", async () => {
+  mocks.activeOrganization.mockResolvedValue(organizationId);
+  mocks.readCenter.mockResolvedValueOnce({ ...center, documents: [scanFailed] });
+  render(await DocumentsPage({ searchParams: Promise.resolve({ documentId }) }));
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Reason for retry" }), { target: { value: "      Short    " } });
+  fireEvent.click(screen.getByRole("button", { name: "Retry scan" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enter a reason between 8 and 500 characters.");
+  expect(mocks.retryScan).not.toHaveBeenCalled();
 });

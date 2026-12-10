@@ -63,7 +63,10 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     const property = asActor(owner.id, `create_property(${id},${quote(book.operatingEntityId)},${quote(book.accountingBookId)},
       'US_NATIONAL',${quote(name + " property")},'multifamily','14 Worker Fixture Street',null,'Richmond','VA',
       '23220','US','America/New_York',${quote(randomUUID())})`);
-    return { id: result.organizationId, propertyId: property.propertyId, owner: owner.id };
+    return {
+      id: result.organizationId, propertyId: property.propertyId, owner: owner.id,
+      operatingEntityId: book.operatingEntityId, bookId: book.accountingBookId,
+    };
   };
   const enqueueMail = (org, label) => {
     const recipient = actor(label);
@@ -76,7 +79,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
       ${quote(recipient.email)},${quote(digest(randomUUID()))})`).attached, true);
     const id = run(`select id from private.notification_jobs where idempotency_key=${quote(`staff-invitation:${invitationId}`)};`);
     assert.ok(id, "Staff invitation did not enqueue a notification.");
-    return { id, invitationId, organizationId: org.id };
+    return { id, invitationId, organizationId: org.id, recipientId: recipient.id, tokenHash: hash };
   };
   const enqueueScan = (org, label) => {
     const checksum = digest(`synthetic document for ${label}`);
@@ -85,7 +88,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     const document = worker(`finalize_document(${quote(org.owner)},${quote(grant.grantId)},${quote(checksum)},${quote(randomUUID())})`);
     const id = run(`select id from private.document_scan_jobs where document_version_id=${quote(document.versionId)};`);
     assert.ok(id, "Document finalization did not enqueue a scan.");
-    return { id, versionId: document.versionId, checksum, organizationId: org.id };
+    return { id, documentId: document.documentId, versionId: document.versionId, checksum, organizationId: org.id };
   };
   const mailClaim = (limit, runId, legacy = false) =>
     `${legacy ? "claim_notification_jobs" : "claim_notification_jobs_v2"}('email',${limit},${quote(runId)})`;
@@ -186,11 +189,57 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(stalled?.state, "dead_letter");
   assert.ok(!degraded.documentScans.some((job) => job.documentScanJobId === completedScan.id));
 
-  const retry = `retry_document_scan(${quote(second.id)},${quote(expiredScan.id)},'Synthetic scanner relay recovered',${quote(randomUUID())})`;
-  const reopened = asActor(second.owner, retry);
+  const { recipientId: reader, tokenHash } = expiredMail;
+  assert.equal(asActor(reader, `accept_staff_invitation(${quote(tokenHash)})`).status, "active");
+  const registerPage = (who, { exact = expiredScan.documentId, view = "all", org = second.id } = {}) =>
+    asActor(who, `get_operator_document_register_page(${quote(org)},${quote(view)},null,${exact ? quote(exact) : "null"},25)`);
+  const failure = { reasonCode: "SCANNER_TIMEOUT", retryJobId: expiredScan.id };
+  const exactRow = registerPage(second.owner).items[0];
+  assert.equal(exactRow.versionId, expiredScan.versionId);
+  assert.equal(exactRow.uploadStatus, "quarantined");
+  assert.deepEqual(exactRow.scanFailure, failure);
+  const pendingPage = registerPage(second.owner, { exact: null, view: "pending" });
+  assert.equal(pendingPage.summary.pending, 1);
+  assert.deepEqual(pendingPage.items[0].scanFailure, failure);
+  assert.deepEqual(registerPage(reader).items[0].scanFailure, { ...failure, retryJobId: null });
+  assert.throws(() => registerPage(first.owner), /ORGANIZATION_SCOPE_DENIED/);
+
+  const otherProperty = asActor(second.owner, `create_property(${quote(second.id)},${quote(second.operatingEntityId)},${quote(second.bookId)},
+    'US_NATIONAL','Separate work order property','multifamily','18 Worker Fixture Street',null,'Richmond','VA',
+    '23220','US','America/New_York',${quote(randomUUID())})`).propertyId;
+  const otherManager = actor("different-property-manager");
+  // This scoped control needs membership only. It must not seed a fifth notification job.
+  run(`with membership as (
+    insert into public.organization_memberships(organization_id,user_id,role_code,status)
+    values(${quote(second.id)},${quote(otherManager.id)},'property_manager','active') returning id
+  ) insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+    select ${quote(second.id)},id,${quote(otherProperty)} from membership;`);
+  assert.deepEqual(registerPage(otherManager.id).items, []);
+
+  const operationId = quote(randomUUID());
+  const reason = "'Synthetic scanner relay recovered'";
+  const retry = (selectedVersion = expiredScan.versionId) => `retry_exact_operator_document_scan(
+    ${quote(second.id)},${quote(selectedVersion)},${quote(expiredScan.id)},${reason},${operationId})`;
+  for (const unauthorized of [reader, otherManager.id]) {
+    assert.throws(() => asActor(unauthorized, retry()), /DOCUMENT_SCAN_RETRY_TARGET_UNAVAILABLE/);
+  }
+  assert.throws(() => asActor(first.owner, retry()), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => asActor(second.owner, retry(randomUUID())), /DOCUMENT_SCAN_RETRY_TARGET_UNAVAILABLE/);
+  assert.deepEqual(registerPage(second.owner).items[0].scanFailure, failure);
+  assert.equal(run(`select count(*) from audit.audit_events where action_code='document.scanRetried'
+    and resource_id=${quote(expiredScan.versionId)};`), "0");
+
+  const reopened = asActor(second.owner, retry());
   assert.equal(reopened.status, "queued");
   assert.equal(reopened.uploadStatus, "quarantined");
-  assert.deepEqual(asActor(second.owner, retry), reopened);
+  assert.equal(reopened.documentScanJobId, expiredScan.id);
+  assert.equal(reopened.documentVersionId, expiredScan.versionId);
+  assert.deepEqual(asActor(second.owner, retry()), reopened);
+  assert.deepEqual(asActor(second.owner, `retry_document_scan(${quote(second.id)},${quote(expiredScan.id)},${reason},${operationId})`), reopened);
+  assert.equal(registerPage(second.owner).items[0].scanFailure, null);
+  assert.equal(registerPage(second.owner).items[0].uploadStatus, "quarantined");
+  assert.equal(run(`select count(*) from audit.audit_events where action_code='document.scanRetried'
+    and resource_id=${quote(expiredScan.versionId)} and reason=${reason};`), "1");
   const resumedScan = "current-scan-recovered";
   const reclaimed = worker(scanClaim(1, resumedScan)).jobs[0];
   assert.equal(reclaimed.documentScanJobId, expiredScan.id);
@@ -198,6 +247,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(() => worker(staleScan(expiredScan.id)), /QUEUE_ATTEMPT_STALE/);
   assert.equal(worker(scanComplete(expiredScan, resumedScan)).uploadStatus, "clean");
   assert.equal(worker(scanComplete(expiredScan, resumedScan)).duplicate, true);
+  assert.equal(registerPage(second.owner).items[0].uploadStatus, "clean");
+  assert.deepEqual(asActor(second.owner, retry()), reopened);
   assert.equal(diagnostics().counts.deadLetterScans, 0);
   assert.equal(asActor(support.id, `end_support_session(${quote(second.id)},${quote(session.supportSessionId)},
     'ended',${quote(randomUUID())})`).status, "ended");
@@ -231,6 +282,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(worker(mailComplete(secondMail.id, "notification_jobs-contended-second", "parallel-second-receipt")).status, "sent");
   const firstScan = enqueueScan(first, "Parallel first scan");
   const secondScan = enqueueScan(second, "Parallel second scan");
+  assert.throws(() => asActor(second.owner, retry(secondScan.versionId)), /DOCUMENT_SCAN_RETRY_TARGET_UNAVAILABLE/);
   await proveDisjointClaims("document_scan_jobs", scanClaim, firstScan, secondScan, "documentScanJobId");
   assert.equal(worker(scanComplete(firstScan, "document_scan_jobs-contended-first")).uploadStatus, "clean");
   assert.equal(worker(scanComplete(secondScan, "document_scan_jobs-contended-second")).uploadStatus, "clean");
@@ -272,6 +324,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     postgres, migrations, workerContract, organizations: 2, retiredWorkerGrants: 4, legacyClaimsDrained: 4,
     notificationsSettled: 4, scansSettled: 4, scanTimeoutsBeforeRecovery: scanMaxAttempts - 1,
     disjointClaimRaces: 2, finalPendingJobs: 0, newerHeartbeatPreserved: true, deploymentHeartbeatScoped: true,
-    legacyHeartbeatClearsOldDeployment: true,
+    legacyHeartbeatClearsOldDeployment: true, exactOperatorScanRecovery: true,
+    scannerReadOnlyAndWrongPropertyDenied: true, retryAuditEvents: 1,
   }, null, 2));
 });

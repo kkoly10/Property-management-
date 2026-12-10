@@ -9,6 +9,7 @@ import { documentRegisterViews, getDocumentCenterState, type DocumentCenterItem 
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { DocumentDeliverForm } from "./document-deliver-form";
+import { DocumentScanRetryForm } from "./document-scan-retry-form";
 import { DocumentUploadForm } from "./document-upload-form";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,12 @@ const documentsPath = "/app/documents";
 const statusLabels: Record<DocumentCenterItem["uploadStatus"], string> = {
   clean: "Clean", quarantined: "Scan pending", scanning: "Scanning", rejected: "Rejected", deleted: "Unavailable",
 };
+
+function scanFailureMessage(reasonCode: string | null) {
+  if (reasonCode === "SCANNER_TIMEOUT") return "The scanner timed out. This file remains quarantined.";
+  if (reasonCode === "SCANNER_UNREACHABLE") return "The scanner could not be reached. This file remains quarantined.";
+  return "The scan could not finish. This file remains quarantined.";
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -91,35 +98,45 @@ export default async function DocumentsPage({ searchParams }: {
             </Alert>
           </CardContent> : !invalidDocument && center.documents.length ? <>
             <ul className="divide-y border-t" aria-label="Documents">
-              {center.documents.map((document) => <li key={document.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                  <FileText aria-hidden="true" className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {center.mode === "ready" && !exactRecord
-                      ? <Link className="break-words font-semibold underline-offset-4 hover:underline" href={{ pathname: documentsPath, query: { view, documentId: document.id } }}>{document.title}</Link>
-                      : <p className="break-words font-semibold">{document.title}</p>}
-                    <Badge variant={document.uploadStatus === "clean" ? "success" : document.uploadStatus === "rejected" ? "warning" : "info"}>{statusLabels[document.uploadStatus]}</Badge>
+              {center.documents.map((document) => {
+                const scanFailure = document.uploadStatus === "quarantined" ? document.scanFailure : null;
+                const retryJobId = exactRecord && documentId === document.id && document.canManage ? scanFailure?.retryJobId : null;
+                return <li key={document.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <FileText aria-hidden="true" className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {center.mode === "ready" && !exactRecord
+                        ? <Link className="break-words font-semibold underline-offset-4 hover:underline" href={{ pathname: documentsPath, query: { view, documentId: document.id } }}>{document.title}</Link>
+                        : <p className="break-words font-semibold">{document.title}</p>}
+                      <Badge variant={document.uploadStatus === "clean" ? "success" : scanFailure || document.uploadStatus === "rejected" ? "warning" : "info"}>
+                        {scanFailure ? "Scan failed" : statusLabels[document.uploadStatus]}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 break-words text-sm text-muted-foreground">{document.propertyName ?? "Organization-wide"} · v{document.versionNumber} · {document.originalFilename} · {formatBytes(document.sizeBytes)}</p>
+                    <p className="mt-2 text-xs font-medium text-warning">Operator supplied — legal sufficiency not verified by Crecy.</p>
+                    {exactRecord && scanFailure ? <p className="mt-2 text-sm text-muted-foreground">{scanFailureMessage(scanFailure.reasonCode)}</p> : null}
                   </div>
-                  <p className="mt-1 break-words text-sm text-muted-foreground">{document.propertyName ?? "Organization-wide"} · v{document.versionNumber} · {document.originalFilename} · {formatBytes(document.sizeBytes)}</p>
-                  <p className="mt-2 text-xs font-medium text-warning">Operator supplied — legal sufficiency not verified by Crecy.</p>
-                </div>
-                <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-                  {center.mode === "ready" && document.uploadStatus === "clean" && <Button asChild variant="outline" size="sm">
-                    <a href={`/api/v1/documents/${document.id}/download?versionId=${encodeURIComponent(document.versionId)}`}><Download aria-hidden="true" className="h-4 w-4" />Download</a>
-                  </Button>}
-                  {document.uploadStatus === "clean" && document.canManage && <DocumentDeliverForm organizationId={center.organizationId ?? ""}
-                    documentId={center.mode === "ready" ? document.id : undefined} documentVersionId={document.versionId}
-                    documentTitle={document.title} recipients={center.recipients} disabled={center.mode !== "ready"} />}
-                  {["quarantined", "scanning"].includes(document.uploadStatus) && <Button variant="outline" size="sm" disabled>
-                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />Await scan
-                  </Button>}
-                  {center.mode === "ready" && document.canManage && <Button asChild variant="outline" size="sm">
-                    <Link aria-label={`Delivery history for ${document.title}`} href={`${documentsPath}/${document.id}/deliveries`}>Delivery history</Link>
-                  </Button>}
-                </div>
-              </li>)}
+                  <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+                    {center.mode === "ready" && document.uploadStatus === "clean" && <Button asChild variant="outline" size="sm">
+                      <a href={`/api/v1/documents/${document.id}/download?versionId=${encodeURIComponent(document.versionId)}`}><Download aria-hidden="true" className="h-4 w-4" />Download</a>
+                    </Button>}
+                    {document.uploadStatus === "clean" && document.canManage && <DocumentDeliverForm organizationId={center.organizationId ?? ""}
+                      documentId={center.mode === "ready" ? document.id : undefined} documentVersionId={document.versionId}
+                      documentTitle={document.title} recipients={center.recipients} disabled={center.mode !== "ready"} />}
+                    {!scanFailure && ["quarantined", "scanning"].includes(document.uploadStatus) && <Button variant="outline" size="sm" disabled>
+                      <ShieldCheck aria-hidden="true" className="h-4 w-4" />Await scan
+                    </Button>}
+                    {center.mode === "ready" && center.organizationId && retryJobId ? (
+                      <DocumentScanRetryForm key={document.versionId} organizationId={center.organizationId} documentVersionId={document.versionId} jobId={retryJobId} />
+                    ) : null}
+                    {center.mode === "ready" && document.canManage && <Button asChild variant="outline" size="sm">
+                      <Link aria-label={`Delivery history for ${document.title}`} href={`${documentsPath}/${document.id}/deliveries`}>Delivery history</Link>
+                    </Button>}
+                  </div>
+                </li>;
+              })}
             </ul>
             {!exactRecord && <QueuePagination path={documentsPath} view={view} afterId={afterId} nextId={center.nextId} />}
           </> : <CardContent className="border-t py-14 text-center">

@@ -10,6 +10,7 @@ const registerRowSchema = z.object({
   source: z.string(), status: z.string(), createdAt: z.string(), versionNumber: z.number().int().positive(),
   originalFilename: z.string(), mimeType: z.string(), sizeBytes: z.number().int().nonnegative(),
   uploadStatus: z.enum(["quarantined", "scanning", "clean", "rejected", "deleted"]), canManage: z.boolean(),
+  scanFailure: z.object({ reasonCode: z.string().nullable(), retryJobId: z.uuid().nullable() }).nullish(),
 });
 
 const count = z.number().int().nonnegative();
