@@ -66,6 +66,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     if (error.message === "RENEWAL_RETRY_CONFLICT") return reply({ error: "This retry differs from the original request. Reload the renewal." }, 409);
     if (error.code === "40001") return reply({ error: "The reviewed term changed. Reopen the renewal and review the signed terms again." }, 409);
     if (error.message === "RENEWAL_TERM_UNAVAILABLE") return reply({ error: renewalErrors[error.message] }, 409);
+    if (error.message === "RENEWAL_EFFECTIVE_DATE_UNAVAILABLE" && command.action === "apply" && command.approvalRevision) {
+      return reply({ error: "Apply the signed rent change on its reviewed effective date in the property's local time while the tenancy is active." }, 422);
+    }
     if (Object.hasOwn(renewalErrors, error.message)) return reply({ error: renewalErrors[error.message] }, 422);
   }
   const receipt = renewalReceipt.safeParse(data);

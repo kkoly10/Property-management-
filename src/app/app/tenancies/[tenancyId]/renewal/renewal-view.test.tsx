@@ -20,6 +20,13 @@ const signedTerm: TenancyRenewal = {
   firstContinuingChargeOn: "2026-12-07", canManage: true, canSchedule: true, rentChange: { revision, mfaVerified: true },
   documents: [{ id: versionId, documentId, label: "Reviewed renewal · version 2" }], renewals: [],
 };
+const signedScheduled: TenancyRenewal = {
+  ...signedTerm, canSchedule: false, documents: [], renewals: [{
+    id: renewalId, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30", firstChargeOn: "2026-12-07",
+    priorStart: "2026-08-03", priorEnd: "2026-12-06", amendedRent: { amountMinor: "137500", approvalRevision },
+    signedDocument: { documentId, versionId },
+  }],
+};
 
 afterEach(() => {
   cleanup();
@@ -50,15 +57,61 @@ it("lets an MFA-verified owner review and submit the already signed amount", asy
 });
 
 it("shows the pinned scheduled evidence and requires the property-local date", () => {
-  render(<RenewalView organizationId={organizationId} record={{
-    ...signedTerm, renewals: [{
-      id: renewalId, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30", firstChargeOn: "2026-12-07",
-      priorStart: "2026-08-03", priorEnd: "2026-12-06", amendedRent: { amountMinor: "137500", approvalRevision },
-      signedDocument: { documentId, versionId },
-    }],
-  }} />);
+  const { rerender } = render(<RenewalView organizationId={organizationId} record={signedScheduled} />);
   expect(screen.getByText(/Signed rent \$1,375.00/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Apply dated renewal" })).toBeNull();
   expect(screen.getByText(/Apply the recorded rent change on 2026-12-07/)).toBeVisible();
+
+  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-07" }} />);
+  expect(screen.getByText("The reviewed effective date is today in the property's local time.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Apply dated renewal" })).toBeEnabled();
+});
+
+it.each([
+  { tenancyStatus: "active", localToday: "2026-12-08", message: /effective date of 2026-12-07 has passed/ },
+  { tenancyStatus: "notice_given", localToday: "2026-12-07", message: /tenancy status changed/ },
+  { tenancyStatus: "closed", localToday: "2026-12-07", message: /tenancy is closed/ },
+] as const)("explains the blocked scheduled change for $tenancyStatus on $localToday", ({ tenancyStatus, localToday, message }) => {
+  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, tenancyStatus, localToday }} />);
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Apply dated renewal" })).not.toBeInTheDocument();
+  expect(screen.getByText("Cancel the scheduled record to release its reserved PDF.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cancel scheduled renewal" })).toBeEnabled();
+});
+
+it("keeps signed apply and cancellation behind the exact owner MFA gate", () => {
+  const { rerender } = render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled,
+    localToday: "2026-12-07", rentChange: { revision: null, mfaVerified: false },
+  }} />);
+  expect(screen.queryByRole("button", { name: "Apply dated renewal" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Verify with MFA to update this signed rent change" })).toBeVisible();
+
+  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-08", rentChange: null }} />);
+  expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Cancel the scheduled record to release its reserved PDF.")).not.toBeInTheDocument();
+});
+
+it("submits the exact signed renewal approval when canceling and retains the canceled history", async () => {
+  const record = { ...signedScheduled, localToday: "2026-12-08" };
+  const approved = signedScheduled.renewals[0];
+  const fetchRenewal = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    tenancyId, renewalId, leaseId: null, state: "canceled", startOn: approved.startOn, endOn: approved.endOn,
+    amendedRent: approved.amendedRent,
+  })));
+  vi.stubGlobal("fetch", fetchRenewal);
+  const { rerender } = render(<RenewalView organizationId={organizationId} record={record} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel scheduled renewal" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Scheduled renewal canceled.");
+  expect(fetchRenewal).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetchRenewal.mock.calls[0][1].body)).toEqual({
+    organizationId, action: "cancel", renewalId, approvalRevision, operationKey: expect.any(String),
+  });
+
+  rerender(<RenewalView organizationId={organizationId} record={{ ...record, renewals: [{ ...approved, state: "canceled" }] }} />);
+  expect(screen.getByText("Renewal history")).toBeVisible();
+  expect(screen.getByText("canceled", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
 });

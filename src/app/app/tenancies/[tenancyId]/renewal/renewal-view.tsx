@@ -25,6 +25,14 @@ function signedRentInMinorUnits(value: string) {
   return minor > 0 && minor <= Number.MAX_SAFE_INTEGER ? Number(minor) : null;
 }
 
+function signedRentTiming({ tenancyStatus, localToday }: TenancyRenewal, effectiveOn: string) {
+  if (tenancyStatus === "closed") return "This tenancy is closed. The scheduled rent change cannot be applied.";
+  if (tenancyStatus !== "active") return "The tenancy status changed. The scheduled rent change requires an active tenancy.";
+  if (localToday < effectiveOn) return `Apply the recorded rent change on ${effectiveOn} in the property's local time.`;
+  if (localToday > effectiveOn) return `The property's effective date of ${effectiveOn} has passed. The scheduled rent change cannot be applied.`;
+  return "The reviewed effective date is today in the property's local time.";
+}
+
 export function RenewalView({ record, organizationId }: { record: TenancyRenewal; organizationId: string }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -41,6 +49,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
   const canApply = scheduled && record.tenancyStatus === "active" && record.localToday >= scheduled.startOn
     && record.localToday <= scheduled.endOn && (!scheduled.firstChargeOn || record.localToday <= scheduled.firstChargeOn)
     && (!scheduled.amendedRent || record.localToday === scheduled.startOn);
+  const signedChangeBlocked = scheduled?.amendedRent && (record.tenancyStatus !== "active" || record.localToday > scheduled.startOn);
   const rent = formatRent(record.rentMinor, record.currency);
   const selectedDocument = record.documents.find((document) => document.id === documentVersionId);
   const mfaHref = "/settings/security/mfa?returnTo=" + encodeURIComponent(`/app/tenancies/${record.tenancyId}/renewal`);
@@ -61,7 +70,9 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       if (response.ok && result.success && result.data.tenancyId === record.tenancyId) {
         setChange({ id: result.data.renewalId, state: result.data.state });
         setPending(null);
-        setMessage({ error: false, text: `Renewal ${result.data.state}.` });
+        const text = result.data.state === "canceled" && result.data.amendedRent
+          ? "Scheduled renewal canceled." : `Renewal ${result.data.state}.`;
+        setMessage({ error: false, text });
         router.refresh();
       } else if (response.status >= 400 && response.status < 500) {
         setPending(null);
@@ -165,6 +176,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
         <CardDescription>{scheduled.startOn} to {scheduled.endOn} · First charge {scheduled.firstChargeOn ?? "none"}.
           {scheduled.amendedRent ? ` Signed rent ${formatRent(scheduled.amendedRent.amountMinor, record.currency)} · ${record.cadence}.` : null}
         </CardDescription>
+        {scheduled.amendedRent && <p className="text-sm text-muted-foreground">{signedRentTiming(record, scheduled.startOn)}</p>}
         {scheduled.signedDocument && <a className="w-fit text-sm font-medium underline"
           href={`/api/v1/documents/${scheduled.signedDocument.documentId}/download?versionId=${scheduled.signedDocument.versionId}`}>
           Download reviewed renewal PDF
@@ -174,9 +186,10 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
         {canApply ? <Button disabled={locked}
           onClick={() => void send({ ...scope(), action: "apply", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
           Apply dated renewal
-        </Button> : <p className="basis-full text-sm text-muted-foreground">{scheduled.amendedRent
-          ? `Apply the recorded rent change on ${scheduled.startOn} in the property's local time.`
-          : "Apply during the renewal term while the same household holds possession and before the first recurring charge date has passed."}</p>}
+        </Button> : !scheduled.amendedRent && <p className="basis-full text-sm text-muted-foreground">
+          Apply during the renewal term while the same household holds possession and before the first recurring charge date has passed.
+        </p>}
+        {signedChangeBlocked && <p className="basis-full text-sm text-muted-foreground">Cancel the scheduled record to release its reserved PDF.</p>}
         <Button type="button" variant="outline" disabled={locked}
           onClick={() => void send({ ...scope(), action: "cancel", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
           Cancel scheduled renewal

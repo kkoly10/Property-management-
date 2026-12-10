@@ -52,6 +52,31 @@ it("refuses a response to applying a different approval", async () => {
   expect(response.status).toBe(502);
 });
 
+it("returns the exact local date requirement only for a signed rent change", async () => {
+  mocks.rpc.mockResolvedValue({ error: { code: "23514", message: "RENEWAL_EFFECTIVE_DATE_UNAVAILABLE" } });
+  const apply = { organizationId, operationKey, action: "apply", renewalId };
+  const signed = await post({ ...apply, approvalRevision });
+  expect(signed.status).toBe(422);
+  expect(await signed.json()).toEqual({
+    error: "Apply the signed rent change on its reviewed effective date in the property's local time while the tenancy is active.",
+  });
+
+  const sameRate = await post(apply);
+  expect(sameRate.status).toBe(422);
+  expect(await sameRate.json()).toEqual({ error: "Apply the renewal within its term while the same household still holds possession." });
+});
+
+it("returns the canceled receipt for the exact signed approval", async () => {
+  mocks.rpc.mockResolvedValue({ data: { ...baseReceipt, state: "canceled", amendedRent: changed } });
+  const response = await post({ organizationId, operationKey, action: "cancel", renewalId, approvalRevision });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ...baseReceipt, state: "canceled", amendedRent: changed });
+  expect(mocks.rpc).toHaveBeenCalledWith("transition_tenancy_renewal", expect.objectContaining({
+    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_action: "cancel", p_operation_key: operationKey,
+    p_renewal_id: renewalId, p_amended_rent_minor: null, p_expected_revision: approvalRevision, p_confirmed: false,
+  }));
+});
+
 it("returns a review conflict and a workspace owner MFA prompt", async () => {
   const command = { ...request, amendedRent: { amountMinor: 137500, expectedRevision } };
   mocks.rpc.mockResolvedValueOnce({ error: { code: "40001", message: "RENEWAL_APPROVAL_CHANGED" } });
