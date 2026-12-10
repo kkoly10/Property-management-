@@ -68,3 +68,17 @@ The native regression uses the disposable PostgreSQL helper. It stages the full 
 On checkpoint `40eb760`, all seven tests passed using PostgreSQL 17.12. The 191-expand stage replayed with ordered SHA-256 `027d493ca8797e7aed8dcb2d826edbd9e7c3be909be0476ddc532c5d8228ad9c`. The `--at` CLI also replayed that expand prefix and the five contracts through `20261122144145`. The full catalog regression replayed 191 expand and seven contract files with the existing ordered fingerprint and detected grant, function and Storage policy drift. All observations came from disposable local databases.
 
 All seven tests passed again at `4aed410` against the 197-expand phase. The native regression accepted an explicitly recorded synthetic alias at the expected catalog and detected a later catalog change. [Native regression](../../scripts/reconcile-migration-ledger.test.mjs)
+
+## Hosted baseline observed on December 10, 2026
+
+The five production hosts resolved to READY deployment `dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm` at
+`2255ceed20aac4144c3421201d1a846dc7266419`. The active Supabase project recorded 179 ledger entries.
+The five contract versions cited in the December brief remain absent from that ledger.
+[Vercel deployment](https://vercel.com/dashboard/deployments/dpl_92V2hLadcfoQsN9kMrmEf5Xz6Zvm) · [Supabase project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia)
+
+The ledger records `phase_6_vendor_management` at `20260918023819` with stored statement-array
+SHA-256 `2de00c73be3d6c84c9b11fe7dd7fc8fd85e0b5a4968c4504889fe87b165b6ae7`. The repository records
+`20260918090000` with SQL SHA-256 `e2f5d68eb32d271bbf17882dcd4cdad6b208c50eef7f6fe7340eda5782a85939`.
+The statement array and source file use different representations. Catalog equivalence at the
+release phase and reviewed alias authority remain open.
+[Repository migration](../../supabase/migrations/20260918090000_phase_6_vendor_management.sql)

@@ -81,6 +81,13 @@ After cutover, compare the recorded identifiers for all four jobs to the expecte
 
 With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. The offline checker compares the four observations with the expected release revision, deployment ID and cutover time. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Reconciliation runbook](./RUNTIME_HEARTBEAT_RECONCILIATION.md)
 
+A read-only hosted observation at 17:16 UTC on December 10, 2026 found HTTP 200 on all four
+latest recorded invocations. The recurring charge job finished at 17:00:31 UTC, document scans
+at 17:10:18 UTC, notifications at 17:10:40 UTC and the daily sweep at 04:17:04 UTC. The production
+aliases resolved to `2255ceed`. These times establish recent runtime invocation evidence for that
+baseline. Configured provider delivery, scanning and payment acceptance require separate evidence.
+[Hosted baseline](./MIGRATION_LEDGER_PREFLIGHT.md#hosted-baseline-observed-on-december-10-2026)
+
 ## Restricted evidence queue
 
 Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.
