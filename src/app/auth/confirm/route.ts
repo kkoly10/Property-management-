@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
-import { authEntryPath, authEntryQueryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryPath, authEntryQueryLocale, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { classifyHost } from "@/lib/runtime/host";
@@ -79,27 +79,28 @@ export async function GET(request: NextRequest) {
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "/");
   const locale = authEntryQueryLocale(request.nextUrl.searchParams);
   const operatorEntry = type === "signup" || type === "magiclink";
+  const recoveryHost = type === "recovery" ? classifyHost(request.nextUrl.host) : null;
+  const recoveryNext = recoveryHost ? recoverySetupPath(request.nextUrl.searchParams.getAll("next"), recoveryHost.kind) : undefined;
   const origin = confirmationOrigin(request);
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
   // someone probing the endpoint. One destination for every rejection.
   const failureUrl = new URL(authEntryPath("/login", locale, { auth_error: "1" }), origin);
-  const signupResume = operatorEntry ? onboardingEntryPath(next, "en-US") : signupResumeFrom(next);
-  if (signupResume) failureUrl.searchParams.set("next", signupResume);
+  const resume = recoveryHost ? recoveryNext : operatorEntry ? onboardingEntryPath(next, "en-US") : signupResumeFrom(next);
+  if (resume) failureUrl.searchParams.set("next", resume);
   const failure = privateRedirect(failureUrl);
 
   if (!isEmailOtpType(type) || !isPlausibleTokenHash(tokenHash)) return failure;
-  if (type === "recovery") {
-    const host = classifyHost(request.nextUrl.host);
+  if (recoveryHost) {
     const proof = request.nextUrl.searchParams.get("recovery_proof");
-    if (host.kind === "unknown" || host.kind === "vendor" || host.kind === "marketing"
+    if (recoveryHost.kind === "unknown" || recoveryHost.kind === "vendor" || recoveryHost.kind === "marketing"
       || !proof || !isPasswordRecoveryProof(tokenHash, proof)) return failure;
 
     // Mail previews may follow GET links. Stage the capability on this origin and let the user
     // redeem it only when submitting a new password. The flow ID stops a second link silently
     // changing which account an already-open reset form will update.
-    const secure = host.kind !== "development" || request.nextUrl.protocol === "https:";
-    const response = privateRedirect(new URL(authEntryPath("/reset-password", locale), origin));
+    const secure = recoveryHost.kind !== "development" || request.nextUrl.protocol === "https:";
+    const response = privateRedirect(new URL(authEntryPath("/reset-password", locale, { next: recoveryNext }), origin));
     const cookieName = PASSWORD_RECOVERY_COOKIES[secure ? 0 : 1];
     response.cookies.set(cookieName, `${crypto.randomUUID()}.${tokenHash}.${proof}`, {
       ...passwordRecoveryCookieOptions(cookieName), maxAge: PASSWORD_RECOVERY_TTL_SECONDS,

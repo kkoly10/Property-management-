@@ -38,6 +38,7 @@ const HASH = "f".repeat(64);
 const FLOW = "b330d7b4-6619-4d41-803d-4a68167c65d5";
 const IDLE = { status: "idle" } as const;
 const PASSWORD = "fixture-password-368";
+const setup = "/onboarding/continue?intent=20000000-0000-4000-8000-000000000001&path=property_manager";
 
 function requestForm(email: string) {
   const form = new FormData();
@@ -78,6 +79,33 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("requestPasswordRecovery", () => {
+  it("forwards the operator's exact canonical setup destination with the recovery request", async () => {
+    mocks.requestHeaders = new Headers({ host: "app.crecyos.com" });
+    const form = requestForm("fixture@example.com");
+    form.set("lang", "es-MX");
+    form.set("next", `${setup}&lang=en-US&org=unverified`);
+
+    expect((await requestPasswordRecovery(IDLE, form)).status).toBe("success");
+    expect(mocks.sendLink).toHaveBeenCalledExactlyOnceWith({
+      actionType: "recovery", audience: "operator", email: "fixture@example.com", tokenHash: HASH, locale: "es-MX", next: setup,
+    });
+  });
+
+  it.each([
+    { host: "app.crecyos.com", targets: [setup, setup] },
+    { host: "app.crecyos.com", targets: ["https://outside.invalid/onboarding/continue"] },
+    { host: "owner.crecyos.com", targets: [setup] },
+    { host: "crecyliving.com", targets: [setup] },
+  ])("keeps recovery generic when $host supplies an unrelated or ambiguous setup destination", async ({ host, targets }) => {
+    mocks.requestHeaders = new Headers({ host });
+    const form = requestForm("fixture@example.com");
+    for (const target of targets) form.append("next", target);
+
+    expect((await requestPasswordRecovery(IDLE, form)).status).toBe("success");
+    expect(mocks.sendLink).toHaveBeenCalledOnce();
+    expect(mocks.sendLink.mock.calls[0][0]).not.toHaveProperty("next");
+  });
+
   it("keeps Spanish recovery responses neutral and forwards only the allowlisted presentation locale", async () => {
     const spanish = requestForm("fixture@example.com");
     spanish.set("lang", "es-MX");
@@ -126,6 +154,32 @@ describe("requestPasswordRecovery", () => {
 });
 
 describe("resetPassword", () => {
+  it("returns a verified reset to the exact Spanish setup sign-in with the original flow binding", async () => {
+    mocks.requestHeaders = new Headers({ host: "app.crecyos.com" });
+    setRecoveryFixture();
+    const form = resetForm();
+    form.set("lang", "es-MX");
+    form.set("next", `${setup}&org=unverified&token_hash=discard`);
+    const expected = new URLSearchParams({ next: setup, password_reset: "1", lang: "es-MX" });
+
+    await expect(resetPassword(IDLE, form)).rejects.toThrow(`REDIRECT:/login?${expected}`);
+    expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "recovery", token_hash: HASH });
+    expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "global" });
+  });
+
+  it.each([
+    { host: "app.crecyos.com", targets: [setup, setup] },
+    { host: "app.crecyos.com", targets: ["/settings/billing"] },
+    { host: "owner.crecyos.com", targets: [setup] },
+  ])("keeps the legacy reset destination when setup should not resume on $host", async ({ host, targets }) => {
+    mocks.requestHeaders = new Headers({ host });
+    setRecoveryFixture();
+    const form = resetForm();
+    for (const target of targets) form.append("next", target);
+
+    await expect(resetPassword(IDLE, form)).rejects.toThrow(/^REDIRECT:\/login\?password_reset=1$/);
+  });
+
   it("binds the form to the same recovery link and verifies before updating through an ephemeral client", async () => {
     setRecoveryFixture();
     await expect(resetPassword(IDLE, resetForm())).rejects.toThrow("REDIRECT:/login?password_reset=1");

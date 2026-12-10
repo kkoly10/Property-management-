@@ -40,6 +40,20 @@ it.each([
   expect(message.idempotencyKey).toMatch(/^auth-recovery-/);
 });
 
+it("adds the exact setup destination to an app-issued Spanish recovery email", async () => {
+  const next = "/onboarding/continue?intent=20000000-0000-4000-8000-000000000001&path=property_manager";
+  const expected = passwordRecoveryUrl("https://app.crecyos.com", tokenHash);
+  expected.searchParams.set("next", next);
+  expected.searchParams.set("lang", "es-MX");
+
+  await sendAuthLink({ email, actionType: "recovery", audience: "operator", tokenHash, locale: "es-MX", next });
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    subject: "Restablece tu contraseña de Crecy",
+    text: expect.stringContaining(`Elegir una contraseña nueva: ${expected}`),
+  }));
+});
+
 it("keeps the agreement sign-in email in English with its resident audience and exact destination", async () => {
   const agreementId = "10000000-0000-4000-8000-000000000001";
   const invitationHash = "a".repeat(64);

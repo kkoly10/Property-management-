@@ -11,7 +11,7 @@ import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { requestPasswordRecovery, resetPassword } from "./actions";
 
-export function ForgotPasswordForm({ locale }: { locale: AuthEntryLocale }) {
+export function ForgotPasswordForm({ locale, next }: { locale: AuthEntryLocale; next?: string }) {
   const copy = AUTH_ENTRY_COPY[locale];
   const [state, action] = useActionState(requestPasswordRecovery, initialActionState);
   const [email, setEmail] = useState("");
@@ -27,6 +27,7 @@ export function ForgotPasswordForm({ locale }: { locale: AuthEntryLocale }) {
   return (
     <form className="mt-6 space-y-5" action={action} noValidate>
       <input type="hidden" name="lang" value={locale} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       {state.message ? (
         <Alert ref={feedback} tabIndex={-1} variant={state.status === "success" ? "success" : "destructive"}
           role={state.status === "success" ? "status" : "alert"}>
@@ -46,7 +47,7 @@ export function ForgotPasswordForm({ locale }: { locale: AuthEntryLocale }) {
   );
 }
 
-export function ResetPasswordForm({ flowId, locale }: { flowId: string; locale: AuthEntryLocale }) {
+export function ResetPasswordForm({ flowId, locale, next }: { flowId: string; locale: AuthEntryLocale; next?: string }) {
   const copy = AUTH_ENTRY_COPY[locale];
   const [state, action] = useActionState(resetPassword, initialActionState);
   const feedback = useRef<HTMLDivElement>(null);
@@ -61,6 +62,7 @@ export function ResetPasswordForm({ flowId, locale }: { flowId: string; locale: 
     <form className="mt-6 space-y-5" action={action} noValidate>
       <input type="hidden" name="flowId" value={flowId} />
       <input type="hidden" name="lang" value={locale} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       {state.message ? (
         <Alert ref={feedback} tabIndex={-1} variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>
       ) : null}

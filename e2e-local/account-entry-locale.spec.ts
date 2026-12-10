@@ -280,13 +280,20 @@ test("English manual property setup focuses the error summary at 1440px", async 
     .toMatchObject({ error: null, count: 0 });
 });
 
-test("Spanish guidance and a real local recovery credential complete without sending an email", async ({ page, baseURL }) => {
+test("Spanish recovery with a real local credential returns to the original priced setup", async ({ page, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   await page.setViewportSize({ width: 320, height: 780 });
-  const { admin, email } = await identity();
-  await page.goto(`/login?${new URLSearchParams({ next })}`);
+  const { admin, email, actor } = await identity();
+  const preference = await admin.rpc("create_signup_pricing_intent", {
+    p_actor_user_id: actor, p_customer_path: "property_manager", p_plan: "pro", p_price_book: "CA", p_billing_period: "annual",
+  });
+  const intent = preference.data;
+  if (preference.error || typeof intent !== "string") throw new Error("Could not prepare the exact local password recovery destination.");
+  const recoveryNext = signupResumePath(intent, "property_manager");
+  await page.goto(`/login?${new URLSearchParams({ next: recoveryNext })}`);
   await page.getByRole("link", { name: "Español", exact: true }).press("Enter");
-  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("lang") === "es-MX" && url.searchParams.get("next") === next);
+  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("lang") === "es-MX"
+    && url.searchParams.get("next") === recoveryNext);
   const title = page.getByRole("heading", { name: "Inicia sesión en Crecy", exact: true });
   await expect(title).toBeVisible();
   await expect(page.locator("div[lang]").filter({ has: title })).toHaveAttribute("lang", "es-MX");
@@ -300,13 +307,15 @@ test("Spanish guidance and a real local recovery credential complete without sen
 
   await page.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
   await expect(page.getByRole("heading", { name: "Restablece tu contraseña", exact: true })).toBeVisible();
+  await expect(page.locator('input[name="next"]')).toHaveValue(recoveryNext);
   const recovery = page.getByLabel("Correo electrónico", { exact: true });
   await recovery.fill("invalid-email");
   await page.getByRole("button", { name: "Enviar enlace de recuperación" }).press("Enter");
   await expect(recovery).toBeFocused();
   await expect(recovery).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
   await expect(recovery).toHaveValue("invalid-email");
-  await expect(page.getByRole("link", { name: "Volver al inicio de sesión" })).toHaveAttribute("href", `/login?${new URLSearchParams({ next, lang: "es-MX" })}`);
+  await expect(page.getByRole("link", { name: "Volver al inicio de sesión" })).toHaveAttribute("href",
+    `/login?${new URLSearchParams({ next: recoveryNext, lang: "es-MX" })}`);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
   const signup = "/onboarding/continue?intent=20000000-0000-4000-8000-000000000001&path=property_manager";
@@ -326,16 +335,19 @@ test("Spanish guidance and a real local recovery credential complete without sen
   const secret = process.env.CRECY_PASSWORD_RECOVERY_SECRET?.trim();
   if (!token || minted.error || !secret) throw new Error("Could not mint the local purpose-bound recovery fixture.");
   const proof = createHmac("sha256", secret).update("crecy/password-recovery/v1\0").update(token).digest("base64url");
-  const query = new URLSearchParams({ type: "recovery", token_hash: token, recovery_proof: proof, lang: "es-MX" });
+  const query = new URLSearchParams({ type: "recovery", token_hash: token, recovery_proof: proof, lang: "es-MX",
+    next: `${recoveryNext}&org=${randomUUID()}&token_hash=discard` });
   const staged = await page.request.get(`/auth/confirm?${query}`, { maxRedirects: 0 });
   expect(staged.status()).toBe(307);
   expect(staged.headers()["referrer-policy"]).toBe("no-referrer");
-  expect(staged.headers().location).toBe(`${baseURL}/reset-password?lang=es-MX`);
-  await page.goto("/reset-password?lang=es-MX");
+  const reset = `/reset-password?${new URLSearchParams({ next: recoveryNext, lang: "es-MX" })}`;
+  expect(staged.headers().location).toBe(`${baseURL}${reset}`);
+  await page.goto(reset);
   await expect(page.getByRole("heading", { name: "Elige una contraseña nueva", exact: true })).toBeVisible();
   const flowId = await page.locator('input[name="flowId"]').inputValue();
   await page.getByRole("link", { name: "English", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Choose a new password", exact: true })).toBeVisible();
+  await expect(page.locator('input[name="next"]')).toHaveValue(recoveryNext);
   await page.getByRole("link", { name: "Español", exact: true }).click();
   await expect(page.locator('input[name="flowId"]')).toHaveValue(flowId);
   expect(!page.url().includes(token) && !page.url().includes(proof)).toBe(true);
@@ -352,13 +364,16 @@ test("Spanish guidance and a real local recovery credential complete without sen
   await password.fill(updated);
   await confirm.fill(updated);
   await page.getByRole("button", { name: "Actualizar contraseña", exact: true }).press("Enter");
-  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("password_reset") === "1" && url.searchParams.get("lang") === "es-MX");
+  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("password_reset") === "1"
+    && url.searchParams.get("lang") === "es-MX" && url.searchParams.get("next") === recoveryNext);
   await expect(page.getByText("Contraseña actualizada", { exact: true })).toBeVisible();
   expect((await page.context().cookies()).some((cookie) => cookie.name === "crecy-recovery-local")).toBe(false);
   await page.getByLabel("Correo de trabajo").fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(updated);
   await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
-  await expect(page).toHaveURL(new RegExp("/onboarding/organization|/app$"));
+  await expect(page).toHaveURL(`${baseURL}/onboarding/organization?path=property_manager&intent=${intent}&lang=es-MX`);
+  await expect(page.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+  await expect(page.getByText("Prueba de Growth · 30 días", { exact: true })).toBeVisible();
 });
 
 test("Spanish signup and cross-device setup reach a property in the selected accounting book", async ({ browser, baseURL }) => {

@@ -1,5 +1,6 @@
 import { safeRedirectPath } from "./redirect";
 import { customerPathFrom, signupIntentIdFrom, signupPath, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
+import type { HostKind } from "@/lib/runtime/host";
 
 export type AuthEntryLocale = "en-US" | "es-MX";
 export type AuthEntryRoute = "/login" | "/forgot-password" | "/reset-password" | "/signup";
@@ -52,6 +53,13 @@ export function onboardingEntryPath(next: string, locale: AuthEntryLocale): stri
     && singleQueryValue(input, "entry") === "sign-in") search.set("entry", "sign-in");
   if (locale === "es-MX") search.set("lang", locale);
   return search.size ? `${pathname}?${search}` : pathname;
+}
+
+export function recoverySetupPath(input: unknown, host: HostKind): string | undefined {
+  // The reset proof and the setup claim are verified separately from this return path.
+  if (host !== "app" && host !== "development") return undefined;
+  const next = Array.isArray(input) && input.length === 1 ? input[0] : input;
+  return typeof next === "string" ? onboardingEntryPath(next, "en-US") ?? undefined : undefined;
 }
 
 export function authEntryPath(route: AuthEntryRoute, locale: AuthEntryLocale, options: {

@@ -6,7 +6,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { authEntryLocale, authEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { passwordRecoveryCookieOptions, readPasswordRecovery } from "@/lib/auth/password-recovery";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
@@ -50,8 +50,10 @@ export async function requestPasswordRecovery(_state: ActionState, formData: For
     const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
     const tokenHash = data?.properties?.hashed_token;
     if (!error && data?.user?.id && isPlausibleTokenHash(tokenHash)) {
+      const next = recoverySetupPath(formData.getAll("next"), host.kind);
       await sendAuthLink({ actionType: "recovery", audience: authSurfaceFor(host), email, tokenHash,
         ...(locale === "es-MX" ? { locale } : {}),
+        ...(next ? { next } : {}),
       });
     }
   } catch {
@@ -103,5 +105,7 @@ export async function resetPassword(_state: ActionState, formData: FormData): Pr
     return { status: "error", message: copy.resetUnconfirmed };
   }
 
-  redirect(authEntryPath("/login", locale, { password_reset: "1", session_notice: endedOtherSessions ? undefined : "1" }));
+  const host = classifyHost((await headers()).get("host"));
+  const next = recoverySetupPath(formData.getAll("next"), host.kind);
+  redirect(authEntryPath("/login", locale, { next, password_reset: "1", session_notice: endedOtherSessions ? undefined : "1" }));
 }

@@ -1,20 +1,20 @@
 import "server-only";
 
 import { createAgreementSignInLink } from "@/lib/auth/agreement-sign-in-link";
-import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { recoverySetupPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { passwordRecoveryUrl } from "@/lib/auth/password-recovery";
 import { renderAuthEmail } from "@/lib/notifications/auth-email";
 import { renderEmailHtml } from "@/lib/notifications/html-email";
 import { sendViaResend } from "@/lib/notifications/resend";
 import { senderFor } from "@/lib/notifications/sender";
-import { originForAudience, type LinkAudience } from "@/lib/runtime/host";
+import { classifyHost, originForAudience, type LinkAudience } from "@/lib/runtime/host";
 
 type AuthLink = {
   email: string;
   tokenHash: string;
   audience: LinkAudience;
   locale?: AuthEntryLocale;
-} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery" });
+} & ({ actionType: "signup" | "magiclink"; next: string } | { actionType: "recovery"; next?: string });
 
 export async function sendAuthLink(input: AuthLink) {
   const origin = originForAudience(input.audience);
@@ -27,6 +27,9 @@ export async function sendAuthLink(input: AuthLink) {
     confirmUrl.searchParams.set("token_hash", input.tokenHash);
     confirmUrl.searchParams.set("type", input.actionType);
     confirmUrl.searchParams.set("next", input.next);
+  } else if (input.audience === "operator") {
+    const next = recoverySetupPath(input.next, classifyHost(confirmUrl.host).kind);
+    if (next) confirmUrl.searchParams.set("next", next);
   }
   if (input.locale === "es-MX") confirmUrl.searchParams.set("lang", input.locale);
   await deliverAuthLink(input.email, input.actionType, input.audience, confirmUrl, input.locale);

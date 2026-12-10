@@ -147,6 +147,43 @@ describe("the token-hash confirmation route", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
+  it("keeps the exact Spanish setup target while stripping the staged recovery credential from the reset URL", async () => {
+    vi.stubEnv("CRECY_PASSWORD_RECOVERY_SECRET", "fixture-only-recovery-proof-secret");
+    const next = "/onboarding/continue?intent=20000000-0000-4000-8000-000000000001&path=property_manager";
+    const link = passwordRecoveryUrl("https://app.crecyos.com", GOOD_HASH);
+    link.searchParams.set("next", `${next}&lang=en-US&org=discard&token_hash=discard`);
+    link.searchParams.set("lang", "es-MX");
+    const response = await GET(confirmRequest(link.search));
+    const reset = new URL(response.headers.get("location")!);
+    expect(reset.pathname).toBe("/reset-password");
+    expect(Object.fromEntries(reset.searchParams)).toEqual({ next, lang: "es-MX" });
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(readPasswordRecovery(response.cookies)).toMatchObject({ tokenHash: GOOD_HASH });
+    expect(verifyOtp).not.toHaveBeenCalled();
+
+    link.searchParams.delete("recovery_proof");
+    const rejected = await GET(confirmRequest(link.search));
+    const retry = new URL(rejected.headers.get("location")!);
+    expect(retry.pathname).toBe("/login");
+    expect(Object.fromEntries(retry.searchParams)).toEqual({ next, lang: "es-MX", auth_error: "1" });
+    expect(rejected.cookies.getAll()).toEqual([]);
+  });
+
+  it.each([
+    ["app.crecyos.com", ["/onboarding/organization", "/onboarding/landlord"]],
+    ["app.crecyos.com", ["https://outside.invalid/onboarding/organization"]],
+    ["owner.crecyos.com", ["/onboarding/organization"]],
+  ])("keeps a valid recovery link generic when the setup return is ambiguous or unsupported on %s", async (host, targets) => {
+    vi.stubEnv("CRECY_PASSWORD_RECOVERY_SECRET", "fixture-only-recovery-proof-secret");
+    const link = passwordRecoveryUrl(`https://${host}`, GOOD_HASH);
+    for (const target of targets) link.searchParams.append("next", target);
+
+    const response = await GET(confirmRequest(link.search, link.origin));
+    expect(response.headers.get("location")).toBe(`https://${host}/reset-password`);
+    expect(readPasswordRecovery(response.cookies)).toMatchObject({ tokenHash: GOOD_HASH });
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
   it("refuses to leave this origin, however the destination is disguised", async () => {
     // `new URL(next, request.url)` does NOT constrain the result to the base origin, so without
     // `safeRedirectPath` each of these lands a just-signed-in user on someone else's site.
