@@ -85,6 +85,28 @@ it("keeps headers, mapping keys, accounting date locale and commit receipt exact
   }));
 });
 
+it("shows the Spanish plan error and keeps the same validation receipt available to retry", async () => {
+  const hash = "a".repeat(64);
+  const fetcher = vi.fn().mockResolvedValueOnce({ ok: false, json: async () => ({
+    error: "A current plan with full import is required. The validation receipt is still available.",
+  }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ status: "completed" }) });
+  vi.stubGlobal("fetch", fetcher);
+  const mapping = { propertyName: "Property" };
+  render(<ImportWorkflow jobId={jobId} importType="combined" headers={["Property"]} currentMapping={mapping}
+    currentOptions={{ dedupeMode: "strict", dateLocale: "en-US" }} status="ready" validationHash={hash} disabled={false} locale="es-MX" />);
+  const commit = screen.getByRole("button", { name: "Guarda todo el lote" });
+  fireEvent.click(commit);
+  await screen.findByText("Necesitas un plan vigente que incluya la importación completa. El comprobante de validación sigue disponible.");
+  expect(screen.getByText(hash)).toBeVisible();
+  expect(commit).toBeEnabled();
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(commit);
+  await screen.findByText("Se guardó el lote completo.");
+  expect(fetcher.mock.calls).toEqual(Array.from({ length: 2 }, () => [`/api/v1/imports/${jobId}/commit`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedValidationHash: hash }),
+  }]));
+});
+
 it("waits for saved validation after changing mapped columns or options", async () => {
   const firstHash = "a".repeat(64);
   const nextHash = "b".repeat(64);

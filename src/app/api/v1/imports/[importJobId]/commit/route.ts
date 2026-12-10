@@ -24,7 +24,10 @@ export async function POST(request: Request, context: { params: Promise<{ import
     if (result.error?.message === "ASSISTED_IMPORT_APPROVAL_REQUIRED" || result.error?.message === "ASSISTED_IMPORT_STAGE_PROOF_CHANGED") {
       return NextResponse.json({ error: "A current workspace owner approval is required for this staged import. Open assisted implementation to review it." }, { status: 409 });
     }
-    if (result.error?.message === "ASSISTED_IMPORT_STAGE_BUSY") {
+    if (result.error?.message === "IMPORT_PLAN_UNAVAILABLE") {
+      return NextResponse.json({ error: "A current plan with full import is required. The validation receipt is still available." }, { status: 402 });
+    }
+    if (result.error?.message === "ASSISTED_IMPORT_STAGE_BUSY" || result.error?.message === "IMPORT_COMMIT_BUSY") {
       return NextResponse.json({ error: "Another update is in progress. Retry the import after it finishes." }, { status: 409 });
     }
     const changed = result.error?.message.includes("HASH_CONFLICT");

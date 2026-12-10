@@ -243,6 +243,7 @@ const SPANISH_IMPORT_ERRORS: Record<string, string> = {
   "That import type cannot be committed.": "Este tipo de importación no se puede guardar.",
   "This workspace has stopped accepting new import commits. The validation receipt is still available.": "Este espacio dejó de aceptar lotes nuevos. El comprobante de validación sigue disponible.",
   "A current workspace owner approval is required for this staged import. Open assisted implementation to review it.": "Esta importación requiere una autorización vigente del propietario del espacio de trabajo. Abre la configuración de implementación asistida para revisarla.",
+  "A current plan with full import is required. The validation receipt is still available.": "Necesitas un plan vigente que incluya la importación completa. El comprobante de validación sigue disponible.",
   "Another update is in progress. Retry the import after it finishes.": "Hay otra actualización en curso. Vuelve a intentar la importación cuando termine.",
   "The validation changed. Validate the file again.": "La validación cambió. Vuelve a validar el archivo.",
   "A reservation in this file was released after validation. Update the file and validate again.": "Se liberó una reserva del archivo después de la validación. Actualiza el archivo y vuelve a validarlo.",
