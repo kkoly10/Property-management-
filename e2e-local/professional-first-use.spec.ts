@@ -176,9 +176,20 @@ test("a professional operator resumes setup and imports the first portfolio in S
     });
 
     await test.step("map, validate and authorize the first inventory import on the other browser", async () => {
-      await second.goto("/app/imports/new?lang=es-MX");
+      await second.goto(`/app/imports/new?lang=es-MX&sourceDocumentId=${randomUUID()}`);
+      await expect(second.getByText("Esta hoja de cálculo no está disponible para importar", { exact: true })).toBeVisible();
+      await expect(second.getByRole("button", { name: "Inicia la importación", exact: true })).toBeDisabled();
+      await second.getByRole("link", { name: "Explora los archivos de origen", exact: true }).click();
+      await expect(second).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
       await expect(second.locator("#import-type")).toHaveValue("portfolio");
-      await second.locator("#source-document").selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
+      const sourcePicker = second.getByLabel("Hoja de cálculo aprobada por el análisis", { exact: true });
+      const [sourceDocumentId] = await sourcePicker.selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
+      expect(sourceDocumentId).toMatch(/^[0-9a-f-]{36}$/);
+      await expect(second.getByText("Última versión disponible: 1", { exact: true })).toBeVisible();
+      await second.getByRole("link", { name: "Abre solo este archivo", exact: true }).click();
+      await expect(second).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX&sourceDocumentId=${sourceDocumentId}`);
+      await expect(sourcePicker).toHaveValue(sourceDocumentId);
+      await expect(sourcePicker.getByRole("option")).toHaveCount(2);
       await second.getByRole("button", { name: "Inicia la importación", exact: true }).click();
       await expect(second).toHaveURL((url) => /^\/app\/imports\/[0-9a-f-]{36}$/.test(url.pathname) && url.searchParams.get("lang") === "es-MX");
       jobId = new URL(second.url()).pathname.split("/").at(-1)!;
@@ -187,6 +198,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
         const source = nativeSql<{ organizationId: string; documentId: string }>(`
           select jsonb_build_object('organizationId',organization_id,'documentId',source_document_id)
           from public.import_jobs where id=${literal(jobId)}::uuid;`);
+        expect(source.documentId).toBe(sourceDocumentId);
         const newerVersion = randomUUID();
         const newerFilename = "later-portfolio.csv";
         const newerBytes = Buffer.from(csv.toString("utf8").replaceAll(propertyName, "Synthetic later replacement"));
