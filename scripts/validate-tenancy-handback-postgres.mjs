@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
@@ -17,7 +18,78 @@ const rentalSpace = {
   kitchen: "private", bathroom: "private", laundry: "shared", utilitiesNotes: "", parkingNotes: "",
 };
 
-await withLocalPostgres(async ({ psql, postgres }) => {
+function handbackSession(child, owner) {
+  let output = "", errors = "", ended = false;
+  child.stdout.on("data", (chunk) => { output += chunk.toString(); });
+  child.stderr.on("data", (chunk) => { errors += chunk.toString(); });
+  child.on("close", () => { ended = true; });
+  child.on("error", (error) => { errors += error.message; ended = true; });
+  child.stdin.on("error", (error) => { errors += error.message; });
+  const send = (command) => child.stdin.write(`${command}\n`);
+  send(`\\set ON_ERROR_STOP off\nbegin; set local statement_timeout='10s'; set local role authenticated;
+    set local request.jwt.claim.sub=${quote(owner)}; set local request.jwt.claim.aal='aal2';
+    select 'backend:'||pg_backend_pid();\n\\echo READY`);
+  return {
+    send,
+    async until(marker, stream = "stdout") {
+      for (let attempt = 0; attempt < 200 && !ended; attempt += 1) {
+        const result = stream === "stderr" ? errors : output;
+        if (result.includes(marker)) return result.split(marker)[0].trim();
+        await pause(20);
+      }
+      throw new Error(`Handback session did not reach ${marker}. ${errors.slice(-500)}`);
+    },
+    get errors() { return errors; },
+    close() { if (!ended) child.stdin.end("rollback;\n\\q\n"); },
+  };
+}
+
+async function contendHandback({ connect, sql, owner, record, contender, replay }) {
+  const winner = handbackSession(connect(database), owner);
+  const waiting = handbackSession(connect(database), owner);
+  const receipt = (output) => {
+    const line = output.split("\n").find((value) => value.startsWith("receipt:"));
+    assert.ok(line, "PostgreSQL handback receipt was missing.");
+    return line.slice("receipt:".length);
+  };
+  try {
+    const [firstPid, waitingPid] = await Promise.all([winner.until("READY"), waiting.until("READY")]).then(
+      (outputs) => outputs.map((output) => Number(output.match(/backend:(\d+)/)[1])),
+    );
+    winner.send(`select 'receipt:'||public.${record}::text;\n\\echo CALL_FINISHED :SQLSTATE`);
+    const returned = receipt(await winner.until("CALL_FINISHED 00000"));
+    assert.equal(winner.errors, "");
+    waiting.send(`select 'receipt:'||public.${contender}::text;\n\\echo CALL_FINISHED :SQLSTATE`);
+    let waited = false;
+    for (let attempt = 0; attempt < 100 && !waited; attempt += 1) {
+      waited = sql(`select ${firstPid}=any(pg_blocking_pids(${waitingPid}));`) === "t";
+      if (!waited) await pause(20);
+    }
+    assert.ok(waited, "The second handback must block on the first PostgreSQL transaction.");
+    winner.send("commit;\n\\echo COMMITTED");
+    await winner.until("COMMITTED");
+    assert.equal(winner.errors, "");
+    if (replay) {
+      const response = await waiting.until("CALL_FINISHED 00000");
+      assert.equal(waiting.errors, "");
+      assert.equal(receipt(response), returned);
+      waiting.send("commit;\n\\echo COMMITTED");
+      await waiting.until("COMMITTED");
+      assert.equal(waiting.errors, "");
+    } else {
+      const response = await waiting.until("CALL_FINISHED 23505");
+      await waiting.until("CLOSEOUT_VERSION_CONFLICT", "stderr");
+      assert.doesNotMatch(response, /receipt:/);
+      assert.match(waiting.errors, /ERROR:\s+CLOSEOUT_VERSION_CONFLICT\b/);
+    }
+    return JSON.parse(returned);
+  } finally {
+    waiting.close();
+    winner.close();
+  }
+}
+
+await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const sql = (statement) => psql(database, statement, { script: true });
@@ -143,12 +215,29 @@ await withLocalPostgres(async ({ psql, postgres }) => {
 
     if (datesForEpisode.return) {
       const operationId = randomUUID();
-      const recordReturn = () => rpc(operator, `transition_tenancy_closeout(${org},${tenancy},'record_return',0,
-        ${quote(datesForEpisode.return)},true,${quote(operationId)})`);
-      const returned = recordReturn();
+      const call = (date, key) => `transition_tenancy_closeout(${org},${tenancy},'record_return',0,${quote(date)},true,${quote(key)})`;
+      const recordReturn = () => rpc(operator, call(datesForEpisode.return, operationId));
+      const replay = index === 0;
+      const competingDate = sql(`select ${quote(datesForEpisode.return)}::date-1;`);
+      const journalsBefore = sql(`select count(*) from public.journal_transactions where organization_id=${org};`);
+      const returned = await contendHandback({ connect, sql, owner, replay,
+        record: call(datesForEpisode.return, operationId),
+        contender: replay ? call(datesForEpisode.return, operationId) : call(competingDate, randomUUID()),
+      });
       assert.equal(returned.state, "returned");
       assert.equal(returned.returnedOn, datesForEpisode.return);
+      assert.equal(returned.version, 1);
       assert.deepEqual(recordReturn(), returned);
+      assert.equal(sql(`select count(*) from public.journal_transactions where organization_id=${org};`), journalsBefore);
+      const effects = JSON.parse(sql(`select jsonb_build_object(
+        'receipts',(select count(*) from private.idempotency_records where organization_id=${org} and resource_id=${tenancy}
+          and route='TransitionTenancyCloseout' and state='completed'),
+        'audits',(select count(*) from audit.audit_events where organization_id=${org} and resource_id=${tenancy}
+          and action_code='tenancy.possession_returned'),
+        'events',(select count(*) from private.outbox_events where organization_id=${org} and aggregate_id=${tenancy}
+          and event_type='tenancy.possession_returned')
+      );`));
+      assert.deepEqual(effects, { receipts: 1, audits: 1, events: 1 });
       const closed = rpc(operator, `get_tenancy_closeout(${org},${tenancy})`);
       assert.equal(closed.tenancyStatus, "closed");
       assert.equal(closed.accounting.balanceMinor, String(rentMinor));
@@ -234,6 +323,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({
     postgres, migrations, signedEpisodes: 3, recordedHandovers: trace.handoverAudits,
     recordedHandbacks: trace.handbackAudits, simultaneousPossession: trace.overlaps,
+    concurrentHandbackReplay: true, concurrentCompetingDateDenied: true, observedHandbackLockWaits: 2,
     preservedContractTerms: true, listingPauses: 3, listingReopens: 2, formerResidentReceipts: 2,
     crossHouseholdReceiptsAndArtifactsDenied: true, unbalancedJournals: trace.unbalancedJournals,
     fixtureDates: "Retrospective recorded possession and early handback on signed open-ended terms",
