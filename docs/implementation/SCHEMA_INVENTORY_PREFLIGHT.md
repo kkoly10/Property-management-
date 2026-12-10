@@ -115,3 +115,5 @@ The `2198a2b` catalog ran 208 expand and seven contract migrations. Ordered SHA-
 `55b4bc08362010e3bc73f274afda7c1d8b49e0ecda939e91a81061ef795d8c6e`. The comparison against 205
 expand migrations found four expected projection changes and one new authenticated-only assisted
 detail RPC. All earlier catalog identities and effective grants remained present.
+Native Supabase observed the same structural delta, with managed catalog SHA-256
+`1e778e084a04c17407cd5b8bb0ef6f18bf27c155c917099c4511df56433786aa`.
