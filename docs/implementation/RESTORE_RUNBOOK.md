@@ -28,6 +28,23 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 253-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed product revision `1a8246c` with 253 expand and seven
+contract migrations. The ordered SHA-256 is
+`2b0cb86a6f1cadbba3dadbd1a9b13d72facf66927e99237a82a8ac4ccc3ebd8a`.
+The populated rehearsal upgraded the sealed 251-migration backup and restored
+the resulting database. The clean and restored v2 catalogs matched apart from
+the fixture marker. Only the combined-import commit routine and the authorized
+application agreement source reader changed definitions. All 659 function owners
+and grants, 30 selected record sets, balanced journals, both file checksums and
+both private bucket settings matched. Local restore and verification took
+1.410 seconds. The manifest has SHA-256
+`5381624786013d96d7c665b01e45ede5ac698f7e4834c50688e21639f2ead6b5`.
+Connected candidate `b599857` adds only the browser regression for plan denial
+and uses the same product code and migrations.
+[Combined-import regression](../../scripts/validate-combined-import-entitlement-postgres.mjs) · [Application signing fixture](../../scripts/validate-first-time-agreement-signing.mjs) · [Private bucket preflight](./MIGRATION_LEDGER_PREFLIGHT.md#check-private-storage-bucket-settings)
+
 ## Cloud 251-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed `19027c9` with 251 expand and seven contract migrations and ordered
