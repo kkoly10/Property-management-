@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
@@ -93,12 +93,13 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
       select ${org},id,v.number,'private-documents','fixtures/opaque/'||id::text||'-'||v.number||'.pdf','application/pdf',124,repeat('b',64),
         'unrelated-reference.pdf','clean' from unrelated cross join (values (1),(2)) v(number);`);
 
-  function prepareVersion(workspace, documentId, version, uploadStatus, mime = "application/pdf", filename = "fixture-agreement.pdf") {
+  function prepareVersion(workspace, documentId, version, uploadStatus, mime = "application/pdf", filename = "fixture-agreement.pdf",
+    digest = "c".repeat(64), sizeBytes = 124) {
     const id = randomUUID();
     const insert = `insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
         size_bytes,sha256_hex,original_filename,upload_status)
       values(${quote(id)},${workspace},${quote(documentId)},${version},'private-documents',${quote(`fixtures/opaque/${id}`)},
-        ${quote(mime)},124,repeat('c',64),${quote(filename)},${quote(uploadStatus)});`;
+        ${quote(mime)},${sizeBytes},${quote(digest)},${quote(filename)},${quote(uploadStatus)});`;
     return { id, insert };
   }
   function insertVersion(...args) {
@@ -107,12 +108,13 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     return id;
   }
   function source({ workspace = org, propertyId = primaryProperty, unitId = lateUnit.id, type = "rental_agreement_source",
-    status = "active", title, filename = "fixture-agreement.pdf", uploadStatus = "clean", mime = "application/pdf", tenancyId = null }) {
+    status = "active", title, filename = "fixture-agreement.pdf", uploadStatus = "clean", mime = "application/pdf", tenancyId = null,
+    digest, sizeBytes }) {
     const documentId = randomUUID();
     sql(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,status,tenancy_id)
       values(${quote(documentId)},${workspace},${quote(propertyId)},${nullable(unitId)},${quote(type)},${quote(title)},
         ${quote(status)},${nullable(tenancyId)});`);
-    const id = insertVersion(workspace, documentId, 1, uploadStatus, mime, filename);
+    const id = insertVersion(workspace, documentId, 1, uploadStatus, mime, filename, digest, sizeBytes);
     return { id, documentId, propertyId, unitId, title, version: 1, filename };
   }
   const legacy = source({ unitId: null, title: "ZZ Exact Property-wide Agreement", filename: "Archived wording for review.pdf" });
@@ -207,10 +209,10 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   sql(`update public.accounting_books set status='restricted' where id=${book};`);
   assert.deepEqual(read("documents", { ...pdfScope, selected: legacy.id }).selected, legacy);
   const agreementId = randomUUID();
-  const issue = (id, version) => `issue_rental_agreement(${org},${quote(id)},${quote(lateUnit.id)},${quote(version)},
-    array[${quote(resident.email)}]::text[],14,true)`;
+  const issue = (id, version, emails = [resident.email]) => `issue_rental_agreement(${org},${quote(id)},${quote(lateUnit.id)},${quote(version)},
+    array[${emails.map(quote).join(",")}]::text[],14,true)`;
   const originalIssue = issue(agreementId, legacy.id);
-  const artifacts = (id) => command(resident, `get_rental_agreement_artifacts(${quote(id)},null)`, "aal1");
+  const artifacts = (id, renter = resident) => command(renter, `get_rental_agreement_artifacts(${quote(id)},null)`, "aal1");
   const pinned = (id) => sql(`select source_version_id from private.rental_agreements where id=${quote(id)};`);
   const mailCountBefore = sql(`select count(*) from private.notification_jobs where organization_id=${org};`);
   assert.deepEqual(command(admin, originalIssue), { agreementId, status: "open", replayed: false });
@@ -254,12 +256,12 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
       set local statement_timeout='12s'; ${credentials} select 'PID='||pg_backend_pid();\n\\echo READY`);
     return Number((await connection.until("READY")).match(/PID=(\d+)/)[1]);
   }
-  async function assertWaiting(waiter, holder) {
+  async function assertWaiting(waiter, holder, resource = "the document lock") {
     for (let attempt = 0; attempt < 120; attempt += 1) {
       if (sql(`select ${holder}=any(pg_blocking_pids(${waiter}));`) === "t") return;
       await pause(25);
     }
-    throw new Error("The standalone issue and replacement did not serialize on the document lock.");
+    throw new Error(`The concurrent commands did not serialize on ${resource}.`);
   }
   async function race(uploadFirst, repeatableRead = false) {
     const sourcePdf = source({ title: "Synthetic standalone upload-order review" });
@@ -306,6 +308,112 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   await race(true, true);
   assert.equal(sql(`select count(*) from private.notification_jobs where organization_id=${org};`), mailCountBefore);
 
+  async function exerciseSignatures() {
+    const lessees = ["first", "second"].map((label) => ({ id: randomUUID(), email: `${label}-concurrent-lessee@example.invalid`, name: `Synthetic ${label} lessee` }));
+    sql(`insert into auth.users(id,email,email_confirmed_at) values ${lessees.map(({ id, email }) => `(${quote(id)},${quote(email)},now())`).join(",")};`);
+    const bytes = Buffer.from("%PDF-1.4\n% Synthetic concurrent standalone signature evidence\n%%EOF\n");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const pdf = source({ title: "Synthetic concurrent signing source", digest, sizeBytes: bytes.length });
+    const id = randomUUID();
+    const envelope = quote(id);
+    const disclosure = sql("select private.agreement_disclosure_version();");
+    const intent = "I have read and agree to this document, and I intend my electronic signature to bind me to it.";
+    const sign = (signer, name = signer.name) => `select public.sign_rental_agreement(${quote(signer.id)},${envelope},${quote(pdf.id)},${quote(digest)},
+      ${quote(name)},${quote(disclosure)},true,true);`;
+    const signAsServer = (signer) => JSON.parse(sql(`set role service_role; ${sign(signer)}`));
+    const landlord = { ...admin, name: "Synthetic landlord" };
+    const summary = () => command(lessees[0], `get_rental_agreement(${envelope},null)`, "aal1");
+    const deliveries = () => sql(`select jsonb_build_array((select count(*) from private.notification_deliveries),
+      (select count(*) from private.resend_notification_events));`);
+    const deliveryBaseline = deliveries();
+    assert.deepEqual(command(admin, issue(id, pdf.id, lessees.map(({ email }) => email))), { agreementId: id, status: "open", replayed: false });
+    const ownerReceipt = signAsServer(landlord);
+    assert.equal(ownerReceipt.status, "open");
+    assert.equal(summary().requiredCount, 3);
+
+    const [first, second] = [session(connect, database), session(connect, database)];
+    const receipt = (output) => JSON.parse(output.split("\n").find((line) => line.startsWith("{")));
+    let firstReceipt;
+    let secondReceipt;
+    try {
+      const firstPid = await begin(first);
+      const secondPid = await begin(second);
+      assert.notEqual(firstPid, secondPid);
+      first.send(`set local role service_role; ${sign(lessees[0])}\n\\echo FIRST_SIGNED`);
+      firstReceipt = receipt(await first.until("FIRST_SIGNED"));
+      assert.equal(firstReceipt.status, "open");
+      second.send(`set local role service_role; ${sign(lessees[1])}\n\\echo SECOND_SIGNED`);
+      await assertWaiting(secondPid, firstPid, "the agreement envelope");
+      assert.equal(summary().signedCount, 1);
+      assert.equal(artifacts(id, lessees[0]).evidenceText, null);
+      first.send("commit;\n\\echo FIRST_COMMITTED");
+      await first.until("FIRST_COMMITTED");
+      secondReceipt = receipt(await second.until("SECOND_SIGNED"));
+      assert.equal(secondReceipt.status, "executed");
+      assert.equal(summary().status, "open");
+      assert.equal(summary().signedCount, 2);
+      assert.equal(artifacts(id, lessees[0]).evidenceText, null);
+      second.send("commit;\n\\echo SECOND_COMMITTED");
+      await second.until("SECOND_COMMITTED");
+      assert.equal(first.errors + second.errors, "");
+    } finally {
+      first.close();
+      second.close();
+    }
+    assert.equal(summary().status, "executed");
+    assert.equal(summary().signedCount, 3);
+    const bundle = artifacts(id, lessees[0]);
+    assert.deepEqual(artifacts(id, lessees[1]), bundle);
+    assert.equal(bundle.source.versionId, pdf.id);
+    assert.equal(bundle.source.sha256, digest);
+    assert.equal(createHash("sha256").update(bundle.evidenceText).digest("hex"), bundle.evidenceSha256);
+    const record = JSON.parse(bundle.evidenceText);
+    assert.equal(record.agreementId, id);
+    assert.equal(record.sourceVersionId, pdf.id);
+    assert.equal(record.sourceSha256, digest);
+    assert.equal(record.intent, intent);
+    const signers = [landlord, ...lessees];
+    const receipts = [ownerReceipt, firstReceipt, secondReceipt];
+    assert.deepEqual(record.signatures.map(({ name, capacity, consentVersion, signedAt }) => ({ name, capacity, consentVersion, signedAt })),
+      signers.map(({ name }, index) => ({ name, capacity: index ? "lessee" : "landlord", consentVersion: disclosure, signedAt: receipts[index].signedAt })));
+
+    const trace = () => JSON.parse(sql(`select jsonb_build_object('envelope',to_jsonb(a),
+      'signatures',(select jsonb_agg(to_jsonb(s) order by s.user_id) from private.rental_agreement_signatures s where s.agreement_id=a.id),
+      'audits',(select jsonb_agg(to_jsonb(e) order by e.id) from audit.audit_events e where e.resource_type='rental_agreement' and e.resource_id=a.id),
+      'events',(select jsonb_agg(to_jsonb(e) order by e.id) from private.outbox_events e where e.aggregate_type='rental_agreement' and e.aggregate_id=a.id),
+      'jobs',(select jsonb_agg(to_jsonb(j) order by j.id) from private.notification_jobs j where j.organization_id=a.organization_id
+        and j.payload->>'agreementId'=a.id::text)) from private.rental_agreements a where a.id=${envelope};`));
+    const completed = trace();
+    const execAudits = completed.audits.filter(({ action_code }) => action_code === "rental_agreement.executed");
+    const execEvents = completed.events.filter(({ event_type }) => event_type === "rental_agreement.executed");
+    const signedAudits = completed.audits.filter(({ action_code }) => action_code === "rental_agreement.signed");
+    assert.equal(execAudits.length, 1);
+    assert.equal(execEvents.length, 1);
+    assert.equal(completed.envelope.evidence_sha256, bundle.evidenceSha256);
+    assert.equal(completed.envelope.closed_by, lessees[1].id);
+    assert.deepEqual(execAudits[0].after_data, { sourceVersionId: pdf.id, evidenceSha256: bundle.evidenceSha256 });
+    assert.equal(execEvents[0].payload.evidenceSha256, bundle.evidenceSha256);
+    assert.deepEqual(signedAudits.map(({ actor_user_id }) => actor_user_id).sort(), signers.map(({ id }) => id).sort());
+    assert.ok(signedAudits.every(({ after_data }) => after_data.sourceVersionId === pdf.id));
+    assert.equal(completed.signatures.length, 3);
+    assert.equal(completed.events.filter(({ event_type }) => event_type === "rental_agreement.signed").length, 3);
+    const expectedJobs = [`${landlord.id}:rental_agreement_operator_executed`, `${lessees[0].id}:rental_agreement_renter_signed`,
+      ...lessees.map(({ id }) => `${id}:rental_agreement_renter_executed`)];
+    assert.deepEqual(completed.jobs.map(({ recipient_user_id, template_code }) => `${recipient_user_id}:${template_code}`).sort(), expectedJobs.sort());
+    assert.ok(completed.jobs.every(({ status }) => status === "queued"));
+
+    for (const [index, signer] of signers.entries()) {
+      assert.deepEqual(signAsServer(signer), { ...receipts[index], status: "executed", replayed: true });
+    }
+    assert.throws(() => sql(`set role service_role; ${sign(lessees[1], "Different synthetic name")}`), /IDEMPOTENCY_CONFLICT/);
+    assert.deepEqual(trace(), completed);
+    assert.deepEqual(artifacts(id, lessees[0]), bundle);
+    assert.equal(deliveries(), deliveryBaseline);
+    return { observedEnvelopeLock: true, signatures: 3, executionAudits: 1, executionEvents: 1,
+      identicalArtifacts: true, exactReplayWithNoWrites: true, localQueuedNotices: completed.jobs.length, newProviderReceipts: 0 };
+  }
+  const concurrentVerifiedSignatures = await exerciseSignatures();
+
   // Both property permissions remain necessary after the owner gate.
   sql(`insert into public.membership_property_scopes(organization_id,membership_id,property_id)
     select organization_id,id,${primary} from public.organization_memberships where organization_id=${org}
@@ -327,5 +435,6 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     unrelatedNewerVersionsHidEligibleV1: true, exactPropertyWideVersionAndNativeReplay: true, ownerVerificationAndMfa: true,
     independentPropertyPermissions: true, bothWorkspacePaths: true, noAccountingBookRequirement: true,
     everyNewerVersionBlocksFreshEarlierPin: true, cleanLatestCanIssue: true, preUpgradeArtifactAndRosterPreserved: true,
-    uploadBeforeIssueDenied: true, issueBeforeUploadKeepsPin: true, repeatableReadStaleSourceDenied: true, newMailJobs: 0 }));
+    uploadBeforeIssueDenied: true, issueBeforeUploadKeepsPin: true, repeatableReadStaleSourceDenied: true,
+    newMailJobsForIssuance: 0, concurrentVerifiedSignatures }));
 });
