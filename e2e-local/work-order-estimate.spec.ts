@@ -1,11 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { localSql, prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
-test("owners reject and reapprove a revised maintenance estimate before work starts", async ({ browser, baseURL }, testInfo) => {
+test("owners reapprove a revised estimate while scoped staff hand off the repair", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3127");
-  const { command, predecessor, ownerA, ownerB, owners, createOrder, episode, today, org, read, password, nonce,
-    identities, databaseUrl } = await prepareLocalMaintenance();
+  const { command, admin, predecessor, successor, previousStaff, nextStaff, property, ownerA, ownerB, owners,
+    createOrder, episode, today, org, read, password, nonce, identities, databaseUrl } = await prepareLocalMaintenance({
+    successorRole: "maintenance_coordinator",
+  });
   expect(predecessor.id).toBe(identities[1].id);
   expect(ownerA.id).toBe(identities[3].id);
   expect(ownerB.id).toBe(identities[4].id);
@@ -42,8 +45,9 @@ test("owners reject and reapprove a revised maintenance estimate before work sta
     browser.newContext({ baseURL, viewport: { width: 414, height: 896 } }),
     browser.newContext({ baseURL, viewport: { width: 768, height: 920 } }),
     browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } }),
+    browser.newContext({ baseURL, viewport: { width: 414, height: 896 } }),
   ]);
-  const [operatorPage, ownerAPage, ownerBPage] = await Promise.all(contexts.map((context) => context.newPage()));
+  const [operatorPage, ownerAPage, ownerBPage, successorPage] = await Promise.all(contexts.map((context) => context.newPage()));
   const waitForPost = (page: Page, path: string) => page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === path);
 
@@ -81,9 +85,11 @@ test("owners reject and reapprove a revised maintenance estimate before work sta
       expect(journal()).toEqual(before);
     });
 
-    await test.step("both owners approve their exact revised requests and the estimate remains pre-work", async () => {
-      const revisedA = exactApproval(owners[0].ownerEntityId, 2);
-      const revisedB = exactApproval(owners[1].ownerEntityId, 2);
+    const revisedA = exactApproval(owners[0].ownerEntityId, 2);
+    const revisedB = exactApproval(owners[1].ownerEntityId, 2);
+    const exactPending = `/app/owner-approvals/${revisedB.id}`;
+    const exactRejected = `/app/owner-approvals/${initialA.id}`;
+    await test.step("the first owner approves their revised request independently", async () => {
       expect(revisedA.id).not.toBe(initialA.id);
       expect(revisedB.id).not.toBe(initialB.id);
       expect(revisedA.amount).toBe(125000);
@@ -94,13 +100,48 @@ test("owners reject and reapprove a revised maintenance estimate before work sta
       const responseA = waitForPost(ownerAPage, `/api/v1/owner-approvals/${revisedA.id}/decision`);
       await ownerAPage.getByRole("button", { name: "Approve", exact: true }).click();
       expect(await (await responseA).json()).toMatchObject({ decision: "approved", workOrderApprovalStatus: "pending", workOrderStatus: "assigned" });
+    });
+
+    await test.step("the replacement operator takes over with one current decision pending", async () => {
+      await signIn(successorPage, successor.email, password, "/app/owner-approvals");
+      await expect(successorPage.locator(`a[href="${exactPending}"]`)).toHaveCount(0);
+      expect((await successorPage.goto(exactPending))?.status()).toBe(404);
+      await operatorPage.goto(exactPending);
+      await expect(operatorPage.getByText("Round 2 · Latest", { exact: true })).toBeVisible();
+      const beforeHandoff = approvals();
+      expect(command(admin, `replace_staff_property_scopes(${quote(nextStaff.membershipId)},array[${property}]::uuid[],
+        ${nextStaff.version},'Cover the open estimate review',${quote(randomUUID())})`).propertyIds).toHaveLength(1);
+      expect(command(admin, `revoke_staff_membership(${quote(previousStaff.membershipId)},${previousStaff.version},
+        'Fixture property authority ended',${quote(randomUUID())})`).status).toBe("revoked");
+      expect(read(`select to_json(role_code) from public.organization_memberships where id=${quote(nextStaff.membershipId)};`))
+        .toBe("maintenance_coordinator");
+      await operatorPage.reload();
+      await expect(operatorPage.getByText("Round 2 · Latest", { exact: true })).toHaveCount(0);
+      await successorPage.goto("/app/owner-approvals");
+      await successorPage.locator(`a[href="${exactPending}"]`).click();
+      await expect(successorPage.getByText("Round 2 · Latest", { exact: true })).toBeVisible();
+      await expect(successorPage.getByText("$1,250.00", { exact: true })).toBeVisible();
+      await expect(successorPage.getByRole("button", { name: /approve|reject/i })).toHaveCount(0);
+      await successorPage.getByRole("link", { name: "Open maintenance request" }).click();
+      await expect(successorPage.getByRole("heading", { name: "Latest review · Round 2" })).toBeVisible();
+      await expect(successorPage.getByText("1 awaiting decision · 1 approved", { exact: true })).toBeVisible();
+      await successorPage.locator(`a[href="${exactRejected}"]`).click();
+      await expect(successorPage.getByText("Round 1 · Earlier round", { exact: true })).toBeVisible();
+      await expect(successorPage.getByText("Choose the permitted replacement valve", { exact: true })).toBeVisible();
+      await expect(successorPage.getByText("$1,400.00", { exact: true })).toBeVisible();
+      expect(approvals()).toEqual(beforeHandoff);
+      expect(journal()).toEqual(before);
+    });
+
+    await test.step("the second owner approves and the successor sees a resolved pre-work review", async () => {
       await signIn(ownerBPage, ownerB.email, password, `/owner/approvals/${revisedB.id}`);
       await expect(ownerBPage.getByText("$1,250.00", { exact: true }).first()).toBeVisible();
       const responseB = waitForPost(ownerBPage, `/api/v1/owner-approvals/${revisedB.id}/decision`);
       await ownerBPage.getByRole("button", { name: "Approve", exact: true }).click();
       expect(await (await responseB).json()).toMatchObject({ decision: "approved", workOrderApprovalStatus: "approved", workOrderStatus: "assigned" });
-      await operatorPage.reload();
-      await expect(operatorPage.getByText(/Owner approval approved/i).first()).toBeVisible();
+      await successorPage.getByRole("link", { name: "Open maintenance request" }).click();
+      await expect(successorPage.getByText(/Owner approval approved/i).first()).toBeVisible();
+      await expect(successorPage.getByText("2 approved", { exact: true })).toBeVisible();
       expect(exactApproval(owners[0].ownerEntityId, 1)).toEqual(rejected);
       expect(approvals().map(({ status }) => status).sort()).toEqual(["approved", "approved", "canceled", "rejected"]);
       expect(read(`select jsonb_build_object('status',status,'estimate',estimated_cost_minor,'actual',actual_cost_minor,
@@ -108,7 +149,7 @@ test("owners reject and reapprove a revised maintenance estimate before work sta
         status: "assigned", estimate: 125000, actual: null, approval: "approved", started: null,
       });
       expect(journal()).toEqual(before);
-      expect(command(predecessor, `get_operator_maintenance_detail(${org},${quote(seeded.requestId)})`).items[0].workOrder.cost).toBeNull();
+      expect(command(successor, `get_operator_maintenance_detail(${org},${quote(seeded.requestId)})`).items[0].workOrder.cost).toBeNull();
     });
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

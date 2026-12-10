@@ -34,7 +34,10 @@ export async function signIn(page: Page, email: string, password: string, next: 
   await expect(page).toHaveURL(new RegExp(`${next}$`));
 }
 
-export async function prepareLocalMaintenance({ withCoResident = false } = {}) {
+export async function prepareLocalMaintenance({ withCoResident = false, successorRole = "property_manager" }: {
+  withCoResident?: boolean;
+  successorRole?: "property_manager" | "maintenance_coordinator";
+} = {}) {
   const read = <T>(expression: string) => JSON.parse(localSql(databaseUrl, expression)) as T;
   expect(localSql(databaseUrl, "show server_version;")).toMatch(/^17\./);
   const service = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
@@ -48,5 +51,6 @@ export async function prepareLocalMaintenance({ withCoResident = false } = {}) {
     identities.push({ id: result.data.user.id, email });
   }
 
-  return { ...prepareMaintenancePostgresFixture(localSql, databaseUrl, identities), read, password, nonce, identities, databaseUrl };
+  const fixture = prepareMaintenancePostgresFixture(localSql, databaseUrl, identities, { successorRole });
+  return { ...fixture, read, password, nonce, identities, databaseUrl };
 }

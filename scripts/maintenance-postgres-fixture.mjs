@@ -5,8 +5,11 @@ export const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const json = (value) => quote(JSON.stringify(value)) + "::jsonb";
 const binding = "operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef";
 
-/** @param {{ id: string, email: string }[] | null} [authIdentities] */
-export function prepareMaintenancePostgresFixture(psql, database, authIdentities = null) {
+/**
+ * @param {{ id: string, email: string }[] | null} [authIdentities]
+ * @param {{ successorRole?: "property_manager" | "maintenance_coordinator" }} [options]
+ */
+export function prepareMaintenancePostgresFixture(psql, database, authIdentities = null, { successorRole = "property_manager" } = {}) {
   const sql = (statement) => psql(database, statement, { script: true });
   const actor = (person, statement, level = "aal2") => sql(
     `set role authenticated; set request.jwt.claim.sub=${quote(person.id)}; set request.jwt.claim.aal=${quote(level)};
@@ -88,9 +91,9 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
   }
   const owners = [createOwner(ownerA, "A"), createOwner(ownerB, "B")];
 
-  function inviteStaff(who, propertyId) {
+  function inviteStaff(who, propertyId, role) {
     const token = hash(randomUUID());
-    const invited = command(admin, `invite_staff_member(${org},${quote(who.id)},${quote(who.email)},'property_manager',
+    const invited = command(admin, `invite_staff_member(${org},${quote(who.id)},${quote(who.email)},${quote(role)},
       array[${quote(propertyId)}]::uuid[],now(),null,false,'en-US',${quote(token)},${quote(token.slice(0, 10))},
       'Disposable property operations handoff',${quote(randomUUID())})`);
     const accepted = command(who, `accept_staff_invitation(${quote(token)})`);
@@ -98,8 +101,8 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
     assert.equal(accepted.status, "active");
     return accepted;
   }
-  const previousStaff = inviteStaff(predecessor, primaryProperty);
-  const nextStaff = inviteStaff(successor, separateProperty);
+  const previousStaff = inviteStaff(predecessor, primaryProperty, "property_manager");
+  const nextStaff = inviteStaff(successor, separateProperty, successorRole);
   const vendor = command(admin, `create_vendor(${org},'Handoff fixture vendor',null,null,'staff-handoff-vendor')`).vendorId;
   const transition = (who, order, version, action, actual = "null", key = randomUUID()) => command(who,
     `transition_work_order(${quote(order)},${version},${quote(action)},null,now()-interval '2 hours',now()-interval '1 hour',
