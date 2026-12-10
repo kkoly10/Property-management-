@@ -35,3 +35,10 @@ Run with PostgreSQL 17 binaries on `PATH`, or set `CRECY_TEST_POSTGRES_BIN` to t
 ```sh
 node scripts/validate-owner-statement-settlement-race-postgres.mjs
 ```
+
+
+The exact `46beadc` replay passed on PostgreSQL 17.12 with 235 expand and seven contract
+migrations. PostgreSQL observed nine real lock waits across statement correction, remittance,
+and scoped staff revocation. Stale and revoked operations preserved the originally approved
+statements, remittance receipts, journal, audit and outbox. Every journal balanced.
+[Native fixture](../../scripts/validate-owner-statement-settlement-race-postgres.mjs)

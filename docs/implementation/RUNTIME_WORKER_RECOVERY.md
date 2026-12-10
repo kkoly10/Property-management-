@@ -120,3 +120,10 @@ Exact revision `68865831d5b644b057139b0fd6957fc8deea26ad` passed the fixture on 
 3. Apply `20261122144145_retire_unfenced_queue_settlement.sql` from the contract directory after every worker caller has switched. The fenced wrappers still use the legacy transition definitions through their owners. Run the same checks immediately after the grant change.
 
 Before contraction, an app rollback can use the old workers against the expanded schema. After contraction, only builds using fenced settlement are compatible. Investigate with a compatible forward fix if the new workers fail. Confirm the deployed scheduler, provider receipts, delivery to a controlled inbox and duties under production volume separately.
+
+
+The exact `46beadc` native replay on 235 expand and seven contract migrations exercised two
+concurrent disjoint claim cases, drained four legacy claims and retired four legacy grants.
+The disposable fixture settled four notification jobs and four document scans and left zero
+pending jobs. It checked both deployment-pinned and legacy heartbeat behavior.
+[Native cutover fixture](../../scripts/validate-worker-cutover-postgres.mjs)
