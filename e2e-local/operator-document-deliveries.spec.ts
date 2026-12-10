@@ -50,9 +50,10 @@ test("document register reaches the exact old version and its scoped delivery re
   const contexts = await Promise.all([
     browser.newContext({ baseURL, viewport: { width: 390, height: 844 } }),
     browser.newContext({ baseURL, viewport: { width: 880, height: 920 } }),
+    browser.newContext({ baseURL, viewport: { width: 880, height: 920 } }),
   ]);
   try {
-    const [operator, reader] = await Promise.all(contexts.map((context) => context.newPage()));
+    const [operator, reader, sender] = await Promise.all(contexts.map((context) => context.newPage()));
     await signIn(operator, predecessor.email, password, path);
     const documentList = operator.getByRole("list", { name: "Documents" });
     const pageIds = () => documentList.locator('a[href*="documentId="]').evaluateAll((links) => links.map((link) => new URL(link.getAttribute("href")!, window.location.href).searchParams.get("documentId")));
@@ -71,18 +72,21 @@ test("document register reaches the exact old version and its scoped delivery re
       .toHaveAttribute("href", `/api/v1/documents/${target}/download?versionId=${latestVersion}`);
     await expect(documentList.getByRole("link", { name: `Delivery history for ${label}` })).toHaveAttribute("href", history);
 
-    await documentList.getByRole("button", { name: "Deliver", exact: true }).click();
-    await operator.getByLabel("Recipient", { exact: true }).selectOption(`resident_person:${residentPerson}`);
-    await operator.getByLabel("How to send", { exact: true }).selectOption("email");
-    const result = operator.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/v1/document-deliveries");
-    await operator.getByRole("button", { name: "Send", exact: true }).click();
+    await signIn(sender, admin.email, password, path);
+    await sender.goto(`${path}?documentId=${target}`);
+    await sender.getByRole("button", { name: "Deliver", exact: true }).click();
+    await sender.getByLabel("Recipient", { exact: true }).selectOption(`resident_person:${residentPerson}`);
+    await sender.getByLabel("How to send", { exact: true }).selectOption("email");
+    const result = sender.waitForResponse((res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/v1/document-deliveries");
+    await sender.getByRole("button", { name: "Send", exact: true }).click();
     const response = await result;
     expect(response.status(), await response.text()).toBe(201);
     const sent = await response.json() as { documentDeliveryId: string; documentVersionId: string; status: string };
     expect(sent).toMatchObject({ documentVersionId: latestVersion, status: "queued" });
     const detail = `${history}?delivery=${sent.documentDeliveryId}`;
-    await operator.getByRole("link", { name: "View delivery status", exact: true }).click();
-    await expect(operator).toHaveURL(new URL(detail, baseURL).href);
+    await sender.getByRole("link", { name: "View delivery status", exact: true }).click();
+    await expect(sender).toHaveURL(new URL(detail, baseURL).href);
+    await operator.goto(detail);
     await expect(operator.getByText("Email queued", { exact: true })).toBeVisible();
 
     // Settle only this fixture's queue item in local PostgreSQL. No mail transport is invoked.
