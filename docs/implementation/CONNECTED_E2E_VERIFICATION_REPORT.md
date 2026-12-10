@@ -1,5 +1,19 @@
 # Connected browser verification
 
+## Cloud demo checkpoint — December 10, 2026
+
+The active Cloud preview at `882e7bdb630c70fd10d3d2f98f59635814921713` passed all **363 browser
+cases** in 21 specs. Playwright reported zero failures, skips or retries. All eight focused browser
+cases, 1,285 unit tests, lint, and the Turbopack production build with TypeScript passed. The
+preview proxy returned 18 intended page headings and four expected content checks. It denied
+three invalid history requests with HTTP 404.
+
+The first full demo run at `962c712` passed 360 cases and reported three 404 failures. The revision
+added views for the known vendor and finalized statement history samples and opened owner
+remittances with the exact demo owner and property. The initial run and the revised live
+preview have separate browser reports, build manifests and SHA-256 seals.
+[Mobile route coverage](../../e2e/mobile.spec.ts)
+
 ## Disposable native qualification — December 10, 2026
 
 The production build at `962c712a92527ecd4de9e76f665be478142bcdc9` passed all **25 strict connected
