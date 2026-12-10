@@ -45,3 +45,13 @@ count stayed unchanged. Native PostgreSQL reproduced the missing row, then paged
 appointments in 30 and two. It preserved the original work-order row, retained scheduled work
 during closure, and rejected stale or out-of-scope appointment cursors.
 [Connected fixture](../../e2e-local/inspection-continuity.spec.ts) · [Native fixture](../../scripts/validate-inspection-appointments-postgres.mjs)
+
+
+On the exact `e0cc0ef` build with the checked-in `8f37511` fixture, the operator recorded actual
+handback, then recorded a $75 external refund against the original receipt through the closeout
+register. It showed zero still held. The designated former resident reopened the same finalized
+report in the portal and saw both the prior $25 deduction and refund notices. The other resident
+could still see their report and their own response. The other resident was denied the first
+recipient’s link. The original evidence and three prior deposit entries survived byte and row
+readback, and neither the refund nor the notice changed the journal.
+[Former resident browser fixture](../../e2e-local/inspection-continuity.spec.ts)
