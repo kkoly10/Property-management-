@@ -37,7 +37,7 @@ export const PORTFOLIO_SETUP_COPY = {
     manual: "Agrega manualmente",
     manualHeading: "Agrega una propiedad manualmente",
     import: "Importa el portafolio",
-    importDescription: "Valida tu hoja de cálculo en el centro de importación antes de guardar los registros. El centro de importación está en inglés.",
+    importDescription: "Valida tu hoja de cálculo en el centro de importación antes de guardar los registros.",
     continueLater: "Continúa después",
     laterDescription: "Vuelve al panel y termina de agregar propiedades cuando tengas todo listo.",
     assisted: "Implementación asistida",

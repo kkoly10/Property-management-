@@ -4,21 +4,36 @@ import { CreateImportForm } from "../create-import-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCenterState } from "@/lib/data/imports";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { IMPORT_COPY } from "../import-copy";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewImportPage() {
-  const organizationId = await getActiveOrganizationId();
+export default async function NewImportPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  const [params, organizationId] = await Promise.all([searchParams, getActiveOrganizationId()]);
+  const locale = authEntryLocale(params.lang);
+  const copy = IMPORT_COPY[locale];
   const center = await getImportCenterState(organizationId);
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <Button asChild variant="ghost" size="sm"><Link href="/app/imports"><ArrowLeft className="h-4 w-4" />Import center</Link></Button>
-      <div><p className="text-sm font-semibold text-primary">Portfolio migration</p><h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">Start spreadsheet import</h1><p className="mt-2 text-sm leading-6 text-muted-foreground">Choose an immutable source, map its columns, validate every row, then commit the batch atomically.</p></div>
-      {center.mode === "setup" ? <Alert variant="info"><CircleAlert className="h-5 w-5" /><AlertTitle>Import preview</AlertTitle><AlertDescription>Connect Supabase and apply the portfolio-import migration to enable this workflow.</AlertDescription></Alert> : null}
-      {!center.sourceDocuments.length ? <Alert variant="warning"><FileCheck2 className="h-5 w-5" /><AlertTitle>No scanned spreadsheet is ready</AlertTitle><AlertDescription><Link href="/app/documents" className="font-semibold underline">Upload a portfolio CSV or Excel file</Link>, then return after its malware scan completes.</AlertDescription></Alert> : null}
-      <Card><CardHeader><CardTitle>Import source</CardTitle><CardDescription>The original document version remains attached to the job for audit and replay protection.</CardDescription></CardHeader><CardContent><CreateImportForm organizationId={center.organizationId} sources={center.sourceDocuments} disabled={center.mode !== "ready" || !center.organizationId} /></CardContent></Card>
+    <div lang={locale} className="mx-auto max-w-3xl space-y-6">
+      <Button asChild variant="ghost" size="sm"><Link href="/app/imports"><ArrowLeft aria-hidden="true" className="h-4 w-4" />{copy.center}</Link></Button>
+      <div>
+        <p className="text-sm font-semibold text-primary">{copy.migration}</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">{copy.startTitle}</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">{copy.startDescription}</p>
+      </div>
+      {center.mode === "setup" ? <Alert variant="info"><CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.preview}</AlertTitle><AlertDescription>{copy.previewDescription}</AlertDescription></Alert> : null}
+      {center.mode === "error" ? <Alert variant="destructive"><CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.unavailable}</AlertTitle><AlertDescription>{copy.unavailableHelp}</AlertDescription></Alert> : null}
+      {center.mode === "ready" && !center.sourceDocuments.length ? <Alert variant="warning">
+        <FileCheck2 aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.noSource}</AlertTitle>
+        <AlertDescription><Link href="/app/documents" className="font-semibold underline">{copy.upload}</Link>{copy.afterUpload}</AlertDescription>
+      </Alert> : null}
+      <Card>
+        <CardHeader><CardTitle>{copy.source}</CardTitle><CardDescription>{copy.sourceDescription}</CardDescription></CardHeader>
+        <CardContent><CreateImportForm organizationId={center.organizationId} sources={center.sourceDocuments} disabled={center.mode !== "ready" || !center.organizationId} locale={locale} /></CardContent>
+      </Card>
     </div>
   );
 }

@@ -37,7 +37,7 @@ function expectNarrow(page: Page) {
     .toBeLessThanOrEqual(1);
 }
 
-test("a professional operator resumes setup and imports the first portfolio without a manual property", async ({ browser, baseURL }, testInfo) => {
+test("a professional operator resumes setup and imports the first portfolio in Spanish without a manual property", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
 
@@ -140,10 +140,11 @@ test("a professional operator resumes setup and imports the first portfolio with
     });
 
     await test.step("use the import-first route to upload a private source and verify quarantine admission", async () => {
-      await first.getByRole("link", { name: "Import portfolio" }).click();
-      await expect(first).toHaveURL(/\/app\/imports\/new$/);
-      await expect(first.getByText("No scanned spreadsheet is ready")).toBeVisible();
-      await first.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
+      await first.goto("/onboarding/property?lang=es-MX");
+      await first.getByRole("link", { name: "Importa el portafolio" }).click();
+      await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
+      await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
+      await first.getByRole("link", { name: "Sube un archivo CSV o Excel del portafolio" }).click();
       await expect(first).toHaveURL(/\/app\/documents$/);
       await first.locator("#document-title").fill(sourceTitle);
       await first.locator("#document-type").selectOption("portfolio_import");
@@ -155,9 +156,9 @@ test("a professional operator resumes setup and imports the first portfolio with
       versionId = (await response.json()).versionId;
       expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
       await expect(first.getByText(/The document is quarantined/)).toBeVisible();
-      await first.goto("/app/imports/new");
-      await expect(first.getByText("No scanned spreadsheet is ready")).toBeVisible();
-      await expect(first.getByRole("button", { name: "Start import" })).toBeDisabled();
+      await first.goto("/app/imports/new?lang=es-MX");
+      await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
+      await expect(first.getByRole("button", { name: "Inicia la importación", exact: true })).toBeDisabled();
       expect(propertyCount()).toBe(0);
     });
 
@@ -174,30 +175,31 @@ test("a professional operator resumes setup and imports the first portfolio with
     });
 
     await test.step("map, validate and authorize the first inventory import on the other browser", async () => {
-      await second.goto("/app/imports/new");
+      await second.goto("/app/imports/new?lang=es-MX");
       await expect(second.locator("#import-type")).toHaveValue("portfolio");
       await second.locator("#source-document").selectOption({ label: `${sourceTitle} — ${sourceFilename}` });
-      await second.getByRole("button", { name: "Start import" }).click();
-      await expect(second).toHaveURL(/\/app\/imports\/[0-9a-f-]{36}$/);
+      await second.getByRole("button", { name: "Inicia la importación", exact: true }).click();
+      await expect(second).toHaveURL((url) => /^\/app\/imports\/[0-9a-f-]{36}$/.test(url.pathname) && url.searchParams.get("lang") === "es-MX");
       jobId = new URL(second.url()).pathname.split("/").at(-1)!;
       expect(jobId).toMatch(/^[0-9a-f-]{36}$/);
-      await second.getByText("Optional mappings", { exact: true }).click();
+      await expect(second.getByText("Asignación de columnas", { exact: true })).toBeVisible();
+      await second.getByText("Campos opcionales", { exact: true }).click();
       for (const [field, header] of Object.entries({
         propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City",
         subdivisionCode: "Province", postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit",
       })) {
         await second.locator(`#mapping-${field}`).selectOption(header);
       }
-      await second.getByRole("button", { name: "Validate rows" }).click();
-      await expect(second.getByText("Validation hash", { exact: true })).toBeVisible();
+      await second.getByRole("button", { name: "Valida las filas", exact: true }).click();
+      await expect(second.getByText("Huella digital de validación", { exact: true })).toBeVisible();
       expect(propertyCount()).toBe(0);
       await second.reload();
       await expect(second.locator("#mapping-propertyName")).toHaveValue("Property");
-      await expect(second.getByRole("button", { name: "Commit atomically" })).toBeEnabled();
+      await expect(second.getByRole("button", { name: "Guarda todo el lote", exact: true })).toBeEnabled();
       await expectNarrow(second);
       await second.screenshot({ path: testInfo.outputPath("768px-professional-import-ready.png"), fullPage: true });
-      await second.getByRole("button", { name: "Commit atomically" }).click();
-      await expect(second.getByText("The entire batch committed successfully.")).toBeVisible();
+      await second.getByRole("button", { name: "Guarda todo el lote", exact: true }).click();
+      await expect(second.getByText("Se guardó el lote completo.", { exact: true })).toBeVisible();
       await second.goto("/app");
       await expect(second.getByRole("option", { name: `${propertyName} · CAD`, exact: true })).toHaveCount(1);
       await expect(second.getByText("Continue workspace setup", { exact: true })).toHaveCount(0);

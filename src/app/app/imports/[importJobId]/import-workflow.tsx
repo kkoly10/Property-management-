@@ -7,7 +7,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { autoMapImportColumns } from "@/lib/imports/csv";
+import { IMPORT_COPY, importError, SPANISH_IMPORT_FIELDS } from "../import-copy";
 
 const portfolioFields = [
   { key: "propertyName", label: "Property name", required: true },
@@ -123,11 +125,13 @@ const FIELDS_BY_IMPORT_TYPE: Record<string, readonly { key: string; label: strin
   opening_balances: openingBalanceFields,
 };
 
-export function ImportWorkflow({ jobId, importType, headers, currentMapping, currentOptions, status, validationHash, disabled }: {
+export function ImportWorkflow({ jobId, importType, headers, currentMapping, currentOptions, status, validationHash, disabled, locale = "en-US" }: {
   jobId: string; importType: string; headers: string[]; currentMapping: Record<string, string>;
   currentOptions?: { dedupeMode: "strict" | "review"; dateLocale: string };
-  status: string; validationHash: string | null; disabled: boolean;
+  status: string; validationHash: string | null; disabled: boolean; locale?: AuthEntryLocale;
 }) {
+  const copy = IMPORT_COPY[locale];
+  const spanish = locale === "es-MX";
   const fields: readonly { key: string; label: string; required: boolean }[] =
     (Object.hasOwn(FIELDS_BY_IMPORT_TYPE, importType) ? FIELDS_BY_IMPORT_TYPE[importType] : undefined) ?? portfolioFields;
   const router = useRouter();
@@ -145,11 +149,11 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
         body: JSON.stringify({ mapping, options: { dedupeMode, dateLocale: currentOptions?.dateLocale ?? "en-US" } }),
       });
       const body = await response.json() as { status?: string; totals?: { errors: number }; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Validation could not complete.");
-      setMessage({ tone: body.status === "ready" ? "success" : "error", text: body.status === "ready" ? "Every row is valid. Review the totals before committing." : `${body.totals?.errors ?? 0} rows need correction or a different mapping.` });
+      if (!response.ok) throw new Error(body.error ?? copy.validateError);
+      setMessage({ tone: body.status === "ready" ? "success" : "error", text: body.status === "ready" ? copy.validRows : copy.invalidRows(body.totals?.errors ?? 0) });
       router.refresh();
     } catch (caught) {
-      setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "Validation could not complete." });
+      setMessage({ tone: "error", text: importError(locale, caught, copy.validateError) });
     } finally {
       setPending(null);
     }
@@ -164,11 +168,11 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
         body: JSON.stringify({ expectedValidationHash: validationHash }),
       });
       const body = await response.json() as { status?: string; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "The import could not be committed.");
-      setMessage({ tone: "success", text: "The entire batch committed successfully." });
+      if (!response.ok) throw new Error(body.error ?? copy.commitError);
+      setMessage({ tone: "success", text: copy.committedBatch });
       router.refresh();
     } catch (caught) {
-      setMessage({ tone: "error", text: caught instanceof Error ? caught.message : "The import could not be committed." });
+      setMessage({ tone: "error", text: importError(locale, caught, copy.commitError) });
     } finally {
       setPending(null);
     }
@@ -178,14 +182,14 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
   const optionalFields = fields.filter((field) => !field.required);
   const mappingControl = (field: { key: string; label: string; required: boolean }) => (
     <div key={field.key} className="space-y-2">
-      <Label htmlFor={`mapping-${field.key}`}>{field.label}{field.required ? " *" : ""}</Label>
+      <Label htmlFor={`mapping-${field.key}`}>{spanish ? SPANISH_IMPORT_FIELDS[field.key] ?? field.label : field.label}{field.required ? " *" : ""}</Label>
       <NativeSelect
         id={`mapping-${field.key}`}
         value={mapping[field.key] ?? ""}
         disabled={locked}
         onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}
       >
-        <option value="">Not mapped</option>
+        <option value="">{copy.notMapped}</option>
         {headers.map((header) => <option key={header} value={header}>{header}</option>)}
       </NativeSelect>
     </div>
@@ -195,8 +199,8 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
     <div className="space-y-5">
       <section className="space-y-3" aria-labelledby="required-mappings-heading">
         <div>
-          <p id="required-mappings-heading" className="text-sm font-semibold">Required mappings</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">Map these fields first. Validation cannot pass without them.</p>
+          <p id="required-mappings-heading" className="text-sm font-semibold">{copy.required}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.requiredHelp}</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">{requiredFields.map(mappingControl)}</div>
       </section>
@@ -204,8 +208,8 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
       {optionalFields.length ? (
         <details data-testid="optional-import-mappings" className="overflow-hidden rounded-xl border bg-card">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold marker:hidden">
-            <span>Optional mappings</span>
-            <span className="text-xs font-medium text-muted-foreground">{optionalFields.length} fields</span>
+            <span>{copy.optional}</span>
+            <span className="text-xs font-medium text-muted-foreground">{copy.fieldCount(optionalFields.length)}</span>
           </summary>
           <div className="grid gap-4 border-t px-4 py-4 sm:grid-cols-2">
             {optionalFields.map(mappingControl)}
@@ -213,10 +217,30 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
         </details>
       ) : null}
 
-      <div className="space-y-2"><Label htmlFor="dedupe-mode">Duplicate handling</Label><NativeSelect id="dedupe-mode" value={dedupeMode} disabled={locked} onChange={(event) => setDedupeMode(event.target.value as "strict" | "review")}><option value="strict">Strict — block duplicate units</option><option value="review">Review — flag duplicates for review</option></NativeSelect></div>
-      {validationHash ? <div className="rounded-lg border bg-muted/50 p-3"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Validation hash</p><p className="mt-1 break-all font-mono text-xs">{validationHash}</p></div> : null}
-      {message ? <Alert variant={message.tone === "error" ? "destructive" : "info"}>{message.tone === "success" ? <CheckCircle2 className="h-5 w-5" /> : <RotateCcw className="h-5 w-5" />}<AlertTitle>{message.tone === "success" ? "Workflow updated" : "Action required"}</AlertTitle><AlertDescription>{message.text}</AlertDescription></Alert> : null}
-      <div className="flex flex-col gap-2 sm:flex-row"><Button type="button" variant="outline" className="w-full sm:flex-1" disabled={locked} onClick={validate}>{pending === "validate" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}{pending === "validate" ? "Validating…" : status === "ready" || status === "failed" ? "Validate again" : "Validate rows"}</Button><Button type="button" className="w-full sm:flex-1" disabled={disabled || pending !== null || status !== "ready" || !validationHash} onClick={commit}>{pending === "commit" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{pending === "commit" ? "Committing…" : "Commit atomically"}</Button></div>
+      <div className="space-y-2">
+        <Label htmlFor="dedupe-mode">{copy.dedupe}</Label>
+        <NativeSelect id="dedupe-mode" value={dedupeMode} disabled={locked} onChange={(event) => setDedupeMode(event.target.value as "strict" | "review")}>
+          <option value="strict">{copy.strict}</option><option value="review">{copy.review}</option>
+        </NativeSelect>
+      </div>
+      {validationHash ? <div className="rounded-lg border bg-muted/50 p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{copy.validationHash}</p>
+        <p className="mt-1 break-all font-mono text-xs">{validationHash}</p>
+      </div> : null}
+      {message ? <Alert variant={message.tone === "error" ? "destructive" : "info"}>
+        {message.tone === "success" ? <CheckCircle2 aria-hidden="true" className="h-5 w-5" /> : <RotateCcw aria-hidden="true" className="h-5 w-5" />}
+        <AlertTitle>{message.tone === "success" ? copy.updated : copy.attention}</AlertTitle><AlertDescription>{message.text}</AlertDescription>
+      </Alert> : null}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="button" variant="outline" className="w-full sm:flex-1" disabled={locked} onClick={validate}>
+          {pending === "validate" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RotateCcw aria-hidden="true" className="h-4 w-4" />}
+          {pending === "validate" ? copy.validating : status === "ready" || status === "failed" ? copy.validateAgain : copy.validate}
+        </Button>
+        <Button type="button" className="w-full sm:flex-1" disabled={disabled || pending !== null || status !== "ready" || !validationHash} onClick={commit}>
+          {pending === "commit" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Play aria-hidden="true" className="h-4 w-4" />}
+          {pending === "commit" ? copy.committing : copy.commit}
+        </Button>
+      </div>
     </div>
   );
 }

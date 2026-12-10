@@ -259,8 +259,8 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await expect(second.getByRole("link", { name: "Abre la configuración de implementación asistida", exact: true }))
       .toHaveAttribute("href", "/settings/assisted-implementation");
     await upload.click();
-    await expect(second).toHaveURL(`${baseURL}/app/imports/new`);
-    await expect(second.getByRole("heading", { name: "Start spreadsheet import", exact: true })).toBeVisible();
+    await expect(second).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
+    await expect(second.getByRole("heading", { name: "Inicia la importación de una hoja de cálculo", exact: true })).toBeVisible();
     await second.goBack();
     await expect(portfolioTitle).toBeVisible();
     await later.click();

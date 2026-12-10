@@ -64,7 +64,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
                 <p className="text-sm">{copy.importDescription}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" asChild><Link href="#manual-property-setup">{copy.manual}</Link></Button>
-                  <Button variant="outline" asChild><Link href="/app/imports/new">{copy.import}</Link></Button>
+                  <Button variant="outline" asChild><Link href={locale === "es-MX" ? "/app/imports/new?lang=es-MX" : "/app/imports/new"}>{copy.import}</Link></Button>
                   {active ? <Button variant="ghost" asChild><Link href="/app">{copy.continueLater}</Link></Button> : null}
                 </div>
                 {active ? <p className="text-sm text-muted-foreground">{copy.laterDescription}</p> : null}
