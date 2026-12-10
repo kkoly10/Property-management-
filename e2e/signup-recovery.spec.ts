@@ -152,3 +152,18 @@ test("Mexican Spanish check-email carries only the typed continuation into recov
   await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).click();
   await expect(email).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
 });
+
+test("Spanish signup can review the same Canadian annual prices and choose another plan with the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intent}&lang=es-MX&token_hash=discard`);
+  await page.getByRole("link", { name: "Cambiar de plan", exact: true }).press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname + url.search === "/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
+  await expect(page.getByRole("button", { name: "Canada", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Annual", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("link", { name: "Start with Starter", exact: true }).press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname + url.search === "/signup?path=property_manager&plan=starter&country=CA&period=annual&lang=es-MX");
+  await expect(page.getByText("Starter · Canadá", { exact: true })).toBeVisible();
+  await expect(page.locator('input[name="customerPath"]')).toHaveValue("property_manager");
+  await expect(page.locator('input[name="period"]')).toHaveValue("annual");
+  await expect(page.getByRole("link", { name: "Términos para operadores (en inglés)" })).toHaveAttribute("href", "/legal/operator-terms");
+});
