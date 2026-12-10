@@ -224,9 +224,19 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
 
     await page.getByRole("button", { name: "Refresh archive list" }).click();
     await expect(page.getByRole("heading", { name: "Portfolio archive review" })).toBeVisible();
+    const filename = `crecy-portfolio-${manifest.exportId}.zip`;
+    await page.getByLabel("Archive filename").fill("unrelated.zip");
+    await page.getByRole("button", { name: "Find archive" }).click();
+    await expect(page.getByText("Enter the full filename of your portfolio archive ZIP.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record archive review" })).toHaveCount(0);
+    await page.getByLabel("Archive filename").fill(filename);
+    await page.getByRole("button", { name: "Find archive" }).click();
+    await expect(page.getByLabel("Archive", { exact: true })).toHaveValue(generated.generationId);
+    expect(countExportEvents()).toBe(2);
     const altered = `${manifestSha256[0] === "0" ? "1" : "0"}${manifestSha256.slice(1)}`;
     await submitReview(altered);
     await expect(page.getByText("The checksum differs from the selected archive.", { exact: false })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.searchParams.get("archiveFilename") === filename);
     expect(archiveReviews()).toBe(0);
 
     await submitReview(manifestSha256);
@@ -263,7 +273,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
 
     await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
       snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true, archiveReviewId: receipt.reviewId,
-      historicalAfterResume: true }) + "\n");
+      historicalAfterResume: true, exactArchiveFilenameLookup: true }) + "\n");
     return receipt;
   });
 

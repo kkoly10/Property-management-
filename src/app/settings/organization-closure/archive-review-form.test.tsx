@@ -70,3 +70,13 @@ it.each([
   expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(path);
   expect(mocks.revalidate).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
 });
+
+it("retains an eligible lookup when the owner needs to correct the checksum", async () => {
+  const archiveFilename = `crecy-portfolio-${generationAuditId}.zip`;
+  const form = new FormData();
+  form.set("archiveFilename", archiveFilename);
+  mocks.record.mockResolvedValue("checksum");
+  await expect(saveWorkspaceArchiveReviewAction({ retry: false }, form)).rejects.toThrow("Next.js redirect");
+  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(`${page}?archiveFilename=${archiveFilename}&archiveError=checksum#archive-review`);
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+});

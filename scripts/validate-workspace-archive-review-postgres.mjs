@@ -84,6 +84,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const audit = (workspace, item, action) => JSON.parse(sql(`select to_jsonb(a) from audit.audit_events a
     where a.organization_id=${workspace} and a.resource_id=${quote(item.exportId)} and a.action_code=${quote(action)};`) || "null");
   const archiveReview = (workspace, who, aal) => command(who, `get_workspace_archive_review(${workspace})`, aal);
+  const findArchive = (workspace, who, exportId, aal) => command(who,
+    `get_workspace_archive_review_candidate(${workspace},${exportId ? quote(exportId) : "null"})`, aal);
   const history = (workspace, who, before, limit = 25, aal) => command(who,
     `get_workspace_archive_review_history(${workspace},${before ? quote(before) : "null"},${limit})`, aal);
   function generate(workspace, who, snapshot) {
@@ -133,6 +135,39 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(() => command(owner, record(org, context, archive, { manifest: hash("another manifest") })), /WORKSPACE_ARCHIVE_CHECKSUM_MISMATCH/);
   assert.throws(() => command(owner, record(org, context, archive, { confirmed: false })), /INVALID_WORKSPACE_ARCHIVE_REVIEW/);
 
+  // Model later generated archives so the original is older than the bounded selector. The
+  // original below still uses the real preparation, authorization and generation commands.
+  const newer = Array.from({ length: 12 }, () => {
+    const [exportId, snapshotId, generationId] = Array.from({ length: 3 }, () => randomUUID());
+    const snapshotSha256 = hash(exportId);
+    return { exportId, rows: [
+      [snapshotId, "snapshot_prepared", { snapshotSha256, archiveReviewContext: context, originalsRequested: false }],
+      [generationId, "archive_generated", { snapshotAuditId: snapshotId, snapshotSha256, manifestSha256: hash(generationId), recordCount: 1, originalCount: 0 }],
+    ].map(([id, action, data]) => `(${quote(id)},${org},${owner},'user','portfolio_export.${action}','portfolio_export',
+      ${quote(exportId)},${quote(exportId)},now()+interval '1 second',${quote(JSON.stringify(data))}::jsonb)`) };
+  });
+  sql(`insert into audit.audit_events(id,organization_id,actor_user_id,actor_type,action_code,resource_type,resource_id,correlation_id,occurred_at,after_data)
+    values ${newer.flatMap(({ rows }) => rows).join(",")};`);
+  const auditCount = () => sql(`select count(*) from audit.audit_events where organization_id=${org};`);
+  const beforeLookup = auditCount();
+  const recent = archiveReview(org, owner).candidates;
+  assert.equal(recent.length, 12);
+  assert.ok(recent.every((item) => item.exportId !== snapshot.exportId));
+  const exact = { organizationId: org.slice(1, -1), context, candidate };
+  assert.deepEqual(findArchive(org, owner, snapshot.exportId), exact);
+  assert.deepEqual(findArchive(org, otherOwner, snapshot.exportId), { ...exact, candidate: null });
+  assert.deepEqual(findArchive(org, owner, randomUUID()), { ...exact, candidate: null });
+  assert.deepEqual(findArchive(org, otherOwner, oldSnapshot.exportId), { ...exact, candidate: null });
+  assert.throws(() => findArchive(org, owner, null, "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => findArchive(org, owner, null), /INVALID_WORKSPACE_ARCHIVE_REFERENCE/);
+  assert.throws(() => findArchive(org, outside, snapshot.exportId), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => actor(owner, `set crecy.active_organization_id=${foreign};
+    select public.get_workspace_archive_review_candidate(${org},${quote(snapshot.exportId)});`), /ORGANIZATION_SCOPE_DENIED/);
+  for (const role of ["anon", "service_role"]) {
+    assert.throws(() => sql(`set role ${role}; select public.get_workspace_archive_review_candidate(${org},${quote(snapshot.exportId)});`), /permission denied/);
+  }
+  assert.equal(auditCount(), beforeLookup);
+
   const operation = randomUUID();
   const action = record(org, context, archive, { operation });
   const receipt = await race(connect, sql, owner, action, action, "success");
@@ -143,7 +178,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(sql(`select count(*) from audit.audit_events where resource_id=${quote(receipt.reviewId)}
     and action_code='workspace_archive.review_recorded' and correlation_id=${quote(operation)};`), "1");
   assert.equal(sql(`select snapshot_audit_id from private.workspace_archive_reviews where id=${quote(receipt.reviewId)};`), prepared.id);
-  assert.deepEqual(archiveReview(org, owner).candidates, []);
+  assert.deepEqual(archiveReview(org, owner).candidates, recent);
+  assert.deepEqual(findArchive(org, owner, snapshot.exportId), { ...exact, candidate: null });
   assert.deepEqual(archiveReview(org, owner).reviews, [receipt]);
   assert.deepEqual(archiveReview(org, otherOwner).reviews, []);
   assert.deepEqual(history(org, owner), { organizationId: org.slice(1, -1), context, items: [receipt], nextId: null });
@@ -151,6 +187,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const refreshed = command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${context.caseVersion},'review',${quote(randomUUID())})`);
   const refreshedContext = { ...context, caseVersion: refreshed.caseVersion };
   assert.deepEqual(archiveReview(org, owner).context, refreshedContext);
+  assert.deepEqual(findArchive(org, owner, newer[0].exportId), { ...exact, context: refreshedContext, candidate: null });
   assert.throws(() => command(owner, record(org, context, archive)), /WORKSPACE_ARCHIVE_REVIEW_VERSION_CONFLICT/);
   assert.throws(() => command(owner, record(org, refreshedContext, archive)), /WORKSPACE_ARCHIVE_UNAVAILABLE/);
   assert.deepEqual(command(owner, action), receipt);
@@ -160,6 +197,9 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const repaused = pause(org, owner, refreshed, paused.version + 1);
   assert.equal(repaused.version, paused.version + 2);
   assert.deepEqual(archiveReview(org, owner).candidates, []);
+  assert.deepEqual(findArchive(org, owner, newer[0].exportId), {
+    ...exact, context: { ...refreshedContext, intakeVersion: repaused.version }, candidate: null,
+  });
   command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${refreshed.caseVersion},'cancel',${quote(randomUUID())})`);
   assert.equal(archiveReview(org, owner).context, null);
   assert.equal(status(org), "closing");
@@ -226,5 +266,6 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(history(org, otherOwner).items, [coOwner]);
 
   process.stdout.write(`${JSON.stringify({ postgres, migrations, snapshotContext: true, staleAssemblyDenied: true, readAndWriteScope: true,
-    checksumAcknowledged: true, exactReplay: true, historicalReceipt: true, historyPages: [25, 3], originatorBound: true, resumeRace: true })}\n`);
+    checksumAcknowledged: true, exactReplay: true, historicalReceipt: true, historyPages: [25, 3], originatorBound: true, resumeRace: true,
+    offListExactArchiveRecovered: true, readSideEffects: false })}\n`);
 });

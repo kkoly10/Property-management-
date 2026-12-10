@@ -95,7 +95,7 @@ async function readWorkspaceIntakeControl(supabase: Awaited<ReturnType<typeof cr
   }
 }
 
-export async function getOrganizationClosureReadiness() {
+export async function getOrganizationClosureReadiness(archiveExportId?: string | null) {
   const context = await getOrganizationContext();
   if (context.state === "setup" || context.state === "error") return { state: "unavailable" } as const;
   if (context.state !== "active") return { state: "workspace_required" } as const;
@@ -114,7 +114,7 @@ export async function getOrganizationClosureReadiness() {
     }
     const [ownerReview, intake, archiveReview] = active.roleCode === "org_owner" ? await Promise.all([
       readWorkspaceClosureReview(supabase, active.organizationId), readWorkspaceIntakeControl(supabase, active.organizationId),
-      readWorkspaceArchiveReview(supabase, active.organizationId),
+      readWorkspaceArchiveReview(supabase, active.organizationId, archiveExportId),
     ]) : [{}, undefined, undefined];
     return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake, archiveReview } as const;
   } catch {

@@ -43,6 +43,39 @@ it("tolerates a missing schema during rollout and verifies workspace metadata be
   expect(await readWorkspaceArchiveReview(supabase, organizationId)).toEqual(projection);
 });
 
+it("returns only the requested archive after confirming the same pause and workspace", async () => {
+  const supabase = await createClient();
+  const recent = { ...candidate, exportId: otherWorkspace, generationAuditId: reviewId };
+  const overview = { organizationId, context, candidates: [recent], reviews: [] };
+  bindings.rpc.mockResolvedValueOnce({ data: overview, error: null })
+    .mockResolvedValueOnce({ data: { organizationId, context, candidate: { ...candidate, manifestSha256, storagePath: "hidden" } }, error: null });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId, exportId)).toEqual({ ...overview, lookup: "found", candidates: [candidate] });
+  expect(bindings.rpc).toHaveBeenNthCalledWith(2, "get_workspace_archive_review_candidate", {
+    p_organization_id: organizationId, p_export_id: exportId,
+  });
+});
+
+it("does not query an invalid filename or fill its selector with recent archives", async () => {
+  const supabase = await createClient();
+  const overview = { organizationId, context, candidates: [candidate], reviews: [] };
+  bindings.rpc.mockResolvedValue({ data: overview, error: null });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId, null)).toEqual({ ...overview, lookup: "invalid", candidates: [] });
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_workspace_archive_review", { p_organization_id: organizationId });
+});
+
+it.each([
+  [{ organizationId, context, candidate: null }, null, "not_found"],
+  [{ organizationId, context: { ...context, intakeVersion: 3 }, candidate }, null, "not_found"],
+  [{ organizationId, context, candidate: { ...candidate, exportId: otherWorkspace } }, null, "not_found"],
+  [{ organizationId: otherWorkspace, context, candidate }, null, "unavailable"],
+  [null, { code: "PGRST202" }, "unavailable"],
+] as const)("does not fall back when an exact lookup is unsuccessful ($2)", async (data, error, lookup) => {
+  const supabase = await createClient();
+  const overview = { organizationId, context, candidates: [candidate], reviews: [receipt] };
+  bindings.rpc.mockResolvedValueOnce({ data: overview, error: null }).mockResolvedValueOnce({ data, error });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId, exportId)).toEqual({ ...overview, lookup, candidates: [] });
+});
+
 it("checks confirmation, exact selected workspace, role, checksum and receipt context", async () => {
   const unconfirmed = form();
   unconfirmed.delete("confirmed");

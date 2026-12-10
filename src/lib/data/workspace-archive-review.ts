@@ -10,16 +10,22 @@ const sha256 = z.string().trim().toLowerCase().regex(/^[0-9a-f]{64}$/);
 const receiptSchema = contextSchema.extend(archiveIdentity.shape).extend({
   reviewId: z.uuid(), manifestSha256: sha256, recordedAt: z.iso.datetime({ offset: true }),
 });
+const candidateSchema = archiveIdentity.extend({
+  recordCount: z.int().min(0).max(10_000), originalCount: z.int().min(0).max(96),
+  originalsRequested: z.boolean(), generatedAt: z.iso.datetime({ offset: true }),
+});
 const reviewSchema = z.object({
   organizationId: z.uuid(),
   context: contextSchema.nullable(),
-  candidates: z.array(archiveIdentity.extend({
-    recordCount: z.int().min(0).max(10_000), originalCount: z.int().min(0).max(96),
-    originalsRequested: z.boolean(), generatedAt: z.iso.datetime({ offset: true }),
-  })).max(12),
+  candidates: z.array(candidateSchema).max(12),
   reviews: z.array(receiptSchema).max(12),
 });
-export type WorkspaceArchiveReview = z.infer<typeof reviewSchema>;
+export type WorkspaceArchiveReview = z.infer<typeof reviewSchema> & {
+  lookup?: "found" | "invalid" | "not_found" | "unavailable";
+};
+const candidateLookup = z.object({
+  organizationId: z.uuid(), context: contextSchema.nullable(), candidate: candidateSchema.nullable(),
+});
 
 const historyPage = z.strictObject({
   organizationId: z.uuid(), context: contextSchema.nullable(), items: z.array(receiptSchema).max(25), nextId: z.uuid().nullable(),
@@ -31,13 +37,37 @@ const reviewInput = z.object({
   generationAuditId: z.uuid(), manifestSha256: sha256, operationId: z.uuid(), confirmed: z.literal("on"),
 });
 
-export async function readWorkspaceArchiveReview(supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string) {
+export async function readWorkspaceArchiveReview(
+  supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string, exportId?: string | null,
+): Promise<WorkspaceArchiveReview | undefined> {
+  let overview;
   try {
     const result = await supabase.rpc("get_workspace_archive_review", { p_organization_id: organizationId });
     const review = reviewSchema.safeParse(result.data);
-    return !result.error && review.success && review.data.organizationId === organizationId ? review.data : undefined;
+    if (result.error || !review.success || review.data.organizationId !== organizationId) return undefined;
+    overview = review.data;
   } catch {
     return undefined;
+  }
+  if (exportId === undefined) return overview;
+  const empty = { ...overview, candidates: [] };
+  if (exportId === null) return { ...empty, lookup: "invalid" };
+  if (!overview.context) return { ...empty, lookup: "not_found" };
+
+  try {
+    const { data, error } = await supabase.rpc("get_workspace_archive_review_candidate", {
+      p_organization_id: organizationId, p_export_id: exportId,
+    });
+    const exact = candidateLookup.safeParse(data);
+    if (error || !exact.success || exact.data.organizationId !== organizationId) return { ...empty, lookup: "unavailable" };
+    const { candidate, context } = exact.data;
+    if (!context || context.caseId !== overview.context.caseId || context.caseVersion !== overview.context.caseVersion
+      || context.intakeVersion !== overview.context.intakeVersion || !candidate || candidate.exportId !== exportId) {
+      return { ...empty, lookup: "not_found" };
+    }
+    return { ...overview, lookup: "found", candidates: [candidate] };
+  } catch {
+    return { ...empty, lookup: "unavailable" };
   }
 }
 

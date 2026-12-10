@@ -9,16 +9,19 @@ import { saveWorkspaceArchiveReviewAction } from "./archive-review-action";
 
 type ArchiveOption = { generationAuditId: string; label: string };
 
-export function ArchiveReviewForm({ organizationId, caseId, caseVersion, intakeVersion, initialOperationId, archives }: {
+export function ArchiveReviewForm({ organizationId, caseId, caseVersion, intakeVersion, initialOperationId, archives,
+  initialGenerationAuditId, archiveFilename }: {
   organizationId: string;
   caseId: string;
   caseVersion: number;
   intakeVersion: number;
   initialOperationId: string;
   archives: ArchiveOption[];
+  initialGenerationAuditId?: string;
+  archiveFilename?: string;
 }) {
   const [operationId] = useState(initialOperationId);
-  const [archive, setArchive] = useState<ArchiveOption>();
+  const [archive, setArchive] = useState(() => archives.find((option) => option.generationAuditId === initialGenerationAuditId));
   const [checksum, setChecksum] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [state, submit, pending] = useActionState(saveWorkspaceArchiveReviewAction, { retry: false });
@@ -31,6 +34,7 @@ export function ArchiveReviewForm({ organizationId, caseId, caseVersion, intakeV
     <input type="hidden" name="caseVersion" value={caseVersion} />
     <input type="hidden" name="intakeVersion" value={intakeVersion} />
     <input type="hidden" name="operationId" value={operationId} />
+    {archiveFilename ? <input type="hidden" name="archiveFilename" value={archiveFilename} /> : null}
     {state.retry ? <>
       <input type="hidden" name="generationAuditId" value={selectedId} />
       <input type="hidden" name="manifestSha256" value={checksum} />

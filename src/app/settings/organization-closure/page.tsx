@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   getOrganizationClosureReadiness, type ClosureCounts, type WorkspaceClosureReview,
 } from "@/lib/data/organization-closure";
+import { archiveReviewHref, exportIdFromArchiveFilename, workspaceClosureSettingsPath } from "@/lib/validation/workspace-archive-filename";
 import { saveWorkspaceClosureAction } from "./actions";
 import { ArchiveReviewCard } from "./archive-review-card";
 import { IntakePauseCard } from "./intake-pause-card";
@@ -153,12 +154,14 @@ function WorkspaceClosureReviewCard({
 
 export default async function OrganizationClosurePage({
   searchParams,
-}: { searchParams: Promise<{ reviewError?: string; intakeError?: string; archiveError?: string }> }) {
-  const workspace = await getOrganizationClosureReadiness();
+}: { searchParams: Promise<{ reviewError?: string; intakeError?: string; archiveError?: string; archiveFilename?: string | string[] }> }) {
+  const { reviewError, intakeError, archiveError, archiveFilename } = await searchParams;
+  const archiveExportId = archiveFilename === undefined ? undefined : exportIdFromArchiveFilename(archiveFilename);
+  const returnTo = archiveExportId === undefined ? workspaceClosureSettingsPath : archiveReviewHref(archiveExportId);
+  const workspace = await getOrganizationClosureReadiness(archiveExportId);
   if (workspace.state === "workspace_required") redirect("/app");
-  if (workspace.state === "sign_in_required") redirect("/login?next=%2Fsettings%2Forganization-closure");
+  if (workspace.state === "sign_in_required") redirect(`/login?next=${encodeURIComponent(returnTo)}`);
   const liveCoverage = workspace.state === "ready" ? readinessCoverage(workspace.readiness.counts) : undefined;
-  const { reviewError, intakeError, archiveError } = await searchParams;
   const reviewMessage = reviewError === "changed"
     ? "The workspace or review changed. Check the current details before taking another action."
     : "The review action could not be recorded. Refresh the page and try again.";
@@ -179,7 +182,7 @@ export default async function OrganizationClosurePage({
         <LockKeyhole className="h-5 w-5" />
         <AlertTitle>Verify your authenticator</AlertTitle>
         <AlertDescription><Button variant="outline" size="sm" asChild>
-          <Link href="/settings/security/mfa?returnTo=%2Fsettings%2Forganization-closure">Continue to security check</Link>
+          <Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(returnTo)}`}>Continue to security check</Link>
         </Button></AlertDescription>
       </Alert>}
       {workspace.state === "forbidden" && <Alert variant="info">

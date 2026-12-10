@@ -24,6 +24,44 @@ const readiness = {
     privacyCasesWithHolds: 0,
   },
 };
+const archiveContext = { caseId: "10000000-0000-4000-8000-000000000002", caseVersion: 3, intakeVersion: 1 };
+const exportId = "a0000000-0000-4000-8000-000000000003";
+const candidate = { exportId, generationAuditId: "10000000-0000-4000-8000-000000000004", recordCount: 8,
+  originalCount: 1, originalsRequested: true, generatedAt: "2026-12-04T07:00:00.000Z" };
+const archiveFilename = `crecy-portfolio-${exportId}.zip`;
+
+it("finds an exact archive by its original filename and preselects its generation", async () => {
+  readReadiness.mockResolvedValueOnce({ state: "ready", workspaceName: "Selected workspace", readiness,
+    archiveReview: { organizationId, context: archiveContext, lookup: "found", candidates: [candidate], reviews: [] } });
+  render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename: archiveFilename.toUpperCase() }) }));
+  expect(readReadiness).toHaveBeenLastCalledWith(exportId);
+  expect(screen.getByLabelText("Archive filename")).toHaveValue(archiveFilename);
+  expect(screen.getByRole("button", { name: "Find archive" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Archive" })).toHaveValue(candidate.generationAuditId);
+  expect(screen.getByLabelText("Manifest SHA-256")).toHaveValue("");
+  expect(screen.getByRole("link", { name: "Return to recent archives" }))
+    .toHaveAttribute("href", "/settings/organization-closure#archive-review");
+});
+
+it("makes malformed archive filenames recoverable without a selectable fallback", async () => {
+  readReadiness.mockResolvedValueOnce({ state: "ready", workspaceName: "Selected workspace", readiness,
+    archiveReview: { organizationId, context: archiveContext, lookup: "invalid", candidates: [], reviews: [] } });
+  render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename: [archiveFilename, "invalid"] }) }));
+  expect(readReadiness).toHaveBeenLastCalledWith(null);
+  expect(screen.getByLabelText("Archive filename")).toHaveValue("");
+  expect(screen.getByText("Enter the full filename of your portfolio archive ZIP.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Record archive review" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Return to recent archives" })).toBeVisible();
+});
+
+it("carries the exact lookup through MFA without displaying archive candidates", async () => {
+  readReadiness.mockResolvedValueOnce({ state: "mfa_required", workspaceName: "Selected workspace" });
+  render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename }) }));
+  expect(screen.getByRole("link", { name: "Continue to security check" })).toHaveAttribute("href", `/settings/security/mfa?returnTo=${encodeURIComponent(
+    `/settings/organization-closure?archiveFilename=${archiveFilename}#archive-review`,
+  )}`);
+  expect(screen.queryByRole("button", { name: "Record archive review" })).not.toBeInTheDocument();
+});
 
 it("takes the owner from live blockers to the existing scoped review surfaces", async () => {
   readReadiness.mockResolvedValueOnce({
