@@ -104,6 +104,10 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const counts = { current: 3, scheduled: 3, history: historical + 2 };
   const possessions = { confirmed: 3, unconfirmed: 1, conflicts: 0 };
   assert.equal(first.property.id, primaryProperty);
+  const controlPermissions = ({ property: item }) => ({ canManageProperty: item.canManageProperty, canManageLeases: item.canManageLeases });
+  const propertyManagerControls = { canManageProperty: true, canManageLeases: true };
+  assert.deepEqual(controlPermissions(first), propertyManagerControls);
+  assert.deepEqual(controlPermissions(workspace(predecessor)), propertyManagerControls);
   assert.equal(first.property.unitCount, 1031);
   assert.equal(first.units.total, historical + 7);
   assert.equal(first.units.items.length, 50);
@@ -168,6 +172,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(workspace(successor), null);
   const inventoryOnly = workspace(successor, { target: separateProperty });
   assert.equal(inventoryOnly.property.id, separateProperty);
+  assert.deepEqual(controlPermissions(inventoryOnly), { canManageProperty: false, canManageLeases: false });
   assert.equal(inventoryOnly.units.items[0].possession, null);
   assert.equal(inventoryOnly.tenancies, null);
   const admittedForeign = workspace(admin, { target: separateProperty });
@@ -177,6 +182,28 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(admittedForeign.tenancies.items[0].handedOverOn, dates.early);
   assert.equal(admittedForeign.tenancies.possessionCounts.confirmed, 1);
   assert.ok(!JSON.stringify(inventoryOnly).includes("Private foreign household"));
+  const leaseOperator = { id: randomUUID() };
+  sql(`insert into auth.users(id,email,email_confirmed_at)
+    values(${quote(leaseOperator.id)},${quote(`lease-operator-${leaseOperator.id}@example.invalid`)},now());
+    with member as (
+      insert into public.organization_memberships(organization_id,user_id,role_code,status)
+      values(${org},${quote(leaseOperator.id)},'leasing_agent','active') returning id
+    ) insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+    select ${org},id,${quote(separateProperty)} from member;`);
+  assert.deepEqual(controlPermissions(workspace(leaseOperator, { target: separateProperty })),
+    { canManageProperty: false, canManageLeases: true });
+  assert.equal(workspace(leaseOperator), null);
+  assert.throws(() => command(successor, `create_unit(${org},${quote(separateProperty)},null,'Not permitted','Apartment',1,1,750,${key()})`, "aal1"),
+    /PROPERTY_SCOPE_DENIED/);
+  assert.throws(() => command(successor, `activate_existing_lease(${org},${quote(separateProperty)},${quote(foreignUnit)},
+    '{}'::jsonb,'{}'::jsonb,0,null,${key()})`, "aal1"), /PROPERTY_SCOPE_DENIED/);
+  const communitySave = (who) => command(who, `save_living_community_profile(${quote(separateProperty)},
+    ${quote(`fixture-portal-${foreignUnit.slice(0, 8)}`)},'Fixture community','', 'Fixture welcome',null,null,
+    array[]::text[],array[]::text[],null,null,'draft',0,${key()})`, "aal1");
+  assert.equal(communitySave(admin).status, "draft");
+  assert.equal(actor(successor, `select display_name from public.living_community_profiles where property_id=${quote(separateProperty)};`, "aal1"),
+    "Fixture community");
+  assert.throws(() => communitySave(successor), /PROPERTY_SCOPE_DENIED/);
   assert.throws(() => command(successor, `get_tenancy_move_in(${org},${quote(foreign.tenancyId)})`, "aal1"), /MOVE_IN_TENANCY_NOT_FOUND/);
   assert.throws(() => workspace(ownerA), /ORGANIZATION_SCOPE_DENIED/);
   assert.throws(() => workspace(resident), /ORGANIZATION_SCOPE_DENIED/);
@@ -190,5 +217,6 @@ await withLocalPostgres(async ({ psql, postgres }) => {
 
   console.log(JSON.stringify({ postgres, migrations, units: seenUnits.length, historicalTenancies: seenTenancies.length,
     counts, possessions, exactScopedCursors: true, legacyWithoutHandover: true, scheduledWithHandover: true,
-    survivingPossessionAfterTerm: true, handbackAndReleaseSeparate: true }));
+    survivingPossessionAfterTerm: true, handbackAndReleaseSeparate: true,
+    scopedControlPermissions: true, separateLeasePermission: true, inventoryReaderWriteCommandsDenied: true }));
 });

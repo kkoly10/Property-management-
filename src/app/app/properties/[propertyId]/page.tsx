@@ -149,14 +149,14 @@ export default async function PropertyWorkspacePage({
             {property.addressLine1}, {[property.locality, property.subdivisionCode, property.postalCode].filter(Boolean).join(", ")}
           </span>
         }
-        actions={
+        actions={property.canManageLeases ? (
           <Button asChild>
             <Link href={`/app/leases/record?propertyId=${property.id}`}>
               <FileSignature aria-hidden="true" className="h-4 w-4" />
               Record lease
             </Link>
           </Button>
-        }
+        ) : undefined}
       />
 
       {result.mode === "setup" ? (
@@ -194,7 +194,7 @@ export default async function PropertyWorkspacePage({
         ))}
       </nav>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className={property.canManageProperty ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]" : "grid gap-6"}>
         <div className="space-y-6">
           <WorkspacePanel
             title="Property foundation"
@@ -227,7 +227,8 @@ export default async function PropertyWorkspacePage({
 
           <WorkspacePanel
             title="Resident portal"
-            description="Control the public-safe Crecy Living identity residents see for this property."
+            description={property.canManageProperty ? "Control the Crecy Living information residents see for this property."
+              : "Crecy Living information for this property."}
             className="scroll-mt-28"
           >
             <div id="resident-portal" className="space-y-5">
@@ -260,6 +261,7 @@ export default async function PropertyWorkspacePage({
                 propertyName={property.name}
                 profile={livingCommunity.profile}
                 disabled={livingCommunity.mode !== "ready"}
+                readOnly={!property.canManageProperty}
               />
             </div>
           </WorkspacePanel>
@@ -399,8 +401,9 @@ export default async function PropertyWorkspacePage({
                   </ul>
                 ) : (
                   <EmptyState title={{ current: "No current tenancies", scheduled: "No scheduled tenancies", history: "No past tenancies" }[view]}
-                    description={view === "current" && !listedTenancies ? "Record an existing signed lease to connect a household to a unit." : undefined}
-                    action={view === "current" && !listedTenancies ? <Button asChild variant="outline" size="sm">
+                    description={view === "current" && !listedTenancies && property.canManageLeases
+                      ? "Record an existing signed lease to connect a household to a unit." : undefined}
+                    action={view === "current" && !listedTenancies && property.canManageLeases ? <Button asChild variant="outline" size="sm">
                       <Link href={`/app/leases/record?propertyId=${property.id}`}>
                         Record lease <ArrowRight aria-hidden="true" className="h-4 w-4" />
                       </Link>
@@ -414,7 +417,7 @@ export default async function PropertyWorkspacePage({
           </WorkspacePanel>
         </div>
 
-        <aside className="h-fit xl:sticky xl:top-28">
+        {property.canManageProperty ? <aside className="h-fit xl:sticky xl:top-28">
           <WorkspacePanel
             title="Add a unit"
             description="Plan-checked, idempotent, audited, and property-scoped."
@@ -422,7 +425,7 @@ export default async function PropertyWorkspacePage({
           >
             <UnitForm organizationId={property.organizationId} propertyId={property.id} />
           </WorkspacePanel>
-        </aside>
+        </aside> : null}
       </div>
     </div>
   );

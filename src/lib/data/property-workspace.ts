@@ -16,6 +16,7 @@ const propertyWorkspace = z.object({
     subdivisionCode: z.string().nullable(), locality: z.string().nullable(), addressLine1: z.string(),
     postalCode: z.string().nullable(), timeZone: z.string(), status: z.string(), bookName: z.string(),
     currencyCode: z.string(), unitCount: count,
+    canManageProperty: z.boolean().default(false), canManageLeases: z.boolean().default(false),
   }),
   units: z.object({
     total: count,
@@ -57,6 +58,7 @@ function preview(propertyId: string, input: WorkspaceInput): PropertyWorkspace {
       propertyType: "multifamily", countryCode: "US", subdivisionCode: "VA", locality: "Richmond",
       addressLine1: "100 Maple Street", postalCode: "23220", timeZone: "America/New_York", status: "draft",
       bookName: "Virginia operating book", currencyCode: "USD", unitCount: 2,
+      canManageProperty: true, canManageLeases: true,
     },
     units: {
       total: 2, nextId: null, invalidCursor: input.unitAfterId !== null,

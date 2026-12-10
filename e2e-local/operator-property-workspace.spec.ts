@@ -55,6 +55,10 @@ test("a scoped operator sees actual handover separately from current, scheduled 
   const scheduled = await record(primaryProperty, "103", "Scheduled property household", dates.futureStart, dates.futureEnd);
   const historical = await record(primaryProperty, "104", "Historical property household", dates.oldStart, dates.oldEnd);
   const restricted = await record(separateProperty, "201", "Restricted separate household", dates.currentStart, dates.futureEnd);
+  expect(command(admin, `save_living_community_profile(${quote(separateProperty)},
+    ${quote(`fixture-portal-${separateProperty.slice(0, 8)}`)},'Scoped fixture community','',
+    'Scoped fixture community welcome',null,null,array[]::text[],array[]::text[],null,null,'draft',0,${uuid()})`))
+    .toMatchObject({ status: "draft" });
   expect([confirmed.possessionStatus, scheduled.possessionStatus, historical.possessionStatus, restricted.possessionStatus])
     .toEqual(["active", "scheduled", "active", "active"]);
   for (const [tenancyId, handedOver] of [[confirmed.tenancyId, dates.today], [historical.tenancyId, dates.oldStart]]) {
@@ -80,6 +84,10 @@ test("a scoped operator sees actual handover separately from current, scheduled 
     await test.step("distinguish a confirmed handover, missing evidence and a scheduled-only unit", async () => {
       await signIn(page, predecessor.email, password, selectedProperty);
       await expect(page.getByRole("heading", { name: "Handoff fixture primary", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Record lease", exact: true }))
+        .toHaveAttribute("href", `/app/leases/record?propertyId=${primaryProperty}`);
+      await expect(page.getByRole("button", { name: "Add unit", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Publish resident portal", exact: true })).toBeEnabled();
       const metric = page.getByRole("region", { name: "Summary metrics" }).getByText("Confirmed handovers", { exact: true }).locator("..");
       await expect(metric.locator("[data-financial-value]")).toHaveText("1");
       await expect(metric.getByText("1 current without handover", { exact: true })).toBeVisible();
@@ -139,6 +147,11 @@ test("a scoped operator sees actual handover separately from current, scheduled 
       await expect(allowedUnit.getByText("Unit 201", { exact: true })).toBeVisible();
       await expect(allowedUnit.getByText("Tenancy records restricted", { exact: true })).toBeVisible();
       await expect(restrictedPage.getByText("Tenancy records require resident and lease access to this property.", { exact: true })).toBeVisible();
+      await expect(restrictedPage.getByText("Scoped fixture community welcome", { exact: true })).toBeVisible();
+      await expect(restrictedPage.getByRole("link", { name: "Record lease", exact: true })).toHaveCount(0);
+      await expect(restrictedPage.getByRole("button", { name: "Add unit", exact: true })).toHaveCount(0);
+      await expect(restrictedPage.getByRole("button", { name: /Save draft|Publish resident portal|Publish changes/ })).toHaveCount(0);
+      await expect(restrictedPage.getByRole("textbox", { name: "Community name", exact: true })).toHaveCount(0);
       await expect(restrictedPage.getByRole("navigation", { name: "Tenancy views" })).toHaveCount(0);
       expect(await restrictedPage.content()).not.toContain(restricted.householdName);
       expect(await restrictedPage.content()).not.toContain(restricted.versionId);
@@ -148,7 +161,8 @@ test("a scoped operator sees actual handover separately from current, scheduled 
     await testInfo.attach("property workspace scope and possession", {
       body: JSON.stringify({ current: 2, confirmed: 1, missingHandover: 1, scheduled: 1, history: 1,
         scheduledUnitHasNoCurrentTenancy: true, exactHistoricalCloseout: true, authorizedDocumentChecksum: true,
-        siblingPropertyAndDocumentDenied: true, leaseRecordsRedactedForInventoryReader: true }, null, 2),
+        siblingPropertyAndDocumentDenied: true, leaseRecordsRedactedForInventoryReader: true,
+        propertyManagerControlsRetained: true, restrictedControlsHidden: true, authorizedCommunityReadRetained: true }, null, 2),
       contentType: "application/json",
     });
   } finally {
