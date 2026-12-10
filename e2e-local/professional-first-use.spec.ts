@@ -73,6 +73,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
   let intentId = "";
   let versionId = "";
   let jobId = "";
+  let downloadedOriginalHash = "";
 
   async function signIn(page: Page) {
     const next = signupResumePath(intentId, "property_manager");
@@ -182,6 +183,47 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(second).toHaveURL((url) => /^\/app\/imports\/[0-9a-f-]{36}$/.test(url.pathname) && url.searchParams.get("lang") === "es-MX");
       jobId = new URL(second.url()).pathname.split("/").at(-1)!;
       expect(jobId).toMatch(/^[0-9a-f-]{36}$/);
+      await test.step("download only the exact job source after a later clean version exists", async () => {
+        const source = nativeSql<{ organizationId: string; documentId: string }>(`
+          select jsonb_build_object('organizationId',organization_id,'documentId',source_document_id)
+          from public.import_jobs where id=${literal(jobId)}::uuid;`);
+        const newerVersion = randomUUID();
+        const newerFilename = "later-portfolio.csv";
+        const newerBytes = Buffer.from(csv.toString("utf8").replaceAll(propertyName, "Synthetic later replacement"));
+        const newerDigest = createHash("sha256").update(newerBytes).digest("hex");
+        const newerPath = `organizations/${source.organizationId}/documents/${source.documentId}/${newerVersion}/${newerFilename}`;
+        const uploaded = await admin.storage.from("private-documents").upload(newerPath, newerBytes, {
+          contentType: "text/csv", upsert: false,
+        });
+        expect(uploaded.error).toBeNull();
+        // Seed a later clean version only in the disposable fixture. The browser reads its downloads
+        // using the operator's ordinary session and the documented private storage download route.
+        expect(nativeSql<string>(`
+          with inserted as (insert into public.document_versions
+            (id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status,supersedes_version_id)
+            values(${literal(newerVersion)}::uuid,${literal(source.organizationId)}::uuid,${literal(source.documentId)}::uuid,2,
+              'private-documents',${literal(newerPath)},'text/csv',${newerBytes.length},${literal(newerDigest)},${literal(newerFilename)},${literal(actor)}::uuid,'clean',${literal(versionId)}::uuid)
+            returning id)
+          select to_json(id) from inserted;`)).toBe(newerVersion);
+
+        const downloadPath = `/api/v1/documents/${source.documentId}/download`;
+        const expectedSource = `${downloadPath}?versionId=${versionId}`;
+        const original = second.getByRole("link", { name: "Descarga la versión original", exact: true });
+        await expect(original).toHaveAttribute("href", expectedSource);
+        async function checksumForDownload(path: string) {
+          const link = await second.request.get(path, { maxRedirects: 0 });
+          expect(link.status()).toBe(303);
+          const storageUrl = new URL(link.headers().location);
+          expect(storageUrl.origin).toBe(new URL(apiOrigin).origin);
+          const file = await second.request.get(storageUrl.href, { maxRedirects: 0 });
+          expect(file.ok()).toBe(true);
+          return createHash("sha256").update(await file.body()).digest("hex");
+        }
+        expect(await checksumForDownload(downloadPath)).toBe(newerDigest);
+        downloadedOriginalHash = await checksumForDownload((await original.getAttribute("href"))!);
+        expect(downloadedOriginalHash).toBe(digest);
+        expect(downloadedOriginalHash).not.toBe(newerDigest);
+      });
       await expect(second.getByText("Asignación de columnas", { exact: true })).toBeVisible();
       await second.getByText("Campos opcionales", { exact: true }).click();
       for (const [field, header] of Object.entries({
@@ -241,7 +283,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
         properties: 1, units: 2, importAudit: 1, tenancies: 0, charges: 0, invitations: 0, notificationJobs: 0,
       });
       const evidencePath = testInfo.outputPath("professional-db-readback.json");
-      await writeFile(evidencePath, `${JSON.stringify(readback, null, 2)}\n`);
+      await writeFile(evidencePath, `${JSON.stringify({ ...readback, originalDownloadMatchedAfterReplacement: downloadedOriginalHash === digest }, null, 2)}\n`);
       await testInfo.attach("native professional readback", { path: evidencePath, contentType: "application/json" });
     });
   } finally {

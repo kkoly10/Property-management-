@@ -89,9 +89,11 @@ export default async function ImportDetailPage({ params, searchParams }: {
           <h1 className="mt-1 break-words text-3xl font-semibold tracking-[-0.035em]">{job.sourceTitle}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{copy.originalRetained} · {copy.job} <span className="font-mono">{job.id.slice(0, 8)}</span></p>
         </div>
-        <Button asChild variant="outline" className="w-full sm:w-auto">
-          <Link href={`/api/v1/documents/${job.sourceDocumentId}/download`}><Download aria-hidden="true" className="h-4 w-4" />{copy.sourceDocument}</Link>
-        </Button>
+        {job.sourceDocumentVersionId ? <Button asChild variant="outline" className="w-full sm:w-auto">
+          <Link href={`/api/v1/documents/${job.sourceDocumentId}/download?versionId=${encodeURIComponent(job.sourceDocumentVersionId)}`}>
+            <Download aria-hidden="true" className="h-4 w-4" />{copy.sourceDocument}
+          </Link>
+        </Button> : state.mode === "ready" ? <p className="text-sm text-muted-foreground">{copy.originalUnavailable}</p> : null}
       </div>
       {state.mode === "setup" ? <Alert variant="info">
         <CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.detailPreview}</AlertTitle><AlertDescription>{copy.detailPreviewHelp}</AlertDescription>

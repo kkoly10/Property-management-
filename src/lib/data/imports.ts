@@ -17,6 +17,7 @@ export type ImportCenterState = {
 };
 export type ImportJobDetail = {
   id: string; organizationId: string; importType: string; status: string; sourceDocumentId: string;
+  sourceDocumentVersionId: string | null;
   sourceTitle: string; sourceHeaders: string[]; mapping: { columns?: Record<string, string>; options?: { dedupeMode: "strict" | "review"; dateLocale: string } };
   summary: { totals?: ImportTotals; errors?: ImportError[]; validationHash?: string; commitResponse?: { committed: Record<string, number>; reportDocumentId: string } };
   validationHash: string | null; errorMessage: string | null; createdAt: string; committedAt: string | null;
@@ -24,6 +25,23 @@ export type ImportJobDetail = {
 };
 
 const emptyTotals: ImportTotals = { rows: 0, valid: 0, warnings: 0, errors: 0, creates: 0, updates: 0, skips: 0 };
+
+async function getDownloadableImportSourceVersion(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  job: Pick<ImportJobDetail, "id" | "organizationId" | "sourceDocumentId">,
+) {
+  // The job detail RPC has already authorized the read. Use the same authenticated client and RLS
+  // for the immutable version binding and its current download availability.
+  const { data: stored, error: storedError } = await supabase.from("import_jobs").select("source_document_version_id")
+    .eq("id", job.id).eq("organization_id", job.organizationId).eq("source_document_id", job.sourceDocumentId).maybeSingle();
+  const versionId = z.uuid().safeParse(stored?.source_document_version_id);
+  if (storedError || !versionId.success) return null;
+
+  const { data: version, error: versionError } = await supabase.from("document_versions").select("id")
+    .eq("id", versionId.data).eq("organization_id", job.organizationId).eq("document_id", job.sourceDocumentId)
+    .eq("upload_status", "clean").maybeSingle();
+  return !versionError && version?.id === versionId.data ? versionId.data : null;
+}
 
 export async function getImportCenterState(organizationId: string | null): Promise<ImportCenterState> {
   if (!getPublicSupabaseConfig()) return {
@@ -76,7 +94,7 @@ export async function getImportJobDetail(organizationId: string | null, importJo
     mode: "setup",
     job: {
       id: importJobId, organizationId: "20000000-0000-4000-8000-000000000002", importType: "portfolio", status: "mapping",
-      sourceDocumentId: "preview-source", sourceTitle: "Portfolio template — July",
+      sourceDocumentId: "preview-source", sourceDocumentVersionId: null, sourceTitle: "Portfolio template — July",
       sourceHeaders: ["Property Name","Property Type","Address","City","State","Postal","Country","Time Zone","Unit","Unit Type","Beds","Baths","Sq Ft"],
       mapping: {}, summary: { totals: { rows: 3, valid: 0, warnings: 0, errors: 0, creates: 0, updates: 0, skips: 0 } },
       validationHash: null, errorMessage: null, createdAt: new Date().toISOString(), committedAt: null,
@@ -93,11 +111,14 @@ export async function getImportJobDetail(organizationId: string | null, importJo
       ? await supabase.rpc("get_import_job_detail", { p_organization_id: organizationId, p_import_job_id: importJobId })
       : await supabase.rpc("get_import_job_detail", { p_import_job_id: importJobId });
     if (detail.error || !detail.data) return { mode: "ready", job: null };
-    const raw = detail.data as Omit<ImportJobDetail, "sourceTitle" | "sourceHeaders">;
-    const { data: source } = await supabase.from("documents").select("title").eq("id", raw.sourceDocumentId).maybeSingle();
+    const raw = detail.data as Omit<ImportJobDetail, "sourceTitle" | "sourceHeaders" | "sourceDocumentVersionId">;
+    const [{ data: source }, sourceDocumentVersionId] = await Promise.all([
+      supabase.from("documents").select("title").eq("id", raw.sourceDocumentId).eq("organization_id", raw.organizationId).maybeSingle(),
+      getDownloadableImportSourceVersion(supabase, raw),
+    ]);
     return {
       mode: "ready",
-      job: { ...raw, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: (raw.summary as { sourceHeaders?: string[] }).sourceHeaders ?? [] },
+      job: { ...raw, sourceDocumentVersionId, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: (raw.summary as { sourceHeaders?: string[] }).sourceHeaders ?? [] },
     };
   } catch {
     return { mode: "error", job: null, requestId: crypto.randomUUID() };
