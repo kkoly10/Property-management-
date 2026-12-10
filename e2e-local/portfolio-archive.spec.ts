@@ -2,14 +2,16 @@ import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { strFromU8, unzipSync } from "fflate";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { signIn } from "./maintenance-fixture";
 
 const origin = "http://localhost:3253";
 const readinessPath = "/settings/organization-closure";
+const historyPath = readinessPath + "/archive-history";
 const exportPath = "/api/v1/portfolio-export";
 const filename = "synthetic-portfolio-source.csv";
 const source = Buffer.from("Synthetic Property,Unit\nLocal Archive Sample,A1\n");
@@ -61,6 +63,17 @@ type Manifest = {
   originals: { file: string; versionId: string; originalFilename: string; sizeBytes: number; sha256: string }[];
 };
 
+type ArchiveReviewContext = { caseId: string; caseVersion: number; intakeVersion: number };
+type DisplayedArchive = { reviewId: string; exportId: string; manifestSha256: string };
+
+async function expectArchiveHistory(page: Page, receipts: DisplayedArchive[]) {
+  const filenames = receipts.map((receipt) => `crecy-portfolio-${receipt.exportId}.zip`);
+  const list = page.getByRole("list").filter({ has: page.getByText(filenames[0], { exact: true }) });
+  await expect(list.getByRole("listitem")).toHaveCount(receipts.length);
+  await expect(list.locator("li > p:first-child")).toHaveText(filenames);
+  await expect(list.locator("li .font-mono")).toHaveText(receipts.map((receipt) => receipt.manifestSha256));
+}
+
 test("an MFA owner reviews an exact archive for paused intake and retains the receipt after resume", async ({ page, browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(origin);
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -68,11 +81,15 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
   expect(read<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
   const service = createClient(api, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const password = `archive-fixture-${randomUUID()}`;
-  const createWorkspace = async (label: string) => {
+  const createActor = async (label: string) => {
     const email = `${label}-${randomUUID().slice(0, 12)}@example.invalid`;
     const user = await service.auth.admin.createUser({ email, password, email_confirm: true });
     if (user.error || !user.data.user?.email_confirmed_at) throw new Error("Could not create the disposable owner.");
     const owner = user.data.user.id;
+    return { owner, email };
+  };
+  const createWorkspace = async (label: string) => {
+    const { owner, email } = await createActor(label);
     const { organizationId } = read<{ organizationId: string }>(`set role service_role;
       select public.create_organization_as_actor(${quote(owner)},'Synthetic portfolio archive',${quote(`${label}-${owner.slice(0, 12)}`)},
         'property_manager','US','en-US','UTC','operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())});`);
@@ -176,7 +193,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     expect(strFromU8(entries["SHA256SUMS.txt"])).toBe(`${manifestSha256}  manifest.json\n${snapshotSha256}  records.json\n${hash(source)}  ${originalPath}\n`);
     expect(strFromU8(entries["records.json"])).not.toContain(other.organizationId);
     expect(countExportEvents()).toBe(2);
-    const generated = read<{ id: string; generationId: string; actor: string; metadata: unknown; archiveContext: unknown }>(`
+    const generated = read<{ id: string; generationId: string; actor: string; metadata: unknown; archiveContext: ArchiveReviewContext }>(`
       select jsonb_build_object('id',p.id,'generationId',a.id,'actor',a.actor_user_id,'metadata',a.after_data,
         'archiveContext',p.after_data->'archiveReviewContext')
       from audit.audit_events a join audit.audit_events p on p.id=(a.after_data->>'snapshotAuditId')::uuid
@@ -193,7 +210,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     return { manifest, snapshotSha256, manifestSha256, recordCount, generated };
   });
 
-  await test.step("deny a mismatched checksum and record the exact owner review", async () => {
+  const reviewed = await test.step("deny a mismatched checksum and record the exact owner review", async () => {
     const { manifest, snapshotSha256, manifestSha256, recordCount, generated } = downloaded;
     const archiveReviews = () => read<number>(`select to_json(count(*)) from private.workspace_archive_reviews where organization_id=${org};`);
     const submitReview = async (checksum: string) => {
@@ -226,6 +243,14 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     expect(receipt).toEqual({ reviewId: expect.any(String), exportId: manifest.exportId, snapshotAuditId: generated.id,
       generationAuditId: generated.generationId, actor: owner.owner, manifestSha256, version: 1, caseVersion: 2, activity: 1 });
     expect(status()).toBe("closing");
+
+    await page.getByRole("link", { name: "View archive review history", exact: true }).click();
+    await expect(page).toHaveURL(historyPath);
+    await expectArchiveHistory(page, [receipt]);
+    await expect(page.getByText("Current pause and review", { exact: false })).toBeVisible();
+    expect(countExportEvents()).toBe(2);
+    expect(archiveReviews()).toBe(1);
+    await page.getByRole("link", { name: "Back to archive review", exact: true }).click();
     await page.getByRole("button", { name: "Refresh archive list" }).click();
     await expect(page).toHaveURL((url) => url.hash === "#archive-review");
     await page.getByLabel("I confirm that the workspace can accept new work.").check();
@@ -239,5 +264,98 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
       snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true, archiveReviewId: receipt.reviewId,
       historicalAfterResume: true }) + "\n");
+    return receipt;
+  });
+
+  await test.step("page earlier receipts under the originating owner and keep the archive audits unchanged", async () => {
+    const coOwner = await createActor("archive-history-co-owner");
+    const context = downloaded.generated.archiveContext;
+    const tiedTime = "2020-01-01T01:00:00+00:00";
+    const makeEarlier = (actor: string) => {
+      const [reviewId, exportId, snapshotAuditId, generationAuditId, operationId] = Array.from({ length: 5 }, () => randomUUID());
+      return { reviewId, exportId, snapshotAuditId, generationAuditId, operationId, actor,
+        manifestSha256: hash(Buffer.from(`synthetic earlier receipt for ${exportId}`)) };
+    };
+    const earlier = Array.from({ length: 27 }, () => makeEarlier(owner.owner)).sort((a, b) => b.reviewId.localeCompare(a.reviewId));
+    const coOwnerReceipt = makeEarlier(coOwner.owner);
+    const seeded = [...earlier, coOwnerReceipt];
+    // Establish a tied historical page boundary with synthetic persisted receipts.
+    // The recent record above is the one actually generated and reviewed through the ZIP flow.
+    const audits = seeded.flatMap((item) => [[item.snapshotAuditId, "snapshot_prepared"], [item.generationAuditId, "archive_generated"]]
+      .map(([id, code]) => `(${quote(id)},${org},${quote(item.actor)},'user',${quote("portfolio_export." + code)},'portfolio_export',
+        ${quote(item.exportId)},${quote(item.exportId)},${quote(tiedTime)})`));
+    const receipts = seeded.map((item) => `(${quote(item.reviewId)},${org},${quote(item.actor)},${quote(context.caseId)},
+      ${context.caseVersion},${context.intakeVersion},${quote(item.generationAuditId)},${quote(item.snapshotAuditId)},${quote(item.exportId)},
+      ${quote(item.manifestSha256)},${quote(item.operationId)},${quote(tiedTime)})`);
+    read(`begin;
+      insert into public.organization_memberships(organization_id,user_id,role_code,status)
+      values(${org},${quote(coOwner.owner)},'org_owner','active');
+      insert into audit.audit_events(id,organization_id,actor_user_id,actor_type,action_code,resource_type,resource_id,correlation_id,occurred_at)
+      values ${audits.join(",")};
+      insert into private.workspace_archive_reviews(id,organization_id,actor_user_id,case_id,case_version,intake_version,generation_audit_id,
+        snapshot_audit_id,export_id,manifest_sha256,operation_id,recorded_at) values ${receipts.join(",")};
+      commit;`);
+    const readback = () => read<{ originalReceipt: unknown; exportAuditIds: string[]; originalVersion: unknown; reviewCount: number }>(`
+      begin read only;
+      select jsonb_build_object(
+        'originalReceipt',(select to_jsonb(r) from private.workspace_archive_reviews r where r.organization_id=${org} and r.id=${quote(reviewed.reviewId)}),
+        'originalVersion',(select jsonb_build_object('id',v.id,'documentId',v.document_id,'sha256',v.sha256_hex,'sizeBytes',v.size_bytes,
+          'status',v.upload_status) from public.document_versions v where v.organization_id=${org} and v.id=${quote(versionId)}),
+        'exportAuditIds',(select jsonb_agg(a.id order by a.id) from audit.audit_events a where a.organization_id in (${org},${quote(other.organizationId)})
+          and a.action_code in ('portfolio_export.snapshot_prepared','portfolio_export.archive_generated','workspace_archive.review_recorded')),
+        'reviewCount',(select count(*) from private.workspace_archive_reviews r where r.organization_id=${org}));
+      commit;`);
+    const before = readback();
+    expect(before.reviewCount).toBe(29);
+    expect(before.exportAuditIds).toHaveLength(59);
+    expect(before.originalReceipt).toMatchObject({ id: reviewed.reviewId, export_id: reviewed.exportId,
+      generation_audit_id: reviewed.generationAuditId, snapshot_audit_id: reviewed.snapshotAuditId, manifest_sha256: reviewed.manifestSha256 });
+    expect(before.originalVersion).toMatchObject({ id: versionId, sha256: hash(source), sizeBytes: source.length, status: "clean" });
+    const ordered = [reviewed, ...earlier];
+    await page.getByRole("link", { name: "View archive review history", exact: true }).click();
+    await expect(page).toHaveURL(historyPath);
+    await expectArchiveHistory(page, ordered.slice(0, 25));
+    await expect(page.getByText("Current pause and review", { exact: false })).toHaveCount(0);
+    const next = page.getByRole("link", { name: "Next page", exact: true });
+    await expect(next).toHaveAttribute("href", `${historyPath}?before=${ordered[24].reviewId}`);
+    await next.click();
+    await expectArchiveHistory(page, ordered.slice(25));
+    await expect(next).toHaveCount(0);
+    await page.getByRole("link", { name: "First page", exact: true }).click();
+    await expectArchiveHistory(page, ordered.slice(0, 25));
+
+    const coOwnerSession = await browser.newContext({ baseURL });
+    const outsideSession = await browser.newContext({ baseURL });
+    try {
+      const [coOwnerPage, outsidePage] = await Promise.all([coOwnerSession.newPage(), outsideSession.newPage()]);
+      await Promise.all([
+        signIn(coOwnerPage, coOwner.email, password, historyPath), signIn(outsidePage, other.email, password, historyPath),
+      ]);
+      await expect(coOwnerPage.getByRole("link", { name: "Continue to security check" })).toBeVisible();
+      await expect(coOwnerPage.getByText(coOwnerReceipt.manifestSha256, { exact: true })).toHaveCount(0);
+      await Promise.all([coOwnerPage, outsidePage].map(async (visit) => {
+        await visit.getByRole("link", { name: "Continue to security check" }).click();
+        await enrollLocalAuthenticator(visit);
+        await expect(visit).toHaveURL(historyPath);
+      }));
+      await expectArchiveHistory(coOwnerPage, [coOwnerReceipt]);
+      await expect(outsidePage.getByText("No saved archive reviews.", { exact: true })).toBeVisible();
+      await Promise.all([coOwnerPage, outsidePage].map(async (visit) => {
+        await visit.goto(`${historyPath}?before=${ordered[24].reviewId}`);
+        await expect(visit.getByText("This page is unavailable", { exact: true })).toBeVisible();
+        await expect(visit.getByText(reviewed.manifestSha256, { exact: true })).toHaveCount(0);
+      }));
+    } finally {
+      await Promise.all([coOwnerSession.close(), outsideSession.close()]);
+    }
+
+    const after = readback();
+    expect(after).toEqual(before);
+    expect(status()).toBe(beforeStatus);
+    await testInfo.attach("native archive history receipt and unchanged audit readback", {
+      body: JSON.stringify({ browserPages: [25, 3], seededHistoryReceipts: seeded.length, actualDownloads: 1,
+        recentReviewId: reviewed.reviewId, earliestReviewId: earlier.at(-1)?.reviewId, before, after }, null, 2),
+      contentType: "application/json",
+    });
   });
 });
