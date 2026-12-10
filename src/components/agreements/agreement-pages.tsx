@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { Button } from "@/components/ui/button";
-import { getAgreementFiling, getAgreementInvitationDelivery, getAgreementIssueOptions, getRentalAgreement,
+import { getAgreementFiling, getAgreementInvitationDelivery, getRentalAgreement, getStandaloneAgreementIssueOptionsPage,
   listOperatorRentalAgreements, listRentalAgreements, type AgreementSurface, type OperatorAgreementQueueInput } from "@/lib/data/rental-agreements";
 import { ResidentMoveInChecklist } from "@/components/living/resident-move-in-checklist";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
 import { resolveEsignConsent } from "@/lib/data/signatures";
 import { hostConfig } from "@/lib/runtime/host";
-import { AgreementCloseForm, AgreementFilingForm, AgreementInvitationResendForm, AgreementIssueForm, AgreementSignatureForm } from "./agreement-forms";
+import { AgreementCloseForm, AgreementFilingForm, AgreementInvitationResendForm, AgreementSignatureForm } from "./agreement-forms";
+import { StandaloneAgreementIssueForm } from "./standalone-agreement-issue-form";
+import {
+  resolveStandaloneAgreementSources, standaloneAgreementSourceRequest, type ReadAgreementSourcePage, type StandaloneAgreementSelection,
+} from "./standalone-agreement-sources";
 
 const labels = { open: "Awaiting signatures", executed: "All parties signed", declined: "Declined", void: "Voided", expired: "Expired" };
 const invitationLabels = {
@@ -28,15 +32,14 @@ function AgreementUnavailable({ mode, next }: { mode: string; next: string }) {
   return <p role={mode === "error" ? "alert" : undefined} className="rounded-xl border p-4 text-sm">{message}</p>;
 }
 
-export async function AgreementList(props: { surface: "participant" } | { surface: "operator"; input: OperatorAgreementQueueInput }) {
+export async function AgreementList(props: { surface: "participant" } | {
+  surface: "operator"; input: OperatorAgreementQueueInput; selection?: StandaloneAgreementSelection;
+}) {
   const { surface } = props;
   const input = props.surface === "operator" ? props.input : null;
   const operatorResult = input ? await listOperatorRentalAgreements(input) : null;
   const result = operatorResult ?? await listRentalAgreements("participant");
   const path = paths[surface];
-  const options = result.mode === "ready" && result.organizationId
-    ? await getAgreementIssueOptions(result.organizationId)
-    : null;
   const queue = operatorResult?.mode === "ready" ? operatorResult.queue : null;
   const empty = !input ? "You have no signing requests." : !queue ? "This workspace has no recent signing requests."
     : input.afterId ? "No more signing requests in this view."
@@ -67,13 +70,37 @@ export async function AgreementList(props: { surface: "participant" } | { surfac
           </li>)}
         </ul> : <p className="rounded-xl border p-4 text-sm text-muted-foreground">{empty}</p>}
         {queue && input ? <QueuePagination path={path} view={input.view} afterId={input.afterId} nextId={queue.nextId} /> : null}
-        {surface === "operator" && result.organizationId ? <section className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="text-xl font-semibold">Create a signing request</h2>
-          {options ? <AgreementIssueForm options={options} organizationId={result.organizationId} agreementId={crypto.randomUUID()} />
-            : <p role="alert" className="text-sm text-destructive">Rental and PDF options could not be loaded.</p>}
-        </section> : null}
+        {props.surface === "operator" && result.organizationId ? <StandaloneAgreementSection
+          organizationId={result.organizationId} input={props.input} selection={props.selection} /> : null}
       </>}
   </div>;
+}
+
+async function StandaloneAgreementSection({ organizationId, input, selection }: {
+  organizationId: string; input: OperatorAgreementQueueInput; selection?: StandaloneAgreementSelection;
+}) {
+  const requested = standaloneAgreementSourceRequest(selection);
+  const result = await getStandaloneAgreementIssueOptionsPage(organizationId, { kind: "properties", selectedId: requested.propertyId ?? undefined });
+  const read: ReadAgreementSourcePage = async (options) => {
+    const page = await getStandaloneAgreementIssueOptionsPage(organizationId, options);
+    return page.mode === "ready" ? page : null;
+  };
+  const initial = result.mode === "ready" ? await resolveStandaloneAgreementSources(result, requested, read) : null;
+  const parameters = new URLSearchParams({ view: input.view });
+  if (input.afterId) parameters.set("after", `${input.view}.${input.afterId}`);
+  for (const [key, id] of Object.entries(requested)) if (id) parameters.set(key, id);
+  const returnTo = `/app/agreements?${parameters}`;
+
+  return <section className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6">
+    <h2 className="text-xl font-semibold">Create a signing request</h2>
+    {initial ? <StandaloneAgreementIssueForm key={[organizationId, requested.propertyId, requested.unitId, requested.versionId].join("/")}
+      initial={initial} organizationId={organizationId} agreementId={crypto.randomUUID()} />
+      : result.mode === "mfaRequired" ? <Button className="w-fit" asChild variant="outline">
+        <Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(returnTo)}`}>Verify with MFA to issue an agreement</Link>
+      </Button>
+        : result.mode === "forbidden" ? <p className="text-sm text-muted-foreground">A verified workspace owner with rental access can create a standalone signing request.</p>
+          : <p role="alert" className="text-sm text-destructive">Rental and PDF options could not be loaded. Reopen the agreement list in the selected workspace.</p>}
+  </section>;
 }
 
 export async function AgreementDetail({ surface, agreementId }: { surface: AgreementSurface; agreementId: string }) {

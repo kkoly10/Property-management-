@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AgreementIssueForm } from "./agreement-forms";
 
 vi.mock("@/lib/agreements/actions", () => ({
-  issueAgreementAction: vi.fn(), issueApplicationAgreementAction: vi.fn(),
+  issueApplicationAgreementAction: vi.fn(),
   closeAgreementAction: vi.fn(), signAgreementAction: vi.fn(),
 }));
 vi.mock("@/lib/agreements/filing-actions", () => ({ fileAgreementAction: vi.fn() }));
@@ -16,9 +16,6 @@ const setupId = "50000000-0000-4000-8000-000000000005";
 const agreementId = "60000000-0000-4000-8000-000000000006";
 const versionId = "70000000-0000-4000-8000-000000000007";
 const otherUnit = "80000000-0000-4000-8000-000000000008";
-const documentId = "90000000-0000-4000-8000-000000000009";
-const propertyDocumentId = "a0000000-0000-4000-8000-00000000000a";
-const propertyVersionId = "b0000000-0000-4000-8000-00000000000b";
 
 afterEach(cleanup);
 
@@ -50,39 +47,4 @@ it("pins the prepared rental and displays the applicant without editable signer 
   expect(values.get("versionId")).toBe(versionId);
   expect(values.has("emails")).toBe(false);
   expect(values.has("unitId")).toBe(false);
-});
-
-it("opens only the exact source selected for the standalone request before it is issued", () => {
-  const { container } = render(<AgreementIssueForm organizationId={organizationId} agreementId={agreementId} options={{
-    mfaVerified: true,
-    units: [
-      { id: unitId, propertyId, code: "101", property: "Fixture rental" },
-      { id: otherUnit, propertyId, code: "102", property: "Fixture rental" },
-    ],
-    documents: [
-      { id: versionId, documentId, propertyId, unitId, title: "Unit PDF", filename: "lease.pdf", version: 2 },
-      { id: propertyVersionId, documentId: propertyDocumentId, propertyId, unitId: null,
-        title: "Property PDF", filename: "lease-property.pdf", version: 1 },
-    ],
-  }} />);
-  const rental = screen.getByLabelText("Rental");
-  const versions = screen.getByLabelText("Agreement PDF version");
-  expect(versions).toBeDisabled();
-  expect(screen.queryByRole("link", { name: "Download selected PDF" })).not.toBeInTheDocument();
-
-  fireEvent.change(rental, { target: { value: unitId } });
-  fireEvent.change(versions, { target: { value: versionId } });
-  expect(screen.getByRole("link", { name: "Download selected PDF" }))
-    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
-  expect(new FormData(container.querySelector("form")!).get("versionId")).toBe(versionId);
-
-  fireEvent.change(versions, { target: { value: propertyVersionId } });
-  expect(screen.getByRole("link", { name: "Download selected PDF" }))
-    .toHaveAttribute("href", `/api/v1/documents/${propertyDocumentId}/download?versionId=${propertyVersionId}`);
-  expect(new FormData(container.querySelector("form")!).get("versionId")).toBe(propertyVersionId);
-
-  fireEvent.change(rental, { target: { value: otherUnit } });
-  expect(versions).toHaveValue("");
-  expect(screen.queryByRole("option", { name: /Unit PDF/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Download selected PDF" })).not.toBeInTheDocument();
 });

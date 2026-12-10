@@ -4,6 +4,10 @@ import { z } from "zod";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { scopedOptionPageSize } from "@/lib/validation/scoped-options";
+import { parseStandaloneAgreementOptionsPage, type StandaloneAgreementOptionKind, type StandaloneAgreementOptionsInput,
+  type StandaloneAgreementOptionsPage,
+} from "@/lib/validation/standalone-agreement-options";
 
 export type AgreementSurface = "operator" | "participant";
 
@@ -209,41 +213,40 @@ export async function getRentalApplicationAgreementSources(organizationId: strin
   return { units: [parsed.data.unit], documents: parsed.data.documents, mfaVerified: !assurance.error && assurance.data.currentLevel === "aal2" };
 }
 
-export async function getAgreementIssueOptions(organizationId: string) {
-  const supabase = await createClient();
-  const [propertyResult, unitResult, documentResult, versionResult, assurance] = await Promise.all([
-    supabase.from("properties").select("id,name").eq("organization_id", organizationId).neq("status", "archived").order("name"),
-    supabase.from("units").select("id,property_id,unit_code").eq("organization_id", organizationId).eq("operational_status", "active").order("unit_code"),
-    supabase.from("documents").select("id,property_id,unit_id,title").eq("organization_id", organizationId)
-      .eq("document_type", "rental_agreement_source").eq("status", "active").is("tenancy_id", null).order("title"),
-    supabase.from("document_versions").select("id,document_id,version_number,original_filename,storage_bucket,upload_status,mime_type").eq("organization_id", organizationId)
-      .order("version_number", { ascending: false }),
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-  ]);
-  if (propertyResult.error || unitResult.error || documentResult.error || versionResult.error) return null;
+export type StandaloneAgreementIssueOptionsResult<K extends StandaloneAgreementOptionKind> =
+  | ({ mode: "ready" } & StandaloneAgreementOptionsPage<K>)
+  | { mode: "setup" | "signedOut" | "workspaceChanged" | "mfaRequired" | "forbidden" }
+  | { mode: "error"; requestId: string };
 
-  const properties = new Map(propertyResult.data.map((property) => [property.id, property.name]));
-  const sources = new Map(documentResult.data.map((document) => [document.id, document]));
-  const units = unitResult.data.flatMap((unit) => {
-    const property = properties.get(unit.property_id);
-    return property ? [{ id: unit.id as string, code: unit.unit_code as string, propertyId: unit.property_id as string, property: property as string }] : [];
-  });
-  const seen = new Set<string>();
-  const documents = versionResult.data.flatMap((version) => {
-    const source = sources.get(version.document_id);
-    if (!source?.property_id) return [];
-    if (seen.has(source.id)) return [];
-    seen.add(source.id);
-    if (version.storage_bucket !== "private-documents" || version.upload_status !== "clean" || version.mime_type !== "application/pdf") return [];
-    return [{
-      id: version.id as string,
-      documentId: source.id as string,
-      propertyId: source.property_id as string,
-      unitId: source.unit_id as string | null,
-      title: source.title as string,
-      version: version.version_number as number,
-      filename: version.original_filename as string,
-    }];
-  });
-  return { units, documents, mfaVerified: !assurance.error && assurance.data.currentLevel === "aal2" };
+export async function getStandaloneAgreementIssueOptionsPage<K extends StandaloneAgreementOptionKind>(
+  organizationId: string, input: StandaloneAgreementOptionsInput<K>,
+): Promise<StandaloneAgreementIssueOptionsResult<K>> {
+  try {
+    const session = await getAgreementSession("operator");
+    if (session.mode === "setup" || session.mode === "signedOut") return { mode: session.mode };
+    if (session.mode !== "ready" || session.organizationId !== organizationId) return { mode: "workspaceChanged" };
+
+    const { data, error } = await session.supabase.rpc("get_standalone_agreement_issue_options_page", {
+      p_organization_id: session.organizationId, p_kind: input.kind, p_property_id: input.propertyId ?? null,
+      p_unit_id: input.unitId ?? null, p_query: input.query?.trim() || null, p_after_id: input.afterId ?? null,
+      p_selected_id: input.selectedId ?? null, p_limit: scopedOptionPageSize,
+    });
+    if (error?.code === "42501" || error?.code === "28000") {
+      if (error.message === "MFA_REQUIRED") return { mode: "mfaRequired" };
+      return { mode: error.message === "ORGANIZATION_SCOPE_DENIED" ? "workspaceChanged" : "forbidden" };
+    }
+    if (!error) {
+      const result = parseStandaloneAgreementOptionsPage(input.kind, data);
+      if (result && result.total >= result.items.length && (!result.nextId || result.nextId === result.items.at(-1)?.id)
+        && (!result.selected || result.selected.id === input.selectedId)) {
+        const options = result.selected ? [...result.items, result.selected] : result.items;
+        const recordsInScope = options.every((option) => !("propertyId" in option) ||
+          (option.propertyId === input.propertyId && (!("unitId" in option) || option.unitId === null || option.unitId === input.unitId)));
+        if (recordsInScope && (!result.scopeUnavailable || !options.length)) return { mode: "ready", ...result };
+      }
+    }
+  } catch {
+    // A failed read must not return partial options from another scope.
+  }
+  return { mode: "error", requestId: crypto.randomUUID() };
 }

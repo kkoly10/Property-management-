@@ -1,25 +1,17 @@
 import { z } from "zod";
+import { hasScopedOptionParents, scopedOptionPageSchema, scopedOptionPageSize, scopedOptionRequestFields,
+  type ScopedOptionInput, type ScopedOptionKind, type ScopedOptionPage,
+} from "./scoped-options";
 
-export const existingLeaseOptionKinds = ["properties", "units", "documents"] as const;
-export type ExistingLeaseOptionKind = typeof existingLeaseOptionKinds[number];
-export const existingLeaseOptionsPageSize = 25;
+export type ExistingLeaseOptionKind = ScopedOptionKind;
+export const existingLeaseOptionsPageSize = scopedOptionPageSize;
 
 export const existingLeaseOptionsRequestSchema = z.strictObject({
-  organizationId: z.uuid(),
+  ...scopedOptionRequestFields,
   expectedActorId: z.uuid().optional(),
-  kind: z.enum(existingLeaseOptionKinds),
-  propertyId: z.uuid().optional(),
-  unitId: z.uuid().optional(),
-  query: z.string().trim().max(80).optional(),
-  afterId: z.uuid().optional(),
-  selectedId: z.uuid().optional(),
-}).refine(({ kind, propertyId, unitId }) => {
-  if (kind === "properties") return !propertyId && !unitId;
-  return Boolean(propertyId) && (kind === "documents" ? Boolean(unitId) : !unitId);
-}, "Choose the property and unit for this list.");
+}).refine(hasScopedOptionParents, "Choose the property and unit for this list.");
 
-export type ExistingLeaseOptionsInput<K extends ExistingLeaseOptionKind = ExistingLeaseOptionKind> =
-  Omit<z.infer<typeof existingLeaseOptionsRequestSchema>, "organizationId" | "expectedActorId" | "kind"> & { kind: K };
+export type ExistingLeaseOptionsInput<K extends ExistingLeaseOptionKind = ExistingLeaseOptionKind> = ScopedOptionInput<K>;
 
 const property = z.object({ id: z.uuid(), organizationId: z.uuid(), name: z.string(), currencyCode: z.enum(["USD", "CAD", "MXN"]) });
 const unit = z.object({ id: z.uuid(), propertyId: z.uuid(), unitCode: z.string() });
@@ -42,23 +34,9 @@ export function existingLeaseOptionId(option: ExistingLeaseOption[ExistingLeaseO
   return "versionId" in option ? option.versionId : option.id;
 }
 
-export type ExistingLeaseOptionsPage<K extends ExistingLeaseOptionKind = ExistingLeaseOptionKind> = {
-  items: ExistingLeaseOption[K][];
-  total: number;
-  nextId: string | null;
-  selected: ExistingLeaseOption[K] | null;
-  invalidCursor: boolean;
-  scopeUnavailable: boolean;
-};
+export type ExistingLeaseOptionsPage<K extends ExistingLeaseOptionKind = ExistingLeaseOptionKind> = ScopedOptionPage<ExistingLeaseOption[K]>;
 
-function page<T extends z.ZodType>(item: T) {
-  return z.object({
-    items: z.array(item).max(existingLeaseOptionsPageSize), total: z.int().nonnegative(), nextId: z.uuid().nullable(),
-    selected: item.nullable(), invalidCursor: z.boolean(), scopeUnavailable: z.boolean(),
-  });
-}
-
-const pageSchemas = { properties: page(property), units: page(unit), documents: page(document) };
+const pageSchemas = { properties: scopedOptionPageSchema(property), units: scopedOptionPageSchema(unit), documents: scopedOptionPageSchema(document) };
 
 export function parseExistingLeaseOptionsPage<K extends ExistingLeaseOptionKind>(kind: K, data: unknown): ExistingLeaseOptionsPage<K> | null {
   const parsed = pageSchemas[kind].safeParse(data);

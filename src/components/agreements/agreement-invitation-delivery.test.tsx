@@ -5,7 +5,7 @@ import type { AgreementSummary } from "@/lib/data/rental-agreements";
 const data = vi.hoisted(() => ({ agreement: vi.fn(), delivery: vi.fn() }));
 vi.mock("@/lib/data/rental-agreements", () => ({
   getRentalAgreement: data.agreement, getAgreementInvitationDelivery: data.delivery,
-  getAgreementFiling: vi.fn(), getAgreementIssueOptions: vi.fn(), listRentalAgreements: vi.fn(),
+  getAgreementFiling: vi.fn(), getStandaloneAgreementIssueOptionsPage: vi.fn(), listRentalAgreements: vi.fn(),
 }));
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: () => null }));
 vi.mock("./agreement-forms", () => ({
