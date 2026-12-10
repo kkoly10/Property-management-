@@ -224,7 +224,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
         expect(downloadedOriginalHash).toBe(digest);
         expect(downloadedOriginalHash).not.toBe(newerDigest);
       });
-      await expect(second.getByText("Asignación de columnas", { exact: true })).toBeVisible();
+      await expect(second.getByRole("heading", { name: "Asignación de columnas", exact: true })).toBeVisible();
       await second.getByText("Campos opcionales", { exact: true }).click();
       for (const [field, header] of Object.entries({
         propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City",
