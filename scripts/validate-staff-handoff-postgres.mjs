@@ -51,6 +51,27 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(ownerPendingBefore[0].status, "pending");
   assert.deepEqual(ownerRead(ownerA, openB.row.approvalRequestId), []);
 
+  const estimate = createOrder(predecessor, "revised estimate handoff", 140000);
+  const [originalA, originalB] = ownerRows(estimate.workOrderId);
+  const rejection = command(ownerA, `respond_to_owner_approval(${quote(originalA.row.approvalRequestId)},'rejected',
+    'Choose the alternate valve',${originalA.row.version},${quote(randomUUID())})`);
+  const revised = command(predecessor, `request_work_order_estimate_approval(${org},${quote(estimate.workOrderId)},125000,'USD',
+    ${rejection.workOrderVersion},'Confirmed alternate valve price',${quote(randomUUID())})`);
+  assert.equal(revised.approvalRound, 2);
+  const [revisedA, revisedB] = owners.map(({ who, ownerEntityId }) => ({ who, row: approvalList(predecessor, estimate.workOrderId)
+    .find((item) => item.ownerEntityId === ownerEntityId && item.status === "pending") }));
+  assert.equal(decide(revisedA.who, revisedA.row).workOrderApprovalStatus, "pending");
+  const reviewPage = (who, after = "null") => command(who,
+    `get_operator_work_order_approvals(${org},${quote(estimate.workOrderId)},${after},1)`, "aal1");
+  const exactApproval = (who, approval) => command(who, `get_operator_owner_approval_detail(${org},${quote(approval)})`, "aal1").items;
+  const originalDecision = ownerRead(ownerA, originalA.row.approvalRequestId);
+  assert.equal(originalDecision[0].status, "rejected");
+  assert.equal(originalDecision[0].approvalRound, undefined);
+  assert.equal(originalDecision[0].latestRound, undefined);
+  assert.deepEqual(reviewPage(successor), { items: [], nextId: null });
+  assert.deepEqual(exactApproval(successor, revisedB.row.approvalRequestId), []);
+  assert.throws(() => exactApproval(ownerA, originalA.row.approvalRequestId), /ORGANIZATION_SCOPE_DENIED/);
+
   const approvalHistory = (order) => `select jsonb_agg(jsonb_build_object('request',to_jsonb(a),'decision',to_jsonb(d)) order by a.id)
     from public.owner_approval_requests a left join public.owner_approval_decisions d on d.approval_request_id=a.id
     where a.work_order_id=${quote(order)}`;
@@ -58,6 +79,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     'request',(select to_jsonb(r) from public.maintenance_requests r where r.id=${quote(open.requestId)}),
     'order',(select to_jsonb(w) from public.work_orders w where w.id=${quote(open.orderId)}),
     'openApproval',(${approvalHistory(open.orderId)}),'historicApproval',(${approvalHistory(historic.orderId)}),
+    'estimateApproval',(${approvalHistory(estimate.workOrderId)}),
     'historicalJournal',(select to_jsonb(j) from public.journal_transactions j where j.id=${quote(journal)}),
     'entries',(select jsonb_agg(to_jsonb(e) order by e.id) from public.journal_entries e where e.journal_transaction_id=${quote(journal)}),
     'statement',(select to_jsonb(s) from reporting.owner_statement_snapshots s where s.id=${quote(finalized.statementSnapshotId)}));`));
@@ -100,7 +122,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(footprint(), before);
 
   for (const read of [() => attention(predecessor), () => detail(predecessor), () => approvalList(predecessor, open.orderId),
-    () => followUp(predecessor), () => assign(predecessor, previousStaff.membershipId, 0, oldAssignKey)]) {
+    () => followUp(predecessor), () => assign(predecessor, previousStaff.membershipId, 0, oldAssignKey),
+    () => reviewPage(predecessor), () => exactApproval(predecessor, originalA.row.approvalRequestId)]) {
     assert.throws(read, /ORGANIZATION_SCOPE_DENIED/);
   }
   assert.throws(() => transition(predecessor, open.orderId, before.order.version, "close"), /PROPERTY_SCOPE_DENIED/);
@@ -113,7 +136,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(attention(successor).assigneeLabel, null);
   assert.equal(attention(successor).waitingReason, "owner");
   assert.equal(detail(successor)[0].workOrder.workOrderId, open.orderId);
-  assert.deepEqual(maintenance(successor).items.map((item) => item.maintenanceRequestId), [open.requestId]);
+  assert.deepEqual(maintenance(successor).items.map((item) => item.maintenanceRequestId).sort(), [open.requestId, estimate.requestId].sort());
   assert.deepEqual(maintenance(successor, "history").items.map((item) => item.maintenanceRequestId), [historic.requestId]);
   assert.deepEqual(approvalList(successor, open.orderId).map((row) => row.status).sort(), ["approved", "pending"]);
   assert.deepEqual(viewJournal(successor), before.historicalJournal);
@@ -121,6 +144,24 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(ownerRead(ownerA, openA.row.approvalRequestId), ownerApprovedBefore);
   assert.deepEqual(ownerRead(ownerB, openB.row.approvalRequestId), ownerPendingBefore);
   assert.throws(() => decide(successor, openB.row), /OWNER_APPROVAL_SCOPE_DENIED/);
+  const expectedReview = { round: 2, pending: 1, approved: 1, rejected: 0, canceled: 0, expired: 0 };
+  const roundRows = [];
+  for (let page = reviewPage(successor); ; page = reviewPage(successor, quote(page.nextId))) {
+    assert.deepEqual(page.latestReview, expectedReview);
+    assert.equal(page.items.length, 1);
+    roundRows.push(page.items[0]);
+    assert.ok(roundRows.length <= 4);
+    if (!page.nextId) break;
+  }
+  assert.deepEqual(roundRows.map((item) => item.approvalRound), [2, 2, 1, 1]);
+  const [originalHistory] = exactApproval(successor, originalA.row.approvalRequestId);
+  assert.deepEqual(originalHistory, { ...originalDecision[0], approvalRound: 1, latestRound: 2 });
+  assert.equal(exactApproval(successor, originalB.row.approvalRequestId)[0].status, "canceled");
+  assert.deepEqual(exactApproval(successor, revisedB.row.approvalRequestId),
+    roundRows.filter((item) => item.approvalRequestId === revisedB.row.approvalRequestId));
+  assert.deepEqual(ownerRead(ownerA, revisedB.row.approvalRequestId), []);
+  assert.deepEqual(ownerRead(ownerB, revisedA.row.approvalRequestId), []);
+  assert.throws(() => decide(successor, revisedB.row), /OWNER_APPROVAL_SCOPE_DENIED/);
   assert.throws(() => assign(successor, previousStaff.membershipId, 1, randomUUID()), /FOLLOW_UP_ASSIGNEE_UNAVAILABLE/);
   const assignKey = randomUUID();
   const reassigned = assign(successor, nextStaff.membershipId, 1, assignKey);
@@ -130,6 +171,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(attention(successor).requestId, open.requestId);
   assert.ok(attention(successor).assigneeLabel);
   assert.deepEqual(footprint(), before);
+  assert.equal(decide(ownerB, revisedB.row).workOrderApprovalStatus, "approved");
+  assert.deepEqual(reviewPage(successor).latestReview, { ...expectedReview, pending: 0, approved: 2 });
+  assert.deepEqual(exactApproval(successor, originalA.row.approvalRequestId), [originalHistory]);
   const outstandingDecision = decide(ownerB, openB.row);
   assert.equal(outstandingDecision.workOrderStatus, "completed");
   const closed = transition(successor, open.orderId, outstandingDecision.workOrderVersion, "close");
@@ -143,6 +187,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   for (const key of ["historicApproval", "historicalJournal", "entries", "statement"]) {
     assert.deepEqual(afterClose[key], before[key]);
   }
+  assert.deepEqual(afterClose.estimateApproval.filter(({ request }) => request.approval_round === 1),
+    before.estimateApproval.filter(({ request }) => request.approval_round === 1));
   const trace = JSON.parse(sql(`select jsonb_build_object(
     'scopeAudits',(select count(*) from audit.audit_events where resource_id=${quote(nextStaff.membershipId)} and action_code='membership.scopes_changed'),
     'revokeAudits',(select count(*) from audit.audit_events where resource_id=${quote(previousStaff.membershipId)} and action_code='membership.revoked'),
@@ -153,5 +199,6 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({ postgres, migrations, verifiedStaffInvitations: 2, scopeReplacements: trace.scopeAudits,
     staffRevocations: trace.revokeAudits, staleStaffRightsRemoved: true, openFollowUpReassigned: true, exactOwnerApprovalHistory: true,
     originalTimestampsPreserved: true, orderCompletedAfterHandoff: true, balancedHistoricalJournalPreserved: true, finalizedOwnerStatementPreserved: true,
+    revisedEstimateRoundVisibleAcrossPages: true, earlierRejectedApprovalRetained: true, coOwnerDecisionsRemainSeparate: true,
     scope: "staff authority within one operating workspace", excluded: ["legal ownership transfer", "cross-workspace management transfer", "provider activity"] }));
 });

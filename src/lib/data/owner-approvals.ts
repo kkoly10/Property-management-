@@ -26,6 +26,8 @@ export type OwnerApprovalItem = {
   version: number;
 };
 
+export type OperatorOwnerApprovalItem = OwnerApprovalItem & { approvalRound?: number; latestRound?: number };
+
 const previewApproval: OwnerApprovalItem = {
   approvalRequestId: "d0000000-0000-4000-8000-000000000001",
   ownerEntityId: "d1000000-0000-4000-8000-000000000001",
@@ -47,11 +49,19 @@ const previewApproval: OwnerApprovalItem = {
   version: 1,
 };
 
-function normalizeItems(data: unknown): OwnerApprovalItem[] {
+const previewOperatorApproval = { ...previewApproval, approvalRound: 1, latestRound: 1 };
+
+function roundNumber(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function normalizeItems(data: unknown): OperatorOwnerApprovalItem[] {
   const source = (data as Record<string, unknown> | null)?.items;
   if (!Array.isArray(source)) return [];
   return source.map((raw) => {
     const item = raw as Record<string, unknown>;
+    const approvalRound = roundNumber(item.approvalRound);
+    const latestRound = roundNumber(item.latestRound);
     return {
       approvalRequestId: String(item.approvalRequestId),
       ownerEntityId: String(item.ownerEntityId),
@@ -71,16 +81,20 @@ function normalizeItems(data: unknown): OwnerApprovalItem[] {
       requestedAt: String(item.requestedAt),
       decidedAt: item.decidedAt ? String(item.decidedAt) : null,
       version: Number(item.version),
+      ...(approvalRound && latestRound ? { approvalRound, latestRound } : {}),
     };
   });
 }
 
-type ApprovalPage = { mode: DataMode; items: OwnerApprovalItem[]; nextId: string | null; requestId?: string };
+type ApprovalPage<Item = OwnerApprovalItem> = { mode: DataMode; items: Item[]; nextId: string | null; requestId?: string };
 type OwnerApprovalView = "pending" | "history";
 type OwnerApprovalWorkspace = ApprovalPage & { summary: { pending: number; history: number } };
 export type OperatorOwnerApprovalView = "open" | "history";
 type OperatorApprovalWorkspace = ApprovalPage & { summary: { open: number; history: number }; invalidCursor?: boolean };
-type OperatorApprovalDetail = { mode: DataMode; item?: OwnerApprovalItem; maintenanceRequestId?: string | null; requestId?: string };
+type OperatorApprovalDetail = { mode: DataMode; item?: OperatorOwnerApprovalItem; maintenanceRequestId?: string | null; requestId?: string };
+export type OperatorWorkOrderApprovals = ApprovalPage<OperatorOwnerApprovalItem> & {
+  latestReview?: { round: number; pending: number; approved: number; rejected: number; canceled: number; expired: number };
+};
 const emptyPage = { items: [], nextId: null };
 
 export async function getOwnerApprovalWorkspace(
@@ -124,10 +138,12 @@ export async function getOwnerApprovalDetail(
 
 export async function getOperatorOwnerApprovalWorkspace(
   organizationId: string | null, workOrderId: string, afterId: string | null = null,
-): Promise<ApprovalPage> {
-  if (!getPublicSupabaseConfig()) return {
-    mode: "setup", items: workOrderId === previewApproval.workOrderId && !afterId ? [previewApproval] : [], nextId: null,
-  };
+): Promise<OperatorWorkOrderApprovals> {
+  if (!getPublicSupabaseConfig()) {
+    if (workOrderId !== previewApproval.workOrderId) return { mode: "setup", ...emptyPage };
+    return { mode: "setup", items: afterId ? [] : [previewOperatorApproval], nextId: null,
+      latestReview: { round: 1, pending: 1, approved: 0, rejected: 0, canceled: 0, expired: 0 } };
+  }
   if (!organizationId) return { mode: "error", ...emptyPage };
   try {
     const supabase = await createClient();
@@ -135,7 +151,13 @@ export async function getOperatorOwnerApprovalWorkspace(
       p_organization_id: organizationId, p_work_order_id: workOrderId, p_after_id: afterId, p_limit: 25,
     });
     if (error || !data) throw error ?? new Error("Work-order approvals are unavailable.");
-    return { mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId) };
+    const review = data.latestReview;
+    const round = roundNumber(review?.round);
+    return {
+      mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId),
+      latestReview: round ? { round, pending: Number(review.pending), approved: Number(review.approved),
+        rejected: Number(review.rejected), canceled: Number(review.canceled), expired: Number(review.expired) } : undefined,
+    };
   } catch {
     return { mode: "error", ...emptyPage, requestId: crypto.randomUUID() };
   }
@@ -169,7 +191,7 @@ export async function getOperatorOwnerApprovalDetail(
   organizationId: string | null, approvalRequestId: string,
 ): Promise<OperatorApprovalDetail> {
   if (!getPublicSupabaseConfig()) return {
-    mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewApproval : undefined,
+    mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewOperatorApproval : undefined,
   };
   if (!organizationId || !queueRecordId(approvalRequestId)) return { mode: "ready" };
   try {

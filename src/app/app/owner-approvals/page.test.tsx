@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkOrderApprovalPanel } from "../maintenance/[requestId]/work-order-approval-panel";
 import type { OwnerApprovalItem } from "@/lib/data/owner-approvals";
 import OperatorOwnerApprovalDetailPage from "./[approvalId]/page";
 import OperatorOwnerApprovalsPage from "./page";
@@ -62,17 +63,31 @@ it("returns a wrong-view cursor to the selected first page", async () => {
 });
 
 it("shows the exact archived work order and keeps maintenance navigation separately scoped", async () => {
-  mock.detail.mockResolvedValueOnce({ mode: "ready", item: archived, maintenanceRequestId }).mockResolvedValueOnce({
+  mock.detail.mockResolvedValueOnce({ mode: "ready", item: { ...archived, approvalRound: 1, latestRound: 2 }, maintenanceRequestId }).mockResolvedValueOnce({
     mode: "ready", item: archived, maintenanceRequestId: null,
   });
   const params = Promise.resolve({ approvalId });
   const mounted = render(await OperatorOwnerApprovalDetailPage({ params }));
   expect(mock.detail).toHaveBeenCalledWith(organizationId, approvalId);
   expect(screen.getByRole("heading", { name: "Approval for WO-OLD-EXACT" })).toBeVisible();
+  expect(screen.getByText("Round 1 · Earlier round", { exact: true })).toBeVisible();
   expect(screen.getByText(archived.scope)).toBeVisible();
   expect(screen.getByRole("link", { name: "Open maintenance request" })).toHaveAttribute("href", `/app/maintenance/${maintenanceRequestId}`);
   expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
   mounted.rerender(await OperatorOwnerApprovalDetailPage({ params }));
   expect(screen.getByRole("heading", { name: "Approval for WO-OLD-EXACT" })).toBeVisible();
+  expect(screen.queryByText("Review round")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open maintenance request" })).not.toBeInTheDocument();
+});
+
+it("shows the latest review totals alongside an earlier decision on a maintenance history page", () => {
+  render(<WorkOrderApprovalPanel requestId={maintenanceRequestId} afterId={olderId} workspace={{
+    mode: "ready", items: [{ ...archived, approvalRound: 1, latestRound: 2, status: "rejected", reason: "Use an alternate valve" }],
+    nextId: null, latestReview: { round: 2, pending: 1, approved: 1, rejected: 0, canceled: 0, expired: 0 },
+  }} />);
+  expect(screen.getByRole("heading", { name: "Latest review · Round 2" })).toBeVisible();
+  expect(screen.getByText("1 awaiting decision · 1 approved")).toBeVisible();
+  expect(screen.getByText(/Round 1 · Earlier round/)).toBeVisible();
+  expect(screen.getByText("Use an alternate valve")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Synthetic Owner" })).toHaveAttribute("href", `/app/owner-approvals/${approvalId}`);
 });

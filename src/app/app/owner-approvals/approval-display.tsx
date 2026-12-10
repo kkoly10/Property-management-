@@ -8,6 +8,11 @@ export function approvalTypeLabel(type: string) {
   return "Other approval";
 }
 
+export function approvalRoundLabel(round?: number, latestRound?: number) {
+  if (round === undefined || latestRound === undefined) return null;
+  return round === latestRound ? `Round ${round} · Latest` : `Round ${round} · Earlier round`;
+}
+
 export function ApprovalStatus({ status }: { status: string }) {
   return <Badge className="capitalize" variant={status === "pending" ? "warning" : status === "approved" ? "success" : "neutral"}>
     {status}

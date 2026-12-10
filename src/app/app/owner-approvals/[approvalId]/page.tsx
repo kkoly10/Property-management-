@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getOperatorOwnerApprovalDetail } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
-import { ApprovalStatus, approvalsPath, approvalTypeLabel, formatApprovalAmount } from "../approval-display";
+import { ApprovalStatus, approvalsPath, approvalRoundLabel, approvalTypeLabel, formatApprovalAmount } from "../approval-display";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +21,7 @@ export default async function OperatorOwnerApprovalDetailPage({ params }: {
   if (!detail.item && detail.mode !== "error") notFound();
   const item = detail.item;
   const view = item?.status === "pending" ? "open" : "history";
+  const round = approvalRoundLabel(item?.approvalRound, item?.latestRound);
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Button asChild variant="ghost" size="sm" className="-ml-2">
@@ -41,6 +42,7 @@ export default async function OperatorOwnerApprovalDetailPage({ params }: {
           <dl className="grid gap-4 sm:grid-cols-2">
             <div><dt className="text-xs text-muted-foreground">Owner</dt><dd className="break-words font-medium">{item.ownerName}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Approval type</dt><dd className="font-medium">{approvalTypeLabel(item.approvalType)}</dd></div>
+            {round ? <div><dt className="text-xs text-muted-foreground">Review round</dt><dd className="font-medium">{round}</dd></div> : null}
             <div><dt className="text-xs text-muted-foreground">Requested amount</dt>
               <dd className="font-medium">{formatApprovalAmount(item.amountMinor, item.currencyCode) ?? "No amount supplied"}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Requested</dt>

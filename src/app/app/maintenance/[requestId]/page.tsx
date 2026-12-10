@@ -10,7 +10,6 @@ import {
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
-import { QueuePagination } from "@/components/crecy/queue-navigation";
 import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-panel";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,6 +24,7 @@ import { RecordCostForm } from "./record-cost-form";
 import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { WorkOrderActions } from "./work-order-actions";
+import { WorkOrderApprovalPanel } from "./work-order-approval-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +85,6 @@ export default async function OperatorMaintenanceDetailPage({
   const approvalWorkspace = workOrder
     ? await getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId)
     : undefined;
-  const approvals = approvalWorkspace?.items ?? [];
   const assignment = workOrderAssignee(workOrder);
   const costAmount = workOrder?.cost?.amountMinor
     ?? workOrder?.actualCostMinor
@@ -236,42 +235,7 @@ export default async function OperatorMaintenanceDetailPage({
             </WorkspacePanel>
           ) : null}
 
-          {approvals.length || afterApprovalId || approvalWorkspace?.mode === "error" ? (
-            <WorkspacePanel
-              title="Owner approvals"
-              description="Review the requested amounts and each owner's decision."
-              bodyClassName="p-0"
-            >
-              {approvalWorkspace?.mode === "error" ? (
-                <Alert variant="destructive" className="m-5">
-                  <AlertTitle>Approvals unavailable</AlertTitle>
-                  <AlertDescription>Try again from the first page. Request {approvalWorkspace.requestId}.</AlertDescription>
-                </Alert>
-              ) : null}
-              <div className="divide-y">
-                {approvals.map((approval) => (
-                  <div key={approval.approvalRequestId} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-6">
-                    <div>
-                      <p className="font-semibold">{approval.ownerName}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {label(approval.approvalType)}
-                        {approval.amountMinor !== null && approval.currencyCode ? ` · ${money(approval.amountMinor, approval.currencyCode)}` : ""}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Requested {new Date(approval.requestedAt).toLocaleString()}
-                        {approval.decidedAt ? ` · Decided ${new Date(approval.decidedAt).toLocaleString()}` : ""}
-                      </p>
-                      {approval.reason ? <p className="mt-2 text-sm text-muted-foreground">{approval.reason}</p> : null}
-                    </div>
-                    <Badge variant={approval.status === "approved" ? "success" : approval.status === "rejected" ? "neutral" : "warning"}>
-                      {label(approval.status)}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-              <QueuePagination path={`/app/maintenance/${requestId}`} view="approvals" afterId={afterApprovalId} nextId={approvalWorkspace?.nextId ?? null} />
-            </WorkspacePanel>
-          ) : null}
+          <WorkOrderApprovalPanel requestId={requestId} afterId={afterApprovalId} workspace={approvalWorkspace} />
         </div>
 
         <aside aria-label="Maintenance actions" className="order-first space-y-6 xl:order-none xl:sticky xl:top-28 xl:self-start">

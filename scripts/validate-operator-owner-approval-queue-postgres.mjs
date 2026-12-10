@@ -117,7 +117,10 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(() => page(first, first.predecessor, "open", null, 13, other.org), /ORGANIZATION_SCOPE_DENIED/);
 
   assert.throws(() => page(first, first.ownerA), /ORGANIZATION_SCOPE_DENIED/);
-  assert.deepEqual(first.command(first.ownerA, `get_owner_approval_detail(${quote(oldId)})`).items, original.items);
+  const { approvalRound, latestRound, ...ownerProjection } = original.items[0];
+  assert.equal(approvalRound, 1);
+  assert.equal(latestRound, 1);
+  assert.deepEqual(first.command(first.ownerA, `get_owner_approval_detail(${quote(oldId)})`).items, [ownerProjection]);
   assert.deepEqual(first.command(first.ownerB, `get_owner_approval_detail(${quote(oldId)})`).items, []);
   assert.deepEqual(first.command(first.ownerA, `get_owner_approval_detail(${quote(otherOpen[0])})`).items, []);
   assert.throws(() => run(`set role service_role; select public.get_operator_owner_approval_page(${first.org},'open',null,1);`), /permission denied/);
