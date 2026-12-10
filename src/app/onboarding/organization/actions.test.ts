@@ -114,7 +114,7 @@ describe("createOrganizationAction consent binding", () => {
     });
     expect(rpc).not.toHaveBeenCalled();
     form.set("acceptedTerms", "on");
-    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/onboarding/entity");
+    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/onboarding/entity?lang=es-MX");
     expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
       p_terms_version: currentBinding(), p_headquarters_country_code: "CA", p_default_locale: "fr-CA", p_default_time_zone: "America/Toronto",
     }));

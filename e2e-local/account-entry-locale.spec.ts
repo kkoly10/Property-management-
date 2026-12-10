@@ -125,7 +125,7 @@ test("Spanish guidance and a real local recovery credential complete without sen
   await expect(page).toHaveURL(new RegExp("/onboarding/organization|/app$"));
 });
 
-test("Spanish signup verification and cross-device setup retain the exact price preference and English consent", async ({ browser, baseURL }) => {
+test("Spanish signup, cross-device setup, and first accounting book retain the exact price preference and English consent", async ({ browser, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const nonce = randomUUID();
   const email = `spanish-setup-${nonce}@example.invalid`;
@@ -201,7 +201,7 @@ test("Spanish signup verification and cross-device setup retain the exact price 
     }
     await checkbox.check();
     await second.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).click();
-    await expect(second).toHaveURL(`${baseURL}/onboarding/entity`);
+    await expect(second).toHaveURL(`${baseURL}/onboarding/entity?lang=es-MX`);
 
     const receipt = await admin.from("consent_records").select("legal_document_version,locale,organization_id,evidence_hash,status")
       .eq("user_id", actor).eq("purpose_code", "workspace_creation").single();
@@ -213,6 +213,34 @@ test("Spanish signup verification and cross-device setup retain the exact price 
       .eq("id", receipt.data.organization_id).single();
     expect(organization.error).toBeNull();
     expect(organization.data).toEqual({ display_name: workspaceName, headquarters_country_code: "CA", default_locale: "fr-CA", default_time_zone: "America/Toronto" });
+
+    const entityTitle = second.getByRole("heading", { name: "Entidad operativa y libro contable", exact: true });
+    await expect(entityTitle).toBeVisible();
+    await expect(entityTitle.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    const operatingCountry = second.getByLabel("País", { exact: true });
+    const currency = second.getByLabel("Moneda funcional", { exact: true });
+    await expect(operatingCountry).toHaveValue("CA");
+    await expect(currency).toHaveValue("CAD");
+    await expect(currency).not.toBeEditable();
+    const legalName = second.getByLabel("Nombre legal", { exact: true });
+    const createBook = second.getByRole("button", { name: "Crea la entidad y el libro", exact: true });
+    await createBook.press("Enter");
+    await expect(second.locator(":focus")).toContainText("Revisa los campos marcados.");
+    await expect(legalName).toHaveAccessibleDescription("Escribe el nombre legal con un máximo de 200 caracteres.");
+    await legalName.fill("Synthetic Maple Management Inc");
+    await second.getByLabel("Nombre para mostrar", { exact: true }).fill("Synthetic Maple");
+    await second.getByLabel("Nombre del libro contable", { exact: true }).fill("Synthetic Ontario book");
+    await second.getByRole("button", { name: "Guarda el borrador", exact: true }).click();
+    await expect(second.getByRole("status").filter({ hasText: "Borrador guardado." })).toBeVisible();
+    await second.reload();
+    await expect(legalName).toHaveValue("Synthetic Maple Management Inc");
+    await expect(currency).toHaveValue("CAD");
+    await createBook.click();
+    await expect(second).toHaveURL(`${baseURL}/onboarding/property`);
+    const book = await admin.from("accounting_books").select("functional_currency_code")
+      .eq("organization_id", receipt.data.organization_id).single();
+    expect(book.error).toBeNull();
+    expect(book.data).toEqual({ functional_currency_code: "CAD" });
   } finally {
     await phone.close();
     await desktop.close();

@@ -51,4 +51,39 @@ describe("workspace book setup", () => {
     }));
     expect(redirect).not.toHaveBeenCalled();
   });
+
+  it("does not accept the wrong book currency while localizing field feedback", async () => {
+    const form = setupForm();
+    form.set("lang", "es-MX");
+    form.set("currencyCode", "MXN");
+    expect(await createEntityBookAction({ status: "idle" }, form)).toMatchObject({
+      status: "error", message: "Revisa los campos marcados.",
+      fieldErrors: { currencyCode: ["La moneda funcional debe corresponder al país de la entidad."] },
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("localizes a draft save without persisting presentation language, then follows the same portfolio path", async () => {
+    const form = setupForm();
+    form.set("lang", "es-MX");
+    form.set("saveDraft", "yes");
+    rpc.mockResolvedValueOnce({ data: { revision: 2 }, error: null });
+    expect(await createEntityBookAction({ status: "idle" }, form)).toMatchObject({
+      status: "success", revision: 2, message: expect.stringContaining("Borrador guardado."),
+    });
+    expect(rpc).toHaveBeenNthCalledWith(1, "save_workspace_book_setup_draft", {
+      p_organization_id: organizationId, p_expected_revision: 1,
+      p_fields: { legalName: "Crecy Test Management", displayName: "Crecy Test", countryCode: "CA", entityType: "company", bookName: "Operating book" },
+    });
+    form.set("revision", "2");
+    form.delete("saveDraft");
+    rpc.mockResolvedValueOnce({ error: null });
+    await createEntityBookAction({ status: "idle", revision: 2 }, form);
+    expect(rpc).toHaveBeenNthCalledWith(2, "complete_workspace_book_setup", {
+      p_organization_id: organizationId, p_expected_revision: 2,
+      p_legal_name: "Crecy Test Management", p_display_name: "Crecy Test", p_country_code: "CA", p_entity_type: "company",
+      p_currency_code: "CAD", p_book_name: "Operating book", p_operation_key: "30000000-0000-4000-8000-000000000003",
+    });
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/onboarding/property");
+  });
 });

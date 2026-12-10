@@ -186,5 +186,6 @@ async function submitOrganizationSetup(previous: OrganizationSetupState, formDat
     return { status: "error", message: message("Your workspace was created. Open the workspace selector to continue setup.", "Se creó el espacio de trabajo. Abre el selector de espacios para continuar la configuración.") };
   }
 
-  redirect(result.data.customerPath === "self_managing" ? "/app/rentals/new" : "/onboarding/entity");
+  if (result.data.customerPath === "self_managing") redirect("/app/rentals/new");
+  redirect(spanish ? "/onboarding/entity?lang=es-MX" : "/onboarding/entity");
 }
