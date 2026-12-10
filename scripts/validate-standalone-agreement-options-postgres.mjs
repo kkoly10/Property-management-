@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setTimeout as pause } from "node:timers/promises";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
+import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const configuredCap = Number(readFileSync(new URL("../supabase/config.toml", import.meta.url), "utf8").match(/^max_rows\s*=\s*(\d+)/m)?.[1]);
@@ -9,11 +11,37 @@ assert.equal(configuredCap, 1000);
 const nullable = (value) => value === null ? "null" : quote(value);
 const noScope = { items: [], total: 0, nextId: null, selected: null, invalidCursor: false, scopeUnavailable: true };
 const pageSize = 25;
+const currentPdfMigration = "20261204022770";
 
-await withLocalPostgres(async ({ psql, postgres }) => {
+function session(connect, database) {
+  const child = connect(database);
+  let output = "";
+  let errors = "";
+  child.stdout.on("data", (chunk) => { output += chunk; });
+  child.stderr.on("data", (chunk) => { errors += chunk; });
+  child.stdin.on("error", () => {});
+  return {
+    send(statement) { child.stdin.write(`${statement}\n`); },
+    async until(marker) {
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        if (output.includes(marker)) return output.split(marker)[0];
+        if (child.exitCode !== null) break;
+        await pause(25);
+      }
+      throw new Error(`Expected ${marker} in the disposable PostgreSQL transaction. ${errors.slice(-400)}`);
+    },
+    get errors() { return errors; },
+    close() { if (child.exitCode === null) child.stdin.end("rollback;\n\\q\n"); },
+  };
+}
+
+await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const database = "crecy_standalone_agreement_options";
   psql("postgres", `create database ${database}`);
-  const migrations = replayCurrentSchema(psql, database);
+  const { selected, counts, sha256 } = schemaMigrationPlan({ expandThrough: currentPdfMigration });
+  const migrationIndex = selected.findIndex(({ version }) => version === currentPdfMigration);
+  assert.ok(migrationIndex > 0, "The current standalone PDF migration is missing.");
+  const baseline = replayCurrentSchema(psql, database, { phase: { expandThrough: selected[migrationIndex - 1].version } });
   const { sql, actor, command, org, book, primaryProperty, separateProperty, admin, predecessor, resident, episode } =
     prepareMaintenancePostgresFixture(psql, database);
   const primary = quote(primaryProperty);
@@ -65,12 +93,17 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       select ${org},id,v.number,'private-documents','fixtures/opaque/'||id::text||'-'||v.number||'.pdf','application/pdf',124,repeat('b',64),
         'unrelated-reference.pdf','clean' from unrelated cross join (values (1),(2)) v(number);`);
 
-  function insertVersion(workspace, documentId, version, uploadStatus, mime = "application/pdf", filename = "fixture-agreement.pdf") {
+  function prepareVersion(workspace, documentId, version, uploadStatus, mime = "application/pdf", filename = "fixture-agreement.pdf") {
     const id = randomUUID();
-    sql(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+    const insert = `insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
         size_bytes,sha256_hex,original_filename,upload_status)
       values(${quote(id)},${workspace},${quote(documentId)},${version},'private-documents',${quote(`fixtures/opaque/${id}`)},
-        ${quote(mime)},124,repeat('c',64),${quote(filename)},${quote(uploadStatus)});`);
+        ${quote(mime)},124,repeat('c',64),${quote(filename)},${quote(uploadStatus)});`;
+    return { id, insert };
+  }
+  function insertVersion(...args) {
+    const { id, insert } = prepareVersion(...args);
+    sql(insert);
     return id;
   }
   function source({ workspace = org, propertyId = primaryProperty, unitId = lateUnit.id, type = "rental_agreement_source",
@@ -174,15 +207,103 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   sql(`update public.accounting_books set status='restricted' where id=${book};`);
   assert.deepEqual(read("documents", { ...pdfScope, selected: legacy.id }).selected, legacy);
   const agreementId = randomUUID();
-  const issue = `issue_rental_agreement(${org},${quote(agreementId)},${quote(lateUnit.id)},${quote(legacy.id)},
+  const issue = (id, version) => `issue_rental_agreement(${org},${quote(id)},${quote(lateUnit.id)},${quote(version)},
     array[${quote(resident.email)}]::text[],14,true)`;
+  const originalIssue = issue(agreementId, legacy.id);
+  const artifacts = (id) => command(resident, `get_rental_agreement_artifacts(${quote(id)},null)`, "aal1");
+  const pinned = (id) => sql(`select source_version_id from private.rental_agreements where id=${quote(id)};`);
   const mailCountBefore = sql(`select count(*) from private.notification_jobs where organization_id=${org};`);
-  assert.deepEqual(command(admin, issue), { agreementId, status: "open", replayed: false });
-  insertVersion(org, legacy.documentId, 2, "quarantined");
+  assert.deepEqual(command(admin, originalIssue), { agreementId, status: "open", replayed: false });
+  const originalArtifacts = artifacts(agreementId);
+  const originalSigners = sql(`select jsonb_agg(to_jsonb(s) order by s.user_id) from private.rental_agreement_signers s
+    where s.agreement_id=${quote(agreementId)};`);
+  assert.equal(originalArtifacts.source.versionId, legacy.id);
+  const newer = insertVersion(org, legacy.documentId, 2, "quarantined");
+  sql(selected[migrationIndex].sql);
+
   assert.equal(read("documents", { ...pdfScope, selected: legacy.id }).selected, null);
-  assert.deepEqual(command(admin, issue), { agreementId, status: "open", replayed: true });
-  assert.equal(sql(`select source_version_id from private.rental_agreements where id=${quote(agreementId)};`), legacy.id);
+  const freshId = randomUUID();
+  for (const status of ["quarantined", "rejected", "deleted"]) {
+    sql(`update public.document_versions set upload_status=${quote(status)} where id=${quote(newer)};`);
+    for (const version of [legacy.id, newer]) {
+      assert.throws(() => command(admin, issue(freshId, version)), /AGREEMENT_SOURCE_UNAVAILABLE/);
+    }
+  }
+  assert.equal(pinned(freshId), "");
+  assert.equal(sql(`select count(*) from audit.audit_events where resource_id=${quote(freshId)};`), "0");
+  assert.equal(sql(`select count(*) from private.outbox_events where aggregate_id=${quote(freshId)};`), "0");
+  assert.deepEqual(command(admin, originalIssue), { agreementId, status: "open", replayed: true });
+  assert.throws(() => command(admin, issue(agreementId, newer)), /IDEMPOTENCY_CONFLICT/);
+  assert.equal(pinned(agreementId), legacy.id);
+  assert.deepEqual(artifacts(agreementId), originalArtifacts);
+  assert.equal(sql(`select jsonb_agg(to_jsonb(s) order by s.user_id) from private.rental_agreement_signers s
+    where s.agreement_id=${quote(agreementId)};`), originalSigners);
   assert.equal(sql(`select count(*) from private.outbox_events where aggregate_id=${quote(agreementId)} and event_type='rental_agreement.issued';`), "1");
+
+  const clean = insertVersion(org, legacy.documentId, 3, "clean");
+  assert.equal(read("documents", { ...pdfScope, selected: clean }).selected.id, clean);
+  assert.throws(() => command(admin, issue(freshId, legacy.id)), /AGREEMENT_SOURCE_UNAVAILABLE/);
+  assert.deepEqual(command(admin, issue(freshId, clean)), { agreementId: freshId, status: "open", replayed: false });
+  assert.equal(pinned(freshId), clean);
+  assert.deepEqual(artifacts(agreementId), originalArtifacts);
+
+  async function begin(connection, { owner = false, repeatableRead = false } = {}) {
+    const credentials = owner ? `set local role authenticated; set local request.jwt.claim.sub=${quote(admin.id)};
+      set local request.jwt.claim.aal='aal2';` : "";
+    connection.send(`\\set ON_ERROR_STOP off\nbegin${repeatableRead ? " isolation level repeatable read" : ""};
+      set local statement_timeout='12s'; ${credentials} select 'PID='||pg_backend_pid();\n\\echo READY`);
+    return Number((await connection.until("READY")).match(/PID=(\d+)/)[1]);
+  }
+  async function assertWaiting(waiter, holder) {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      if (sql(`select ${holder}=any(pg_blocking_pids(${waiter}));`) === "t") return;
+      await pause(25);
+    }
+    throw new Error("The standalone issue and replacement did not serialize on the document lock.");
+  }
+  async function race(uploadFirst, repeatableRead = false) {
+    const sourcePdf = source({ title: "Synthetic standalone upload-order review" });
+    const replacement = prepareVersion(org, sourcePdf.documentId, 2, "quarantined");
+    const id = randomUUID();
+    const request = issue(id, sourcePdf.id);
+    const upload = session(connect, database);
+    const issuer = session(connect, database);
+    try {
+      const uploadPid = await begin(upload);
+      const issuePid = await begin(issuer, { owner: true, repeatableRead });
+      const first = uploadFirst ? upload : issuer;
+      const second = uploadFirst ? issuer : upload;
+
+      first.send(`${uploadFirst ? replacement.insert : `select public.${request};`}\n\\echo FIRST_READY`);
+      const firstOutput = await first.until("FIRST_READY");
+      assert.equal(first.errors, "");
+      second.send(`${uploadFirst ? `select public.${request};` : replacement.insert}\n\\echo SECOND_READY`);
+      await assertWaiting(uploadFirst ? issuePid : uploadPid, uploadFirst ? uploadPid : issuePid);
+      first.send("commit;\n\\echo FIRST_COMMITTED");
+      await first.until("FIRST_COMMITTED");
+      await second.until("SECOND_READY");
+
+      if (uploadFirst) {
+        assert.match(issuer.errors, repeatableRead ? /could not serialize access/ : /AGREEMENT_SOURCE_UNAVAILABLE/);
+        assert.equal(pinned(id), "");
+      } else {
+        assert.equal(upload.errors, "");
+        upload.send("commit;\n\\echo UPLOAD_COMMITTED");
+        await upload.until("UPLOAD_COMMITTED");
+        assert.deepEqual(JSON.parse(firstOutput.split("\n").find((line) => line.startsWith("{"))), { agreementId: id, status: "open", replayed: false });
+        assert.deepEqual(command(admin, request), { agreementId: id, status: "open", replayed: true });
+        assert.equal(pinned(id), sourcePdf.id);
+        assert.equal(artifacts(id).source.versionId, sourcePdf.id);
+        assert.equal(sql(`select upload_status from public.document_versions where id=${quote(replacement.id)};`), "quarantined");
+      }
+    } finally {
+      upload.close();
+      issuer.close();
+    }
+  }
+  await race(true);
+  await race(false);
+  await race(true, true);
   assert.equal(sql(`select count(*) from private.notification_jobs where organization_id=${org};`), mailCountBefore);
 
   // Both property permissions remain necessary after the owner gate.
@@ -202,7 +323,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   sql(`update auth.users set email_confirmed_at=null where id=${quote(admin.id)};`);
   assert.throws(() => read("properties"), /AGREEMENT_ISSUE_FORBIDDEN/);
 
-  console.log(JSON.stringify({ postgres, migrations, originalVersionCap: oldVersionIds.length, properties, units, documents,
+  console.log(JSON.stringify({ postgres, baseline, migrations: { counts, sha256 }, originalVersionCap: oldVersionIds.length, properties, units, documents,
     unrelatedNewerVersionsHidEligibleV1: true, exactPropertyWideVersionAndNativeReplay: true, ownerVerificationAndMfa: true,
-    independentPropertyPermissions: true, bothWorkspacePaths: true, noAccountingBookRequirement: true, newMailJobs: 0 }));
+    independentPropertyPermissions: true, bothWorkspacePaths: true, noAccountingBookRequirement: true,
+    everyNewerVersionBlocksFreshEarlierPin: true, cleanLatestCanIssue: true, preUpgradeArtifactAndRosterPreserved: true,
+    uploadBeforeIssueDenied: true, issueBeforeUploadKeepsPin: true, repeatableReadStaleSourceDenied: true, newMailJobs: 0 }));
 });
