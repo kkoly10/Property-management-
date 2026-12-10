@@ -11,6 +11,12 @@ contract migrations, ordered migration SHA-256
 8.7 seconds. All four native readbacks passed. The nine journals balanced and the exact lease,
 resident deposit evidence and audited TOTP support session matched. Provider activity was zero.
 
+The same compiled build passed all three connected account-language cases and the dedicated
+operator approval case. The approval test assets were recorded at `2f4b0d1`. Their fixture
+verified all 220 pending requests across nine pages, exact canceled work-order context, and property
+scope in the browser. All five provider counters stayed at zero after the additional runs. The
+disposable services stopped after readback.
+
 ### Earlier 203-migration checkpoint
 
 Application and test revision `5e237af1be188bac79b4fa830e5cec493e61b4c2` passed **25 of 25 required
