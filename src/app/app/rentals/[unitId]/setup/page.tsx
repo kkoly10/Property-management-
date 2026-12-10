@@ -43,7 +43,7 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
     initial = parsed.data;
   }
   if (!preview && !unit && !initial.result) notFound();
-  const residents = initial.result ? await getResidentDirectory(organizationId) : null;
+  const residents = initial.result ? await getResidentDirectory(organizationId, { tenancyId: initial.result.tenancyId }) : null;
   const applicationAgreementHref = professional && workspace.canManageListing && initial.sourceApplicationId
     ? `/app/rentals/${unitId}/applications/${initial.sourceApplicationId}/agreement` : undefined;
   return <div className="mx-auto max-w-4xl space-y-7">

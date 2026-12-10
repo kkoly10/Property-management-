@@ -1,5 +1,7 @@
 import "server-only";
 
+import { z } from "zod";
+
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { getRelationshipInvitationDelivery, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 import { createClient } from "@/lib/supabase/server";
@@ -85,88 +87,65 @@ export async function getExistingLeaseOptions(organizationId: string | null): Pr
   }
 }
 
-export type ResidentDirectoryRow = {
-  personId: string;
-  organizationId: string;
-  name: string;
-  email: string | null;
-  phoneE164: string | null;
-  householdName: string;
-  propertyName: string;
-  unitCode: string;
-  tenancyStatus: string;
-  leaseStart: string;
-  leaseEnd: string | null;
-  rentAmountMinor: number;
-  currencyCode: string;
-  invitationState: "active" | "invited" | "not_invited";
-  /** Whether the invitation email left. Null unless this resident has a pending invitation. */
-  invitationDelivery: InvitationDeliveryState | null;
+export const residentDirectoryViews = ["all", "current", "scheduled"] as const;
+type ResidentDirectoryView = typeof residentDirectoryViews[number];
+const residentDirectoryCursor = z.object({ personId: z.uuid(), tenancyId: z.uuid() });
+type ResidentDirectoryCursor = z.infer<typeof residentDirectoryCursor>;
+const residentRow = residentDirectoryCursor.extend({
+  organizationId: z.uuid(), name: z.string(), email: z.string().nullable(), phoneE164: z.string().nullable(),
+  householdName: z.string(), propertyName: z.string(), unitCode: z.string(),
+  tenancyStatus: z.enum(["scheduled", "active", "notice_given", "move_out_in_progress"]),
+  leaseStart: z.iso.date(), leaseEnd: z.iso.date().nullable(), rentAmountMinor: z.int(), currencyCode: z.string(),
+  invitationState: z.enum(["active", "invited", "not_invited"]),
+});
+const residentDirectoryPage = z.object({
+  summary: z.object({ all: z.int().nonnegative(), current: z.int().nonnegative(), scheduled: z.int().nonnegative() }),
+  items: z.array(residentRow), next: residentDirectoryCursor.nullable(), invalidCursor: z.boolean(),
+});
+export type ResidentDirectoryRow = z.infer<typeof residentRow> & { invitationDelivery: InvitationDeliveryState | null };
+type ResidentDirectory = Omit<z.infer<typeof residentDirectoryPage>, "items"> & {
+  mode: "setup" | "ready" | "error";
+  residents: ResidentDirectoryRow[];
+  requestId?: string;
 };
 
-export async function getResidentDirectory(organizationId: string | null): Promise<{ mode: "setup" | "ready" | "error"; residents: ResidentDirectoryRow[]; requestId?: string }> {
+export function parseResidentDirectoryCursor(value: unknown, view: ResidentDirectoryView): ResidentDirectoryCursor | null {
+  if (typeof value !== "string") return null;
+  const [prefix, personId, tenancyId, ...unused] = value.split(".");
+  if (prefix !== view || unused.length) return null;
+  const cursor = residentDirectoryCursor.safeParse({ personId, tenancyId });
+  return cursor.success ? cursor.data : null;
+}
+
+const emptyResidentDirectory = { residents: [], summary: { all: 0, current: 0, scheduled: 0 }, next: null, invalidCursor: false };
+
+export async function getResidentDirectory(organizationId: string | null, {
+  view = "all", after = null, tenancyId = null,
+}: { view?: ResidentDirectoryView; after?: ResidentDirectoryCursor | null; tenancyId?: string | null } = {}): Promise<ResidentDirectory> {
   if (!getPublicSupabaseConfig()) return {
-    mode: "setup",
-    residents: [{ personId: "preview-resident", organizationId: "20000000-0000-4000-8000-000000000002", name: "Jordan Rivera", email: "jordan@example.com", phoneE164: "+1 202 555 0110", householdName: "Rivera household", propertyName: "Maple Court", unitCode: "101", tenancyStatus: "active", leaseStart: "2026-01-01", leaseEnd: "2026-12-31", rentAmountMinor: 185000, currencyCode: "USD", invitationState: "not_invited", invitationDelivery: null }],
+    mode: "setup", next: null, invalidCursor: false, summary: { all: 1, current: 1, scheduled: 0 },
+    residents: after || view === "scheduled" ? [] : [{
+      personId: "preview-resident", tenancyId: "62000000-0000-4000-8000-000000000001", organizationId: "20000000-0000-4000-8000-000000000002",
+      name: "Jordan Rivera", email: "jordan@example.com", phoneE164: "+1 202 555 0110", householdName: "Rivera household",
+      propertyName: "Maple Court", unitCode: "101", tenancyStatus: "active", leaseStart: "2026-01-01", leaseEnd: "2026-12-31",
+      rentAmountMinor: 185000, currencyCode: "USD", invitationState: "not_invited", invitationDelivery: null,
+    }],
   };
+  if (!organizationId) return { mode: "error", ...emptyResidentDirectory };
   try {
     const supabase = await createClient();
-    const [{ data: people, error: peopleError }, { data: members }, { data: households }, { data: tenancies }, { data: leases }, { data: properties }, { data: units }, { data: relationships }] = await Promise.all([
-      supabase.from("people").select("id,organization_id,first_name,last_name,email,phone_e164").eq("organization_id", organizationId).is("archived_at", null),
-      supabase.from("household_members").select("household_id,person_id,ends_on").eq("organization_id", organizationId),
-      supabase.from("households").select("id,display_name").eq("organization_id", organizationId),
-      supabase.from("tenancies").select("id,property_id,unit_id,household_id,lease_id,status").eq("organization_id", organizationId).in("status", ["scheduled", "active", "notice_given", "move_out_in_progress"]),
-      supabase.from("leases").select("id,start_date,end_date,rent_amount_minor,currency_code").eq("organization_id", organizationId),
-      supabase.from("properties").select("id,name").eq("organization_id", organizationId),
-      supabase.from("units").select("id,unit_code").eq("organization_id", organizationId),
-      supabase.from("user_relationships").select("relationship_id,status").eq("organization_id", organizationId).eq("relationship_type", "resident_person").in("status", ["active", "invited"]),
-    ]);
-    // Whether each pending invitation's EMAIL left. Separate from `invitationState`, which only says a
-    // record exists. Resolved through a definer RPC because the queue is not readable from the browser.
-    const invitationDelivery = organizationId
-      ? await getRelationshipInvitationDelivery(supabase, organizationId)
-      : new Map<string, InvitationDeliveryState>();
-    if (peopleError) throw peopleError;
-    const householdById = new Map((households ?? []).map((household) => [household.id, household]));
-    const tenancyByHousehold = new Map((tenancies ?? []).map((tenancy) => [tenancy.household_id, tenancy]));
-    const leaseById = new Map((leases ?? []).map((lease) => [lease.id, lease]));
-    const propertyById = new Map((properties ?? []).map((property) => [property.id, property.name]));
-    const unitById = new Map((units ?? []).map((unit) => [unit.id, unit.unit_code]));
-    const relationshipState = new Map<string, string>();
-    for (const relationship of relationships ?? []) {
-      if (relationship.status === "active" || !relationshipState.has(relationship.relationship_id)) relationshipState.set(relationship.relationship_id, relationship.status);
-    }
-    const personById = new Map((people ?? []).map((person) => [person.id, person]));
-    const residents: ResidentDirectoryRow[] = [];
-    for (const member of members ?? []) {
-      if (member.ends_on) continue;
-      const person = personById.get(member.person_id);
-      const household = householdById.get(member.household_id);
-      const tenancy = tenancyByHousehold.get(member.household_id);
-      const lease = tenancy ? leaseById.get(tenancy.lease_id) : undefined;
-      if (!person || !household || !tenancy || !lease) continue;
-      const relationship = relationshipState.get(person.id);
-      residents.push({
-        personId: person.id,
-        organizationId: person.organization_id,
-        name: `${person.first_name} ${person.last_name}`,
-        email: person.email,
-        phoneE164: person.phone_e164,
-        householdName: household.display_name,
-        propertyName: propertyById.get(tenancy.property_id) ?? "Property",
-        unitCode: unitById.get(tenancy.unit_id) ?? "—",
-        tenancyStatus: tenancy.status,
-        leaseStart: lease.start_date,
-        leaseEnd: lease.end_date,
-        rentAmountMinor: Number(lease.rent_amount_minor),
-        currencyCode: lease.currency_code,
-        invitationState: relationship === "active" ? "active" : relationship === "invited" ? "invited" : "not_invited",
-        invitationDelivery: relationship === "invited" ? invitationDelivery.get(person.id) ?? "unknown" : null,
-      });
-    }
-    residents.sort((a, b) => a.name.localeCompare(b.name));
-    return { mode: "ready", residents };
+    const { data, error } = await supabase.rpc("get_operator_resident_directory_page", {
+      p_organization_id: organizationId, p_view: view, p_after_person_id: after?.personId ?? null,
+      p_after_tenancy_id: after?.tenancyId ?? null, p_tenancy_id: tenancyId, p_limit: 25,
+    });
+    if (error) throw error;
+    const { items, ...paging } = residentDirectoryPage.parse(data);
+    const delivery = items.some(({ invitationState }) => invitationState === "invited")
+      ? await getRelationshipInvitationDelivery(supabase, organizationId) : null;
+    return { mode: "ready", ...paging, residents: items.map((resident) => ({
+      ...resident, invitationDelivery: resident.invitationState === "invited" ? delivery?.get(resident.personId) ?? "unknown" : null,
+    })) };
   } catch {
-    return { mode: "error", residents: [], requestId: crypto.randomUUID() };
+    return { mode: "error", ...emptyResidentDirectory, requestId: crypto.randomUUID() };
   }
 }
