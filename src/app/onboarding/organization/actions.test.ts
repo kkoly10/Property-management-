@@ -120,4 +120,14 @@ describe("createOrganizationAction consent binding", () => {
     }));
     expect(rpc.mock.calls[0][1]).not.toHaveProperty("lang");
   });
+
+  it("carries Spanish to the private rental form without changing the self-managing workspace command", async () => {
+    const form = formWith(currentBinding());
+    form.set("lang", "es-MX");
+    form.set("customerPath", "self_managing");
+    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/app/rentals/new?lang=es-MX");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
+      p_customer_path: "self_managing", p_default_locale: "en-US", p_terms_version: currentBinding(),
+    }));
+  });
 });

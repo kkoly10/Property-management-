@@ -184,3 +184,101 @@ test("a confirmed landlord resumes private setup on another mobile browser witho
     await secondBrowser.close();
   }
 });
+
+test("Spanish private rental setup restores the chosen action and a Canadian draft on another device", async ({ browser, baseURL }, testInfo) => {
+  expect(new URL(baseURL!).origin).toBe("http://127.0.0.1:3227");
+  expect(databaseRead("select to_json(current_setting('server_version')); ")).toMatch(/^17\./);
+  const nonce = randomUUID().slice(0, 12);
+  const email = `landlord-spanish-${nonce}@example.invalid`;
+  const password = `local-fixture-${randomUUID()}`;
+  const admin = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const signup = await admin.auth.admin.generateLink({ type: "signup", email, password });
+  const credential = signup.data?.properties?.hashed_token;
+  const actor = signup.data?.user?.id;
+  if (signup.error || !credential || !actor) throw new Error("Could not mint a disposable landlord signup credential.");
+  const rentalPath = "/app/rentals/new?lang=es-MX";
+  const firstBrowser = await browser.newContext({ viewport: { width: 320, height: 740 }, baseURL });
+  const secondBrowser = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
+  const first = await firstBrowser.newPage();
+  const second = await secondBrowser.newPage();
+  try {
+    const confirmation = new URLSearchParams({ type: "signup", token_hash: credential, next: "/onboarding/landlord", lang: "es-MX" });
+    const verified = await first.request.get(`/auth/confirm?${confirmation}`, { maxRedirects: 0 });
+    expect(verified.status()).toBe(307);
+    expect(verified.headers().location).toBe(`${baseURL}/onboarding/landlord?lang=es-MX`);
+    await first.goto("/onboarding/landlord?lang=es-MX");
+    await expect(first.getByRole("heading", { name: "Crea tu espacio de trabajo de rentas" })).toBeVisible();
+    await first.getByLabel("Nombre del espacio de trabajo", { exact: true }).fill(`Mis rentas de prueba ${nonce}`);
+    await first.locator("#headquartersCountryCode").selectOption("CA");
+    await first.locator("#defaultLocale").selectOption("fr-CA");
+    await first.getByRole("checkbox", { name: /Acepto los documentos/ }).check();
+    await first.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).click();
+    await expect(first).toHaveURL(`${baseURL}${rentalPath}`);
+    const heading = first.getByRole("heading", { name: "Cuéntanos sobre tu renta", exact: true });
+    await expect(heading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    const goal = first.getByLabel("¿Qué quieres hacer después de agregar esta renta?");
+    await expect(goal.locator("option")).toHaveText(["Prepararla para después", "Agregar un inquilino que ya tengo", "Preparar un anuncio para encontrar un inquilino"]);
+    await expect(first.getByLabel("País", { exact: true })).toHaveValue("CA");
+    await expect(first.getByLabel("Zona horaria de la propiedad")).toHaveValue("America/Toronto");
+    const review = first.getByRole("button", { name: "Revisa la configuración de la renta" });
+    await review.press("Enter");
+    await expect(first.locator(":focus")).toHaveText("Revisa el campo «Calle y número».");
+    await expect(first.getByLabel("Calle y número")).toHaveAccessibleDescription("Revisa el campo «Calle y número».");
+    await goal.selectOption("existing_renter");
+    const space = "Departamento de prueba";
+    for (const [label, value] of [
+      ["Calle y número", "34 Synthetic Crescent"], ["Ciudad", "Toronto"], ["Estado o provincia", "ON"],
+      ["Código postal", "M5V 3L9"], ["Tu nombre legal completo o razón social", "Local Synthetic Operator"],
+      ["Nombre de la renta, por ejemplo Departamento en sótano", space],
+    ]) await first.getByLabel(label, { exact: true }).fill(value);
+    for (const label of ["Acceso a la entrada", "Acceso a la cocina", "Acceso al baño", "Acceso al área de lavado"]) {
+      await first.getByLabel(label, { exact: true }).selectOption("private");
+    }
+    await assertNarrow(first);
+    await first.getByRole("button", { name: "Guarda el borrador de la renta" }).click();
+    await expect(first.getByRole("status")).toContainText("Borrador de la renta guardado.");
+
+    await second.goto(`/login?${new URLSearchParams({ next: rentalPath, lang: "es-MX" })}`);
+    await second.getByLabel("Correo de trabajo").fill(email);
+    await second.getByLabel("Contraseña", { exact: true }).fill(password);
+    await second.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+    await expect(second).toHaveURL(`${baseURL}${rentalPath}`);
+    await expect(second.getByLabel("¿Qué quieres hacer después de agregar esta renta?")).toHaveValue("existing_renter");
+    await expect(second.getByLabel("Nombre de la renta, por ejemplo Departamento en sótano")).toHaveValue(space);
+    await expect(second.getByLabel("País", { exact: true })).toHaveValue("CA");
+    await second.getByRole("button", { name: "Revisa la configuración de la renta" }).click();
+    await expect(second.getByRole("heading", { name: "Revisa los datos antes de crear la renta" })).toBeVisible();
+    await expect(second.getByText("Abre la configuración para agregar al inquilino que ya tienes.")).toBeVisible();
+    await assertNarrow(second);
+    const created = second.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/homeowner-rentals" && response.request().method() === "POST");
+    await second.getByRole("button", { name: "Crea mi renta", exact: true }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const result = await response.json();
+    expect(result.unitId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(result.firstAction).toBe("existing_renter");
+    await expect(second).toHaveURL(`${baseURL}/app/rentals/${result.unitId}/setup`);
+    await expect(second.getByRole("heading", { name: "Record a signed rental", exact: true })).toBeVisible();
+    const readback = databaseRead(`
+      select jsonb_build_object('workspaceLocale',o.default_locale,'country',p.country_code,'currency',b.functional_currency_code,
+        'firstAction',d.receipt->>'firstAction','name',u.unit_code,
+        'listings',(select count(*) from public.rental_listings l where l.organization_id=o.id),
+        'tenancies',(select count(*) from public.tenancies t where t.organization_id=o.id),
+        'invitations',(select count(*) from public.invitations i where i.organization_id=o.id),
+        'charges',(select count(*) from public.charges c where c.organization_id=o.id))
+      from public.units u join public.organizations o on o.id=u.organization_id
+      join public.properties p on p.id=u.property_id and p.organization_id=o.id
+      join public.accounting_books b on b.id=p.accounting_book_id and b.organization_id=o.id
+      join private.inventory_setup_drafts d on d.organization_id=o.id and d.actor_user_id='${actor}'
+        and d.form_kind='rental' and d.receipt->>'unitId'=u.id::text and d.fields='{}'::jsonb
+      where u.id='${result.unitId}';`);
+    expect(readback).toMatchObject({
+      workspaceLocale: "fr-CA", country: "CA", currency: "CAD", firstAction: "existing_renter", name: space,
+      listings: 0, tenancies: 0, invitations: 0, charges: 0,
+    });
+    await testInfo.attach("Spanish private rental readback", { body: JSON.stringify(readback), contentType: "application/json" });
+  } finally {
+    await firstBrowser.close();
+    await secondBrowser.close();
+  }
+});
