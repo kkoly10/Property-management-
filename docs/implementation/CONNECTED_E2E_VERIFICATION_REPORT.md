@@ -17,6 +17,11 @@ verified all 220 pending requests across nine pages, exact canceled work-order c
 scope in the browser. All five provider counters stayed at zero after the additional runs. The
 disposable services stopped after readback.
 
+The same revision passed the production preview build, TypeScript, lint, embedded SQL, migration
+and schedule checks, 1,061 unit tests across 162 files, and 14 focused demo-browser cases for
+workspace navigation, signup recovery and onboarding geography. The preview proxy served the home,
+Mexican Spanish signup, Spanish portfolio setup and operator approval routes with HTTP 200.
+
 ### Earlier 203-migration checkpoint
 
 Application and test revision `5e237af1be188bac79b4fa830e5cec493e61b4c2` passed **25 of 25 required
