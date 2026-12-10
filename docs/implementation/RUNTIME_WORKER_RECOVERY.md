@@ -135,3 +135,12 @@ read records `RELAY_TIMEOUT`, while a completed malformed acknowledgment records
 `RELAY_RECEIPT_MISSING`. Both retain retry eligibility and the original delivery key. The test
 checks partial success at HTTP 207 and successful recovery under a fresh claim at HTTP 200.
 [Cron regression](../../src/app/api/internal/cron/notifications/route.test.ts) · [Fetch cancellation behavior](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#canceling_a_request)
+
+
+The relay and Cloudmersive scanner adapters now record `SCANNER_TIMEOUT` when a deadline
+interrupts an incomplete verdict body. A completed malformed body records
+`UNREADABLE_SCAN_VERDICT`. The controlled dispatch test kept the stalled file in quarantine,
+settled a healthy sibling, and retried the same bytes and SHA-256 under a fresh claim. The
+separate `6c9b572` native cutover verified persisted attempts, audited recovery and an empty
+pending queue on PostgreSQL 17.12.
+[Scanner adapter tests](../../src/lib/documents/scanner.test.ts) · [Controlled dispatch test](../../src/lib/runtime/scan-dispatch.test.ts) · [Native cutover fixture](../../scripts/validate-worker-cutover-postgres.mjs)

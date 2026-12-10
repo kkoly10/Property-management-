@@ -22,6 +22,19 @@ The September observation showed no hosted backups. Current backup availability 
 
 Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
+## Cloud 239-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed exact `6c9b572` with 239 expand and seven contract migrations and
+ordered SHA-256 `c4dd6c8ef266937a697cac8fe0f7c5be960ac44500d4cbfe7dd3ac7741be2a57`.
+The populated upgrade applied only `22800` and `22810` to the verified 237-migration backup.
+The catalog added the authenticated resident receipt query and its partial index, and the
+maintenance reader gained its property time zone. All 650 previously installed function
+permissions matched, and all 651 matched between the clean and restored catalogs.
+
+The 30 selected record sets, three balanced journals, exact payment scope and two separate
+Storage file checksums survived. Local restore and verification took 1.645 seconds.
+[Resident receipt fixture](../../scripts/validate-resident-payment-receipts-postgres.mjs) · [Work-order fixture](../../scripts/validate-work-order-recovery-postgres.mjs)
+
 ## Cloud 237-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed the exact `f73879e` sources with 237 expand and seven contract
