@@ -3,12 +3,12 @@
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
-or skips, using application and test revision `4aed410640254d2f463832ecdfff003b14b69e12`.
-All 1,326 archived source files matched that revision byte for byte. The disposable Supabase
-stack ran on PostgreSQL 17.12 with 197 expand and seven contract migrations. The actual local
-Supabase migration ledger matched all 197 expand identities. The ordered migration SHA-256 was
-`982334afdf64196e68d16c08c9ae510b9fca917ede798ee0d734fb3287fa05f4`. The observed post-contract catalog
-SHA-256 was `810474be7664220de111621b085ed5dcf28cdcc4c82d9910e01727ab2d112752`.
+or skips, using application and test revision `018a03f90f831daa7bc209730c140070e12b41ce`.
+All 1,341 archived source files matched that revision byte for byte. The disposable Supabase
+stack ran on PostgreSQL 17.12 with 198 expand and seven contract migrations. The actual local
+Supabase migration ledger matched all 198 expand identities. The ordered migration SHA-256 was
+`cf04e99c6435fcaaaf65294c8863e3261c7622f92d9d85bf3f5c38e51bd68766`. The observed post-contract catalog
+SHA-256 was `4eca6b23d5e0ec2a5b96e58a97959b84b41efde68da249bc13e0bdd7aeec5fa0`.
 
 The synthetic fixture enabled deposit notices and TOTP enrollment. PostgreSQL readback confirmed
 one completed import, four active tenancies, one acknowledged document, one finalized owner
@@ -24,6 +24,11 @@ notification deliveries. Hosted providers, production authority and hosted cutov
 qualification.
 
 ## Earlier strict connected checkpoints — December 4, 2026
+
+Application and test revision `4aed410640254d2f463832ecdfff003b14b69e12` passed **25 of 25 tests**
+across 15 spec files with 197 expand and seven contract migrations. All 1,326 archived source files
+matched. The ordered migration SHA-256 was `982334afdf64196e68d16c08c9ae510b9fca917ede798ee0d734fb3287fa05f4`.
+Its native Supabase catalog SHA-256 was `810474be7664220de111621b085ed5dcf28cdcc4c82d9910e01727ab2d112752`.
 
 Application and test revision `f467bdefacafae1c1f57e7c58ae862b93558f5fc` passed **25 of 25 tests**
 across 15 spec files with 193 expand and seven contract migrations. All 1,309 archived source files
