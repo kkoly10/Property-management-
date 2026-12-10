@@ -79,6 +79,8 @@ export async function getAssistedImportStage(organizationId: string, importJobId
 const cutoverReviewSchema = z.object({
   proof: z.object({
     validationReceiptId: z.uuid(), importJobId: z.uuid(), committedAt: z.iso.datetime({ offset: true }), proofHash: cutoverDigest,
+    validationHash: cutoverDigest, sourceDocumentId: z.uuid().optional(), sourceVersionId: z.uuid(), sourceSha256: cutoverDigest,
+    reportDocumentId: z.uuid(),
     properties: cutoverCount, units: cutoverCount, tenancies: cutoverCount, scheduledTenancies: cutoverCount,
     cleanAgreements: cutoverCount, openingBalances: cutoverCount, reversedOpeningBalances: cutoverCount,
   }).nullable(),
@@ -113,4 +115,34 @@ export async function getAssistedPossessionStages(organizationId: string, import
   } catch {
     return null;
   }
+}
+
+const possessionDetailSchema = z.object({
+  organizationId: z.uuid(), importJobId: z.uuid(), propertyId: z.uuid(), nextId: z.uuid().nullable(),
+  items: z.array(z.object({
+    tenancyId: z.uuid(), unitCode: z.string(), startsOn: z.iso.date(),
+    status: z.enum(["scheduled", "active", "notice_given", "move_out_in_progress", "closed"]),
+    stage: z.enum(["held", "released"]).nullable(), cleanAgreement: z.boolean(),
+    handover: z.enum(["unplanned", "planned", "no_show", "handed_over"]),
+  })).max(25),
+});
+
+export async function getAssistedPossessionPropertyDetail(organizationId: string, importJobId: string, propertyId: string, after?: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_possession_property_detail", {
+      p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId,
+      p_after_tenancy_id: after ?? null,
+    });
+    if (error?.code === "22023" && error.message === "ASSISTED_POSSESSION_CURSOR_UNAVAILABLE") {
+      return { mode: "invalid_cursor" } as const;
+    }
+    const result = possessionDetailSchema.safeParse(data);
+    if (!error && result.success && result.data.organizationId === organizationId
+      && result.data.importJobId === importJobId && result.data.propertyId === propertyId) {
+      return { mode: "ready", ...result.data } as const;
+    }
+  } catch {
+    return { mode: "unavailable" } as const;
+  }
+  return { mode: "unavailable" } as const;
 }

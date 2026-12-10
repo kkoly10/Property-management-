@@ -80,6 +80,22 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(committed.committed.openingBalances, 1);
 
   const readReview = () => asOwner(`get_assisted_cutover_review(${org})`);
+  const { sourceDocumentId, ...publicProof } = readReview().proof;
+  assert.equal(quote(sourceDocumentId), csv);
+  assert.equal(quote(publicProof.sourceVersionId), csvVersion);
+  assert.equal(publicProof.sourceSha256, "a".repeat(64));
+  assert.equal(quote(publicProof.validationHash), hash);
+  assert.equal(publicProof.reportDocumentId, committed.reportDocumentId);
+  assert.deepEqual(publicProof, JSON.parse(run(`select private.assisted_cutover_proof(${org},${caseId});`)));
+  assert.equal(publicProof.openingBalances, 1);
+  assert.equal(publicProof.reversedOpeningBalances, 0);
+  const readOpeningEntries = () => JSON.parse(run(`select jsonb_agg(jsonb_build_object('journalId',j.id,'id',e.id,
+    'sourceId',j.source_id,'tenancyId',e.tenancy_id,'account',a.account_code,'debit',e.debit_minor,'credit',e.credit_minor)
+    order by a.account_code) from public.journal_transactions j
+    join public.journal_entries e on e.organization_id=j.organization_id and e.journal_transaction_id=j.id
+    join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
+    where j.organization_id=${org} and j.transaction_type='opening_balance' and j.metadata->>'importJobId'=${job};`));
+  const openingEntries = readOpeningEntries();
   const review = () => {
     const { proof } = readReview();
     assert.ok(proof);
@@ -90,6 +106,31 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const stages = readStages();
   const held = quote(stages.find((stage) => stage.propertyName === "Held property").propertyId);
   const ordinary = quote(stages.find((stage) => stage.propertyName === "Ordinary property").propertyId);
+  const detail = (property = held, after = "null", limit = 25, importJob = job) =>
+    `get_assisted_possession_property_detail(${org},${importJob},${property},${after},${limit})`;
+  const firstPage = asOwner(detail(held, "null", 1));
+  assert.equal(quote(firstPage.organizationId), org);
+  assert.equal(quote(firstPage.importJobId), job);
+  assert.equal(quote(firstPage.propertyId), held);
+  assert.deepEqual(firstPage.items, [{ tenancyId: firstPage.nextId, unitCode: "1A", status: "scheduled", startsOn: start,
+    stage: null, cleanAgreement: false, handover: "unplanned" }]);
+  const secondPage = asOwner(detail(held, quote(firstPage.nextId), 1));
+  assert.equal(secondPage.items.length, 1);
+  assert.equal(secondPage.items[0].unitCode, "2A");
+  assert.equal(secondPage.nextId, null);
+  const otherProperty = asOwner(detail(ordinary));
+  assert.equal(otherProperty.items.length, 1);
+  assert.throws(() => asOwner(detail(held, quote(otherProperty.items[0].tenancyId))), /ASSISTED_POSSESSION_CURSOR_UNAVAILABLE/);
+  assert.equal(run(auth(owner) + `select public.${detail(key())} is null;`), "t");
+  assert.equal(run(auth(owner) + `select public.${detail(held, "null", 1, key())} is null;`), "t");
+  assert.throws(() => run(auth(owner) + `set crecy.active_organization_id=${key()}; select public.${detail()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => asOwner(detail(), "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => run(auth(stranger) + `select public.${detail()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.deepEqual(openingEntries.map(({ sourceId, tenancyId, account, debit, credit }) => ({ sourceId, tenancyId, account, debit, credit })), [
+    { sourceId: firstPage.nextId, tenancyId: firstPage.nextId, account: "1100", debit: 90000, credit: 0 },
+    { sourceId: firstPage.nextId, tenancyId: firstPage.nextId, account: "3900", debit: 0, credit: 90000 },
+  ]);
+  assert.equal(openingEntries[0].journalId, openingEntries[1].journalId);
   const callStage = (property, saved, version, state, operation = key(), confirmed = true) =>
     `record_assisted_possession_stage(${org},${job},${property},${saved.id},${saved.hash},${version},${quote(state)},${confirmed},${operation})`;
   const first = review();
@@ -112,6 +153,12 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const operation = key();
   const hold = callStage(held, first, 0, "held", operation);
   const firstHold = asOwner(hold);
+  assert.ok(asOwner(detail()).items.every((item) => item.stage === "held" && item.status === "scheduled" && !item.cleanAgreement));
+  const plannedHandover = run(auth(owner) + `begin;
+    select public.record_tenancy_move_in(${org},${quote(firstPage.nextId)},0,${key()},'plan',${quote(start)},null,null,false);
+    select public.${detail(held, "null", 1)}->'items'->0->>'handover'; rollback;`);
+  assert.equal(plannedHandover.split("\n").at(-1), "planned");
+  assert.equal(asOwner(detail()).items[0].handover, "unplanned");
   assert.deepEqual(asOwner(hold), firstHold);
   assert.throws(() => asOwner(callStage(ordinary, first, 0, "held", operation)), /IDEMPOTENCY_CONFLICT/);
   assert.throws(() => asOwner(callStage(held, first, 0, "held")), /ASSISTED_POSSESSION_VERSION_CONFLICT/);
@@ -136,6 +183,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   }
   const versions = heldTenancies.map(attach);
   attach(ordinaryTenancy);
+  assert.ok(asOwner(detail()).items.every((item) => item.stage === "held" && item.cleanAgreement));
   assert.equal(readReview().latestReview.current, false);
   assert.throws(() => asOwner(callStage(held, first, 1, "released")), /ASSISTED_POSSESSION_REVIEW_CHANGED/);
   assert.throws(() => run(`update public.tenancies set status='active' where id=${quote(heldTenancies[0].id)};`), /ASSISTED_POSSESSION_HELD/);
@@ -149,6 +197,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(() => asOwner(callStage(ordinary, second, 0, "held")), /ASSISTED_POSSESSION_NOT_ALL_SCHEDULED/);
   const release = callStage(held, second, 1, "released");
   assert.equal(asOwner(release).state, "released");
+  assert.ok(asOwner(detail()).items.every((item) => item.stage === "released" && item.status === "scheduled"));
   const stale = watch(connect(db));
   try {
     stale.send(`begin isolation level repeatable read; set local statement_timeout='8s';
@@ -201,9 +250,12 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(asService(worker).started, 1);
   assert.equal(asService(worker).started, 0);
   assert.equal(run(`select count(*) from public.tenancies where organization_id=${org} and status='active';`), "3");
+  assert.ok(asOwner(detail()).items.every((item) => item.status === "active"));
+  assert.deepEqual(readOpeningEntries(), openingEntries);
   assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "4");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.started';`), "3");
-  console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true, staleWorkerDenied: true,
+  console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true,
+    scopedRecoveryPages: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
     uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
     occupiedUnitLockRetried: true, exactReplay: true }));
 });

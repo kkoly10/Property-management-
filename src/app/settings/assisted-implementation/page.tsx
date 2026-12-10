@@ -7,31 +7,34 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
-
-const path = "/settings/assisted-implementation";
+import { assistedImplementationPath as path, PossessionRecovery, possessionRecoveryHref } from "./possession-recovery";
 
 export default async function AssistedImplementationPage({
   searchParams,
-}: { searchParams: Promise<{ importJob?: string }> }) {
+}: { searchParams: Promise<{ importJob?: string; possessionProperty?: string; possessionAfter?: string }> }) {
   const context = await getOrganizationContext();
   if (context.state !== "active") redirect("/app");
   const workspace = context.active;
   const query = await searchParams;
   const importJob = z.uuid().safeParse(query.importJob);
+  const propertyId = z.uuid().safeParse(query.possessionProperty).data?.toLowerCase();
+  const after = z.uuid().safeParse(query.possessionAfter).data?.toLowerCase();
+  const recoveryHref = propertyId ? possessionRecoveryHref(propertyId, importJob.data, after) : path + (importJob.success ? `?importJob=${importJob.data}` : "");
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
   const stageJobId = importJob.success ? importJob.data : item?.latestValidation?.importJobId;
-  const [cutover, stages, selectedImport, importStage] = await Promise.all([
+  const [cutover, stages, selectedImport, importStage, possessionDetail] = await Promise.all([
     item?.latestValidation ? getAssistedCutoverReview(workspace.organizationId) : null,
     item?.latestValidation ? getAssistedPossessionStages(workspace.organizationId, item.latestValidation.importJobId) : null,
     item?.acceptingValidation && importJob.success ? getImportJobDetail(workspace.organizationId, importJob.data) : null,
     item && stageJobId ? getAssistedImportStage(workspace.organizationId, stageJobId) : null,
+    item?.latestValidation && propertyId ? getAssistedPossessionPropertyDetail(workspace.organizationId, item.latestValidation.importJobId, propertyId, after) : null,
   ]);
   const proof = cutover?.proof;
   const currentReview = cutover?.latestReview?.current ? cutover.latestReview : null;
@@ -44,7 +47,7 @@ export default async function AssistedImplementationPage({
       {state.mode === "mfa" ? (
         <Alert variant="info"><AlertTitle>Verify your authenticator</AlertTitle>
           <AlertDescription>
-            <Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(path + (importJob.success ? `?importJob=${importJob.data}` : ""))}`}>
+            <Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(recoveryHref)}`}>
               Continue to security check
             </Link>
           </AlertDescription>
@@ -110,8 +113,21 @@ export default async function AssistedImplementationPage({
               <div><dt>Linked properties and units</dt><dd className="font-semibold">{proof.properties} properties · {proof.units} units</dd></div>
               <div><dt>Linked tenancies</dt><dd className="font-semibold">{proof.tenancies} total · {proof.scheduledTenancies} scheduled</dd></div>
               <div><dt>Clean filed agreements</dt><dd className="font-semibold">{proof.cleanAgreements} of {proof.tenancies}</dd></div>
-              <div><dt>Imported opening balances</dt><dd className="font-semibold">{proof.openingBalances} verified · {proof.reversedOpeningBalances} reversed</dd></div>
+              <div><dt>Imported opening balances</dt><dd className="font-semibold">{proof.openingBalances} original postings verified · {proof.reversedOpeningBalances} later reversed</dd></div>
             </dl>
+            <details className="space-y-2 rounded-md border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Exact import evidence</summary>
+              <dl className="space-y-2">
+                <div><dt>Validation SHA-256</dt><dd className="break-all font-mono text-xs">{proof.validationHash}</dd></div>
+                <div><dt>Source version</dt><dd className="break-all font-mono text-xs">{proof.sourceVersionId}</dd></div>
+                <div><dt>Source SHA-256</dt><dd className="break-all font-mono text-xs">{proof.sourceSha256}</dd></div>
+                <div><dt>Cutover proof SHA-256</dt><dd className="break-all font-mono text-xs">{proof.proofHash}</dd></div>
+                <div><dt>Import report reference</dt><dd className="break-all font-mono text-xs">{proof.reportDocumentId}</dd></div>
+              </dl>
+              {proof.sourceDocumentId ? <a className="underline" href={`/api/v1/documents/${proof.sourceDocumentId}/download?versionId=${proof.sourceVersionId}`}>
+                Download exact source file
+              </a> : null}
+            </details>
             {cutover.latestReview?.current ? null : (
               <CutoverReviewForm organizationId={workspace.organizationId} assessmentId={item.assessmentId}
                 validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} />
@@ -119,7 +135,7 @@ export default async function AssistedImplementationPage({
           </> : null}
         </CardContent></Card>
       ) : null}
-      {stages?.length ? <Card><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
+      {stages?.length ? <Card id="scheduled-possession"><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">Hold a property’s imported tenancies while all are scheduled. Before releasing a hold, file each signed agreement and record a current cutover review.</p>
         <ul className="divide-y">
           {stages.map(stage => {
@@ -134,6 +150,9 @@ export default async function AssistedImplementationPage({
               {stage.recordedAt ? <time className="block text-xs text-muted-foreground" dateTime={stage.recordedAt}>
                 {new Date(stage.recordedAt).toLocaleDateString()}
               </time> : null}
+              {stage.propertyId === propertyId && possessionDetail ? (
+                <PossessionRecovery detail={possessionDetail} propertyId={stage.propertyId} importJobId={importJob.data} after={after} />
+              ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, importJob.data)}>Review imported tenancies</Link>}
               {ready && proof && currentReview ? <PossessionStageForm key={`${stage.version}-${currentReview.reviewId}`}
                 organizationId={workspace.organizationId} importJobId={proof.importJobId} propertyId={stage.propertyId}
                 reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
