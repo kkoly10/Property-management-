@@ -16,7 +16,7 @@ test("a scoped operator sees actual handover separately from current, scheduled 
   const localStorage = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
   const dates = read<{ today: string; currentStart: string; futureStart: string; futureEnd: string; oldStart: string; handback: string; oldEnd: string }>(`
     select jsonb_build_object('today',local_today,'currentStart',local_today-10,'futureStart',local_today+15,'futureEnd',local_today+45,
-      'oldStart',local_today-60,'handback',local_today-20,'oldEnd',local_today-15)
+      'oldStart',local_today-60,'handback',local_today-20,'oldEnd',local_today+3)
     from (select (now() at time zone time_zone)::date local_today from public.properties where id=${quote(primaryProperty)}) local_dates;`);
   const uuid = () => quote(randomUUID());
   const json = (value: object) => `${quote(JSON.stringify(value))}::jsonb`;
