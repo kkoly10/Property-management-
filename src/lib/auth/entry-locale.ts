@@ -16,6 +16,13 @@ export function authEntryLocale(value: unknown): AuthEntryLocale {
   return value === "es-MX" ? "es-MX" : "en-US";
 }
 
+export function pricingReviewPath(locale: AuthEntryLocale, path: CustomerPath | null, pricing: Pick<PricingIntent, "country" | "period">) {
+  const search = new URLSearchParams({ country: pricing.country, period: pricing.period });
+  if (path) search.set("path", path);
+  if (locale === "es-MX") search.set("lang", locale);
+  return `/pricing?${search}`;
+}
+
 function singleQueryValue(search: URLSearchParams, name: string) {
   const values = search.getAll(name);
   return values.length === 1 ? values[0] : undefined;

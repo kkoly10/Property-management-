@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { signupPath } from "@/lib/marketing/acquisition";
+import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import type { CustomerPath } from "@/lib/marketing/acquisition";
 import {
   CUSTOM_AGREEMENT_UNITS,
   ENTITLEMENTS,
@@ -37,9 +38,11 @@ const PLAN_SUMMARY: Record<PlanCode, string> = {
  * showed prices that were never real, and someone who remembers those images must not be able to
  * "correct" this page toward them.
  */
-export function PricingExplorer() {
-  const [period, setPeriod] = useState<BillingPeriod>("monthly");
-  const [book, setBook] = useState<PriceBook>("US");
+export function PricingExplorer({ initialBook, initialPeriod, locale, customerPath }: {
+  initialBook: PriceBook; initialPeriod: BillingPeriod; locale: AuthEntryLocale; customerPath: CustomerPath | null;
+}) {
+  const [period, setPeriod] = useState(initialPeriod);
+  const [book, setBook] = useState(initialBook);
   const country = PRICE_BOOKS[book];
 
   return (
@@ -121,7 +124,9 @@ export function PricingExplorer() {
               <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{PLAN_SUMMARY[plan]}</p>
 
               <Button asChild className="mt-6 w-full" variant={featured ? "default" : "outline"}>
-                <Link href={signupPath(null, { plan, country: book, period })}>{plan === "free" ? "Start free" : `Start with ${PLAN_LABELS[plan]}`}</Link>
+                <Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: { plan, country: book, period } } })}>
+                  {plan === "free" ? "Start free" : `Start with ${PLAN_LABELS[plan]}`}
+                </Link>
               </Button>
             </div>
           );

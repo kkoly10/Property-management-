@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath, professionalSignupSignInPath, signupSignInNext } from "./entry-locale";
+import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath, pricingReviewPath, professionalSignupSignInPath, signupSignInNext } from "./entry-locale";
 
 describe("account entry locale continuity", () => {
   it("keeps only allowed language and navigation parameters", () => {
@@ -21,6 +21,12 @@ describe("account entry locale continuity", () => {
     expect(authEntryPath("/signup", "en-US", options)).toBe(expected);
     expect(authEntryPath("/signup", "es-MX", { signup: { ...signup, intent: "//other.invalid" } }))
       .toBe("/signup?check_email=1&path=property_manager&plan=pro&country=MX&period=annual&lang=es-MX");
+  });
+
+  it("carries only pricing controls, language and workspace choice when reviewing plans", () => {
+    const current = { plan: "pro", country: "CA", period: "annual", intent: "discard" } as const;
+    expect(pricingReviewPath("es-MX", "property_manager", current)).toBe("/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
+    expect(pricingReviewPath("en-US", null, current)).toBe("/pricing?country=CA&period=annual");
   });
 
   it("carries only validated setup parameters on the three exact destinations", () => {

@@ -5,7 +5,7 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
-import { authEntryLocale, authEntryPath, signupSignInNext } from "@/lib/auth/entry-locale";
+import { authEntryLocale, authEntryPath, pricingReviewPath, signupSignInNext } from "@/lib/auth/entry-locale";
 import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
 import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { formatPrice, PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
@@ -51,7 +51,7 @@ export default async function SignupPage({
                 {pricing.period === "annual" ? copy.annually : copy.monthly}
                 {" · "}{copy.planPreference}
               </p>
-              <Link href="/pricing" className="mt-2 inline-block font-semibold text-primary underline underline-offset-4">{copy.changePlan}</Link>
+              <Link href={pricingReviewPath(locale, customerPath, pricing)} className="mt-2 inline-block font-semibold text-primary underline underline-offset-4">{copy.changePlan}</Link>
             </div>
           ) : null}
           {authError ? <Alert variant="destructive"><AlertTitle>{entry.invalidLinkTitle}</AlertTitle><AlertDescription>{copy.invalidLinkDescription}</AlertDescription></Alert> : null}

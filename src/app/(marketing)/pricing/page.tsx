@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import { Section, StatementList } from "@/components/marketing/sections";
 import { PricingExplorer } from "@/components/marketing/pricing-explorer";
+import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { billingPeriodFrom, customerPathFrom, priceBookFrom } from "@/lib/marketing/acquisition";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, PAYMENT_DISCLOSURE } from "@/lib/marketing/pricing";
 
@@ -23,7 +25,14 @@ const FAQ: { question: string; answer: string }[] = [
   { question: `What if I run ${CUSTOM_AGREEMENT_UNITS} or more units?`, answer: "Request an implementation assessment to discuss a custom agreement for your portfolio." },
 ];
 
-export default function PricingPage() {
+export default async function PricingPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const locale = authEntryLocale(params.lang);
+  const book = priceBookFrom(params.country) ?? "US";
+  const period = billingPeriodFrom(params.period) ?? "monthly";
+  const customerPath = customerPathFrom(params.path);
   return (
     <>
       <Section className="!pb-8 !pt-14 sm:!pt-20 lg:!pb-10 lg:!pt-24">
@@ -39,7 +48,7 @@ export default function PricingPage() {
       </Section>
 
       <Section className="!pt-8 lg:!pt-10">
-        <PricingExplorer />
+        <PricingExplorer key={`${book}.${period}`} initialBook={book} initialPeriod={period} locale={locale} customerPath={customerPath} />
       </Section>
 
       <Section className="!py-12 lg:!py-16">
@@ -128,7 +137,7 @@ export default function PricingPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg"><Link href="/signup">Start free</Link></Button>
+            <Button asChild size="lg"><Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: null } })}>Start free</Link></Button>
             <Button asChild size="lg" variant="outline"><Link href="/pilot">Join the pilot</Link></Button>
           </div>
         </div>

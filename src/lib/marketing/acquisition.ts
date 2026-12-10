@@ -12,11 +12,19 @@ export function customerPathFrom(value: unknown): CustomerPath | null {
   return value === "self_managing" || value === "property_manager" ? value : null;
 }
 
+export function priceBookFrom(value: unknown): PriceBook | null {
+  return value === "US" || value === "CA" || value === "MX" ? value : null;
+}
+
+export function billingPeriodFrom(value: unknown): BillingPeriod | null {
+  return value === "monthly" || value === "annual" ? value : null;
+}
+
 export function pricingIntentFrom(plan: unknown, country: unknown, period: unknown): PricingIntent | null {
   const matchedPlan = PLAN_ORDER.find((candidate) => candidate === plan);
-  if (!matchedPlan || (country !== "US" && country !== "CA" && country !== "MX")
-    || (period !== "monthly" && period !== "annual")) return null;
-  return { plan: matchedPlan, country, period };
+  const priceBook = priceBookFrom(country);
+  const billingPeriod = billingPeriodFrom(period);
+  return matchedPlan && priceBook && billingPeriod ? { plan: matchedPlan, country: priceBook, period: billingPeriod } : null;
 }
 
 export function signupIntentIdFrom(value: unknown): string | null {
