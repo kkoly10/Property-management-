@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied = false,
   assertResidentChecklist = false, assertListingAvailability = false, assertConditionInspection = false,
   assertInspectionDelivery = false, assertInspectionEvidence = false, assertInspectionRepair = false,
-  assertInspectionComparison = false, assertDepositNotices = false, assertDirectSignedVersion = false }) {
+  assertInspectionComparison = false, assertDepositNotices = false, assertDirectSignedVersion = false,
+  assertHistoryPage = false }) {
   await db.exec("reset role");
   if (!migrationsApplied) await db.exec(await readFile(new URL("../supabase/migrations/20261122152304_record_tenancy_move_in_handover.sql", import.meta.url), "utf8"));
 
@@ -130,8 +131,16 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
   assert((await change(2,"no_show",today)).state === "no_show", "The at-date no-show was not recorded.");
   await checkResident("no_show", today);
   assert(await runClock() === "scheduled", "The scheduler released a no-show.");
-  await expectDatabaseError(() => change(3,"handover",today,{ keys:2,condition:"Fixture condition #1" }),"MOVE_IN_INVALID_INPUT");
-  assert((await change(3,"handover",today,{ keys:2,condition:"Fixture condition #1",keepDates:true })).state === "handed_over",
+  let noShowVersion = 3;
+  if (assertHistoryPage) {
+    for (let repeat = 0; repeat < 14; repeat++) {
+      await change(noShowVersion, "plan", today);
+      await change(noShowVersion + 1, "no_show", today);
+      noShowVersion += 2;
+    }
+  }
+  await expectDatabaseError(() => change(noShowVersion,"handover",today,{ keys:2,condition:"Fixture condition #1" }),"MOVE_IN_INVALID_INPUT");
+  assert((await change(noShowVersion,"handover",today,{ keys:2,condition:"Fixture condition #1",keepDates:true })).state === "handed_over",
     "The handover was not confirmed with keys and condition.");
 
   await db.exec("reset role");
@@ -141,10 +150,11 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
   await db.query("update public.document_versions set upload_status='clean' where id=$1",[versionId]);
   assert(await runClock() === "active", "The confirmed and signed tenancy did not start.");
   const final = await status();
-  assert(final.version === 4 && final.events.length === 4 && final.keysTransferred === 2 && final.conditionReference === "Fixture condition #1",
+  assert(final.version === noShowVersion + 1 && final.events.length === Math.min(final.version, 25)
+    && final.keysTransferred === 2 && final.conditionReference === "Fixture condition #1",
     "The move-in record lost confirmed evidence or appointment history.");
   await checkResident("handed_over", null, today);
-  await expectDatabaseError(() => change(4,"plan",today),"MOVE_IN_ACTION_UNAVAILABLE");
+  await expectDatabaseError(() => change(final.version,"plan",today),"MOVE_IN_ACTION_UNAVAILABLE");
   await db.exec("reset role");
   const retained = (await db.query("select l.start_date::text as starts,l.end_date::text as ends,s.starts_on::text as first_due from public.leases l join public.charge_schedules s on s.tenancy_id=$2 where l.id=$1", [tenure.leaseId, tenure.tenancyId])).rows[0];
   assert(retained.starts === today && retained.ends === end && retained.first_due === today, "Move-in changed the signed term or previously confirmed rent dates.");
@@ -328,7 +338,60 @@ export async function validateTenancyMoveIn(db, { assert, expectDatabaseError, m
     }
     await checkInspectionRevocation?.();
   }
+  if (assertHistoryPage) {
+    await act();
+    const history = (before = null, limit = 25, tenancy = tenure.tenancyId) => rpc(
+      "get_tenancy_move_in_history_page($1,$2,$3,$4)", [organizationId, tenancy, before, limit],
+    );
+    const firstPage = await history();
+    const older = await history(firstPage.nextBeforeVersion);
+    const events = [...firstPage.events, ...older.events];
+    assert(firstPage.tenancyId === tenure.tenancyId && older.tenancyId === tenure.tenancyId && firstPage.events.length === 25
+      && older.events.length === 7 && older.nextBeforeVersion === null
+      && events.every((event, index) => event.version === final.version - index)
+      && JSON.stringify(firstPage.events) === JSON.stringify(final.events), "Handover history duplicated or omitted an exact version.");
+    assert(events.every((event) => Object.keys(event).sort().join(",") === "action,date,version")
+      && events[0].action === "handover" && events.at(-2).date === today
+      && events.at(-1).date === tomorrow && events.at(-1).action === "plan",
+      "History lost repeated same-date events or returned private operation details.");
+    assert((await history(1)).events.length === 0, "The oldest valid cursor repeated an event.");
+    await expectDatabaseError(() => history(0), "INVALID_MOVE_IN_HISTORY_CURSOR");
+    await expectDatabaseError(() => history(final.version + 1), "INVALID_MOVE_IN_HISTORY_CURSOR");
+    await expectDatabaseError(() => history(null, 51), "INVALID_MOVE_IN_HISTORY_LIMIT");
+    await expectDatabaseError(() => history(null, 25, randomUUID()), "MOVE_IN_TENANCY_NOT_FOUND");
+    await act(outsider);
+    await expectDatabaseError(() => history(), "ORGANIZATION_SCOPE_DENIED");
+    await act();
+    const returned = await rpc("transition_tenancy_closeout($1,$2,'record_return',0,$3,true,$4)",
+      [organizationId, tenure.tenancyId, today, randomUUID()]);
+    assert(returned.state === "returned" && (await status()).status === "closed"
+      && JSON.stringify(await history(firstPage.nextBeforeVersion)) === JSON.stringify(older),
+    "Recording actual handback changed the earlier handover history.");
+
+    const separate = await rpc("create_homeowner_rental($1,$2::jsonb,$3)", [organizationId, JSON.stringify({
+      property: { kind: "new", accountingBookId: null, legalName: "Separate Fixture Owner", entityType: "individual",
+        name: "Off-scope Move-in House", addressLine1: "18 Fixture Road", addressLine2: "", locality: "Richmond",
+        subdivisionCode: "VA", postalCode: "23220", countryCode: "US", timeZone: "America/New_York" },
+      space: { name: "Separate suite", type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private",
+        kitchen: "private", bathroom: "private", laundry: "shared", utilitiesNotes: "", parkingNotes: "" },
+    }), randomUUID()]);
+    await db.exec("reset role");
+    const [membership] = (await db.query(`insert into public.organization_memberships(organization_id,user_id,role_code,status)
+      values($1,$2,'read_only_auditor','active') returning id`, [organizationId, outsider])).rows;
+    const scope = (propertyId) => db.query(`insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+      values($1,$2,$3)`, [organizationId, membership.id, propertyId]);
+    await scope(separate.propertyId);
+    await act(outsider);
+    await expectDatabaseError(() => history(firstPage.nextBeforeVersion), "MOVE_IN_TENANCY_NOT_FOUND");
+    await db.exec("reset role");
+    await scope(rental.propertyId);
+    await act(outsider);
+    assert(JSON.stringify(await history(firstPage.nextBeforeVersion)) === JSON.stringify(older),
+      "An exact property lease reader could not recover the former episode.");
+    await db.exec("reset role");
+  }
   return { planHold:true, noShowHold:true, rescheduled:true, idempotent:true, scoped:true, exactCleanSource:true, keysAndCondition:true, preservedFinancialDates:true,
+    ...(assertHistoryPage && { handoverHistoryVersions: final.version, handoverHistoryAfterReturn: true, handoverHistoryScoped: true }),
     ...(assertDirectSignedVersion && { directSignedVersionPinned: true }),
     ...(assertResidentChecklist && { residentChecklist: true }), ...(assertListingAvailability && { listingAvailability: true }),
     ...(assertConditionInspection && { conditionInspection: true }), ...(assertInspectionDelivery && { inspectionDelivery: true }),

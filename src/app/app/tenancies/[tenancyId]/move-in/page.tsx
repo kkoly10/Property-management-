@@ -9,6 +9,7 @@ import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { moveInState, reservationReleaseState } from "@/lib/tenancies/move-in-state";
+import { HandoverActivityList, handoverHistoryHref } from "./handover-activity-list";
 import { FileImportedAgreementForm } from "./imported-agreement-form";
 import { MoveInForm } from "./move-in-form";
 import { ReservationReleaseForm } from "./reservation-release-form";
@@ -24,7 +25,6 @@ const importedAgreement = z.object({
   nextId: z.uuid().nullable(),
   selected: agreementChoice.nullable(),
 });
-const eventLabels = { plan: "Appointment set", no_show: "No-show recorded", handover: "Handover confirmed" };
 const releaseBlockerLabels = {
   charges: "Charge records",
   payments: "Payment records",
@@ -69,6 +69,7 @@ export default async function MoveInPage({ params, searchParams }: {
   const parsed = moveInState.safeParse(data);
   if (error || !parsed.success || parsed.data.tenancyId !== tenancyId.data) return <div className="space-y-4">{backButton}{title}<p role="alert">The move-in record could not be loaded.</p></div>;
   const moveIn = parsed.data;
+  const oldestEvent = moveIn.events.at(-1);
   const filedVersionId = importedFile.success ? importedFile.data.versionId : null;
   const filedVersion = filedVersionId && importedFile.success ? await supabase.from("document_versions")
     .select("document_id,documents!document_versions_document_id_fkey!inner(id)")
@@ -170,9 +171,12 @@ export default async function MoveInPage({ params, searchParams }: {
         ? <ReservationReleaseForm organizationId={organizationId} tenancyId={moveIn.tenancyId} version={moveIn.version} operationId={crypto.randomUUID()} />
         : <Button asChild variant="outline"><Link href={mfaLink}>Verify with MFA</Link></Button>}
     </section> : null}
-    {moveIn.events.length ? <section className="space-y-3 rounded-xl border p-4">
+    {oldestEvent ? <section id="handover-activity" className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Recent handover activity</h2>
-      <ul className="divide-y">{moveIn.events.map((event) => <li className="py-2 text-sm" key={event.version}>{eventLabels[event.action]} · {event.date}</li>)}</ul>
+      <HandoverActivityList events={moveIn.events} />
+      {oldestEvent.version > 1 && <Button asChild variant="outline" size="sm">
+        <Link href={handoverHistoryHref(tenancyId.data, oldestEvent.version)}>Older handover activity</Link>
+      </Button>}
     </section> : null}
   </div>;
 }

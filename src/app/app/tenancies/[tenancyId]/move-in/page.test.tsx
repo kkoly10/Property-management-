@@ -26,9 +26,9 @@ const moveIn = {
   canManage: true, version: 0, state: "unplanned", plannedOn: null, handedOverOn: null,
   keysTransferred: null, conditionReference: null, events: [],
 };
-const showPage = async (release: object, imported: object | null = null) => {
+const showPage = async (release: object, imported: object | null = null, record: object = moveIn) => {
   mocks.rpc.mockImplementation(async (name: string) => ({
-    data: name === "get_tenancy_move_in" ? moveIn : name === "get_tenancy_reservation_release" ? release : imported,
+    data: name === "get_tenancy_move_in" ? record : name === "get_tenancy_reservation_release" ? release : imported,
   }));
   render(await MoveInPage({ params: Promise.resolve({ tenancyId }), searchParams: Promise.resolve({ agreementVersion: otherVersionId }) }));
 };
@@ -105,4 +105,14 @@ it("does not look up a document from the URL without scoped filed evidence", asy
 
   expect(screen.queryByRole("heading", { name: "Signed agreement for this import" })).not.toBeInTheDocument();
   expect(mocks.from).not.toHaveBeenCalled();
+});
+
+it.each([32, 25])("shows an older activity link only for history beyond the 25 recent events, version %s", async (version) => {
+  const events = Array.from({ length: 25 }, (_, index) => ({ action: "plan", date: "2026-12-05", version: version - index }));
+  await showPage(noRelease, null, { ...moveIn, status: "closed", version, events });
+
+  expect(screen.getAllByRole("listitem")).toHaveLength(25);
+  const older = screen.queryByRole("link", { name: "Older handover activity" });
+  if (version === 32) expect(older).toHaveAttribute("href", `/app/tenancies/${tenancyId}/move-in/history?before=${tenancyId}.8`);
+  else expect(older).not.toBeInTheDocument();
 });

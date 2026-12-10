@@ -1,5 +1,26 @@
 import { z } from "zod";
 
+const moveInHistoryVersion = z.number().int().positive().max(2_147_483_647);
+const moveInEvent = z.object({
+  action: z.enum(["plan", "no_show", "handover"]),
+  date: z.iso.date(),
+  version: moveInHistoryVersion,
+});
+
+export const moveInHistoryPage = z.object({
+  tenancyId: z.uuid(),
+  events: z.array(moveInEvent),
+  nextBeforeVersion: moveInHistoryVersion.nullable(),
+});
+
+export function moveInHistoryCursor(value: unknown, tenancyId: string) {
+  if (typeof value !== "string" || !value.startsWith(tenancyId + ".")) return null;
+  const cursor = value.slice(tenancyId.length + 1);
+  if (!/^[1-9]\d{0,9}$/.test(cursor)) return null;
+  const version = moveInHistoryVersion.safeParse(Number(cursor));
+  return version.success ? version.data : null;
+}
+
 export const moveInState = z.object({
   tenancyId: z.uuid(),
   status: z.enum(["scheduled", "active", "notice_given", "move_out_in_progress", "closed"]),
@@ -13,11 +34,7 @@ export const moveInState = z.object({
   handedOverOn: z.iso.date().nullable(),
   keysTransferred: z.number().int().nonnegative().nullable(),
   conditionReference: z.string().nullable(),
-  events: z.array(z.object({
-    action: z.enum(["plan", "no_show", "handover"]),
-    date: z.iso.date(),
-    version: z.number().int().positive(),
-  })),
+  events: z.array(moveInEvent),
 });
 
 export type MoveInState = z.infer<typeof moveInState>;
