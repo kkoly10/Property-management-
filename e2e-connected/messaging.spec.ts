@@ -57,7 +57,7 @@ test("resident confirms a sent message after losing its first receipt", async ({
   const box = page.getByRole("textbox", { name: /Message/i });
   await box.fill(FROM_RESIDENT);
   await page.getByRole("button", { name: /^Send$/ }).click();
-  await expect(page.getByRole("alert")).toContainText("The send could not be confirmed.");
+  await expect(page.getByRole("alert").filter({ hasText: "The send could not be confirmed." })).toBeVisible();
   await expect(box).toHaveValue(FROM_RESIDENT);
   await expect(box).toHaveAttribute("readonly", "");
 
