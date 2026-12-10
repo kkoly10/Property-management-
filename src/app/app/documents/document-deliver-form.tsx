@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle, Send, X } from "lucide-react";
 import type { DeliveryRecipient } from "@/lib/data/documents";
@@ -16,12 +17,14 @@ type Channel = "portal" | "email";
  */
 export function DocumentDeliverForm({
   organizationId,
+  documentId,
   documentVersionId,
   documentTitle,
   recipients,
   disabled,
 }: {
   organizationId: string;
+  documentId?: string;
   documentVersionId: string;
   documentTitle: string;
   recipients: DeliveryRecipient[];
@@ -34,7 +37,7 @@ export function DocumentDeliverForm({
   const [signatureRequested, setSignatureRequested] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [deliveryMessage, setDeliveryMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ id: string; message: string } | null>(null);
   const idempotencyKey = useRef<string | null>(null);
 
   const residents = useMemo(() => recipients.filter((recipient) => recipient.kind === "Resident"), [recipients]);
@@ -44,8 +47,12 @@ export function DocumentDeliverForm({
 
   function reset() { idempotencyKey.current = null; setError(null); }
 
-  if (deliveryMessage) {
-    return <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="h-4 w-4" />{deliveryMessage}</div>;
+  if (receipt) {
+    return <div className="space-y-1 text-sm">
+      <p className="flex items-center gap-2 text-success"><CheckCircle2 className="h-4 w-4" />{receipt.message}</p>
+      {documentId ? <Link href={{ pathname: `/app/documents/${documentId}/deliveries`, query: { delivery: receipt.id } }}
+        className="ml-6 font-medium text-primary hover:underline">View delivery status</Link> : null}
+    </div>;
   }
 
   if (!open) {
@@ -87,7 +94,7 @@ export function DocumentDeliverForm({
             ? `Email accepted by the provider for ${selected.label}`
             : null;
       if (!message) throw new Error("Retry to confirm the delivery result.");
-      setDeliveryMessage(message);
+      setReceipt({ id: body.documentDeliveryId, message });
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The document could not be delivered.");
