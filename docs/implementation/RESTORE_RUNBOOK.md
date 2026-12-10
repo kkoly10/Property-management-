@@ -86,10 +86,25 @@ the stopped database snapshot, and the separate Storage copies. It uses the repo
 Auth and Storage tables. The hosted gate requires current backup evidence, a supervised restore into
 an isolated Supabase target, and verification of hosted Auth, Storage, and recovery timing.
 
-Pass `--upgrade` as the final argument to seed the fixture before the November 22, 2026 ownership
+Pass `--upgrade` to seed the fixture before the November 22, 2026 ownership
 and signing expansion. This mode verifies the tenancy, ownership, allocation, journals, authorization,
 and object metadata against the records before the upgrade and after restoring the upgraded database.
 Rehearse the hosted cutover separately with a reconciled migration history and a representative data volume.
+
+On a machine with GNU tar, pass `--archive-postgres` to create a compressed backup and restore
+PostgreSQL from that archive during the rehearsal. It can be combined with `--upgrade`.
+
+```text
+node scripts/validate-local-restore.mjs <postgresql-bin> <pg-tools-directory> <scratch-parent> --upgrade --archive-postgres
+```
+
+The runner compares the snapshot and recovered archives with their stopped database copies. It
+records each archive's SHA-256, byte size and top-level member in `result.json`. After the database
+and object checks succeed, it keeps the verified archives, logs and original separate Storage
+copies and removes its two duplicate database directories. To recover an archive again, match
+its SHA-256 to the report and extract it into an empty PostgreSQL data directory with GNU tar's
+`--same-permissions --strip-components=1` options. Use isolated PostgreSQL 17 with its matching
+fixture configuration, and restore the separate Storage copy before running readback.
 
 On Linux or macOS, `pnpm run test:db:postgres:b4` runs the native rental application lifecycle and
 contention tests after applying every expand and contract migration. PostgreSQL 17 tools can be on

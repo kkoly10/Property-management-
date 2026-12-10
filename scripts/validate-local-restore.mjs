@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, join, normalize, resolve } from "node:path";
 import { promisify } from "node:util";
 
-const [binArgument, dependencyArgument, scratchArgument, mode] = process.argv.slice(2);
+const [binArgument, dependencyArgument, scratchArgument, ...options] = process.argv.slice(2);
 assert(binArgument && dependencyArgument && scratchArgument,
-  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent> [--upgrade]");
-assert(mode === undefined || mode === "--upgrade", `Unexpected restore mode: ${mode}`);
+  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent> [--upgrade] [--archive-postgres]");
+assert(options.every((option) => option === "--upgrade" || option === "--archive-postgres")
+  && new Set(options).size === options.length, "Invalid or repeated restore option");
+const upgrade = options.includes("--upgrade");
+const archivePostgres = options.includes("--archive-postgres");
 const bins = await realpath(binArgument);
 const dependencies = await realpath(dependencyArgument);
 const scratch = await realpath(scratchArgument);
@@ -28,11 +31,17 @@ const samePath = (left, right) => {
 };
 const binary = (program) => join(bins, program + (process.platform === "win32" ? ".exe" : ""));
 const pg = (program, args) => run(binary(program), args, { windowsHide: true, timeout: 90_000 });
+const tar = (args) => run("tar", args, { windowsHide: true, timeout: 90_000 });
 const control = (args) => new Promise((accept, reject) => {
   const child = spawn(binary("pg_ctl"), args, { windowsHide: true, stdio: "ignore" });
   child.once("error", reject);
   child.once("exit", (code) => code === 0 ? accept() : reject(new Error("pg_ctl exited with status " + code)));
 });
+
+if (archivePostgres) {
+  const { stdout } = await tar(["--version"]);
+  assert.match(stdout, /GNU tar/, "The compressed restore mode requires GNU tar");
+}
 
 const portProbe = createServer();
 await new Promise((accept, reject) => portProbe.once("error", reject).listen(port, host, accept));
@@ -67,6 +76,19 @@ async function stop() {
   await control(["-D", startedDirectory, "-m", "fast", "-w", "-t", "30", "stop"]);
   await assert.rejects(access(join(startedDirectory, "postmaster.pid")), { code: "ENOENT" });
   startedDirectory = undefined;
+}
+
+async function archiveStoppedDatabase(directory, name) {
+  assert([source, restored].includes(directory) && samePath(await realpath(directory), directory), "Unexpected archive source");
+  await assert.rejects(access(join(directory, "postmaster.pid")), { code: "ENOENT" });
+  const file = `${name}.tar.gz`;
+  const destination = join(rehearsal, file);
+  await tar(["--create", "--gzip", "--sparse", "--format=pax", "--file", destination,
+    "--directory", rehearsal, basename(directory)]);
+  await tar(["--compare", "--gzip", "--file", destination, "--directory", rehearsal]);
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(destination)) hash.update(chunk);
+  return { file, memberRoot: basename(directory), sizeBytes: (await stat(destination)).size, sha256: hash.digest("hex") };
 }
 
 async function connected(name, directory, inspect) {
@@ -251,7 +273,7 @@ try {
   await connected("postgres", source, (db) => db.query("create database " + database));
   const before = await connected(database, source, async (db, server) => {
     let fixture, preUpgrade, upgradeFrom;
-    const identity = await applyMigrations(db, revision.trim(), mode === "--upgrade" ? async (suiteIdentity, boundary) => {
+    const identity = await applyMigrations(db, revision.trim(), upgrade ? async (suiteIdentity, boundary) => {
       fixture = await seed(db, suiteIdentity);
       preUpgrade = await inspectFixture(db, fixture, suiteIdentity);
       upgradeFrom = boundary;
@@ -263,12 +285,21 @@ try {
   });
   await stop();
   const snapshotCutoff = new Date().toISOString();
-  await copy(source, backup);
-  await copy(sourceStorage, backupStorage);
   const controlDigest = sha256(await readFile(join(source, "global", "pg_control")));
-  assert.equal(sha256(await readFile(join(backup, "global", "pg_control"))), controlDigest);
+  const snapshotArchive = archivePostgres ? await archiveStoppedDatabase(source, "snapshot-pg") : null;
+  if (!snapshotArchive) {
+    await copy(source, backup);
+    assert.equal(sha256(await readFile(join(backup, "global", "pg_control"))), controlDigest);
+  }
+  await copy(sourceStorage, backupStorage);
   const restoreStartedAt = new Date().toISOString();
-  await copy(backup, restored);
+  if (snapshotArchive) {
+    await mkdir(restored, { mode: 0o700 });
+    await tar(["--extract", "--gzip", "--same-permissions", "--strip-components=1", "--file",
+      join(rehearsal, snapshotArchive.file), "--directory", restored]);
+  } else {
+    await copy(backup, restored);
+  }
   await copy(backupStorage, restoredStorage);
   assert.equal(sha256(await readFile(join(restored, "global", "pg_control"))), controlDigest);
   await start(restored);
@@ -292,14 +323,20 @@ try {
   await assert.rejects(verifyObject(mismatch, object), /Storage SHA-256 mismatch/);
   await assert.rejects(verifyObject(join(rehearsal, "absent.fixture"), object), { code: "ENOENT" });
   await stop();
+  const restoredArchive = snapshotArchive ? await archiveStoppedDatabase(restored, "restored-pg") : null;
   const endedAt = new Date().toISOString();
   const report = { snapshot: basename(rehearsal), engine: before.server.version.split(" on ")[0], host, port,
     systemIdentifier: before.server.system_identifier, checkout: before.identity, controlDigest,
     startedAt, snapshotCutoff, restoreStartedAt, restoreVerifiedAt, endedAt,
     ...(before.upgradeFrom && { populatedUpgradeFrom: before.upgradeFrom, fixturePreservedAcrossUpgrade: true }),
+    ...(snapshotArchive && { postgresArchives: { snapshot: snapshotArchive, restored: restoredArchive } }),
     lastFixtureWriteAt: before.fixture.recordedAt, recoveryTimeMs: Date.parse(restoreVerifiedAt) - Date.parse(restoreStartedAt),
     fixtureWritesLost: 0, checks: after, sameSizeCorruptionDetected: true, missingObjectDetected: true };
   await writeFile(join(rehearsal, "result.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+  if (restoredArchive) {
+    await rm(source, { recursive: true });
+    await rm(restored, { recursive: true });
+  }
   console.log(JSON.stringify(report));
 } finally {
   if (startedDirectory && await access(join(startedDirectory, "postmaster.pid")).then(() => true, () => false)) await stop();
