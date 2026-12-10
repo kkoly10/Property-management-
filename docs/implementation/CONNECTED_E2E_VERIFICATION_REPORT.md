@@ -23,6 +23,16 @@ Stripe connections and payment webhook records, platform billing webhook records
 notification deliveries. Hosted providers, production authority and hosted cutover require separate
 qualification.
 
+## Integrated browser attempt — December 10, 2026
+
+The exact `62a86da845fd5ff0b929d1f87207b72af199c297` build ran on native Supabase with 201 expand
+and seven contract migrations. The run recorded 24 passes and one 60-second deadline in the
+workspace-switching scenario. The final second-workspace assertion completed at 61.452 seconds.
+Both scoped settings routes returned 200 and database readback, including the exact lease and
+deposit artifacts and nine balanced journals, passed. All five hosted workflow exclusions remained
+outside the run. Local provider counters stayed at zero. Strict qualification remained incomplete
+at this checkpoint.
+
 ## Earlier strict connected checkpoints — December 4, 2026
 
 Application and test revision `4aed410640254d2f463832ecdfff003b14b69e12` passed **25 of 25 tests**
