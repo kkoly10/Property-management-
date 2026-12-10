@@ -785,7 +785,12 @@ test("an owner cancels an exact held import after a platform administrator close
       const downloaded = await page.request.get(download.href, { maxRedirects: 0 });
       expect(downloaded.status()).toBe(200);
       expect(await downloaded.body()).toEqual(csv);
-      await expect(page.getByRole("button", { name: "Commit atomically", exact: true })).toHaveCount(0);
+      await expect(page.getByText(target.validationHash, { exact: true })).toBeVisible();
+      const savedMapping = page.getByRole("combobox", { name: "Property name *", exact: true });
+      await expect(savedMapping).toHaveValue(mapping.propertyName);
+      await expect(savedMapping).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Validate rows", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Commit atomically", exact: true })).toBeDisabled();
       const api = `/api/v1/imports/${target.importJobId}`;
       expect((await page.request.post(`${api}/commit`, { data: { expectedValidationHash: target.validationHash } })).status()).toBe(422);
       expect((await page.request.post(`${api}/validate`, { data: { mapping, options } })).status()).toBe(422);

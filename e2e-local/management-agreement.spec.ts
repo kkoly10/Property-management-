@@ -147,7 +147,7 @@ test("an operator reviews exact management agreements without affecting owner st
   const openReview = async (label: string, file: Upload, reason?: string) => {
     const button = page.getByRole("button", { name: label, exact: true });
     const form = page.locator("form").filter({ has: button });
-    await form.getByLabel("Signed agreement PDF").selectOption(file.versionId);
+    await form.getByRole("combobox", { name: "Signed agreement PDF", exact: true }).selectOption(file.versionId);
     await expect(form.getByRole("link", { name: "Review this exact PDF" })).toHaveAttribute("href", downloadPath(file));
     const downloaded = await page.request.get(downloadPath(file));
     expect(downloaded.ok()).toBe(true);
@@ -208,7 +208,7 @@ test("an operator reviews exact management agreements without affecting owner st
         commit;`);
       await page.reload();
       const recordForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record reviewed agreement", exact: true }) });
-      const picker = recordForm.getByLabel("Signed agreement PDF");
+      const picker = recordForm.getByRole("combobox", { name: "Signed agreement PDF", exact: true });
       await expect(picker.locator("option")).toHaveCount(26);
       await expect(picker.locator(`option[value="${original.versionId}"]`)).toHaveCount(0);
       await recordForm.getByLabel("Signed on").fill(propertyDate);
@@ -243,9 +243,9 @@ test("an operator reviews exact management agreements without affecting owner st
       const focus = new URLSearchParams({ replaceReview: recordReceipt!, replaceVersionId: replacement.versionId, replaceQ: "no-matching-pdf.pdf" });
       await page.goto(`${registerPath}&${focus}`);
       const replacementForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record replacement evidence", exact: true }) });
-      await expect(replacementForm.getByLabel("Signed agreement PDF")).toHaveValue(replacement.versionId);
+      await expect(replacementForm.getByRole("combobox", { name: "Signed agreement PDF", exact: true })).toHaveValue(replacement.versionId);
       const recordForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record reviewed agreement", exact: true }) });
-      await expect(recordForm.getByLabel("Signed agreement PDF")).toHaveValue("");
+      await expect(recordForm.getByRole("combobox", { name: "Signed agreement PDF", exact: true })).toHaveValue("");
       await openReview("Record replacement evidence", replacement, "External parties provided a corrected copy");
       expect(postingInputs()).toEqual(baseline);
       expect(statement()).toEqual(originalStatement);
