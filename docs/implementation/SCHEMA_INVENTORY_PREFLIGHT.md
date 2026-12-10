@@ -179,3 +179,11 @@ The `c964038` catalog ran 222 expand and seven contract migrations. Ordered SHA-
 resident directory context helper and the authenticated resident directory and archive review history
 readers. Every other inventory entry matched the corresponding 220 checkpoint. The disposable
 Supabase catalog SHA-256 was `1b015df8d7e05a59f1348dcbe8fcddbcbebd6893c0b315e3cf1173a647d13ab6`.
+
+The `39cca0c` catalog ran 223 expand and seven contract migrations. Ordered SHA-256 was
+`071f1d3437d6fae158a520978ea4ded44fb5b33a811c1aa04f085750d03a6d71`. Clean PostgreSQL 17.12 observed
+642 functions, 75 policies and 615 indexes, with inventory SHA-256
+`4c920874dd15d48dc822abcf7ea69682cb2d98f440c8971354cf9072a9030a5c`. Both catalogs added the private
+professional lease picker context function and its authenticated selector RPC. Every other inventory
+entry matched the corresponding 222 checkpoint. The disposable Supabase inventory SHA-256 was
+`4dc84120d45536d6ee8d49a348bb24132c7a7ea6389d4fbac4f4bc46797ce807`.

@@ -24,11 +24,11 @@ Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
 ## Cloud populated upgrade and restore on December 10, 2026
 
-The latest disposable PostgreSQL 17.12 run used `c964038a18ea0bad90b9bb306d497552cf7705cc` with 222 expand and seven contract migrations. The ordered migration SHA-256 was `c47fb0d5f94c191beb8f284110eee3b6d82fbb356b084eb21470130c4f5279e7`.
+The latest disposable PostgreSQL 17.12 run used `39cca0cf9e699b782cae310392bc86374301a354` with 223 expand and seven contract migrations. The ordered migration SHA-256 was `071f1d3437d6fae158a520978ea4ded44fb5b33a811c1aa04f085750d03a6d71`.
 
-The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. Restoring from the compressed archive through verification took 930 ms in this isolated drill, from `15:36:16.313Z` to `15:36:17.243Z`. An independent verifier matched both archive checksums and sizes, the PostgreSQL system identity, the snapshot control-file hash and the separate Storage copies.
+The fixture began before `20261122072808_enforce_staff_and_property_ownership_invariants.sql`. Authorized payment reads, outsider denial, tenancy, ownership, allocation data and three balanced journals survived upgrade and restore with zero fixture writes lost. Both separate synthetic Storage objects matched their recorded sizes and SHA-256 hashes. The runner detected same-size corruption and a missing object. Restoring from the compressed archive through verification took 1,200 ms in this isolated drill, from `16:00:54.289Z` to `16:00:55.489Z`. An independent verifier matched both archive checksums and sizes, the PostgreSQL system identity, the snapshot control-file hash and the separate Storage copies.
 
-Earlier checkpoints including `2132e03`, `25a9e64`, `2cc5d6f`, `bf4917f`, `d8691fa`, `d166394`, `2198a2b`, `08d5270`, `5e237af`, `b88a84a`, `62a86da`, `018a03f`, `4aed410`, `70e3deb`, `f467bde`, `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
+Earlier checkpoints including `c964038`, `2132e03`, `25a9e64`, `2cc5d6f`, `bf4917f`, `d8691fa`, `d166394`, `2198a2b`, `08d5270`, `5e237af`, `b88a84a`, `62a86da`, `018a03f`, `4aed410`, `70e3deb`, `f467bde`, `2ab0f81`, `1b3d174`, `7d62b9d`, `0796fa2`, `6e768ff`, `ccb2558` and `6aeceb8` also passed populated upgrade and local restore. The hosted backup and restore gate remains open. [Reproducible runner](../../scripts/validate-local-restore.mjs)
 
 ## The drill, to run once backups exist
 

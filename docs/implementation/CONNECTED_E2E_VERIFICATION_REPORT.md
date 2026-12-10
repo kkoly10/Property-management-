@@ -2,6 +2,49 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `39cca0cf9e699b782cae310392bc86374301a354` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified one
+committed import, four active tenancies, nine balanced journals, exact lease and deposit evidence,
+and closure of the audited support session. Five hosted workflows remain open.
+
+The professional lease wizard opened an exact property, unit and signed PDF from 29 eligible
+options in each list. It exposed 25 at a time, retained the original draft through search and
+recovery, verified both fixture PDF downloads by SHA-256, and required explicit selection after a
+newer version replaced the original. An unrelated unit's PDF and an off-scope property remained
+unavailable. Readback found zero new tenancies, leases, households, schedules, journals or
+invitations. The volume and scan-state fixture is synthetic. [Professional picker case](../../e2e-local/professional-lease-picker.spec.ts)
+
+All six account-entry cases passed. Unpriced professional password sign-in reached workspace
+setup in Mexican Spanish. An expired local sign-in link retained the destination and language for
+recovery. Fresh local Auth links returned an existing operator to the intended workspace context
+and preserved the selected workspace. The setup continued to use the published legal binding.
+[Account-entry cases](../../e2e-local/account-entry-locale.spec.ts)
+
+The archive case opened a malformed history link as the verified owner and showed the recovery
+state without returning a receipt. The first-page link recovered the original scoped review.
+The two pages, original archive receipt, source and audit records matched readback.
+[Archive history case](../../e2e-local/portfolio-archive.spec.ts)
+
+The repeat-tenancy case verified three distinct tenancies, three handovers and two handbacks on
+one unit. The operator found the former resident's exact $1,150 external fixture check by reference
+in the payment register. The receipt replayed once, the former balance reached zero, and the
+successor was denied the earlier receipt. Native readback observed zero overlapping possession
+periods and zero unbalanced journals. [Repeat-tenancy case](../../e2e-local/repeat-tenancy.spec.ts)
+
+All 1,501 archived source files matched. PostgreSQL 17.12 replayed 223 expand and seven contract
+migrations with ordered SHA-256 `071f1d3437d6fae158a520978ea4ded44fb5b33a811c1aa04f085750d03a6d71`.
+The disposable Supabase catalog SHA-256 was `4dc84120d45536d6ee8d49a348bb24132c7a7ea6389d4fbac4f4bc46797ce807`.
+All 1,194 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+All 25 strict and nine focused cases used the same production build and archived tests. All five
+provider counters stayed at zero, and all disposable services stopped.
+The separate Cloud preview passed a mobile property layout case and 12 route checks, including the
+payment register, lease wizard and exact sample PDF selection.
+The signed-version native replay passed nine assertions on that exact schema, including both upload
+and lease activation orders, stale snapshot denial, concurrent staff revocation, immutable replay
+and delivery to the verified resident. [Signed-version fixture](../../scripts/validate-existing-lease-version-postgres.mjs)
+
+### Earlier 222-migration checkpoint
+
 The production build at `c964038a18ea0bad90b9bb306d497552cf7705cc` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified four
 active tenancies, one committed import, nine balanced journals, exact lease and deposit evidence,
