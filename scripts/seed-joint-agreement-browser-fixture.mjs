@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { validateFirstTimeAgreementSigning } from "./validate-first-time-agreement-signing.mjs";
@@ -69,6 +70,39 @@ async function seed() {
   return seed;
 }
 
+async function seedReview() {
+  assert.match(run("show server_version;"), /^17\./, "Use the native PostgreSQL 17 qualification stack.");
+  const encoded = JSON.parse(readFileSync(0, "utf8"));
+  assert.ok(Array.isArray(encoded) && encoded.length === 2
+    && encoded.every((file) => typeof file === "string" && /^[A-Za-z0-9+/=]{50,4096}$/.test(file)));
+  const files = encoded.map((file) => Buffer.from(file, "base64"));
+  assert.ok(files.every((file) => file.toString("ascii", 0, 5) === "%PDF-"));
+  const [sourceSha256, alternateSha256] = files.map((file) => createHash("sha256").update(file).digest("hex"));
+  assert.notEqual(sourceSha256, alternateSha256);
+
+  const admin = createClient(apiUrl.origin, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  const password = `local-application-review-${randomUUID()}`;
+  async function identity(label) {
+    const email = `application-review-${label}-${randomUUID()}@example.invalid`;
+    const result = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    assert.ok(!result.error && result.data.user?.email_confirmed_at, `Could not seed the confirmed local ${label}.`);
+    return { email, id: result.data.user.id };
+  }
+  const owner = await identity("owner");
+  const unrelated = await identity("unrelated");
+  const review = await validateFirstTimeAgreementSigning(nativeFixtureAdapter(), {
+    assert, expectDatabaseError: (execute, code) => assert.rejects(execute, new RegExp(code)), professional: true,
+    applicationPdfReview: { ownerId: owner.id, sourceSha256, alternateSha256,
+      sourceSizeBytes: files[0].length, alternateSizeBytes: files[1].length },
+  });
+  for (const [index, source] of review.sources.entries()) {
+    const result = await admin.storage.from("private-documents").upload(source.sourcePath, files[index], { contentType: "application/pdf" });
+    assert.equal(result.error, null, "The exact review PDF could not be stored in the local bucket.");
+  }
+  return { ...review, sources: review.sources.map(({ documentId, versionId, sha }) => ({ documentId, versionId, sha })),
+    ownerEmail: owner.email, unrelatedEmail: unrelated.email, password };
+}
+
 function inspect(agreementId) {
   assert.match(agreementId, /^[0-9a-f-]{36}$/);
   return JSON.parse(run(`select jsonb_build_object(
@@ -91,6 +125,17 @@ function inspect(agreementId) {
   ) from private.rental_agreements a where a.id=${quoted(agreementId)};`));
 }
 
+function inspectReview(applicationId) {
+  assert.match(applicationId, /^[0-9a-f-]{36}$/);
+  return JSON.parse(run(`select jsonb_build_object(
+    'status',a.status,'applicationVersion',a.version,'setupId',s.id,'setupRevision',s.revision,
+    'agreements',(select count(*) from private.rental_agreements r where r.organization_id=a.organization_id),
+    'signingJobs',(select count(*) from private.notification_jobs j where j.organization_id=a.organization_id and j.template_code like 'rental_agreement_%')
+  ) from public.rental_applications a join private.homeowner_lease_setups s on s.organization_id=a.organization_id
+    and s.source_rental_application_id=a.id where a.id=${quoted(applicationId)};`));
+}
+
 const [command, id] = process.argv.slice(2);
-if (command !== "seed" && command !== "inspect") throw new Error("Choose seed or inspect for the local joint agreement fixture.");
-process.stdout.write(JSON.stringify(command === "seed" ? await seed() : inspect(id)) + "\n");
+const fixtures = { seed, inspect, "seed-review": seedReview, "inspect-review": inspectReview };
+if (!Object.hasOwn(fixtures, command)) throw new Error("Choose seed, inspect, seed-review or inspect-review for the local agreement fixture.");
+process.stdout.write(JSON.stringify(await fixtures[command](id)) + "\n");

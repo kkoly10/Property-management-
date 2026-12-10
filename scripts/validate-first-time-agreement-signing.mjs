@@ -4,22 +4,24 @@ export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
   assertTerminalRecovery = false, assertSourceReview = false, fixtureNamespace = "",
-  jointBrowserSourceSha256,
+  jointBrowserSourceSha256, applicationPdfReview,
 }) {
   await db.exec("reset role");
-  const owner = randomUUID();
+  const owner = applicationPdfReview?.ownerId ?? randomUUID();
   const renter = randomUUID();
   const outsider = randomUUID();
-  const prefix = fixtureNamespace + (jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
+  const prefix = fixtureNamespace + (applicationPdfReview ? `application-pdf-${randomUUID().slice(0,8)}-`
+    : jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
     : assertTerminalRecovery ? "terminal-recovery-" : jointFirstTime ? "joint-first-time-"
       : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "");
   if (jointBrowserSourceSha256 && (!jointFirstTime || !/^[a-f0-9]{64}$/.test(jointBrowserSourceSha256))) {
     throw new Error("The joint browser seed requires a synthetic PDF digest and two first-time renters.");
   }
+  if (applicationPdfReview && !professional) throw new Error("Application PDF review requires a prepared professional application.");
   const coLessee = namedCoLessee || jointFirstTime ? randomUUID() : null;
   const coLesseeEmail = `${prefix}additional-renter@example.test`;
   const email = `${prefix}first-time-renter@example.test`;
-  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",
+  if (!applicationPdfReview) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",
     [owner, `${prefix}signing-owner@example.test`, outsider, `${prefix}wrong-account@example.test`]);
   if (coLessee && !jointFirstTime) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [coLessee,coLesseeEmail]);
   const rpc = async (sql, values = []) => (await db.query("select public." + sql + " as result", values)).rows[0].result;
@@ -92,11 +94,12 @@ export async function validateFirstTimeAgreementSigning(db, {
   }
   await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
     values($1,$2,$3,$4,'rental_agreement_source','Signing fixture PDF',$5)`, [doc, organizationId, propertyId, unitId, owner]);
-  const sha = jointBrowserSourceSha256 ?? "c".repeat(64);
-  const addVersion = (id, number, { documentId = doc, rentalId = unitId, status = "clean" } = {}) => db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,
+  const sha = applicationPdfReview?.sourceSha256 ?? jointBrowserSourceSha256 ?? "c".repeat(64);
+  const addVersion = (id, number, { documentId = doc, rentalId = unitId, status = "clean", digest = sha,
+    sizeBytes = applicationPdfReview?.sourceSizeBytes ?? 100 } = {}) => db.query(`insert into public.document_versions(id,organization_id,document_id,version_number,
     storage_bucket,storage_path,mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-    values($1,$2,$3,$4,'private-documents',$5,'application/pdf',100,$6,'agreement.pdf',$7,$8)`,
-  [id, organizationId, documentId, number, `organizations/${organizationId}/unit/${rentalId}/${id}/agreement.pdf`, sha, owner, status]);
+    values($1,$2,$3,$4,'private-documents',$5,'application/pdf',$9,$6,'agreement.pdf',$7,$8)`,
+  [id, organizationId, documentId, number, `organizations/${organizationId}/unit/${rentalId}/${id}/agreement.pdf`, digest, owner, status, sizeBytes]);
   // These are file quarantine-result fixtures. They do not certify a provider.
   await addVersion(oldVersion, 1);
   await addVersion(version, 2);
@@ -179,6 +182,20 @@ export async function validateFirstTimeAgreementSigning(db, {
   }
   let draft = await save(await getDraft(), { endDate: end, startDate: start, firstChargeDueDate: start,
     rentAmount: "1000.00", openingBalance: "0", documentVersionId: "", occupancy: "future" });
+  if (applicationPdfReview) {
+    const [alternateDocument, alternateVersion] = [randomUUID(),randomUUID()];
+    await db.exec("reset role");
+    await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
+      values($1,$2,$3,$4,'rental_agreement_source','Alternate signing fixture PDF',$5)`,
+    [alternateDocument, organizationId, propertyId, unitId, owner]);
+    await addVersion(alternateVersion, 1, { documentId: alternateDocument, digest: applicationPdfReview.alternateSha256,
+      sizeBytes: applicationPdfReview.alternateSizeBytes });
+    return { organizationId, unitId, applicationId: application, setupId: prepared.setupId, setupRevision: draft.revision, sources: [
+      { documentId: doc, versionId: version, sha, sourcePath },
+      { documentId: alternateDocument, versionId: alternateVersion, sha: applicationPdfReview.alternateSha256,
+        sourcePath: `organizations/${organizationId}/unit/${unitId}/${alternateVersion}/agreement.pdf` },
+    ] };
+  }
   const send = (selected = version, revision = draft.revision, id = agreement) => rpc(
     "send_rental_application_agreement($1,$2,$3,$4,$5,$6,$7,14,true,true)",
     [organizationId, application, prepared.setupId, prepared.applicationVersion, revision, id, selected],
