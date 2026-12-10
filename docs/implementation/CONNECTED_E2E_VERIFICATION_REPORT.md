@@ -1,5 +1,21 @@
 # Connected browser verification
 
+## Integrated 237-migration check — December 10, 2026
+
+The exact `f73879e1cf6f989fd5700f7da204fb233a0cb8a7` production build passed **25 required connected
+cases** across 15 specs and four exact database readbacks. All 1,316 unit tests across 201 files,
+TypeScript, lint, migration structure and scheduler configuration checks passed. The disposable
+PostgreSQL 17.12 and Supabase stack applied 237 expand and seven contract migrations with ordered
+SHA-256 `6e090ed838d28438002512a52680b2a2be74b303ed03349d349ed63bdeb721ab`.
+
+On the same compiled build, three additional cases passed on their first attempts. A Spanish
+operator reset their password and returned to the original Canadian annual Pro setup. An operator
+reopened the original deduction file after handback and verified its SHA-256. A former resident
+reopened the exact operator privacy receipt and accessed their own platform account export while
+intake was paused. The existing hold and the separately generated owner archive retained their
+scopes. All five provider counters remained zero throughout these runs.
+[Password recovery](../../e2e-local/account-entry-locale.spec.ts) · [Deduction history](../../e2e-local/inspection-continuity.spec.ts) · [Former-resident privacy](../../e2e-local/portfolio-archive.spec.ts)
+
 ## Integrated 235-migration check — December 10, 2026
 
 The exact `46beadc7b5b521c330d5447912efe37252bb8891` production build passed **25 required connected
