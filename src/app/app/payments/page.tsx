@@ -44,12 +44,19 @@ const reconciliationBadge = (status: string) => status === "reconciled"
     ? "warning" as const
     : "neutral" as const;
 
-function totals(items: ReceivableSummaryItem[]) {
-  return items.reduce<Record<string, number>>(
-    (result, item) => ({ ...result, [item.currencyCode]: (result[item.currencyCode] ?? 0) + item.balanceMinor }),
-    {},
-  );
+function receivableTotals(items: ReceivableSummaryItem[]) {
+  const outstanding: Record<string, number> = {};
+  const credits: Record<string, number> = {};
+  for (const { balanceMinor, currencyCode } of items) {
+    if (balanceMinor === 0) continue;
+    const totals = balanceMinor > 0 ? outstanding : credits;
+    totals[currencyCode] = (totals[currencyCode] ?? 0) + Math.abs(balanceMinor);
+  }
+  return { outstanding: Object.entries(outstanding), credits: Object.entries(credits) };
 }
+
+const describeCurrencyTotals = (entries: [string, number][]) =>
+  entries.map(([currency, amount]) => `${currency} ${money(amount, currency)}`).join(" · ");
 
 function ReceivedDate({ value }: { value: string | null }) {
   const date = value ? new Date(value) : null;
@@ -63,8 +70,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     getPaymentExportProperties(organizationId),
   ]);
   const register = paymentRegisterPage(workspace.payments, query);
-  const outstanding = totals(workspace.items);
-  const outstandingEntries = Object.entries(outstanding);
+  const { outstanding, credits } = receivableTotals(workspace.items);
   const collected = workspace.payments.filter((payment) => ["succeeded", "partially_refunded", "refunded"].includes(payment.status)).length;
   const reviewPaymentIds = new Set(
     workspace.payments
@@ -79,22 +85,21 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       .map((payment) => payment.paymentId),
   );
 
-  const outstandingValue = outstandingEntries.length === 0
+  const outstandingValue = outstanding.length === 0
     ? "—"
-    : outstandingEntries.length === 1
-      ? money(outstandingEntries[0][1], outstandingEntries[0][0])
-      : `${outstandingEntries.length} currencies`;
-
-  const outstandingDetail = outstandingEntries.length
-    ? outstandingEntries.map(([currency, amount]) => `${currency} ${money(amount, currency)}`).join(" · ")
-    : "No open receivable balance";
+    : outstanding.length === 1
+      ? money(outstanding[0][1], outstanding[0][0])
+      : `${outstanding.length} currencies`;
 
   const metrics: MetricStripItem[] = [
     {
       label: "Outstanding",
       value: outstandingValue,
-      detail: outstandingDetail,
-      emphasis: outstandingEntries.some(([, amount]) => amount > 0) ? "finance" : "default",
+      detail: <>
+        <p>{describeCurrencyTotals(outstanding) || "No outstanding receivables"}</p>
+        {credits.length ? <p className="mt-1"><span className="font-medium text-foreground">Resident credits</span>{" · "}{describeCurrencyTotals(credits)}</p> : null}
+      </>,
+      emphasis: outstanding.length ? "finance" : "default",
     },
     {
       label: "Collected payments",

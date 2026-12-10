@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PaymentSummaryItem } from "@/lib/data/finance";
+import type { PaymentSummaryItem, ReceivableSummaryItem } from "@/lib/data/finance";
 import PaymentsPage from "./page";
 import type { PaymentRegisterQuery } from "./payment-register";
 
@@ -12,9 +12,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const id = (number: number) => `99000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const organizationId = id(90);
-const scoped = (payments: PaymentSummaryItem[]) => ({
-  mode: "ready", payments, items: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [],
+const scoped = (payments: PaymentSummaryItem[], items: ReceivableSummaryItem[] = []) => ({
+  mode: "ready", payments, items, options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [],
 });
+
+function receivable(number: number, balanceMinor: number, currencyCode: ReceivableSummaryItem["currencyCode"], tenancyStatus = "active"): ReceivableSummaryItem {
+  return { tenancyId: id(number), propertyName: `Balance fixture ${number}`, unitCode: "101", currencyCode, balanceMinor,
+    tenancyStatus, nextDueDate: null, nextDueAmountMinor: null, nextDueStatus: null };
+}
 
 function payment(number: number, overrides: Partial<PaymentSummaryItem> = {}): PaymentSummaryItem {
   return {
@@ -145,4 +150,29 @@ test("keeps a funded payment visible for review when the older summary omits the
   ]));
   await open();
   expect(within(screen.getByText("Payments to review").parentElement!).getByText("1")).toBeVisible();
+});
+
+test("keeps outstanding receivables and former-tenancy credits separate in each currency", async () => {
+  workspace.mockResolvedValueOnce(scoped([], [
+    receivable(1, 50000, "USD"), receivable(2, -50000, "USD", "closed"),
+    receivable(3, 12025, "CAD"), receivable(4, -7525, "CAD", "closed"), receivable(5, 0, "MXN"),
+  ]));
+  await open();
+  const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
+  expect(metric.getByText("2 currencies")).toHaveClass("text-[var(--finance-accent)]");
+  expect(metric.getByText("USD $500.00 · CAD CA$120.25")).toBeVisible();
+  expect(metric.getByText("Resident credits").parentElement).toHaveTextContent("Resident credits · USD $500.00 · CAD CA$75.25");
+  const balances = within(screen.getByRole("heading", { name: "Resident balances" }).closest("section")!);
+  const former = within(balances.getByText("Balance fixture 2").parentElement!.parentElement!);
+  expect(former.getByText("Unit 101 · Former tenancy")).toBeVisible();
+  expect(former.getByText("-$500.00")).toBeVisible();
+  expect(balances.getByText("-CA$75.25")).toBeVisible();
+});
+
+test("shows a credit-only currency without presenting it as outstanding", async () => {
+  workspace.mockResolvedValueOnce(scoped([], [receivable(2, -50000, "USD", "closed"), receivable(5, 0, "MXN")]));
+  await open();
+  const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
+  expect(metric.getByText("No outstanding receivables")).toBeVisible();
+  expect(metric.getByText("Resident credits").parentElement).toHaveTextContent("Resident credits · USD $500.00");
 });
