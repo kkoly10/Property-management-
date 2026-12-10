@@ -82,6 +82,11 @@ December brief remain absent from that ledger. Hosted authenticated journeys rem
 The ledger records `phase_6_vendor_management` at `20260918023819` with stored statement-array
 SHA-256 `2de00c73be3d6c84c9b11fe7dd7fc8fd85e0b5a4968c4504889fe87b165b6ae7`. The repository records
 `20260918090000` with SQL SHA-256 `e2f5d68eb32d271bbf17882dcd4cdad6b208c50eef7f6fe7340eda5782a85939`.
-The statement array and source file use different representations. Catalog equivalence at the
-release phase and reviewed alias authority remain open.
+Disposable PostgreSQL 17.12 encoded the canonical SQL in a one-element statement array and
+reproduced the recorded hosted digest. Decoding recovered the exact checked-in bytes, which match
+at both `2255ceed` and `d0207a9`. Applying each representation to a copy of the same local
+predecessor produced identical scoped catalogs at the 70th expand migration. The deployed source
+contains 125 expand and seven contract files. Its hosted ledger has 179 entries, so phase
+reconciliation needs the full ledger and catalog from the same snapshot and a reviewed alias
+decision.
 [Repository migration](../../supabase/migrations/20260918090000_phase_6_vendor_management.sql)

@@ -127,3 +127,11 @@ concurrent disjoint claim cases, drained four legacy claims and retired four leg
 The disposable fixture settled four notification jobs and four document scans and left zero
 pending jobs. It checked both deployment-pinned and legacy heartbeat behavior.
 [Native cutover fixture](../../scripts/validate-worker-cutover-postgres.mjs)
+
+
+The configured notification cron regression uses a synthetic relay and controlled time. A
+response can return HTTP success headers before its body finishes. A deadline during that body
+read records `RELAY_TIMEOUT`, while a completed malformed acknowledgment records
+`RELAY_RECEIPT_MISSING`. Both retain retry eligibility and the original delivery key. The test
+checks partial success at HTTP 207 and successful recovery under a fresh claim at HTTP 200.
+[Cron regression](../../src/app/api/internal/cron/notifications/route.test.ts) · [Fetch cancellation behavior](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#canceling_a_request)
