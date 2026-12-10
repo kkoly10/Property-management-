@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { inspectionAppointmentAnchor } from "@/lib/operations/follow-up-contract";
 import { inspectionPurposeLabel, type InspectionDetail } from "@/lib/tenancies/condition-inspection";
 import type { InspectionAppointments } from "@/lib/tenancies/inspection-appointments";
 import { InspectionAppointmentForm } from "./appointment-form";
@@ -20,7 +21,7 @@ export function InspectionAppointmentPanel({ organizationId, tenancyId, record, 
   return <section id="inspection-appointments" className="space-y-4 rounded-xl border p-4 sm:p-5">
     <h2 className="text-lg font-semibold">Inspection appointments</h2>
     {planned.length ? <ul className="divide-y">
-      {planned.map((appointment) => <li key={appointment.id} className="space-y-3 py-3">
+      {planned.map((appointment) => <li key={appointment.id} id={inspectionAppointmentAnchor(appointment.id)} className="scroll-mt-24 space-y-3 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-medium">{inspectionPurposeLabel[appointment.purpose]} appointment</h3>
           <Badge variant="neutral">{appointment.episodeEnded ? "Tenancy ended" : "Scheduled"}</Badge>
@@ -50,7 +51,7 @@ export function InspectionAppointmentPanel({ organizationId, tenancyId, record, 
     {history.length ? <div className="space-y-2 border-t pt-4">
       <h3 className="font-medium">Past appointments</h3>
       <ul className="divide-y text-sm">
-        {history.map((appointment) => <li className="space-y-1 py-2" key={appointment.id}>
+        {history.map((appointment) => <li key={appointment.id} id={inspectionAppointmentAnchor(appointment.id)} className="scroll-mt-24 space-y-1 py-2">
           <p>{inspectionPurposeLabel[appointment.purpose]} · <time dateTime={appointment.startsAt}>{appointment.scheduledLocal.replace("T", " ")}</time> · {appointment.timeZone}</p>
           {appointment.inspectionId ? <Link className="underline underline-offset-4" href={`${path}?inspection=${appointment.inspectionId}`}>
             View linked report

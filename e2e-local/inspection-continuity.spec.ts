@@ -222,8 +222,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
 });
 
 test("professional inspection appointments keep property-local time through scheduling and cancellation", async ({ browser, baseURL }) => {
+  expect(baseURL).toBe("http://127.0.0.1:3129");
   const { admin, successor, password, org, episode, previousStaff, read } = await prepareLocalMaintenance();
   const path = `/app/tenancies/${episode.tenancyId}/inspections`;
+  const followUpsPath = "/app/follow-ups";
   const local = read<{ first: string; next: string }>(`select jsonb_build_object(
     'first',((now() at time zone 'America/New_York')::date+7)::text||'T14:30',
     'next',((now() at time zone 'America/New_York')::date+8)::text||'T10:45');`);
@@ -250,26 +252,47 @@ test("professional inspection appointments keep property-local time through sche
     await page.reload();
     await expect(appointments.getByRole("heading", { name: "Periodic appointment" })).toBeVisible();
 
+    const anchor = `inspection-appointment-${scheduled.id}`;
+    const appointmentHref = `${path}#${anchor}`;
+    const appointment = page.locator(`#${anchor}`);
+    await page.goto(followUpsPath);
+    await expect(page.getByRole("heading", { name: "Follow-ups", exact: true })).toBeVisible();
+    const openFollowUp = page.getByRole("link", { name: /Periodic inspection appointment/ });
+    await expect(openFollowUp).toHaveAttribute("href", appointmentHref);
+    await expect(openFollowUp.locator("time")).toHaveText(`${local.first.replace("T", " ")} · America/New_York`);
+    await expect(openFollowUp.locator("time")).toHaveAttribute("datetime", scheduled.startsAt);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await openFollowUp.click();
+    await expect(page).toHaveURL(appointmentHref);
+    await expect(appointment.getByRole("heading", { name: "Periodic appointment" })).toBeInViewport();
+    await expect(appointment.getByText(local.first.replace("T", " "), { exact: true })).toBeVisible();
+
     const other = await outOfScope.newPage();
     await signIn(other, successor.email, password, path);
     await expect(other.getByRole("heading", { name: "Inspection appointments" })).toHaveCount(0);
+    await other.goto(followUpsPath);
+    await expect(other.getByRole("heading", { level: 2, name: /^\d+ open cases?$/ })).toBeVisible();
+    await expect(other.locator(`a[href="${appointmentHref}"]`)).toHaveCount(0);
 
-    const edit = appointments.locator("details").filter({ hasText: "Edit periodic appointment" });
+    const edit = appointment.locator("details").filter({ hasText: "Edit periodic appointment" });
     await edit.locator("summary").click();
     await edit.getByLabel("Appointment start (America/New_York)").fill(local.next);
     await edit.getByRole("button", { name: "Save appointment changes" }).click();
-    await expect(appointments.getByText(local.next.replace("T", " "), { exact: true })).toBeVisible();
-    await appointments.getByText("Cancel periodic appointment", { exact: true }).click();
+    await expect(appointment.getByText(local.next.replace("T", " "), { exact: true })).toBeVisible();
+    await appointment.getByText("Cancel periodic appointment", { exact: true }).click();
     const reason = "The planned inspection time was released.";
-    await appointments.getByLabel("Reason for canceling").fill(reason);
-    await appointments.getByRole("button", { name: "Cancel appointment", exact: true }).click();
-    await expect(appointments.getByText(`Canceled · ${reason}`, { exact: true })).toBeVisible();
+    await appointment.getByLabel("Reason for canceling").fill(reason);
+    await appointment.getByRole("button", { name: "Cancel appointment", exact: true }).click();
+    await expect(appointment.getByText(`Canceled · ${reason}`, { exact: true })).toBeVisible();
     expect(read(`select jsonb_build_object('status',status,'version',version,'reason',cancellation_reason)
       from private.tenancy_condition_inspection_appointments where id=${quote(scheduled.id)};`)).toEqual({ status: "canceled", version: 3, reason });
     expect(read<number>(`select to_json(count(*)) from private.outbox_events where organization_id=${org}
       and aggregate_id=${quote(scheduled.id)} and not (payload ? 'cancellationReason');`)).toBe(3);
     expect(countMail()).toBe(mailBefore);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.goto(followUpsPath);
+    await expect(page.getByRole("heading", { level: 2, name: /^\d+ open cases?$/ })).toBeVisible();
+    await expect(openFollowUp).toHaveCount(0);
   } finally {
     await Promise.all([context.close(), outOfScope.close()]);
   }
