@@ -235,8 +235,8 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       const register = operator.locator("#tenancy-deposit");
       const held = register.getByText("Still held externally", { exact: true }).locator("..").locator("dd");
       await expect(held).toHaveText("$75.00");
-      await register.getByLabel("Entry type", { exact: true }).selectOption("refund");
-      await register.getByLabel("Source receipt", { exact: true }).selectOption(deposit.receiptId);
+      await register.getByRole("combobox", { name: "Entry type", exact: true }).selectOption("refund");
+      await register.getByRole("combobox", { name: "Source receipt", exact: true }).selectOption(deposit.receiptId);
       await register.getByLabel("Amount (USD)", { exact: true }).fill("75.00");
       await register.getByLabel("External activity date", { exact: true }).fill(localDate);
       await register.getByLabel("External evidence reference", { exact: true }).fill(`${privateReference}-refund`);
