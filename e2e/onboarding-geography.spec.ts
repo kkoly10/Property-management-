@@ -54,3 +54,19 @@ test("functional currency uses the entity’s operating country", async ({ page 
   await expect(country).toHaveValue("MX");
   await expect(currency).toHaveValue("MXN");
 });
+
+test("setup progress follows the selected presentation language and current step", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/onboarding/entity?lang=es-MX");
+  const spanish = page.getByRole("complementary", { name: "Avance de la configuración" });
+  await expect(spanish).toHaveAttribute("lang", "es-MX");
+  await expect(spanish.locator('[aria-current="step"]')).toContainText("Entidad y libro");
+
+  await page.goto("/onboarding/property?lang=es-MX");
+  await expect(spanish.locator('[aria-current="step"]')).toContainText("Primera propiedad");
+
+  await page.goto("/onboarding/organization?lang=es-MX&lang=en-US");
+  const english = page.getByRole("complementary", { name: "Setup progress" });
+  await expect(english).toHaveAttribute("lang", "en-US");
+  await expect(english.locator('[aria-current="step"]')).toContainText("Workspace");
+});
