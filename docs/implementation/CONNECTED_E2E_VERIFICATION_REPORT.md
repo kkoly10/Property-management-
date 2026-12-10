@@ -15,6 +15,10 @@ resident-scoped deposit notices and the audited local TOTP support session. The 
 stopped after readback. All five provider counters were zero and five hosted cases remain outside
 local qualification. The separate `62a86da` demo-browser run passed all 351 cases.
 
+The Cloud preview build at `2e5f856` used the same 203 expand and seven contract migrations and
+passed the production build, TypeScript, and all 1,040 unit tests across 158 files. The marketing
+home and Mexican Spanish signup returned HTTP 200 through the preview proxy.
+
 ## Disposable native qualification — December 4, 2026
 
 The strict connected browser suite passed **25 of 25 tests across 15 spec files**, with zero failures
