@@ -256,7 +256,10 @@ export default async function ResidentHomePage() {
               <h2 id="recent-payments-title" className="text-base font-semibold tracking-[-0.015em]">Recent payments</h2>
               <p className="mt-1 text-sm text-muted-foreground">Receipts appear only after a payment is confirmed and posted.</p>
             </div>
-            <Button asChild variant="ghost" size="sm"><Link href="/payments/new">Payments</Link></Button>
+            <div className="flex flex-wrap justify-end gap-1">
+              <Button asChild variant="ghost" size="sm"><Link href="/home/receipts">Receipt history</Link></Button>
+              <Button asChild variant="ghost" size="sm"><Link href="/payments/new">Payments</Link></Button>
+            </div>
           </header>
 
           {summary.payments.length ? (
