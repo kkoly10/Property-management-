@@ -9,6 +9,7 @@ import {
   getOrganizationClosureReadiness, type ClosureCounts, type WorkspaceClosureReview,
 } from "@/lib/data/organization-closure";
 import { saveWorkspaceClosureAction } from "./actions";
+import { ArchiveReviewCard } from "./archive-review-card";
 import { IntakePauseCard } from "./intake-pause-card";
 import { PortfolioExportForm } from "./portfolio-export-form";
 
@@ -144,11 +145,11 @@ function WorkspaceClosureReviewCard({
 
 export default async function OrganizationClosurePage({
   searchParams,
-}: { searchParams: Promise<{ reviewError?: string; intakeError?: string }> }) {
+}: { searchParams: Promise<{ reviewError?: string; intakeError?: string; archiveError?: string }> }) {
   const workspace = await getOrganizationClosureReadiness();
   if (workspace.state === "workspace_required") redirect("/app");
   if (workspace.state === "sign_in_required") redirect("/login?next=%2Fsettings%2Forganization-closure");
-  const { reviewError, intakeError } = await searchParams;
+  const { reviewError, intakeError, archiveError } = await searchParams;
   const reviewMessage = reviewError === "changed"
     ? "The workspace or review changed. Check the current details before taking another action."
     : "The review action could not be recorded. Refresh the page and try again.";
@@ -213,6 +214,7 @@ export default async function OrganizationClosurePage({
             <PortfolioExportForm organizationId={workspace.readiness.organizationId} />
           </CardContent>
         </Card> : null}
+        {workspace.archiveReview && <ArchiveReviewCard review={workspace.archiveReview} error={archiveError} />}
         <div className="grid gap-4 md:grid-cols-2">
           {sections.map(({ title, items }) => <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>

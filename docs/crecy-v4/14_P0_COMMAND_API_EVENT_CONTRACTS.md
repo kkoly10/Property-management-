@@ -890,6 +890,8 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 An unscoped workspace owner at AAL2 can prepare an allowlisted cross-domain snapshot in the selected workspace and download its checksum archive. The request uses exact-version Storage reads and final user-session reauthorization. When the recorder is available, the application server records `portfolio_export.archive_generated` with the exact prepared snapshot audit ID, manifest digest, record count and original count before streaming. The event confirms archive generation. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
 
+`record_workspace_archive_review` accepts a confirmed manifest checksum from its originating owner at AAL2 for the exact selected workspace, current reviewed case and active pause. It records a durable reviewed archive reference and `workspace_archive.review_recorded`. An identical operation replays its original receipt under current owner authority. The receipt records the owner's archive and checksum review. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
+
 ## Assisted implementation assessment
 
 The marketing-origin intake records a minimized request and stable receipt through a service-only command. The authenticated platform console assigns the case, records contact, and lets an administrator accept it for validation. An authorized reviewer records the validation handoff. These commands persist the assessment and its audit trail without creating an organization or changing permissions, imports or billing. [Assessment command and evidence contract](ENTERPRISE_ASSESSMENT_INTAKE_CONTRACT.md)

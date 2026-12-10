@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { readWorkspaceArchiveReview } from "./workspace-archive-review";
 
 const count = z.number().int().nonnegative();
 const readinessSchema = z.object({
@@ -111,10 +112,11 @@ export async function getOrganizationClosureReadiness() {
     if (result.error || !readiness.success || readiness.data.organizationId !== active.organizationId) {
       return { state: "unavailable" } as const;
     }
-    const [ownerReview, intake] = active.roleCode === "org_owner" ? await Promise.all([
+    const [ownerReview, intake, archiveReview] = active.roleCode === "org_owner" ? await Promise.all([
       readWorkspaceClosureReview(supabase, active.organizationId), readWorkspaceIntakeControl(supabase, active.organizationId),
-    ]) : [{}, undefined];
-    return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake } as const;
+      readWorkspaceArchiveReview(supabase, active.organizationId),
+    ]) : [{}, undefined, undefined];
+    return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake, archiveReview } as const;
   } catch {
     return { state: "unavailable" } as const;
   }

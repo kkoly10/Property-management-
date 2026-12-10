@@ -61,7 +61,7 @@ type Manifest = {
   originals: { file: string; versionId: string; originalFilename: string; sizeBytes: number; sha256: string }[];
 };
 
-test("an MFA owner downloads the exact generated archive with one scoped manifest receipt", async ({ page, browser, baseURL }, testInfo) => {
+test("an MFA owner reviews an exact archive for paused intake and retains the receipt after resume", async ({ page, browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(origin);
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const read = <T>(sql: string) => nativeSql<T>(api, sql);
@@ -137,9 +137,17 @@ test("an MFA owner downloads the exact generated archive with one scoped manifes
     return versionId;
   });
 
-  await test.step("download from owner settings and compare the exact manifest to the durable receipt", async () => {
+  await test.step("record readiness and pause intake before preparing the archive", async () => {
     await page.goto(readinessPath);
     await page.getByRole("button", { name: "Request closure review" }).click();
+    await page.getByRole("button", { name: "Record current readiness" }).click();
+    await page.getByLabel("I checked for external occupancy, rent and signing responsibilities.").check();
+    await page.getByRole("button", { name: "Pause workspace intake" }).click();
+    await expect(page.getByRole("heading", { name: "Workspace intake is paused" })).toBeVisible();
+    expect(status()).toBe("closing");
+  });
+
+  const downloaded = await test.step("download from owner settings and compare the exact manifest to the generation receipt", async () => {
     const button = page.getByRole("button", { name: "Download portfolio export" });
     await expect(button).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Include scanned document originals" })).toBeChecked();
@@ -168,17 +176,68 @@ test("an MFA owner downloads the exact generated archive with one scoped manifes
     expect(strFromU8(entries["SHA256SUMS.txt"])).toBe(`${manifestSha256}  manifest.json\n${snapshotSha256}  records.json\n${hash(source)}  ${originalPath}\n`);
     expect(strFromU8(entries["records.json"])).not.toContain(other.organizationId);
     expect(countExportEvents()).toBe(2);
-    const generated = read(`select jsonb_build_object('id',p.id,'actor',a.actor_user_id,'metadata',a.after_data)
+    const generated = read<{ id: string; generationId: string; actor: string; metadata: unknown; archiveContext: unknown }>(`
+      select jsonb_build_object('id',p.id,'generationId',a.id,'actor',a.actor_user_id,'metadata',a.after_data,
+        'archiveContext',p.after_data->'archiveReviewContext')
       from audit.audit_events a join audit.audit_events p on p.id=(a.after_data->>'snapshotAuditId')::uuid
         and p.action_code='portfolio_export.snapshot_prepared' and p.correlation_id=a.correlation_id
         and p.resource_id=a.resource_id and p.organization_id=a.organization_id and p.actor_user_id=a.actor_user_id
       where a.organization_id=${org} and a.resource_id=${quote(manifest.exportId)} and a.correlation_id=${quote(manifest.exportId)}
-        and a.action_code='portfolio_export.archive_generated';`) as { id: string; actor: string; metadata: unknown };
+        and a.action_code='portfolio_export.archive_generated';`);
     expect(generated.actor).toBe(owner.owner);
     expect(generated.metadata).toEqual({ snapshotAuditId: generated.id, snapshotSha256, manifestSha256, recordCount, originalCount: 1 });
-    expect(status()).toBe(beforeStatus);
+    expect(generated.archiveContext).toEqual({ caseId: expect.any(String), caseVersion: 2, intakeVersion: 1 });
+    expect(strFromU8(entries["records.json"])).not.toContain("archiveReviewContext");
+    expect(status()).toBe("closing");
     await expect(page.getByText("Your export is ready in browser downloads.")).toBeVisible();
+    return { manifest, snapshotSha256, manifestSha256, recordCount, generated };
+  });
+
+  await test.step("deny a mismatched checksum and record the exact owner review", async () => {
+    const { manifest, snapshotSha256, manifestSha256, recordCount, generated } = downloaded;
+    const archiveReviews = () => read<number>(`select to_json(count(*)) from private.workspace_archive_reviews where organization_id=${org};`);
+    const submitReview = async (checksum: string) => {
+      const archiveSelect = page.getByLabel("Archive", { exact: true });
+      await expect(archiveSelect.locator(`option[value="${generated.generationId}"]`)).toContainText(`crecy-portfolio-${manifest.exportId}.zip`);
+      await archiveSelect.selectOption(generated.generationId);
+      await page.getByLabel("Manifest SHA-256", { exact: true }).fill(checksum);
+      await page.getByLabel("I reviewed this archive and checked its manifest checksum for the current closure review.").check();
+      await page.getByRole("button", { name: "Record archive review" }).click();
+    };
+
+    await page.getByRole("button", { name: "Refresh archive list" }).click();
+    await expect(page.getByRole("heading", { name: "Portfolio archive review" })).toBeVisible();
+    const altered = `${manifestSha256[0] === "0" ? "1" : "0"}${manifestSha256.slice(1)}`;
+    await submitReview(altered);
+    await expect(page.getByText("The checksum differs from the selected archive.", { exact: false })).toBeVisible();
+    expect(archiveReviews()).toBe(0);
+
+    await submitReview(manifestSha256);
+    await expect(page.getByText("Saved archive reviews", { exact: true })).toBeVisible();
+    await expect(page.getByText(manifestSha256, { exact: true })).toBeVisible();
+    await expect(page.getByText("Current pause and review", { exact: false })).toBeVisible();
+    expect(archiveReviews()).toBe(1);
+    const receipt = read<{ reviewId: string; exportId: string; snapshotAuditId: string; generationAuditId: string; actor: string;
+      manifestSha256: string; version: number; caseVersion: number; activity: number }>(`select jsonb_build_object(
+      'reviewId',r.id,'exportId',r.export_id,'snapshotAuditId',r.snapshot_audit_id,'generationAuditId',r.generation_audit_id,
+      'actor',r.actor_user_id,'manifestSha256',r.manifest_sha256,'version',r.intake_version,'caseVersion',r.case_version,
+      'activity',(select count(*) from audit.audit_events a where a.resource_id=r.id and a.action_code='workspace_archive.review_recorded'))
+      from private.workspace_archive_reviews r where r.organization_id=${org};`);
+    expect(receipt).toEqual({ reviewId: expect.any(String), exportId: manifest.exportId, snapshotAuditId: generated.id,
+      generationAuditId: generated.generationId, actor: owner.owner, manifestSha256, version: 1, caseVersion: 2, activity: 1 });
+    expect(status()).toBe("closing");
+    await page.getByRole("button", { name: "Refresh archive list" }).click();
+    await expect(page).toHaveURL((url) => url.hash === "#archive-review");
+    await page.getByLabel("I confirm that the workspace can accept new work.").check();
+    await page.getByRole("button", { name: "Resume workspace intake" }).click();
+    await expect(page.getByText(/Workspace status Trial/)).toBeVisible();
+    await expect(page.getByText("Earlier pause or review", { exact: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Record archive review" })).toHaveCount(0);
+    expect(status()).toBe(beforeStatus);
+    expect(archiveReviews()).toBe(1);
+
     await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
-      snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true }) + "\n");
+      snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true, archiveReviewId: receipt.reviewId,
+      historicalAfterResume: true }) + "\n");
   });
 });

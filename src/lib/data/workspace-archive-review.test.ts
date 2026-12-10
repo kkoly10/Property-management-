@@ -1,0 +1,67 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { createClient } from "@/lib/supabase/server";
+import { readWorkspaceArchiveReview, recordWorkspaceArchiveReview } from "./workspace-archive-review";
+
+const bindings = vi.hoisted(() => ({ context: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: bindings.context }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: bindings.getUser }, rpc: bindings.rpc }) }));
+
+const organizationId = "10000000-0000-4000-8000-000000000001";
+const otherWorkspace = "10000000-0000-4000-8000-000000000002";
+const caseId = "10000000-0000-4000-8000-000000000003";
+const generationAuditId = "10000000-0000-4000-8000-000000000004";
+const exportId = "10000000-0000-4000-8000-000000000005";
+const operationId = "10000000-0000-4000-8000-000000000006";
+const reviewId = "10000000-0000-4000-8000-000000000007";
+const manifestSha256 = "a".repeat(64);
+const context = { caseId, caseVersion: 2, intakeVersion: 1 };
+const date = "2026-12-04T07:00:00.000Z";
+const receipt = { ...context, reviewId, generationAuditId, exportId, manifestSha256, recordedAt: date };
+const candidate = { generationAuditId, exportId, recordCount: 7, originalCount: 1, originalsRequested: true, generatedAt: date };
+
+function form() {
+  const value = new FormData();
+  for (const [key, field] of Object.entries({ organizationId, ...context, generationAuditId,
+    manifestSha256: manifestSha256.toUpperCase(), operationId, confirmed: "on" })) value.set(key, String(field));
+  return value;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  bindings.context.mockResolvedValue({ state: "active", active: { organizationId, roleCode: "org_owner" } });
+  bindings.getUser.mockResolvedValue({ data: { user: { id: "owner" } }, error: null });
+});
+
+it("tolerates a missing schema during rollout and verifies workspace metadata before displaying archives", async () => {
+  const supabase = await createClient();
+  bindings.rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId)).toBeUndefined();
+  const projection = { organizationId, context, candidates: [candidate], reviews: [receipt] };
+  bindings.rpc.mockResolvedValueOnce({ data: { ...projection, organizationId: otherWorkspace }, error: null });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId)).toBeUndefined();
+  bindings.rpc.mockResolvedValueOnce({ data: { ...projection, candidates: [{ ...candidate, storagePath: "omit raw object" }] } });
+  expect(await readWorkspaceArchiveReview(supabase, organizationId)).toEqual(projection);
+});
+
+it("checks confirmation, exact selected workspace, role, checksum and receipt context", async () => {
+  const unconfirmed = form();
+  unconfirmed.delete("confirmed");
+  expect(await recordWorkspaceArchiveReview(unconfirmed)).toBe("invalid");
+  const changed = form();
+  changed.set("organizationId", otherWorkspace);
+  expect(await recordWorkspaceArchiveReview(changed)).toBe("changed");
+  bindings.context.mockResolvedValueOnce({ state: "active", active: { organizationId, roleCode: "property_manager" } });
+  expect(await recordWorkspaceArchiveReview(form())).toBe("forbidden");
+  expect(bindings.rpc).not.toHaveBeenCalled();
+
+  bindings.rpc.mockResolvedValueOnce({ error: { message: "WORKSPACE_ARCHIVE_CHECKSUM_MISMATCH" } });
+  expect(await recordWorkspaceArchiveReview(form())).toBe("checksum");
+  expect(bindings.rpc).toHaveBeenCalledWith("record_workspace_archive_review", {
+    p_organization_id: organizationId, p_case_id: caseId, p_case_version: 2, p_intake_version: 1,
+    p_generation_audit_id: generationAuditId, p_manifest_sha256: manifestSha256, p_operation_id: operationId, p_confirmed: true,
+  });
+  bindings.rpc.mockResolvedValueOnce({ data: { ...receipt, intakeVersion: 3 }, error: null });
+  expect(await recordWorkspaceArchiveReview(form())).toBe("unavailable");
+  bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null });
+  expect(await recordWorkspaceArchiveReview(form())).toBe("saved");
+});
