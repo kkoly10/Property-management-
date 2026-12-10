@@ -52,7 +52,8 @@ it.each([unitId, null])("opens the same episode's recorded PDF for unit scope %s
   );
   expect(mocks.from.mock.calls).toEqual([["tenancies"], ["document_versions"]]);
   expect(mocks.eq.mock.calls).toEqual([
-    ["organization_id", organizationId], ["id", tenancyId], ["property_id", propertyId], ["leases.source", "operator_supplied"],
+    ["organization_id", organizationId], ["id", tenancyId], ["property_id", propertyId],
+    ["leases.organization_id", organizationId], ["leases.source", "operator_supplied"],
     ["organization_id", organizationId], ["id", versionId], ["upload_status", "clean"], ["mime_type", "application/pdf"],
     ["storage_bucket", "private-documents"], ["documents.organization_id", organizationId], ["documents.tenancy_id", tenancyId],
     ["documents.property_id", propertyId],

@@ -62,7 +62,7 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
   const lease = await supabase.from("tenancies")
     .select("unit_id,leases!tenancies_lease_id_fkey!inner(signed_document_version_id)")
     .eq("organization_id", organizationId).eq("id", tenancyId.data).eq("property_id", closeout.data.propertyId)
-    .eq("leases.source", "operator_supplied").is("leases.supersedes_lease_id", null)
+    .eq("leases.organization_id", organizationId).eq("leases.source", "operator_supplied").is("leases.supersedes_lease_id", null)
     .maybeSingle();
   const pinned = directLease.safeParse(lease.error ? null : lease.data);
   const versionId = pinned.success ? pinned.data.leases.signed_document_version_id : null;
