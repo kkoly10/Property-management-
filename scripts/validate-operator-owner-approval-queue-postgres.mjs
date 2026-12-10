@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
+import { seedOperatorOwnerApprovalBacklog, seedReplacedOperatorApprovalWorkOrder } from "./operator-owner-approval-postgres-fixture.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const key = () => quote(randomUUID());
@@ -23,40 +24,22 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const first = workspace("first");
   const other = workspace("other");
 
-  function seedBacklog({ org, admin, property, unit }, count, pendingOrders, prefix) {
-    run(`insert into public.maintenance_requests(organization_id,property_id,unit_id,public_reference,category,title,description,status)
-      select ${org},${property},${unit},${quote(prefix)}||n,'plumbing','Synthetic approval queue work',
-        'Synthetic repair for authorized approval pagination.',
-        case when n<=${pendingOrders} then 'awaiting_approval'::public.maintenance_status else 'new'::public.maintenance_status end
-      from generate_series(1,${count}) n;
-      insert into public.work_orders(organization_id,maintenance_request_id,property_id,unit_id,public_reference,status,
-        scope,estimated_cost_minor,currency_code,owner_approval_required,owner_approval_status,created_by)
-      select r.organization_id,r.id,r.property_id,r.unit_id,'WO-'||r.public_reference,'awaiting_approval',
-        'Synthetic repair scope',15000,'USD',true,'pending',${quote(admin.id)}
-      from public.maintenance_requests r where r.organization_id=${org} and r.property_id=${property}
-        and r.public_reference like ${quote(prefix + "%")} and r.status='awaiting_approval';`);
-  }
-
-  const retired = first.createOrder(first.predecessor, "canceled estimate retained", 9500);
-  assert.equal(first.command(first.predecessor, `transition_work_order(${quote(retired.workOrderId)},${retired.version ?? 1},'cancel',
-    'The work order was replaced.',null,null,null,null,null,${key()})`).status, "canceled");
-  const replacement = first.command(first.predecessor, `create_and_assign_work_order(${first.org},${quote(retired.requestId)},null,
-    'New replacement scope',null,null,null,null,false,null,${key()})`);
+  const { retired, replacement } = seedReplacedOperatorApprovalWorkOrder(first);
   const rejected = first.createOrder(first.predecessor, "recorded rejection retained", 12500);
   const rejectedId = run(`select id from public.owner_approval_requests where work_order_id=${quote(rejected.workOrderId)}
     and owner_entity_id=${quote(first.owners[0].ownerEntityId)};`);
   assert.equal(first.command(first.ownerA, `respond_to_owner_approval(${quote(rejectedId)},'rejected','Scope needs a second estimate.',1,${key()})`)
     .approvalRequestStatus, "rejected");
 
-  seedBacklog(first, 150, 110, "APPROVAL-FIXTURE-MAIN-");
+  seedOperatorOwnerApprovalBacklog(first, 150, 110, "APPROVAL-FIXTURE-MAIN-");
   const scopedElsewhere = quote(first.separateProperty);
   const extraUnit = first.command(first.admin, `create_unit(${first.org},${scopedElsewhere},null,'B','Apartment',
     2,1,700,${key()})`).unitId;
   const earlier = run("select (current_date-30)::text;");
   first.command(first.admin, `create_ownership_interest(${first.org},${scopedElsewhere},${quote(first.owners[1].ownerEntityId)},
     1,${quote(earlier)},null,${key()})`);
-  seedBacklog({ ...first, property: scopedElsewhere, unit: quote(extraUnit) }, 3, 3, "APPROVAL-FIXTURE-OUTSIDE-");
-  seedBacklog(other, 4, 4, "APPROVAL-FIXTURE-OTHER-");
+  seedOperatorOwnerApprovalBacklog({ ...first, property: scopedElsewhere, unit: quote(extraUnit) }, 3, 3, "APPROVAL-FIXTURE-OUTSIDE-");
+  seedOperatorOwnerApprovalBacklog(other, 4, 4, "APPROVAL-FIXTURE-OTHER-");
 
   const accountant = identity("first-accountant");
   const readOnly = identity("first-read-only");
