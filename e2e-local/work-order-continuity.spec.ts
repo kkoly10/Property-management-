@@ -107,6 +107,11 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       await expectResidentUpdate("Missed vendor appointment");
       const replacement = await recordVisit(formerPage, "reschedule", missed.version, window);
       expect(replacement.status).toBe("scheduled");
+      expect(replacement.request.scheduledStart).toBe(`${window.start}:00.000Z`);
+      const propertyTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "short",
+        month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(`${window.start}:00Z`));
+      await expect(formerPage.locator("#visit-updates").getByText("New visit", { exact: false })).toContainText(propertyTime);
+      await expect(formerPage.locator("dt", { hasText: /^Schedule$/ }).locator("..")).toContainText(propertyTime);
       await expect(await expectResidentUpdate("Rescheduled visit")).toContainText("New visit");
 
       // The operator records the vendor arriving before the replacement window in this fixture.

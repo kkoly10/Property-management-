@@ -1,19 +1,16 @@
 import Link from "next/link";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Button } from "@/components/ui/button";
-import { visitHistorySchema, visitLabels } from "@/lib/operations/work-order-visits";
+import { formatWorkOrderVisitTime, visitHistorySchema, visitLabels } from "@/lib/operations/work-order-visits";
 import { createClient } from "@/lib/supabase/server";
 import { WorkOrderVisitForm } from "./work-order-visit-form";
 
-const timestamp = new Intl.DateTimeFormat("en-US", {
-  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
-});
-
-export async function WorkOrderVisitPanel({ organizationId, workOrderId, requestId, beforeVersion }: {
+export async function WorkOrderVisitPanel({ organizationId, workOrderId, requestId, beforeVersion, propertyTimeZone }: {
   organizationId: string;
   workOrderId: string;
   requestId: string;
   beforeVersion: number | null;
+  propertyTimeZone?: string;
 }) {
   const client = await createClient();
   const { data, error } = await client.rpc("get_operator_work_order_visit_history", {
@@ -38,13 +35,13 @@ export async function WorkOrderVisitPanel({ organizationId, workOrderId, request
               <li key={event.id} className="space-y-1 py-3 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="font-semibold">{visitLabels[event.action]}</p>
-                  <time dateTime={event.recordedAt} className="text-xs text-muted-foreground">{timestamp.format(new Date(event.recordedAt))}</time>
+                  <time dateTime={event.recordedAt} className="text-xs text-muted-foreground">{formatWorkOrderVisitTime(event.recordedAt)}</time>
                 </div>
                 {event.previousStart && (event.action === "no_show" || event.action === "reschedule") ? (
-                  <p className="text-muted-foreground">Previous visit {timestamp.format(new Date(event.previousStart))}</p>
+                  <p className="text-muted-foreground">Previous visit <time dateTime={event.previousStart}>{formatWorkOrderVisitTime(event.previousStart, propertyTimeZone)}</time></p>
                 ) : null}
                 {event.scheduledStart && event.action === "reschedule" ? (
-                  <p>New visit {timestamp.format(new Date(event.scheduledStart))}</p>
+                  <p>New visit <time dateTime={event.scheduledStart}>{formatWorkOrderVisitTime(event.scheduledStart, propertyTimeZone)}</time></p>
                 ) : null}
                 <p className="whitespace-pre-wrap break-words text-muted-foreground">{event.reason}</p>
               </li>

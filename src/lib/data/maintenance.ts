@@ -41,6 +41,7 @@ export function workOrderAssignee(workOrder: OperatorWorkOrder | null) {
 
 export type OperatorMaintenanceItem = {
   maintenanceRequestId: string; organizationId: string; publicReference: string; propertyName: string; unitCode: string; category: string;
+  propertyTimeZone?: string;
   title: string; description: string; priorityRequested: string | null; officialPriority: string; status: string;
   accessPermission: string | null; preferredTimes: Array<{ start: string; end: string }>; createdAt: string;
   targetAt: string | null; evidenceCount: number; workOrder: OperatorWorkOrder | null;
@@ -113,6 +114,7 @@ function normalizeWorkOrderCost(value: unknown): OperatorWorkOrder["cost"] {
 function normalizeOperatorItems(data: unknown): OperatorMaintenanceItem[] {
   return objects(data, "items").map((raw) => { const item = raw as Record<string, unknown>; return {
     maintenanceRequestId: String(item.maintenanceRequestId), organizationId: String(item.organizationId), publicReference: String(item.publicReference), propertyName: String(item.propertyName), unitCode: String(item.unitCode),
+    propertyTimeZone: typeof item.propertyTimeZone === "string" ? item.propertyTimeZone : undefined,
     category: String(item.category), title: String(item.title), description: String(item.description), priorityRequested: item.priorityRequested ? String(item.priorityRequested) : null,
     officialPriority: String(item.officialPriority), status: String(item.status), accessPermission: item.accessPermission ? String(item.accessPermission) : null,
     preferredTimes: windows(item.preferredTimes), createdAt: String(item.createdAt), targetAt: item.targetAt ? String(item.targetAt) : null, evidenceCount: Number(item.evidenceCount),

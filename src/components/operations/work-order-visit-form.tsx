@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { visitAction, visitLabels, type VisitAction } from "@/lib/operations/work-order-visits";
+import { deviceVisitWindow, visitAction, visitLabels, type VisitAction } from "@/lib/operations/work-order-visits";
 
 const actionLabels: Record<VisitAction, string> = {
   no_show: "Record vendor no-show",
@@ -37,9 +37,8 @@ export function WorkOrderVisitForm({ organizationId, workOrderId, version, actio
 
   async function submit() {
     if (formPending.current || saved) return;
-    const scheduledStart = action === "reschedule" ? new Date(start) : null;
-    const scheduledEnd = action === "reschedule" ? new Date(end) : null;
-    if (scheduledStart && scheduledEnd && (!Number.isFinite(scheduledStart.getTime()) || scheduledEnd <= scheduledStart || !Number.isFinite(scheduledEnd.getTime()))) {
+    const window = action === "reschedule" ? deviceVisitWindow(start, end) : null;
+    if (action === "reschedule" && !window) {
       setError("Choose a visit end after the start.");
       return;
     }
@@ -51,7 +50,7 @@ export function WorkOrderVisitForm({ organizationId, workOrderId, version, actio
       const response = await fetch(`/api/v1/work-orders/${workOrderId}/visits`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ organizationId, expectedVersion: version, operationId: operation.current, action, reason,
-          scheduledStart: scheduledStart?.toISOString() ?? null, scheduledEnd: scheduledEnd?.toISOString() ?? null }),
+          scheduledStart: window?.scheduledStart ?? null, scheduledEnd: window?.scheduledEnd ?? null }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.eventId) {

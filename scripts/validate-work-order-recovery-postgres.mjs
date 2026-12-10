@@ -70,7 +70,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const ownerAPortal = quote(owners[0].ownerEntityId);
   const approvals = (who = admin) => command(who, `get_operator_work_order_approvals(${org},${order},null,25)`).items;
   const approval = (who, id) => command(who, `get_owner_approval_detail(${quote(id)})`).items[0];
-  const detail = (who = admin) => command(who, `get_operator_maintenance_detail(${org},${request})`).items[0].workOrder;
+  const details = (who = admin) => command(who, `get_operator_maintenance_detail(${org},${request})`).items;
+  const detail = (who = admin) => details(who)[0].workOrder;
   const decide = (who, row, decision, reason, operation = randomUUID()) => command(who,
     `respond_to_owner_approval(${quote(row.approvalRequestId)},${quote(decision)},${quote(reason)},${row.version},${quote(operation)})`);
   const visit = (who, version, action, note, operation = randomUUID(), window = "null,null") => command(who,
@@ -82,6 +83,11 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const estimateCommand = (version, operation = randomUUID(), amount = revisedEstimate, currency = "USD") =>
     `request_work_order_estimate_approval(${org},${order},${amount},${quote(currency)},${version},'Revised vendor quote',${quote(operation)})`;
   const requestEstimate = (who, ...args) => command(who, estimateCommand(...args));
+
+  assert.equal(details(predecessor)[0].propertyTimeZone, "America/New_York");
+  const queue = command(predecessor, `get_operator_maintenance_page(${org},'open',null,25)`).items;
+  assert.equal(queue.find((item) => item.maintenanceRequestId === fixture.requestId)?.propertyTimeZone, "America/New_York");
+  assert.deepEqual(details(successor), []);
 
   const initial = approvals(predecessor);
   assert.equal(initial.length, 2);

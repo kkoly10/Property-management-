@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
 import { AssignVendorForm } from "./assign-vendor-form";
 import { CloseUnassignedMaintenanceForm } from "./close-unassigned-maintenance-form";
@@ -197,9 +198,11 @@ export default async function OperatorMaintenanceDetailPage({
                 <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
                   <dt className="text-xs font-medium text-muted-foreground">Schedule</dt>
                   <dd className="text-sm">
-                    {workOrder.scheduledStart
-                      ? `${new Date(workOrder.scheduledStart).toLocaleString()} – ${workOrder.scheduledEnd ? new Date(workOrder.scheduledEnd).toLocaleString() : "open-ended"}`
-                      : "Not scheduled"}
+                    {workOrder.scheduledStart ? <>
+                      <time dateTime={workOrder.scheduledStart}>{formatWorkOrderVisitTime(workOrder.scheduledStart, item.propertyTimeZone)}</time>
+                      {" – "}
+                      {workOrder.scheduledEnd ? <time dateTime={workOrder.scheduledEnd}>{formatWorkOrderVisitTime(workOrder.scheduledEnd, item.propertyTimeZone)}</time> : "open-ended"}
+                    </> : "Not scheduled"}
                   </dd>
                 </div>
                 <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
@@ -255,7 +258,7 @@ export default async function OperatorMaintenanceDetailPage({
               ) : null}
               {detail.mode === "ready" && organizationId ? (
                 <WorkOrderVisitPanel organizationId={organizationId} workOrderId={workOrder.workOrderId}
-                  requestId={item.maintenanceRequestId} beforeVersion={visitBefore} />
+                  requestId={item.maintenanceRequestId} beforeVersion={visitBefore} propertyTimeZone={item.propertyTimeZone} />
               ) : null}
               {detail.mode === "ready" && organizationId && workOrder.cost ? (
                 <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />

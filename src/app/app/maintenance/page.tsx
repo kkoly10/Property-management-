@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getOperatorMaintenanceWorkspace, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 
 export const dynamic = "force-dynamic";
 
@@ -183,7 +184,7 @@ export default async function OperatorMaintenancePage({
                     </div>
                     <div className="mt-3 grid gap-1 text-xs text-muted-foreground">
                       <span>{workOrderAssignee(workOrder)}</span>
-                      {workOrder.scheduledStart ? <span>{new Date(workOrder.scheduledStart).toLocaleString()}</span> : <span>Schedule pending</span>}
+                      {workOrder.scheduledStart ? <time dateTime={workOrder.scheduledStart}>{formatWorkOrderVisitTime(workOrder.scheduledStart, item.propertyTimeZone)}</time> : <span>Schedule pending</span>}
                     </div>
                   </Link>
                 );

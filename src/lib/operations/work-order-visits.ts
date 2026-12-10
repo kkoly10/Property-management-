@@ -9,6 +9,29 @@ export const visitLabels: Record<VisitAction, string> = {
   resume_after_parts: "Repair resumed",
 };
 
+const visitTimeOptions: Intl.DateTimeFormatOptions = {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+};
+const utcVisitTime = new Intl.DateTimeFormat("en-US", { ...visitTimeOptions, timeZone: "UTC" });
+
+export function formatWorkOrderVisitTime(value: string, propertyTimeZone?: string): string {
+  const time = new Date(value);
+  if (!Number.isFinite(time.getTime())) return "Time unavailable";
+  try {
+    if (propertyTimeZone) return new Intl.DateTimeFormat("en-US", { ...visitTimeOptions, timeZone: propertyTimeZone }).format(time);
+  } catch {
+    // Older data may lack a supported property zone. UTC gives an explicit, stable fallback.
+  }
+  return utcVisitTime.format(time);
+}
+
+export function deviceVisitWindow(start: string, end: string) {
+  const startsAt = new Date(start);
+  const endsAt = new Date(end);
+  if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt) return null;
+  return { scheduledStart: startsAt.toISOString(), scheduledEnd: endsAt.toISOString() };
+}
+
 const timestamp = z.iso.datetime({ offset: true });
 
 export const visitUpdateSchema = z.object({
