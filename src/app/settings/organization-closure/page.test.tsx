@@ -15,6 +15,7 @@ const readiness = {
   checkedAt: "2026-12-04T07:00:00.000Z",
   counts: {
     pendingAgreements: 1,
+    pendingOwnerApprovals: 105,
     unappliedResidentPayments: 2,
     pendingSettlements: 1,
     reconciliationExceptions: 1,
@@ -30,6 +31,7 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
   render(await OrganizationClosurePage({ searchParams: Promise.resolve({}) }));
 
   expect(screen.getByRole("link", { name: "Open rental agreements" })).toHaveAttribute("href", "/app/agreements?view=open");
+  expect(screen.getByRole("link", { name: "Pending owner approvals" })).toHaveAttribute("href", "/app/owner-approvals?view=open");
   expect(screen.getByRole("link", { name: "Resident payments awaiting allocation" }))
     .toHaveAttribute("href", "/app/payments#allocation-review");
   for (const name of ["Pending or unreconciled settlements", "Open reconciliation exceptions"]) {

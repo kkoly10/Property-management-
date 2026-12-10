@@ -114,10 +114,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     {
       label: "Owner approvals",
       value: dashboard.domains.owners ? dashboard.metrics.pendingOwnerApprovals : "Restricted",
-      detail: dashboard.domains.finance
-        ? `${dashboard.metrics.openReconciliationExceptions} reconciliation exception${dashboard.metrics.openReconciliationExceptions === 1 ? "" : "s"}`
-        : "Owner access required",
-      href: workspaceHref("/app/maintenance", filters),
+      detail: dashboard.domains.owners ? "Open the workspace approval queue" : "Owner approval access required",
+      href: dashboard.domains.owners ? "/app/owner-approvals?view=open" : undefined,
       emphasis: dashboard.metrics.pendingOwnerApprovals > 0 ? "brand" : "default",
     },
   ];

@@ -59,6 +59,7 @@ it("keeps the bounded dashboard alert count distinct from the workspace queue an
   expect(screen.getByText("1 shown")).toBeVisible();
   expect(screen.queryByText("1 open")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Owner approval requested/ })).toHaveAttribute("href", `/app/maintenance/${requestId}`);
+  expect(screen.getByRole("link", { name: /Owner approvals.*105/ })).toHaveAttribute("href", "/app/owner-approvals?view=open");
   expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
 
   rerender(await DashboardPage({ searchParams: noSearch() }));

@@ -67,6 +67,7 @@ const statusLabels = { trial: "Trial", active: "Active", suspended: "Suspended",
 const workspacePrivacyPath = "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure";
 const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
   pendingAgreements: "/app/agreements?view=open",
+  pendingOwnerApprovals: "/app/owner-approvals?view=open",
   unfinishedImportJobs: "/app/imports",
   openMaintenanceRequests: "/app/maintenance?view=open",
   unappliedResidentPayments: "/app/payments#allocation-review",
