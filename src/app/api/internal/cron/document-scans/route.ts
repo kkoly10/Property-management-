@@ -25,11 +25,17 @@ export async function GET(request: Request) {
   }
   return recordScheduledRun(createAdminClient(), "document-scans", async (supabase) => {
     const workerRunId = `cron-document-scans-${Date.now()}`;
-    const [result, evidence] = await Promise.all([
+    const [documents, restricted] = await Promise.allSettled([
       runDocumentScanDispatch(supabase, { limit: SCAN_WORKER_BATCH_SIZE, workerRunId, stallMinutes: 30 }),
       runRentalEvidenceScan(supabase, { deadline: evidenceDeadline }),
     ]);
+    if (documents.status === "rejected") {
+      return NextResponse.json({ error: "Document scan worker was interrupted." }, { status: 502 });
+    }
+    const result = documents.value;
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    const evidence = restricted.status === "fulfilled" ? restricted.value
+      : { state: "worker-interrupted", claimed: 0, failed: 1 };
     const summary = result.summary as { claimed: number; failed: number };
     const claimed = summary.claimed + evidence.claimed;
     const failed = summary.failed + (evidence.claimed ? evidence.failed : 0);

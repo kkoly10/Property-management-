@@ -15,6 +15,8 @@ Automatic recovery re-queues stale claims under the existing delay and attempt l
 
 A scheduled notification tick claims six messages and sends up to three at once. Two waves of 15-second relay timeouts plus reserved DB time fit inside the 60-second function budget. Monitor queue age after deployment. The scan relay uses the scanner-specific status mapping where 402 is recoverable within the existing retry bound. Apply the same mapping when integrating the homeowner branch's Cloudmersive adapter.
 
+An interrupted document scan is recorded as a retryable failure for its exact claim. Other jobs in the same wave and later waves still settle. When a settlement response is lost, the worker counts the attempt as unsettled and leaves it for claim recovery. The scan scheduler waits for both ordinary and restricted scan work before logging the heartbeat. Tests simulate an interrupted Storage response, a lost settlement response and a rejected scan worker. [Dispatch cases](../../src/lib/runtime/scan-dispatch.test.ts) · [Scheduler cases](../../src/app/api/internal/cron/document-scans/route.test.ts)
+
 ## Disposable PostgreSQL verification
 
 Run `node scripts/validate-worker-cutover-postgres.mjs` with PostgreSQL 17 on `PATH`. Set

@@ -12,15 +12,26 @@ import { SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
  */
 type Rpc = { name: string; args: Record<string, unknown> };
 
-function supabaseDouble(jobs: unknown[], calls: Rpc[]) {
+function supabaseDouble(jobs: unknown[], calls: Rpc[], options: {
+  readBlob?: (path: string) => Promise<ArrayBuffer>;
+  missingSettlementResponseFor?: string;
+} = {}) {
   return {
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
       calls.push({ name, args });
       if (name === "claim_document_scan_jobs") return { data: { jobs }, error: null };
+      if (name === "complete_document_scan_attempt" && args.p_document_scan_job_id === options.missingSettlementResponseFor) {
+        throw new Error("Settlement response ended unexpectedly");
+      }
       return { data: {}, error: null };
     },
     storage: {
-      from: () => ({ download: async () => ({ data: { arrayBuffer: async () => new ArrayBuffer(4) }, error: null }) }),
+      from: () => ({
+        download: async (path: string) => ({
+          data: { arrayBuffer: () => options.readBlob?.(path) ?? Promise.resolve(new ArrayBuffer(4)) },
+          error: null,
+        }),
+      }),
     },
   } as never;
 }
@@ -120,6 +131,46 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
     const oneWave = worstCaseScanRunSeconds(SCAN_WORKER_CONCURRENCY, SCAN_WORKER_CONCURRENCY, 12_000, 0);
     const serialized = worstCaseScanRunSeconds(SCAN_WORKER_CONCURRENCY, 1, 12_000, 0);
     expect(oneWave).toBeLessThan(serialized);
+  });
+
+  it("retries a broken storage response while settling the other jobs and the next wave", async () => {
+    const calls: Rpc[] = [];
+    const jobs = Array.from({ length: SCAN_WORKER_CONCURRENCY + 1 }, (_, index) => jobFixture(index));
+    const relay = vi.fn(async () => Response.json({ verdict: "clean", reference: "ok" }));
+    vi.stubGlobal("fetch", relay);
+
+    const result = await runDocumentScanDispatch(supabaseDouble(jobs, calls, {
+      async readBlob(path) {
+        if (path === jobs[1].storagePath) throw new Error("Storage response ended unexpectedly");
+        return new ArrayBuffer(4);
+      },
+    }), { limit: jobs.length, workerRunId: "storage-read-test", stallMinutes: 30 });
+
+    expect(result).toMatchObject({ ok: true, summary: { claimed: jobs.length, cleaned: jobs.length - 1, failed: 1, unsettled: 0 } });
+    expect(relay).toHaveBeenCalledTimes(jobs.length - 1);
+    const claimRunId = calls.find(({ name }) => name === "claim_document_scan_jobs")?.args.p_worker_run_id;
+    expect(calls.filter(({ name }) => name === "fail_document_scan_attempt")).toEqual([{
+      name: "fail_document_scan_attempt",
+      args: { p_document_scan_job_id: jobs[1].documentScanJobId, p_worker_run_id: claimRunId,
+        p_error_code: "SCAN_ATTEMPT_INTERRUPTED", p_retryable: true },
+    }]);
+    expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
+      .toEqual(jobs.filter((_, index) => index !== 1).map(({ documentScanJobId }) => documentScanJobId));
+  });
+
+  it("keeps a lost settlement response fenced and records the remaining results", async () => {
+    const calls: Rpc[] = [];
+    const jobs = [jobFixture(0), jobFixture(1), jobFixture(2)];
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ verdict: "clean", reference: "ok" })));
+
+    const result = await runDocumentScanDispatch(supabaseDouble(jobs, calls, {
+      missingSettlementResponseFor: jobs[1].documentScanJobId,
+    }), { limit: jobs.length, workerRunId: "lost-settlement-test", stallMinutes: 30 });
+
+    expect(result).toMatchObject({ ok: true, summary: { claimed: 3, cleaned: 2, failed: 1, unsettled: 1 } });
+    expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
+      .toEqual(jobs.map(({ documentScanJobId }) => documentScanJobId));
+    expect(calls.some(({ name }) => name === "fail_document_scan_attempt")).toBe(false);
   });
 
   it("reports 'not configured' rather than pretending to scan when no relay is set", async () => {

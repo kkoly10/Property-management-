@@ -282,14 +282,18 @@ export async function runDocumentScanDispatch(
   const scanned: { job: (typeof jobs.data)[number]; result: Awaited<ReturnType<typeof scanner.scan>> }[] = [];
   for (let offset = 0; offset < jobs.data.length; offset += SCAN_WORKER_CONCURRENCY) {
     const wave = jobs.data.slice(offset, offset + SCAN_WORKER_CONCURRENCY);
-    const results = await Promise.all(wave.map((job) => scanner.scan(
+    const results = await Promise.allSettled(wave.map((job) => scanner.scan(
       { documentScanJobId: job.documentScanJobId, storageBucket: job.storageBucket, storagePath: job.storagePath },
       source,
     )));
-    wave.forEach((job, index) => scanned.push({ job, result: results[index] }));
+    results.forEach((result, index) => scanned.push({
+      job: wave[index],
+      result: result.status === "fulfilled" ? result.value
+        : { ok: false, errorCode: "SCAN_ATTEMPT_INTERRUPTED", retryable: true },
+    }));
   }
 
-  for (const { job, result } of scanned) {
+  async function settleScan({ job, result }: (typeof scanned)[number]) {
     if (result.ok) {
       // The digest travels with the verdict. complete_document_scan re-proves it against the job AND
       // the live version, so a scanner that read a different object cannot clean this one.
@@ -305,7 +309,7 @@ export async function runDocumentScanDispatch(
         if (error.message.includes("QUEUE_ATTEMPT_STALE")) {
           unsettled += 1;
           failed += 1;
-          continue;
+          return;
         }
         // The database refused the verdict (mismatched digest, unscannable version). That is a failed
         // ATTEMPT, not a verdict: report it so the job leaves 'scanning' and the document stays
@@ -332,6 +336,16 @@ export async function runDocumentScanDispatch(
         p_retryable: result.retryable,
       });
       if (error) unsettled += 1;
+      failed += 1;
+    }
+  }
+
+  for (const attempt of scanned) {
+    try {
+      await settleScan(attempt);
+    } catch {
+      // The settlement may have committed before its response was lost. Keep that claim fenced.
+      unsettled += 1;
       failed += 1;
     }
   }
