@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 
@@ -10,9 +11,10 @@ const binary = (name) => process.env.CRECY_TEST_POSTGRES_BIN
   : name;
 
 export async function withLocalPostgres(run) {
-  const directory = realpathSync(mkdtempSync("/tmp/crecy-qualification-"));
+  const directory = realpathSync(mkdtempSync(resolve(tmpdir(), "crecy-qualification-")));
   const data = resolve(directory, "data");
   const log = resolve(directory, "postgres.log");
+  const socketDirectory = `"${directory.replaceAll('"', '""')}"`.replaceAll("\\", "\\\\").replaceAll("'", "''");
   const args = (database) => [
     "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
     "-h", directory, "-p", "5432", "-U", "postgres", "-d", database,
@@ -39,7 +41,7 @@ export async function withLocalPostgres(run) {
       "--auth-local=trust", "--auth-host=reject"]);
     writeFileSync(resolve(data, "postgresql.auto.conf"), [
       "listen_addresses = ''",
-      `unix_socket_directories = '${directory}'`,
+      `unix_socket_directories = '${socketDirectory}'`,
       "unix_socket_permissions = 0700",
       "port = 5432",
       "",
