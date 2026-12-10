@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { activateExistingLeaseSchema, readExistingLeaseActivationReceipt, type ExistingLeaseActivationReceipt } from "@/lib/validation/leasing";
 import { LeaseSourcePicker, requestLeaseSourcePage, useLeaseSource } from "./lease-source-picker";
 import { leaseSourceRequest, resolveLeaseSources, type LeaseSourcePages, type LeaseSourceRequest, type LeaseSources, type ReadLeaseSourcePage } from "./lease-source-state";
 
@@ -26,7 +27,8 @@ const leaseDraft = z.object({
 });
 type MemberDraft = z.infer<typeof memberDraft>;
 type LeaseDraft = z.infer<typeof leaseDraft>;
-type ActivationResult = { householdId: string; leaseId: string; tenancyId: string; receivableAccountId: string; chargeScheduleId: string; signedDocumentVersionId: string; possessionStatus?: "active" | "scheduled" };
+type ActivationAttempt = { key: string; body: string; versionId: string };
+const activationError = z.object({ error: z.string().min(1) });
 
 const emptyMember = (id: string): MemberDraft => ({ id, firstName: "", lastName: "", email: "", phoneE164: "", primaryContact: false, financiallyResponsible: false });
 
@@ -65,8 +67,10 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
   const [restoring, setRestoring] = useState(false);
   const [sourceIssue, setSourceIssue] = useState(initial.issue);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ActivationResult | null>(null);
-  const idempotencyKey = useRef<string | null>(null);
+  const [result, setResult] = useState<ExistingLeaseActivationReceipt | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<{ attempt: ActivationAttempt; rejection?: string } | null>(null);
+  const inFlight = useRef(false);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const restoration = useRef<AbortController | null>(null);
   const dirty = useRef(false);
   const draftKey = organizationId && actorId ? `crecy:existing-lease-draft:${organizationId}:${actorId}` : null;
@@ -90,10 +94,12 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
     try { localStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* Keep the in-memory draft when storage is unavailable. */ }
   }, [draft, draftKey, result, saveableHome]);
   useEffect(() => () => restoration.current?.abort(), []);
+  useEffect(() => {
+    if (unconfirmed && !pending) confirmButton.current?.focus();
+  }, [unconfirmed, pending]);
 
   function update(patch: Partial<LeaseDraft>) {
     dirty.current = true;
-    idempotencyKey.current = null;
     setReviewing(false); setResult(null); setError(null); setDraft((current) => ({ ...current, ...patch }));
   }
 
@@ -119,13 +125,11 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
   }
   function updateMember(index: number, patch: Partial<MemberDraft>) {
     dirty.current = true;
-    idempotencyKey.current = null;
     setReviewing(false);
     setDraft((current) => ({ ...current, members: current.members.map((member, memberIndex) => memberIndex === index ? { ...member, ...patch } : member) }));
   }
   function makePrimary(index: number) {
     dirty.current = true;
-    idempotencyKey.current = null;
     setReviewing(false);
     setDraft((current) => ({ ...current, members: current.members.map((member, memberIndex) => ({ ...member, primaryContact: memberIndex === index })) }));
   }
@@ -165,7 +169,6 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
       setSourceIssue(restored.issue);
       setReviewing(false);
       dirty.current = false;
-      idempotencyKey.current = null;
     } catch {
       if (!controller.signal.aborted) setError("The saved draft could not be restored. Try again.");
     } finally {
@@ -173,9 +176,43 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
     }
   }
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function sendActivation(attempt: ActivationAttempt, confirming = false) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/v1/tenancies/activate-existing-lease", {
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": attempt.key }, body: attempt.body,
+      });
+      const body: unknown = await response.json();
+      const receipt = response.status === 201 ? readExistingLeaseActivationReceipt(body, attempt.versionId) : null;
+      if (receipt) {
+        setResult(receipt);
+        setUnconfirmed(null);
+        if (draftKey) {
+          try { localStorage.removeItem(draftKey); } catch { /* The activation receipt has already committed. */ }
+        }
+        return;
+      }
+      const rejection = activationError.safeParse(body);
+      if (response.status >= 400 && response.status < 500 && rejection.success) {
+        if (confirming) setUnconfirmed({ attempt, rejection: rejection.data.error });
+        else setError(rejection.data.error);
+        return;
+      }
+      setUnconfirmed({ attempt });
+    } catch {
+      setUnconfirmed({ attempt });
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!organizationId || !selectedProperty || !selectedUnit || sourceLoading || restoring || pending) return;
+    if (!organizationId || !actorId || !selectedProperty || !selectedUnit || sourceLoading || restoring || pending || unconfirmed) return;
     if (!selectedDocument) {
       setReviewing(false);
       setError("Choose the current scanned signed lease version.");
@@ -187,33 +224,27 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
       setError("Enter valid rent and opening-balance amounts with no more than two decimal places."); return;
     }
     if (!reviewing) { setReviewing(true); return; }
-    setPending(true); setError(null);
-    idempotencyKey.current ??= crypto.randomUUID();
-    try {
-      const response = await fetch("/api/v1/tenancies/activate-existing-lease", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": idempotencyKey.current },
-        body: JSON.stringify({
-          organizationId: selectedProperty.organizationId, propertyId: draft.propertyId, unitId: draft.unitId,
-          household: { displayName: draft.householdName, members: draft.members.map((member) => ({ firstName: member.firstName, lastName: member.lastName, email: member.email || undefined, phoneE164: member.phoneE164 || undefined, primaryContact: member.primaryContact, financiallyResponsible: member.financiallyResponsible })) },
-          lease: { source: draft.source, externalReference: draft.externalReference || undefined, startDate: draft.startDate, endDate: draft.endDate || undefined, rentAmountMinor, currencyCode: selectedProperty.currencyCode, rentFrequency: draft.rentFrequency, signedDocumentId: selectedDocument.id, signedDocumentVersionId: selectedDocument.versionId },
-          openingBalanceMinor, firstChargeDueDate: draft.firstChargeDueDate || undefined,
-        }),
-      });
-      const body = await response.json() as ActivationResult & { error?: string };
-      if (!response.ok) {
-        if (response.status < 500) idempotencyKey.current = null;
-        throw new Error(body.error ?? "The tenancy could not be activated.");
-      }
-      setResult(body);
-      if (draftKey) {
-        try { localStorage.removeItem(draftKey); } catch { /* The activation receipt has already committed. */ }
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The tenancy could not be activated.");
-    } finally {
-      setPending(false);
+    const request = activateExistingLeaseSchema.safeParse({
+      organizationId: selectedProperty.organizationId, expectedActorId: actorId, propertyId: selectedProperty.id, unitId: selectedUnit.id,
+      household: {
+        displayName: draft.householdName,
+        members: draft.members.map((member) => ({
+          firstName: member.firstName, lastName: member.lastName, email: member.email || undefined, phoneE164: member.phoneE164 || undefined,
+          primaryContact: member.primaryContact, financiallyResponsible: member.financiallyResponsible,
+        })),
+      },
+      lease: {
+        source: draft.source, externalReference: draft.externalReference || undefined, startDate: draft.startDate, endDate: draft.endDate || undefined,
+        rentAmountMinor, currencyCode: selectedProperty.currencyCode, rentFrequency: draft.rentFrequency,
+        signedDocumentId: selectedDocument.id, signedDocumentVersionId: selectedDocument.versionId,
+      },
+      openingBalanceMinor, firstChargeDueDate: draft.firstChargeDueDate || undefined,
+    });
+    if (!request.success) {
+      setError(request.error.issues[0]?.message ?? "Check the lease and household details.");
+      return;
     }
+    void sendActivation({ key: crypto.randomUUID(), body: JSON.stringify(request.data), versionId: selectedDocument.versionId });
   }
 
   if (result) return (
@@ -221,8 +252,19 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
   );
 
   return (
-    <form onSubmit={handleSubmit}>
-      <fieldset disabled={pending || restoring} className="min-w-0 space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {unconfirmed ? <Alert variant="destructive">
+        <AlertTitle>Activation could not be confirmed</AlertTitle>
+        <AlertDescription>
+          <p>Confirm the original activation before editing the lease.</p>
+          {unconfirmed.rejection ? <div><p>The latest confirmation attempt was declined.</p><p>{unconfirmed.rejection}</p></div> : null}
+          <Button ref={confirmButton} type="button" variant="outline" disabled={pending} onClick={() => void sendActivation(unconfirmed.attempt, true)}>
+            {pending ? "Confirming activation…" : "Confirm activation"}
+          </Button>
+        </AlertDescription>
+      </Alert> : null}
+      {organizationId && !actorId && <p role="alert" className="text-sm text-destructive">Reload the lease wizard to confirm your signed-in account.</p>}
+      <fieldset disabled={pending || restoring || Boolean(unconfirmed) || Boolean(organizationId && !actorId)} className="min-w-0 space-y-6">
       {draftKey ? <div className="flex justify-end"><Button type="button" size="sm" variant="outline" disabled={sourceLoading}
         onClick={resumeSavedDraft}><History className="h-4 w-4" />{restoring ? "Restoring draft…" : "Resume saved draft"}</Button></div> : null}
       {unavailableSource ? <Alert><AlertTitle>Lease selection needs attention</AlertTitle><AlertDescription>{unavailableSource}</AlertDescription></Alert> : null}

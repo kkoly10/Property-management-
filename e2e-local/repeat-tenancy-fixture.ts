@@ -194,7 +194,18 @@ export async function prepareRepeatTenancy() {
         group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) mismatches));`);
   }
 
+  function activationEvidence(operationKey: string) {
+    return sql<{ tenancies: number; leases: number; schedules: number; leaseAudits: number; receipt: RecordedEpisode }>(`select jsonb_build_object(
+      'tenancies',(select count(*) from public.tenancies where organization_id=${org} and unit_id=${unit}),
+      'leases',(select count(*) from public.leases where organization_id=${org} and unit_id=${unit}),
+      'schedules',(select count(*) from public.charge_schedules s join public.tenancies t
+        on t.organization_id=s.organization_id and t.id=s.tenancy_id where t.organization_id=${org} and t.unit_id=${unit}),
+      'leaseAudits',(select count(*) from audit.audit_events where organization_id=${org} and action_code='lease.recorded'),
+      'receipt',(select response_body from private.idempotency_records where organization_id=${org} and actor_user_id=${quote(owner.id)}
+        and route='ActivateExistingLease' and idempotency_key=${quote(operationKey)} and state='completed'));`);
+  }
+
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
     publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
-    inviteReadOnlyAuditor, readManualPayment, trace };
+    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence };
 }

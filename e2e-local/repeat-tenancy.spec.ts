@@ -21,14 +21,47 @@ async function verifyExactFile(page: Page, path: string, digest: string) {
   expect(createHash("sha256").update(await downloaded.body()).digest("hex")).toBe(digest);
 }
 
-async function submitActivation(page: Page, start: string) {
+async function reviewActivation(page: Page, start: string) {
   await page.getByLabel("Start date", { exact: true }).fill(start);
   await page.getByLabel("First recurring charge date").fill(start);
   await page.getByRole("button", { name: "Review tenancy", exact: true }).click();
   await expect(page.getByText("Final review", { exact: true })).toBeVisible();
+}
+
+async function submitActivation(page: Page, start: string) {
+  await reviewActivation(page, start);
   const captured = capturePost(page, activationPath);
   await page.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
   return captured;
+}
+
+async function recoverActivation(page: Page, start: string, fixture: Awaited<ReturnType<typeof prepareRepeatTenancy>>) {
+  await reviewActivation(page, start);
+  const intercepted: { key?: string; body?: string | null; receipt?: RecordedEpisode } = {};
+  await page.route(`**${activationPath}`, async (route) => {
+    const committed = await route.fetch();
+    expect(committed.status(), await committed.text()).toBe(201);
+    intercepted.key = route.request().headers()["idempotency-key"];
+    intercepted.body = route.request().postData();
+    intercepted.receipt = await committed.json();
+    await route.abort("failed");
+  }, { times: 1 });
+  await page.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
+  await expect(page.getByText("Activation could not be confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Scanned signed lease version")).toBeDisabled();
+  if (!intercepted.key || !intercepted.receipt || !intercepted.body) throw new Error("The first activation never committed.");
+  const committed = fixture.activationEvidence(intercepted.key);
+  expect(committed).toEqual({ tenancies: 1, leases: 1, schedules: 1, leaseAudits: 1, receipt: intercepted.receipt });
+
+  const captured = capturePost(page, activationPath);
+  await page.getByRole("button", { name: "Confirm activation", exact: true }).click();
+  const confirmed = await captured;
+  expect(confirmed.status(), await confirmed.text()).toBe(201);
+  expect(confirmed.request().headers()["idempotency-key"]).toBe(intercepted.key);
+  expect(confirmed.request().postData()).toBe(intercepted.body);
+  expect(await confirmed.json()).toEqual(intercepted.receipt);
+  expect(fixture.activationEvidence(intercepted.key)).toEqual(committed);
+  return confirmed;
 }
 
 async function recordHandover(page: Page, tenancyId: string, start: string, index: number) {
@@ -110,7 +143,7 @@ test("three households use one unit in order while former residents retain their
           expect(fixture.trace().episodes).toHaveLength(index);
           deniedActivation.push(blocked.status());
         }
-        const activation = await submitActivation(page, episode.start);
+        const activation = index === 0 ? await recoverActivation(page, episode.start, fixture) : await submitActivation(page, episode.start);
         expect(activation.status(), await activation.text()).toBe(201);
         expect(activation.request().postDataJSON()).toMatchObject({ lease: { startDate: episode.start,
           signedDocumentId: episode.pdf.documentId, signedDocumentVersionId: episode.pdf.versionId } });
@@ -396,6 +429,7 @@ test("three households use one unit in order while former residents retain their
     await writeFile(output, JSON.stringify({ postgres: fixture.postgres, distinctEpisodes: results.length,
       handovers: trace.handovers, handbacks: trace.handbacks, overlappingEpisodes: trace.overlaps, unbalancedJournals: trace.unbalanced,
       availabilityHTTP: listingStates, deniedOccupancyPublication: deniedListing, inclusiveHandbackDenials: deniedActivation,
+      recoveredCommittedActivation: { exactBodyAndKey: true, tenancies: 1, leases: 1, schedules: 1, leaseAudits: 1 },
       republishedFutureDates: fixture.futureDates, formerResidentReceipts: 2,
       formerResidentBalancesMinor: fixture.episodes.filter(({ returned }) => returned).map(({ rent, paid }) => rent - paid),
       exactResidentDownloads: 3,

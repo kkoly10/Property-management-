@@ -12,6 +12,7 @@ const householdMemberSchema = z.object({
 });
 export const activateExistingLeaseSchema = z.object({
   organizationId: z.uuid(),
+  expectedActorId: z.uuid().optional(),
   propertyId: z.uuid(),
   unitId: z.uuid(),
   household: z.object({
@@ -44,3 +45,15 @@ export const activateExistingLeaseSchema = z.object({
 }).refine((request) => !request.firstChargeDueDate || !request.lease.endDate || request.firstChargeDueDate <= request.lease.endDate, {
   message: "The first charge must fall within the lease.", path: ["firstChargeDueDate"],
 });
+
+const existingLeaseActivationReceipt = z.object({
+  householdId: z.uuid(), leaseId: z.uuid(), tenancyId: z.uuid(), receivableAccountId: z.uuid(), chargeScheduleId: z.uuid(),
+  signedDocumentVersionId: z.uuid(), possessionStatus: z.enum(["active", "scheduled"]),
+});
+
+export type ExistingLeaseActivationReceipt = z.infer<typeof existingLeaseActivationReceipt>;
+
+export function readExistingLeaseActivationReceipt(value: unknown, reviewedVersionId: string) {
+  const receipt = existingLeaseActivationReceipt.safeParse(value);
+  return receipt.success && receipt.data.signedDocumentVersionId === reviewedVersionId ? receipt.data : null;
+}

@@ -13,6 +13,10 @@ const oldVersionId = "60000000-0000-4000-8000-000000000006";
 const actorId = "70000000-0000-4000-8000-000000000007";
 const anotherUnitId = "80000000-0000-4000-8000-000000000008";
 const anotherPropertyId = "90000000-0000-4000-8000-000000000009";
+const receipt = {
+  householdId: propertyId, leaseId: organizationId, tenancyId: actorId, receivableAccountId: unitId,
+  chargeScheduleId: documentId, signedDocumentVersionId: versionId, possessionStatus: "active",
+};
 const draftKey = `crecy:existing-lease-draft:${organizationId}:${actorId}`;
 const property: LeasePropertyOption = { id: propertyId, organizationId, name: "Fixture property", currencyCode: "USD" };
 const anotherProperty = { ...property, id: anotherPropertyId, name: "Another property" };
@@ -48,6 +52,16 @@ function renderForm(hasUnit = true) {
   />);
 }
 
+function reviewLease() {
+  fireEvent.change(screen.getByLabelText("Household display name"), { target: { value: "Rivera household " } });
+  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jordan" } });
+  fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Rivera" } });
+  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-01" } });
+  fireEvent.change(screen.getByLabelText("Rent amount (USD)"), { target: { value: "1500.00" } });
+  fireEvent.change(screen.getByLabelText("Scanned signed lease version"), { target: { value: versionId } });
+  fireEvent.click(screen.getByRole("button", { name: "Review tenancy" }));
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -56,32 +70,84 @@ afterEach(() => {
 });
 
 it("shows and submits the exact PDF version reviewed by the operator", async () => {
-  const fetchActivation = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    tenancyId: "70000000-0000-4000-8000-000000000007", signedDocumentVersionId: versionId,
-  }), { status: 201 }));
+  const fetchActivation = vi.fn().mockResolvedValue(Response.json(receipt, { status: 201 }));
   vi.stubGlobal("fetch", fetchActivation);
   renderForm();
 
-  fireEvent.change(screen.getByLabelText("Household display name"), { target: { value: "Rivera household" } });
-  fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Jordan" } });
-  fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Rivera" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-01" } });
-  fireEvent.change(screen.getByLabelText("Rent amount (USD)"), { target: { value: "1500.00" } });
-  fireEvent.change(screen.getByLabelText("Scanned signed lease version"), { target: { value: versionId } });
+  reviewLease();
 
   expect(screen.getByRole("link", { name: "Download selected PDF" }))
     .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
-  fireEvent.click(screen.getByRole("button", { name: "Review tenancy" }));
   expect(screen.getAllByText("External lease · v2 · signed-v2.pdf")).toHaveLength(2);
   expect(fetchActivation).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
   await waitFor(() => expect(fetchActivation).toHaveBeenCalledOnce());
   const [url, options] = fetchActivation.mock.calls[0];
   expect(url).toBe("/api/v1/tenancies/activate-existing-lease");
-  expect(JSON.parse(options.body).lease).toMatchObject({
-    signedDocumentId: documentId, signedDocumentVersionId: versionId,
+  expect(JSON.parse(options.body)).toMatchObject({
+    expectedActorId: actorId, organizationId, propertyId, unitId, household: { displayName: "Rivera household" },
+    lease: { signedDocumentId: documentId, signedDocumentVersionId: versionId },
   });
   expect(await screen.findByText("Tenancy activated")).toBeVisible();
+});
+
+it.each([
+  { reason: "lost response", response: () => Promise.reject(new TypeError("Failed to fetch")) },
+  { reason: "missing receipt", response: () => Promise.resolve(Response.json({}, { status: 201 })) },
+  { reason: "malformed JSON", response: () => Promise.resolve(new Response("invalid", { status: 201 })) },
+  { reason: "different PDF", response: () => Promise.resolve(Response.json({ ...receipt, signedDocumentVersionId: oldVersionId }, { status: 201 })) },
+  { reason: "unconfirmed server response", response: () => Promise.resolve(Response.json({ error: "Unconfirmed" }, { status: 502 })) },
+])("confirms the unchanged activation after $reason", async ({ response }) => {
+  const fetchActivation = vi.fn().mockImplementationOnce(response).mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", fetchActivation);
+  renderForm();
+  reviewLease();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
+
+  const confirm = await screen.findByRole("button", { name: "Confirm activation" });
+  expect(confirm).toHaveFocus();
+  expect(screen.getByLabelText("Household display name")).toBeDisabled();
+  expect(screen.getByLabelText("Scanned signed lease version")).toBeDisabled();
+  expect(localStorage.getItem(draftKey)).not.toBeNull();
+  expect(screen.queryByText("Tenancy activated")).not.toBeInTheDocument();
+  fireEvent.click(confirm);
+  expect(await screen.findByText("Tenancy activated")).toBeVisible();
+  expect(fetchActivation.mock.calls[1]).toEqual(fetchActivation.mock.calls[0]);
+  expect(localStorage.getItem(draftKey)).toBeNull();
+});
+
+it("keeps an unconfirmed original pending through a later workspace denial", async () => {
+  const fetchActivation = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValueOnce(Response.json({ error: "Open the original workspace." }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", fetchActivation);
+  renderForm();
+  reviewLease();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm activation" }));
+  expect(await screen.findByText("Open the original workspace.")).toBeVisible();
+  expect(screen.getByLabelText("Household display name")).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Confirm activation" }));
+  expect(await screen.findByText("Tenancy activated")).toBeVisible();
+  expect(fetchActivation.mock.calls[2]).toEqual(fetchActivation.mock.calls[0]);
+});
+
+it("lets an operator revise the draft after a definitive initial rejection", async () => {
+  const fetchActivation = vi.fn().mockResolvedValueOnce(Response.json({ error: "Choose the scanned PDF." }, { status: 422 }))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", fetchActivation);
+  renderForm();
+  reviewLease();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
+  expect(await screen.findByText("Choose the scanned PDF.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Confirm activation" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Household display name"), { target: { value: "Corrected household" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review tenancy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
+  expect(await screen.findByText("Tenancy activated")).toBeVisible();
+  expect(fetchActivation.mock.calls[1][1].headers["idempotency-key"]).not.toBe(fetchActivation.mock.calls[0][1].headers["idempotency-key"]);
+  expect(JSON.parse(fetchActivation.mock.calls[1][1].body).household.displayName).toBe("Corrected household");
 });
 
 it.each([
