@@ -196,7 +196,8 @@ test("Spanish private rental setup restores the chosen action and a Canadian dra
   const credential = signup.data?.properties?.hashed_token;
   const actor = signup.data?.user?.id;
   if (signup.error || !credential || !actor) throw new Error("Could not mint a disposable landlord signup credential.");
-  const rentalPath = "/app/rentals/new?lang=es-MX";
+  const setupPath = "/app/rentals/new";
+  const rentalPath = `${setupPath}?lang=es-MX`;
   const firstBrowser = await browser.newContext({ viewport: { width: 320, height: 740 }, baseURL });
   const secondBrowser = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
   const first = await firstBrowser.newPage();
@@ -238,7 +239,9 @@ test("Spanish private rental setup restores the chosen action and a Canadian dra
     await first.getByRole("button", { name: "Guarda el borrador de la renta" }).click();
     await expect(first.getByRole("status")).toContainText("Borrador de la renta guardado.");
 
-    await second.goto(`/login?${new URLSearchParams({ next: rentalPath, lang: "es-MX" })}`);
+    await second.goto(rentalPath);
+    const login = new URLSearchParams({ next: setupPath, lang: "es-MX" });
+    await expect(second).toHaveURL(`${baseURL}/login?${login}`);
     await second.getByLabel("Correo de trabajo").fill(email);
     await second.getByLabel("Contraseña", { exact: true }).fill(password);
     await second.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
@@ -246,6 +249,8 @@ test("Spanish private rental setup restores the chosen action and a Canadian dra
     await expect(second.getByLabel("¿Qué quieres hacer después de agregar esta renta?")).toHaveValue("existing_renter");
     await expect(second.getByLabel("Nombre de la renta, por ejemplo Departamento en sótano")).toHaveValue(space);
     await expect(second.getByLabel("País", { exact: true })).toHaveValue("CA");
+    await expect(second.getByLabel("Calle y número", { exact: true })).toHaveValue("34 Synthetic Crescent");
+    await expect(second.getByLabel("Zona horaria de la propiedad")).toHaveValue("America/Toronto");
     await second.getByRole("button", { name: "Revisa la configuración de la renta" }).click();
     await expect(second.getByRole("heading", { name: "Revisa los datos antes de crear la renta" })).toBeVisible();
     await expect(second.getByText("Abre la configuración para agregar al inquilino que ya tienes.")).toBeVisible();
@@ -254,6 +259,7 @@ test("Spanish private rental setup restores the chosen action and a Canadian dra
     await second.getByRole("button", { name: "Crea mi renta", exact: true }).click();
     const response = await created;
     expect(response.status()).toBe(201);
+    expect(response.request().headers()["x-crecy-setup-revision"]).toBe("1");
     const result = await response.json();
     expect(result.unitId).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.firstAction).toBe("existing_renter");

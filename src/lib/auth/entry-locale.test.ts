@@ -43,7 +43,7 @@ describe("account entry locale continuity", () => {
     expect(authEntryQueryLocale(new URLSearchParams("lang=es-MX&lang=es-MX"))).toBe("en-US");
   });
 
-  it.each(["/onboarding/entity", "/onboarding/property"])("takes only the chosen sign-in language to the exact draft destination %s", (path) => {
+  it.each(["/onboarding/entity", "/onboarding/property", "/app/rentals/new"])("takes only the chosen sign-in language to the exact draft destination %s", (path) => {
     const next = `${path}?lang=es-MX&lang=fr-CA&org=unverified&intent=20000000-0000-4000-8000-000000000001&path=property_manager&entry=sign-in&plan=pro&token_hash=discard#discard`;
     expect(onboardingEntryPath(next, "es-MX")).toBe(`${path}?lang=es-MX`);
     expect(onboardingEntryPath(next, "en-US")).toBe(path);

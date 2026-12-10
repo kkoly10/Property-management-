@@ -85,7 +85,7 @@ describe("the session proxy, with Supabase configured", () => {
       lang: "es-MX",
     });
 
-    for (const path of ["/onboarding/entity", "/onboarding/property"]) {
+    for (const path of ["/onboarding/entity", "/onboarding/property", "/app/rentals/new"]) {
       const bookmark = await gated(request(`${path}?lang=es-MX&intent=${intent}&org=unverified`));
       const login = new URL(bookmark.headers.get("location")!);
       expect(login.pathname).toBe("/login");

@@ -86,7 +86,7 @@ describe("the token-hash confirmation route", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
-  it.each(["/onboarding/entity", "/onboarding/property"])("keeps the exact Spanish draft destination across link redemption and retry for %s", async (path) => {
+  it.each(["/onboarding/entity", "/onboarding/property", "/app/rentals/new"])("keeps the exact Spanish draft destination across link redemption and retry for %s", async (path) => {
     const next = `${path}?intent=unverified&org=unverified&lang=en-US`;
     const query = new URLSearchParams({ type: "magiclink", token_hash: "bad", next, lang: "es-MX" });
     const failure = await GET(confirmRequest(`?${query}`));

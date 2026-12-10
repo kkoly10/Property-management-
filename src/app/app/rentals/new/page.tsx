@@ -13,11 +13,12 @@ export default async function RentalSetupPage({ searchParams }: { searchParams: 
   if (workspace.mode === "unavailable") redirect("/app");
   const draft = workspace.mode === "ready" && workspace.organization
     ? await getInventorySetupDraft(workspace.organization.organizationId, "rental") : null;
+  const setupUnavailable = workspace.mode === "error" || (workspace.mode === "ready" && draft === null);
   return <div lang={locale} className="mx-auto max-w-3xl space-y-7">
     <Link href="/app/rentals" className="text-sm font-medium text-primary">{copy.back}</Link>
     <header><h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>
       <p className="mt-3 leading-7 text-muted-foreground">{copy.description}</p></header>
-    {workspace.mode === "error" ? <p role="alert">{copy.unavailable}</p>
+    {setupUnavailable ? <p role="alert">{copy.unavailable}</p>
       : <RentalSetupForm key={`${workspace.actorId}:${workspace.organization?.organizationId}`} workspace={workspace} locale={locale}
           draft={draft ?? undefined} operationKey={draft?.operationKey ?? crypto.randomUUID()} />}
   </div>;
