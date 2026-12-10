@@ -71,8 +71,8 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
   unappliedResidentPayments: "/app/payments#allocation-review",
   pendingSettlements: "/app/payments#settlement-reconciliation",
   reconciliationExceptions: "/app/payments#settlement-reconciliation",
-  openPrivacyRequests: workspacePrivacyPath,
-  privacyCasesWithHolds: workspacePrivacyPath,
+  openPrivacyRequests: `${workspacePrivacyPath}&queue=open`,
+  privacyCasesWithHolds: `${workspacePrivacyPath}&queue=holds`,
 };
 const reviewStates = { requested: "Review requested", reviewed: "Readiness reviewed", canceled: "Review canceled" };
 const reviewActions = { request: "Request closure review", review: "Record current readiness", cancel: "Cancel closure review" };

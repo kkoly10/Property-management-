@@ -35,7 +35,7 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/app/payments#settlement-reconciliation");
   }
   expect(screen.getByRole("link", { name: "Active privacy requests" }))
-    .toHaveAttribute("href", "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure");
+    .toHaveAttribute("href", "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure&queue=open");
   expect(screen.queryByRole("link", { name: "Privacy cases with a recorded hold" })).not.toBeInTheDocument();
 });
 
