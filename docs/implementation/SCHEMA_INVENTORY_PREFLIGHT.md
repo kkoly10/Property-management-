@@ -75,3 +75,12 @@ no API-role DML grants, authenticated-only command RPCs, and a valid unique inde
 appointment per exact episode and purpose. Native local Supabase observed catalog SHA-256
 `4eca6b23d5e0ec2a5b96e58a97959b84b41efde68da249bc13e0bdd7aeec5fa0` and the same structural change
 from its own 197-expand checkpoint.
+
+## Local evidence — December 10, 2026
+
+The `62a86da` inventory ran 201 expand and seven contract migrations on PostgreSQL 17.12. Its
+ordered migration SHA-256 was `08f9ea759e5e437c933c2f247851c2f095a6a1514ba006edad5bd1550ec5f1f8`.
+The clean PostgreSQL catalog contained 622 functions, 75 policies and 609 indexes, with SHA-256
+`a30138e3d6b8225fe7208173e16d1f8cee314bdb06ea2d23ea7fbee636bf50ae`. The comparison against 198
+expand migrations found no removals. It confirmed RLS and zero API-role DML grants on archive review
+records, with authenticated-only execution for the four new public archive and queue RPCs.
