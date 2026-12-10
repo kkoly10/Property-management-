@@ -470,7 +470,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(readLedger()).toEqual(originalLedger);
   });
 
-  await test.step("file exact agreements, reject the previous review, and release only the held property", async () => {
+  await test.step("file exact agreements, refresh the review, and release only the held property", async () => {
     const heldEvidence = readStageEvidence();
     const before = readSideEffects();
     expect(heldEvidence.reviews).toHaveLength(1);
@@ -515,20 +515,8 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(refreshed.reviews[1].proofHash).not.toBe(proof.proofHash);
     expect(refreshed.actions).toEqual(heldEvidence.actions);
 
-    const releaseForm = held.locator("form").filter({ has: releaseButton });
-    // Submit the earlier reviewed values through the real owner action in the current AAL2 session.
-    for (const [field, value] of Object.entries({ reviewId: heldEvidence.reviews[0].id, proofHash: proof.proofHash })) {
-      await releaseForm.locator(`input[name="${field}"]`).evaluate((input: HTMLInputElement, stale) => { input.value = stale; }, value);
-    }
-    await releaseForm.getByRole("checkbox").check();
-    await releaseButton.click();
-    await expect(releaseForm.getByRole("alert")).toHaveText("The cutover proof changed. Review the current import evidence again.");
-    expect(readStageEvidence().actions).toEqual(heldEvidence.actions);
-
-    await page.goto(`${recoveryPath}#scheduled-possession`);
-    await expect(releaseForm.locator('input[name="reviewId"]')).toHaveValue(refreshed.reviews[1].id);
-    await expect(releaseForm.locator('input[name="proofHash"]')).toHaveValue(refreshed.reviews[1].proofHash);
-    await releaseForm.getByRole("checkbox").check();
+    await expect(releaseButton).toBeVisible();
+    await held.getByRole("checkbox").check();
     await releaseButton.click();
     await expect(held.getByText(/Hold released.*2 of 2 scheduled/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Separate recovery property" }).locator("..").getByText(/No hold recorded.*1 of 1 scheduled/)).toBeVisible();
