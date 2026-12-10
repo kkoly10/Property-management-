@@ -66,6 +66,15 @@ it("checks confirmation, exact selected workspace, role, checksum and receipt co
   expect(await recordWorkspaceArchiveReview(form())).toBe("saved");
 });
 
+it("uses the identical scoped command when an unavailable response is retried", async () => {
+  bindings.rpc.mockRejectedValueOnce(new Error("RPC response unavailable"))
+    .mockResolvedValueOnce({ data: receipt, error: null });
+  await expect(recordWorkspaceArchiveReview(form())).resolves.toBe("unavailable");
+  await expect(recordWorkspaceArchiveReview(form())).resolves.toBe("saved");
+  expect(bindings.rpc).toHaveBeenCalledTimes(2);
+  expect(bindings.rpc.mock.calls[1]).toEqual(bindings.rpc.mock.calls[0]);
+});
+
 it("rejects a malformed cursor through the same scoped RPC before requesting any rows", async () => {
   bindings.rpc.mockResolvedValueOnce({ error: { code: "22023", message: "INVALID_ARCHIVE_REVIEW_HISTORY_PAGE" } });
   await expect(getWorkspaceArchiveReviewHistory(null, true)).resolves.toEqual({ mode: "cursor_unavailable" });

@@ -3,11 +3,8 @@ import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
 import type { WorkspaceArchiveReview } from "@/lib/data/workspace-archive-review";
-import { saveWorkspaceArchiveReviewAction } from "./archive-review-action";
+import { ArchiveReviewForm } from "./archive-review-form";
 
 const errors: Record<string, string> = {
   checksum: "The checksum differs from the selected archive. Compare the manifest.json entry in its SHA256SUMS.txt file.",
@@ -51,35 +48,13 @@ export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveR
       {context && !available && !currentReview && <p className="text-sm text-muted-foreground">
         Download a portfolio export for the current paused intake and review, then refresh the archive list.
       </p>}
-      {context && available && <form action={saveWorkspaceArchiveReviewAction} className="space-y-4">
-        <input type="hidden" name="organizationId" value={review.organizationId} />
-        <input type="hidden" name="caseId" value={context.caseId} />
-        <input type="hidden" name="caseVersion" value={context.caseVersion} />
-        <input type="hidden" name="intakeVersion" value={context.intakeVersion} />
-        <input type="hidden" name="operationId" value={randomUUID()} />
-        <div className="space-y-2">
-          <Label htmlFor="archive-review-generation">Archive</Label>
-          <NativeSelect id="archive-review-generation" name="generationAuditId" className="min-w-0" defaultValue="" required>
-            <option value="" disabled>Select your downloaded archive</option>
-            {review.candidates.map((candidate) => <option value={candidate.generationAuditId} key={candidate.generationAuditId}>
-              {filename(candidate.exportId)} · {displayTime(candidate.generatedAt)} · {candidate.recordCount} records · {candidate.originalCount} originals
-            </option>)}
-          </NativeSelect>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="archive-review-checksum">Manifest SHA-256</Label>
-          <Input id="archive-review-checksum" name="manifestSha256" aria-describedby="archive-review-checksum-help"
-            className="font-mono" autoComplete="off" spellCheck={false} maxLength={64} pattern="[0-9A-Fa-f]{64}" required />
-          <p id="archive-review-checksum-help" className="text-sm text-muted-foreground">
-            Use the checksum listed for manifest.json in the archive’s SHA256SUMS.txt file.
-          </p>
-        </div>
-        <label className="flex items-start gap-2 text-sm">
-          <input name="confirmed" type="checkbox" required className="mt-1" />
-          I reviewed this archive and checked its manifest checksum for the current closure review.
-        </label>
-        <Button type="submit" variant="outline">Record archive review</Button>
-      </form>}
+      {context && available && <ArchiveReviewForm
+        key={`${review.organizationId}-${context.caseId}-${context.caseVersion}-${context.intakeVersion}`}
+        organizationId={review.organizationId} {...context} initialOperationId={randomUUID()}
+        archives={review.candidates.map((candidate) => ({
+          generationAuditId: candidate.generationAuditId,
+          label: `${filename(candidate.exportId)} · ${displayTime(candidate.generatedAt)} · ${candidate.recordCount} records · ${candidate.originalCount} originals`,
+        }))} />}
       {context && <form method="get" action="/settings/organization-closure#archive-review">
         <Button type="submit" variant="ghost" size="sm">Refresh archive list</Button>
       </form>}
