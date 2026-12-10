@@ -106,8 +106,8 @@ export default async function DocumentsPage({ searchParams }: {
                   <p className="mt-2 text-xs font-medium text-warning">Operator supplied — legal sufficiency not verified by Crecy.</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-                  {document.uploadStatus === "clean" && <Button asChild variant="outline" size="sm">
-                    <Link href={`/api/v1/documents/${document.id}/download?versionId=${encodeURIComponent(document.versionId)}`}><Download aria-hidden="true" className="h-4 w-4" />Download</Link>
+                  {center.mode === "ready" && document.uploadStatus === "clean" && <Button asChild variant="outline" size="sm">
+                    <a href={`/api/v1/documents/${document.id}/download?versionId=${encodeURIComponent(document.versionId)}`}><Download aria-hidden="true" className="h-4 w-4" />Download</a>
                   </Button>}
                   {document.uploadStatus === "clean" && document.canManage && <DocumentDeliverForm organizationId={center.organizationId ?? ""}
                     documentId={center.mode === "ready" ? document.id : undefined} documentVersionId={document.versionId}

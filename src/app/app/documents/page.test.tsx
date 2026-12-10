@@ -41,6 +41,20 @@ it("shows the full scope totals, a bound cursor and exact document destinations"
   expect(screen.getByRole("link", { name: `Delivery history for ${record.title}` })).toHaveAttribute("href", `/app/documents/${documentId}/deliveries`);
 });
 
+it("shows the clean sample without offering a download in the preview", async () => {
+  const sample = { ...record, id: "preview-document-clean", versionId: "preview-version-clean", title: "Resident pet policy" };
+  mocks.activeOrganization.mockResolvedValue(null);
+  mocks.readCenter.mockResolvedValueOnce({ ...center, mode: "setup", documents: [sample], nextId: null });
+  render(await DocumentsPage({ searchParams: Promise.resolve({}) }));
+
+  expect(screen.getByText("Document center preview")).toBeVisible();
+  const sampleRow = screen.getByRole("listitem");
+  expect(within(sampleRow).getByText(sample.title)).toBeVisible();
+  expect(within(sampleRow).getByText("Clean")).toBeVisible();
+  expect(within(sampleRow).queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+  expect(within(sampleRow).queryByRole("button", { name: "Download" })).not.toBeInTheDocument();
+});
+
 it("offers a restart for a stale cursor without treating the register as empty", async () => {
   mocks.activeOrganization.mockResolvedValue(organizationId);
   mocks.readCenter.mockResolvedValueOnce({ ...center, documents: [], nextId: null, invalidCursor: true });

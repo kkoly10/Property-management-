@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
+import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request, context: { params: Promise<{ documentId: string }> }) {
+  if (!getPublicSupabaseConfig()) return NextResponse.json({ error: "Document downloads are unavailable." }, { status: 503 });
+
   const { documentId } = await context.params;
   const supabase = await createClient();
   const { data: auth, error: authError } = await supabase.auth.getUser();
