@@ -25,6 +25,18 @@ function suggestIdentifier(name: string) {
     .replace(/[^a-z0-9]+/g, "-").slice(0, 72).replace(/^-|-$/g, "");
 }
 
+function preserveWorkspaceDraftOnReset(form: HTMLFormElement | null) {
+  if (!form) return;
+  // Action forms reset during React's commit. Keep safe draft values but require fresh consent.
+  const resetConsent = (event: Event) => {
+    event.preventDefault();
+    const acceptance = form.elements.namedItem("acceptedTerms");
+    if (acceptance instanceof HTMLInputElement) acceptance.checked = false;
+  };
+  form.addEventListener("reset", resetConsent);
+  return () => form.removeEventListener("reset", resetConsent);
+}
+
 export type ConsentDocumentSummary = {
   code: string;
   title: string;
@@ -66,7 +78,6 @@ export function OrganizationForm({
   const [country, setCountry] = useState(restoredCountry);
   const [locale, setLocale] = useState<string>(savedDraft?.fields.defaultLocale ?? operatingGeography[restoredCountry].locale);
   const [timeZone, setTimeZone] = useState<string>(savedDraft?.fields.defaultTimeZone ?? operatingGeography[restoredCountry].timeZones[0]);
-  const acceptance = useRef<HTMLInputElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const timeZones = Array.from(new Set([...operatingGeography[country].timeZones, timeZone]));
   const draftDocuments = consentDocuments.filter((document) => document.state !== "published");
@@ -75,10 +86,7 @@ export function OrganizationForm({
     if (state.status === "error") feedback.current?.focus();
   }, [state]);
   return (
-    <form action={action} onReset={(event) => {
-      event.preventDefault();
-      if (acceptance.current) acceptance.current.checked = false;
-    }} className="space-y-6" noValidate>
+    <form ref={preserveWorkspaceDraftOnReset} action={action} className="space-y-6" noValidate>
       <input type="hidden" name="lang" value={presentationLocale} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       {savedDraft ? (
@@ -162,7 +170,7 @@ export function OrganizationForm({
           It previously said "the Terms" and "the Privacy Notice" while linking to nothing at all. */}
       <div className="space-y-3">
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/40 p-4 text-sm leading-5">
-          <input ref={acceptance} type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary"
+          <input type="checkbox" name="acceptedTerms" className="mt-1 h-4 w-4 accent-primary"
             aria-invalid={Boolean(state.fieldErrors?.acceptedTerms)}
             aria-describedby={[copy.legalLanguage && consentDocuments.length ? "workspace-terms-language" : null, state.fieldErrors?.acceptedTerms ? "workspace-terms-error" : null].filter(Boolean).join(" ") || undefined} />
           <span data-testid="consent-statement">
