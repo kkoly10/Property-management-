@@ -17,6 +17,7 @@ export type DataMode = "setup" | "ready" | "error";
 export type MaintenanceTenancy = { tenancyId: string; organizationId: string; propertyName: string; unitCode: string };
 export type ResidentMaintenanceItem = {
   maintenanceRequestId: string; publicReference: string; propertyName: string; unitCode: string; category: string;
+  propertyTimeZone?: string;
   title: string; description: string; priorityRequested: string | null; residentVisibleStatus: string;
   accessPermission: string | null; preferredTimes: Array<{ start: string; end: string }>; createdAt: string;
   closedAt: string | null; evidenceCount: number;
@@ -65,6 +66,7 @@ export type ManagedVendor = Vendor & {
 const previewTenancy: MaintenanceTenancy = { tenancyId: "20000000-0000-4000-8000-000000000002", organizationId: "10000000-0000-4000-8000-000000000001", propertyName: "Maple Court", unitCode: "101" };
 const previewResidentItem: ResidentMaintenanceItem = {
   maintenanceRequestId: "a0000000-0000-4000-8000-000000000001", publicReference: "MR-6C29A4F817D2", propertyName: "Maple Court", unitCode: "101",
+  propertyTimeZone: "America/New_York",
   category: "plumbing", title: "Kitchen sink is leaking", description: "Water is dripping beneath the kitchen sink.", priorityRequested: "medium",
   residentVisibleStatus: "submitted", accessPermission: "Call before entering.", preferredTimes: [], createdAt: "2026-07-22T14:30:00Z", closedAt: null, evidenceCount: 2,
 };
@@ -82,6 +84,7 @@ function normalizeTenancies(data: unknown): MaintenanceTenancy[] {
 function normalizeResidentItems(data: unknown): ResidentMaintenanceItem[] {
   return objects(data, "items").map((raw) => { const item = raw as Record<string, unknown>; return {
     maintenanceRequestId: String(item.maintenanceRequestId), publicReference: String(item.publicReference), propertyName: String(item.propertyName), unitCode: String(item.unitCode),
+    propertyTimeZone: typeof item.propertyTimeZone === "string" ? item.propertyTimeZone : undefined,
     category: String(item.category), title: String(item.title), description: String(item.description), priorityRequested: item.priorityRequested ? String(item.priorityRequested) : null,
     residentVisibleStatus: String(item.residentVisibleStatus), accessPermission: item.accessPermission ? String(item.accessPermission) : null,
     preferredTimes: windows(item.preferredTimes), createdAt: String(item.createdAt), closedAt: item.closedAt ? String(item.closedAt) : null, evidenceCount: Number(item.evidenceCount),

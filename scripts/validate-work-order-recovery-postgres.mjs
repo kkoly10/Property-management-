@@ -64,7 +64,12 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const estimate = 140000;
   const revisedEstimate = 125000;
   const revised = 131000;
-  const fixture = createOrder(predecessor, "visit recovery", estimate);
+  const requestedAt = Date.now();
+  const preferredTimes = [48, 72].map((hours) => ({
+    start: new Date(requestedAt + hours * 3_600_000).toISOString(),
+    end: new Date(requestedAt + (hours + 1) * 3_600_000).toISOString(),
+  }));
+  const fixture = createOrder(predecessor, "visit recovery", estimate, preferredTimes);
   const order = quote(fixture.workOrderId);
   const request = quote(fixture.requestId);
   const ownerAPortal = quote(owners[0].ownerEntityId);
@@ -88,6 +93,14 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const queue = command(predecessor, `get_operator_maintenance_page(${org},'open',null,25)`).items;
   assert.equal(queue.find((item) => item.maintenanceRequestId === fixture.requestId)?.propertyTimeZone, "America/New_York");
   assert.deepEqual(details(successor), []);
+  const residentDetails = (who) => command(who, `get_resident_maintenance_detail(${request})`).items;
+  const residentRequest = residentDetails(resident)[0];
+  assert.equal(residentRequest.propertyTimeZone, "America/New_York");
+  assert.deepEqual(residentRequest.preferredTimes, preferredTimes);
+  assert.equal(command(resident, "get_resident_maintenance_page('open',null,25)").items.find((item) =>
+    item.maintenanceRequestId === fixture.requestId)?.propertyTimeZone, "America/New_York");
+  assert.deepEqual(residentDetails(ownerA), []);
+  assert.deepEqual(residentDetails(successor), []);
 
   const initial = approvals(predecessor);
   assert.equal(initial.length, 2);
@@ -214,6 +227,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     postedCosts: 0, approvalRounds: 4, exactRejections: 1 });
   console.log(JSON.stringify({ postgres, migrations, estimateRejection: true, revisedPostWorkCostApproved: true,
     vendorNoShowRecovered: true, partsDelayResumedBySuccessor: true, revokedStaffDenied: true, residentUpdateRedacted: true,
+    residentPropertyTimeZone: residentRequest.propertyTimeZone, preferredWindows: residentRequest.preferredTimes.length,
+    residentDetailUnrelatedRolesDenied: true,
     noFinancialPosting: true, preWorkRevisedEstimateApproved: true, concurrentStaleEstimateDenied: true,
     approvalRounds: trace.approvalRounds }));
 });

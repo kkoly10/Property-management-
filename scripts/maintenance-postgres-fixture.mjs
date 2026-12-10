@@ -108,9 +108,10 @@ export function prepareMaintenancePostgresFixture(psql, database, authIdentities
     `transition_work_order(${quote(order)},${version},${quote(action)},null,now()-interval '2 hours',now()-interval '1 hour',
       ${actual},'Synthetic fixture repair completed',null,${quote(key)})`);
 
-  function createOrder(who, label, amount) {
+  function createOrder(who, label, amount, preferredTimes = []) {
     const request = command(resident, `submit_maintenance_request(${tenancy},'plumbing',${quote(`Fixture repair ${label}`)},
-      'Synthetic repair used to check operational and approval history.',null,null,'[]'::jsonb,array[]::uuid[],${quote(randomUUID())})`);
+      'Synthetic repair used to check operational and approval history.',null,null,${quote(JSON.stringify(preferredTimes))}::jsonb,
+      array[]::uuid[],${quote(randomUUID())})`);
     const order = command(who, `create_and_assign_work_order(${org},${quote(request.maintenanceRequestId)},${quote(vendor)},
       'Replace fixture valve',null,null,${amount},'USD',true,null,${quote(randomUUID())})`);
     return { ...order, requestId: request.maintenanceRequestId };

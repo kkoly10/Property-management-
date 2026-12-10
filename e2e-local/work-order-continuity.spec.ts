@@ -18,12 +18,21 @@ const futureWindow = () => {
   const end = new Date(start.getTime() + 60 * 60_000);
   return { start: start.toISOString().slice(0, 16), end: end.toISOString().slice(0, 16) };
 };
+const propertyTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York", timeZoneName: "short",
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+});
 
 test("a scoped successor takes over an interrupted vendor repair and preserves resident updates", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3128");
   const fixture = await prepareLocalMaintenance();
   const { admin, predecessor, successor, resident, password, org, property, today, previousStaff, nextStaff, createOrder, transition, read, command } = fixture;
-  const repair = createOrder(predecessor, "browser continuity", 140000);
+  const baseTime = Math.ceil(Date.now() / 60_000) * 60_000;
+  const preferences = [48, 72].map((hours) => ({
+    start: new Date(baseTime + hours * 3_600_000).toISOString(),
+    end: new Date(baseTime + (hours + 1) * 3_600_000).toISOString(),
+  }));
+  const repair = createOrder(predecessor, "browser continuity", 140000, preferences);
   const order = quote(repair.workOrderId);
   const operatorPath = `/app/maintenance/${repair.requestId}`;
   const residentPath = `/maintenance/${repair.requestId}`;
@@ -95,6 +104,14 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     await signIn(formerPage, predecessor.email, password, operatorPath);
     await signIn(nextPage, successor.email, password, "/app/follow-ups");
     await signIn(residentPage, resident.email, password, residentPath);
+    const requestedTimes = residentPage.getByText("Preferred visits", { exact: true }).locator("..").getByRole("listitem");
+    await expect(requestedTimes).toHaveCount(preferences.length);
+    for (const [index, { start, end }] of preferences.entries()) {
+      const timestamps = requestedTimes.nth(index).locator("time");
+      await expect(timestamps).toHaveText([propertyTime.format(new Date(start)), propertyTime.format(new Date(end))]);
+      await expect(timestamps.first()).toHaveAttribute("datetime", start);
+      await expect(timestamps.last()).toHaveAttribute("datetime", end);
+    }
     const window = futureWindow();
     const held = await test.step("record missed attendance, the replacement window, and the parts delay", async () => {
       const foreign = await formerPage.request.post(visitPath, { headers: { origin: "http://127.0.0.1:4555" }, data: {
@@ -108,11 +125,12 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       const replacement = await recordVisit(formerPage, "reschedule", missed.version, window);
       expect(replacement.status).toBe("scheduled");
       expect(replacement.request.scheduledStart).toBe(`${window.start}:00.000Z`);
-      const propertyTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "short",
-        month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(`${window.start}:00Z`));
-      await expect(formerPage.locator("#visit-updates").getByText("New visit", { exact: false })).toContainText(propertyTime);
-      await expect(formerPage.locator("dt", { hasText: /^Schedule$/ }).locator("..")).toContainText(propertyTime);
-      await expect(await expectResidentUpdate("Rescheduled visit")).toContainText("New visit");
+      const startsAt = propertyTime.format(new Date(`${window.start}:00Z`));
+      const endsAt = propertyTime.format(new Date(`${window.end}:00Z`));
+      await expect(formerPage.locator("#visit-updates").getByText("New visit", { exact: false })).toContainText(startsAt);
+      await expect(formerPage.locator("dt", { hasText: /^Schedule$/ }).locator("..")).toContainText(startsAt);
+      const residentVisit = (await expectResidentUpdate("Rescheduled visit")).getByText("New visit", { exact: false });
+      await expect(residentVisit.locator("time")).toHaveText([startsAt, endsAt]);
 
       // The operator records the vendor arriving before the replacement window in this fixture.
       const began = waitForPost(formerPage, transitionPath);

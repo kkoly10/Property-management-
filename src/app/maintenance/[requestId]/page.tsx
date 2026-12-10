@@ -6,12 +6,10 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getResidentMaintenanceDetail } from "@/lib/data/maintenance";
-import { visitLabels, visitUpdateSchema } from "@/lib/operations/work-order-visits";
+import { formatWorkOrderVisitTime, visitLabels, visitUpdateSchema } from "@/lib/operations/work-order-visits";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-const formatVisitTime = (value: string) => new Date(value).toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" });
 
 const statusLabel: Record<string, string> = {
   submitted: "Submitted",
@@ -36,6 +34,7 @@ export default async function ResidentMaintenanceDetailPage({
   const visitData = result.mode === "ready" && item
     ? await (await createClient()).rpc("get_resident_work_order_visit_update", { p_request_id: requestId }) : null;
   const visit = visitUpdateSchema.safeParse(visitData?.data);
+  const formatPropertyTime = (value: string) => formatWorkOrderVisitTime(value, item?.propertyTimeZone);
 
   return (
     <LivingShell maxWidth="max-w-3xl">
@@ -73,16 +72,21 @@ export default async function ResidentMaintenanceDetailPage({
 
             {visit.success ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Visit update">
               <h2 className="font-semibold">Latest recorded visit update</h2>
-              <p className="text-sm">{visitLabels[visit.data.action]} · {formatVisitTime(visit.data.recordedAt)}</p>
+              <p className="text-sm">{visitLabels[visit.data.action]} · <time dateTime={visit.data.recordedAt}>{formatPropertyTime(visit.data.recordedAt)}</time></p>
               {visit.data.action === "reschedule" && visit.data.scheduledStart && visit.data.scheduledEnd ? (
-                <p className="text-sm">New visit {formatVisitTime(visit.data.scheduledStart)} to {formatVisitTime(visit.data.scheduledEnd)}</p>
+                <p className="text-sm">
+                  New visit <time dateTime={visit.data.scheduledStart}>{formatPropertyTime(visit.data.scheduledStart)}</time>
+                  {" to "}<time dateTime={visit.data.scheduledEnd}>{formatPropertyTime(visit.data.scheduledEnd)}</time>
+                </p>
               ) : null}
             </section> : null}
 
             <section className="overflow-hidden rounded-[1.05rem] border bg-card">
               <div className="border-b px-5 py-4 sm:px-6">
                 <p className="text-sm font-semibold">What you reported</p>
-                <p className="mt-1 text-xs text-muted-foreground">{item.category.replaceAll("_", " ")} · submitted {new Date(item.createdAt).toLocaleString()}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {item.category.replaceAll("_", " ")} · submitted <time dateTime={item.createdAt}>{formatPropertyTime(item.createdAt)}</time>
+                </p>
               </div>
               <div className="px-5 py-5 sm:px-6">
                 <p className="whitespace-pre-wrap text-sm leading-7">{item.description}</p>
@@ -96,11 +100,17 @@ export default async function ResidentMaintenanceDetailPage({
                     <dd className="text-sm">{item.accessPermission ?? "None recorded"}</dd>
                   </div>
                   <div className="grid gap-1 py-3 sm:grid-cols-[170px_minmax(0,1fr)]">
-                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" />Preferred visit</dt>
+                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" />Preferred visits</dt>
                     <dd className="text-sm">
-                      {item.preferredTimes.length
-                        ? `${new Date(item.preferredTimes[0].start).toLocaleString()} – ${new Date(item.preferredTimes[0].end).toLocaleString()}`
-                        : "No preferred window recorded"}
+                      {item.preferredTimes.length ? (
+                        <ul className="space-y-1">
+                          {item.preferredTimes.map(({ start, end }, index) => (
+                            <li key={`${start}/${end}/${index}`}>
+                              <time dateTime={start}>{formatPropertyTime(start)}</time>{" to "}<time dateTime={end}>{formatPropertyTime(end)}</time>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : "No preferred window recorded"}
                     </dd>
                   </div>
                 </dl>
