@@ -41,6 +41,10 @@ const operatorAgreementPage = z.object({
   items: z.array(summarySchema).max(20),
   nextId: z.uuid().nullable(),
 });
+const participantAgreementPage = z.object({
+  items: z.array(summarySchema.extend({ myCapacity: z.enum(["landlord", "lessee"]) })).max(20),
+  nextId: z.uuid().nullable(),
+});
 
 export type OperatorAgreementQueueInput = { view: z.infer<typeof operatorQueueView>; afterId: string | null };
 
@@ -75,10 +79,22 @@ export async function getAgreementSession(surface: AgreementSurface) {
   return { mode: "ready", supabase, organizationId, user: data.user } as const;
 }
 
-export async function listRentalAgreements(surface: AgreementSurface) {
-  const session = await getAgreementSession(surface);
+export async function listParticipantRentalAgreements(afterId: string | null) {
+  const session = await getAgreementSession("participant");
   if (session.mode !== "ready") return session;
-  return readLegacyAgreementList(session);
+  const { data, error } = await session.supabase.rpc("get_participant_rental_agreement_page", { p_after_agreement_id: afterId });
+  if (error?.code === "PGRST202") {
+    if (afterId) return { mode: "cursorUnavailable" } as const;
+    const recent = await readLegacyAgreementList(session);
+    return recent.mode === "ready" ? { ...recent, page: null } : recent;
+  }
+  if (error?.code === "P0002" && error.message === "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE") return { mode: "cursorUnavailable" } as const;
+
+  const page = participantAgreementPage.safeParse(data);
+  if (error || !page.success || (page.data.nextId && page.data.nextId !== page.data.items.at(-1)?.agreementId)) {
+    return { mode: "error" } as const;
+  }
+  return { mode: "ready", agreements: page.data.items, organizationId: null, page: page.data } as const;
 }
 
 async function readLegacyAgreementList(session: Extract<Awaited<ReturnType<typeof getAgreementSession>>, { mode: "ready" }>) {

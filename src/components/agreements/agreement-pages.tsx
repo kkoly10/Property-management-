@@ -2,7 +2,7 @@ import Link from "next/link";
 import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { Button } from "@/components/ui/button";
 import { getAgreementFiling, getAgreementInvitationDelivery, getRentalAgreement, getStandaloneAgreementIssueOptionsPage,
-  listOperatorRentalAgreements, listRentalAgreements, type AgreementSurface, type OperatorAgreementQueueInput } from "@/lib/data/rental-agreements";
+  listOperatorRentalAgreements, listParticipantRentalAgreements, type AgreementSurface, type OperatorAgreementQueueInput } from "@/lib/data/rental-agreements";
 import { ResidentMoveInChecklist } from "@/components/living/resident-move-in-checklist";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
 import { resolveEsignConsent } from "@/lib/data/signatures";
@@ -32,16 +32,19 @@ function AgreementUnavailable({ mode, next }: { mode: string; next: string }) {
   return <p role={mode === "error" ? "alert" : undefined} className="rounded-xl border p-4 text-sm">{message}</p>;
 }
 
-export async function AgreementList(props: { surface: "participant" } | {
+export async function AgreementList(props: { surface: "participant"; afterId: string | null; invalidCursor: boolean } | {
   surface: "operator"; input: OperatorAgreementQueueInput; selection?: StandaloneAgreementSelection;
 }) {
   const { surface } = props;
   const input = props.surface === "operator" ? props.input : null;
-  const operatorResult = input ? await listOperatorRentalAgreements(input) : null;
-  const result = operatorResult ?? await listRentalAgreements("participant");
+  const result = props.surface === "operator" ? await listOperatorRentalAgreements(props.input)
+    : props.invalidCursor ? { mode: "cursorUnavailable" } as const : await listParticipantRentalAgreements(props.afterId);
   const path = paths[surface];
-  const queue = operatorResult?.mode === "ready" ? operatorResult.queue : null;
-  const empty = !input ? "You have no signing requests." : !queue ? "This workspace has no recent signing requests."
+  const queue = result.mode === "ready" && "queue" in result ? result.queue : null;
+  const participantPage = result.mode === "ready" && "page" in result ? result.page : null;
+  const participantAfterId = props.surface === "participant" ? props.afterId : null;
+  const empty = !input ? participantAfterId ? "No more signing requests." : "You have no signing requests."
+    : !queue ? "This workspace has no recent signing requests."
     : input.afterId ? "No more signing requests in this view."
       : input.view === "history" ? "This workspace has no signing history." : "This workspace has no open signing requests.";
 
@@ -50,16 +53,18 @@ export async function AgreementList(props: { surface: "participant" } | {
       <h1 className="text-3xl font-semibold tracking-tight">Rental agreements</h1>
       {surface === "operator" ? <p className="mt-2 text-sm text-muted-foreground">Share an agreement PDF for electronic signatures and track each signing request.</p> : null}
     </header>
-    {result.mode === "cursorUnavailable" && input ? <div className="rounded-xl border p-4 text-sm">
+    {result.mode === "cursorUnavailable" ? <div className="rounded-xl border p-4 text-sm" role={input ? undefined : "status"}>
       <p>The requested page is unavailable.</p>
-      <Link className="mt-2 inline-block font-medium underline" href={{ pathname: path, query: { view: input.view } }}>Return to the first page</Link>
-    </div> : result.mode !== "ready" ? <AgreementUnavailable mode={result.mode} next={path} />
+      <Link className="mt-2 inline-block font-medium underline" href={input ? { pathname: path, query: { view: input.view } } : path}>Return to the first page</Link>
+    </div> : result.mode !== "ready" ? <AgreementUnavailable mode={result.mode} next={participantAfterId ? path + "?after=" + participantAfterId : path} />
       : <>
         {queue && input ? <QueueFilters path={path} view={input.view} filters={[
           { value: "open", label: `Open (${queue.openTotal.toLocaleString("en-US")})` },
           { value: "history", label: `History (${queue.historyTotal.toLocaleString("en-US")})` },
         ]} /> : input ? <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">
           The full queue is temporarily unavailable. Showing up to 100 recent signing requests.
+        </p> : !participantPage ? <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">
+          The full signing history is temporarily unavailable. Showing up to 100 recent signing requests.
         </p> : null}
         {result.agreements.length ? <ul className="divide-y rounded-xl border bg-card">
           {result.agreements.map((item) => <li key={item.agreementId}>
@@ -70,6 +75,12 @@ export async function AgreementList(props: { surface: "participant" } | {
           </li>)}
         </ul> : <p className="rounded-xl border p-4 text-sm text-muted-foreground">{empty}</p>}
         {queue && input ? <QueuePagination path={path} view={input.view} afterId={input.afterId} nextId={queue.nextId} /> : null}
+        {participantPage && (participantAfterId || participantPage.nextId) ? <nav aria-label="Signing request pages" className="flex flex-wrap gap-2">
+          {participantAfterId && <Button asChild size="sm" variant="outline"><Link href={path}>First page</Link></Button>}
+          {participantPage.nextId && <Button asChild size="sm" variant="outline">
+            <Link rel="next" href={{ pathname: path, query: { after: participantPage.nextId } }}>Next page</Link>
+          </Button>}
+        </nav> : null}
         {props.surface === "operator" && result.organizationId ? <StandaloneAgreementSection
           organizationId={result.organizationId} input={props.input} selection={props.selection} /> : null}
       </>}

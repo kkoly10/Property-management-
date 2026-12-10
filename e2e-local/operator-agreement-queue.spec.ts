@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-import { seedOperatorRentalAgreementQueue } from "../scripts/operator-rental-agreement-queue-fixture.mjs";
+import { seedOperatorRentalAgreementQueue, seedParticipantRentalAgreementHistory } from "../scripts/operator-rental-agreement-queue-fixture.mjs";
+import { syntheticPdf } from "./financial-fixture-auth";
 import { signIn } from "./maintenance-fixture";
 
 const readiness = "/settings/organization-closure";
@@ -50,8 +51,12 @@ test("an owner finds the oldest closure-blocking agreement while a renter keeps 
     if (created.error || !created.data.user?.email_confirmed_at) throw new Error("Synthetic verified identity missing.");
     return { id: created.data.user.id, email, password };
   };
-  const [owner, renter] = await Promise.all([identity("owner"), identity("renter")]);
-  const fixtures = seedOperatorRentalAgreementQueue(nativeSql, { owner: owner.id, renter: renter.id });
+  const [owner, renter, unrelated] = await Promise.all([identity("owner"), identity("renter"), identity("unrelated")]);
+  const pdf = syntheticPdf("Recipient agreement paging fixture");
+  const sourceSha256 = createHash("sha256").update(pdf).digest("hex");
+  const fixtures = seedOperatorRentalAgreementQueue(nativeSql, { owner: owner.id, renter: renter.id }, {
+    sourceSha256, sourceSizeBytes: pdf.byteLength,
+  });
   const expectedOpen = [fixtures.siblingAgreement, ...fixtures.open];
   const oldestTitle = "Visible property signing request 123";
 
@@ -115,9 +120,10 @@ test("an owner finds the oldest closure-blocking agreement while a renter keeps 
   });
 
   const renterContext = await browser.newContext({ baseURL });
+  let participantRows = 0;
   try {
+    const resident = await renterContext.newPage();
     await test.step("read only the named agreement from the existing participant inbox", async () => {
-      const resident = await renterContext.newPage();
       await signIn(resident, renter.email, renter.password, renterInbox);
       await expect(resident.getByRole("navigation", { name: "Queue filters" })).toHaveCount(0);
       const named = resident.getByRole("link", { name: new RegExp(oldestTitle) });
@@ -128,12 +134,52 @@ test("an owner finds the oldest closure-blocking agreement while a renter keeps 
       await expect(resident.getByRole("heading", { name: oldestTitle, exact: true })).toBeVisible();
       await expect(resident.getByRole("heading", { name: "Sign as renter", exact: true })).toBeVisible();
     });
+
+    await test.step("page named signing history and reopen the original executed PDF", async () => {
+      const sourcePath = `organizations/${fixtures.home.org}/unit/${fixtures.home.unit}/${fixtures.home.version}/fixture.pdf`;
+      const upload = await admin.storage.from("private-documents").upload(sourcePath, pdf, { contentType: "application/pdf" });
+      expect(upload.error).toBeNull();
+      const expected = seedParticipantRentalAgreementHistory(nativeSql, fixtures, sourceSha256);
+      await resident.setViewportSize({ width: 390, height: 820 });
+      await resident.goto(`${renterInbox}?after=${fixtures.siblingAgreement}`);
+      await expect(resident.getByText("The requested page is unavailable.", { exact: true })).toBeVisible();
+      await resident.getByRole("link", { name: "Return to the first page" }).click();
+      await expect(resident).toHaveURL(renterInbox);
+      const agreements = resident.locator(`a[href^="${renterInbox}/"]`).filter({ hasText: "signing request" });
+      for (let offset = 0; offset < expected.length; offset += 20) {
+        const ids = expected.slice(offset, offset + 20);
+        await expect(agreements).toHaveCount(ids.length);
+        expect(await agreements.evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(ids.map((id) => `${renterInbox}/${id}`));
+        if (offset + 20 < expected.length) {
+          await resident.getByRole("link", { name: "Next page", exact: true }).click();
+          await expect(resident).toHaveURL((url) => url.searchParams.get("after") === ids.at(-1));
+        }
+      }
+      await expect(resident.getByRole("link", { name: "Next page", exact: true })).toHaveCount(0);
+      await resident.getByRole("link", { name: new RegExp(oldestTitle) }).click();
+      await expect(resident.getByText("All parties signed · 2 of 2 signed", { exact: true })).toBeVisible();
+      const source = `/api/v1/rental-agreements/${fixtures.oldest}/artifacts?surface=participant&kind=source`;
+      await expect(resident.getByRole("link", { name: "Download agreement PDF", exact: true })).toHaveAttribute("href", source);
+      const download = await resident.request.get(source);
+      expect(download.ok()).toBe(true);
+      expect(createHash("sha256").update(await download.body()).digest("hex")).toBe(sourceSha256);
+      const unrelatedContext = await browser.newContext({ baseURL });
+      try {
+        const outsider = await unrelatedContext.newPage();
+        await signIn(outsider, unrelated.email, unrelated.password, renterInbox);
+        expect((await outsider.request.get(source)).status()).toBe(404);
+      } finally {
+        await unrelatedContext.close();
+      }
+      participantRows = expected.length;
+    });
   } finally {
     await renterContext.close();
   }
   const path = testInfo.outputPath("operator-agreement-queue-evidence.json");
   await writeFile(path, JSON.stringify({ postgres, ownerMfa: true, liveClosureCount: 124, exactOpenVisited: expectedOpen.length,
     openPages: Math.ceil(expectedOpen.length / 20), historyTotal: 120, oldestOpenReached: true,
-    crossWorkspaceCursorRecovered: true, namedParticipantInbox: true }, null, 2) + "\n");
+    crossWorkspaceCursorRecovered: true, namedParticipantInbox: true, participantRows, exactParticipantPdf: true,
+    participantForeignCursorRecovered: true, participantArtifactDeniedToUnrelatedAccount: true }, null, 2) + "\n");
   await testInfo.attach("operator agreements queue", { path, contentType: "application/json" });
 });

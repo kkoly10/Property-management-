@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 
-export function seedOperatorRentalAgreementQueue(run, confirmed = {}) {
+export function seedOperatorRentalAgreementQueue(run, confirmed = {}, { sourceSha256 = "a".repeat(64), sourceSizeBytes = 128 } = {}) {
   const nonce = randomUUID();
   const idFor = (n) => nonce.slice(0, 24) + n.toString(16).padStart(12, "0");
   const series = (start, end) => Array.from({ length: end - start + 1 }, (_, index) => idFor(start + index));
@@ -39,7 +39,8 @@ export function seedOperatorRentalAgreementQueue(run, confirmed = {}) {
         values(${quote(document)},${quote(org)},${quote(property)},${quote(unit)},'rental_agreement_source','Synthetic PDF',${quote(actor)});
       insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,size_bytes,
         sha256_hex,original_filename,upload_status) values(${quote(version)},${quote(org)},${quote(document)},1,
-        'private-documents',${quote(`organizations/${org}/unit/${unit}/${version}/fixture.pdf`)},'application/pdf',128,repeat('a',64),'fixture.pdf','clean');`);
+        'private-documents',${quote(`organizations/${org}/unit/${unit}/${version}/fixture.pdf`)},'application/pdf',
+        ${quote(sourceSizeBytes)},${quote(sourceSha256)},'fixture.pdf','clean');`);
     return { org, property, unit, actor, version, name };
   }
 
@@ -52,7 +53,7 @@ export function seedOperatorRentalAgreementQueue(run, confirmed = {}) {
         from unnest(array[${ids.map(quote).join(",")}]::uuid[]) with ordinality rows(id,i)
       ) insert into private.rental_agreements(id,organization_id,property_id,unit_id,source_version_id,source_sha256,title,property_label,unit_label,
         created_by,issue_hash,issued_at,expires_at,status,closed_at,evidence,evidence_sha256)
-      select id,${quote(scope.org)},${quote(scope.property)},${quote(scope.unit)},${quote(scope.version)},repeat('a',64),
+      select id,${quote(scope.org)},${quote(scope.property)},${quote(scope.unit)},${quote(scope.version)},${quote(sourceSha256)},
         ${quote(scope.name)}||' signing request '||i,${quote(scope.name)},'A',${quote(scope.actor)},repeat('b',64),issued_at,
         statement_timestamp()+make_interval(days=>${history ? -1 : 14}),status,case when status<>'open' then statement_timestamp() end,
         case when status='executed' then '{"fixture":true}'::jsonb end,
@@ -81,4 +82,18 @@ export function seedOperatorRentalAgreementQueue(run, confirmed = {}) {
   const oldest = open.at(-1);
   run(`insert into private.rental_agreement_signers(agreement_id,user_id,capacity) values(${quote(oldest)},${quote(renter)},'lessee');`);
   return { ...identities, primary, home, open, history, siblingAgreement, otherAgreement, oldest };
+}
+
+export function seedParticipantRentalAgreementHistory(run, fixture, sourceSha256 = "a".repeat(64)) {
+  const named = [fixture.otherAgreement, ...fixture.history];
+  run(`insert into private.rental_agreement_signers(agreement_id,user_id,capacity)
+    select id,${quote(fixture.renter)},'lessee' from unnest(array[${named.map(quote).join(",")}]::uuid[]) items(id);`);
+
+  const sign = (actor, name) => JSON.parse(run(`set role service_role; select public.sign_rental_agreement(
+    ${quote(actor)},${quote(fixture.oldest)},${quote(fixture.home.version)},${quote(sourceSha256)},${quote(name)},
+    'esign_consent@1.0.0#260463bcf84a7827',true,true);`));
+  if (sign(fixture.owner, "Fixture Landlord").status !== "open" || sign(fixture.renter, "Fixture Renter").status !== "executed") {
+    throw new Error("The exact local fixture agreement did not complete after both verified signatures.");
+  }
+  return [...named, fixture.oldest];
 }

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getStandaloneAgreementIssueOptionsPage, listOperatorRentalAgreements, listRentalAgreements } from "./rental-agreements";
+import { getStandaloneAgreementIssueOptionsPage, listOperatorRentalAgreements, listParticipantRentalAgreements } from "./rental-agreements";
 
 const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: bindings.activeOrganization }));
@@ -55,13 +55,48 @@ it("reports an unavailable cursor and rejects mismatched workspace or cursor res
   expect(bindings.rpc.mock.calls.map(([name]) => name)).toEqual(Array(3).fill("get_operator_rental_agreement_page"));
 });
 
-it("does not load an operator queue without a selected workspace and keeps the named participant read", async () => {
+it("does not load an operator queue without a selected workspace", async () => {
   bindings.activeOrganization.mockResolvedValueOnce(null);
   expect(await listOperatorRentalAgreements(input)).toEqual({ mode: "noWorkspace" });
   expect(bindings.rpc).not.toHaveBeenCalled();
-  bindings.rpc.mockResolvedValueOnce({ data: [agreement], error: null });
-  expect(await listRentalAgreements("participant")).toEqual({ mode: "ready", organizationId: null, agreements: [agreement] });
-  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("list_rental_agreements", { p_organization_id: null });
+});
+
+const namedAgreement = { ...agreement, myCapacity: "lessee", status: "executed", iSigned: true, signedCount: 2 };
+const namedPage = { items: [namedAgreement], nextId: agreementId };
+
+it("pages the verified participant's exact named agreements without workspace selection", async () => {
+  bindings.rpc.mockResolvedValueOnce({ data: namedPage });
+  expect(await listParticipantRentalAgreements(afterId)).toEqual({
+    mode: "ready", organizationId: null, agreements: [namedAgreement], page: namedPage,
+  });
+  expect(bindings.activeOrganization).not.toHaveBeenCalled();
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_participant_rental_agreement_page", { p_after_agreement_id: afterId });
+});
+
+it("uses the prior RPC only for a missing first-page reader and supplies no total", async () => {
+  bindings.rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } }).mockResolvedValueOnce({ data: [namedAgreement] });
+  expect(await listParticipantRentalAgreements(null)).toEqual({
+    mode: "ready", organizationId: null, agreements: [namedAgreement], page: null,
+  });
+  expect(bindings.rpc.mock.calls).toEqual([
+    ["get_participant_rental_agreement_page", { p_after_agreement_id: null }], ["list_rental_agreements", { p_organization_id: null }],
+  ]);
+
+  bindings.rpc.mockClear().mockResolvedValueOnce({ error: { code: "PGRST202" } });
+  expect(await listParticipantRentalAgreements(afterId)).toEqual({ mode: "cursorUnavailable" });
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_participant_rental_agreement_page", { p_after_agreement_id: afterId });
+});
+
+it("does not replace a scoped cursor denial, verification denial, or malformed page with a broader read", async () => {
+  bindings.rpc.mockResolvedValueOnce({ error: { code: "P0002", message: "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE" } })
+    .mockResolvedValueOnce({ error: { code: "42501", message: "AGREEMENT_FORBIDDEN" } })
+    .mockResolvedValueOnce({ data: { ...namedPage, nextId: afterId } })
+    .mockResolvedValueOnce({ data: { ...namedPage, items: [agreement] } });
+  expect(await listParticipantRentalAgreements(afterId)).toEqual({ mode: "cursorUnavailable" });
+  expect(await listParticipantRentalAgreements(null)).toEqual({ mode: "error" });
+  expect(await listParticipantRentalAgreements(null)).toEqual({ mode: "error" });
+  expect(await listParticipantRentalAgreements(null)).toEqual({ mode: "error" });
+  expect(bindings.rpc.mock.calls.map(([name]) => name)).toEqual(Array(4).fill("get_participant_rental_agreement_page"));
 });
 
 const propertyId = "10000000-0000-4000-8000-000000000011";
