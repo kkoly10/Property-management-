@@ -37,8 +37,8 @@ journals. The exact allowed payment read and outsider denial survived restore. B
 Storage files matched their recorded sizes and SHA-256 digests. Local restoration and verification
 took 1,489 ms. Representative hosted recovery remains a separate drill.
 
-The cold fixture populated no agreement envelopes, application bindings, claims or remittances.
-Their populated upgrade and exact record checks use dedicated domain fixtures.
+The cold fixture covers the seeded tenancy, payments and evidence. Populated agreement envelopes,
+application bindings, claims and remittances use dedicated domain fixtures.
 [Agreement workspace upgrade](../../scripts/validate-rental-agreement-workspace-bindings.mjs) · [Fresh source and replay](../../scripts/validate-standalone-agreement-options-postgres.mjs) · [Remittance history](../../scripts/validate-operator-owner-remittance-history-postgres.mjs)
 
 ## Cloud populated upgrade and restore on December 10, 2026
