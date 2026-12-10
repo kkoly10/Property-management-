@@ -2,6 +2,30 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The Cloud preview revision `d16639467b8af7f0d484f26fe30f0803878cd520` passed all **25 strict connected
+cases** across 15 specs, with standard deadlines and zero failures or skips. Four database readbacks
+confirmed nine balanced journals, exact lease-version and deposit evidence, and the audited local TOTP
+support session. Three account-entry cases passed on the same build, including Spanish deferred setup
+and resumption of the exact CAD property draft. All five provider counters were zero through these runs.
+
+The focused Documents case passed on the same product build using test revision `9046b8c`. A scoped
+property manager reached an older record through the register and reviewed its exact delivery receipt.
+A workspace administrator used the existing Email form. The receipt then moved from queued through
+accepted to mail-server delivery using one synthetic acceptance and one correlated synthetic receipt.
+Independent database readback tied both synthetic rows to that exact document version and receipt.
+The first attempt also identified the pre-existing scoped manager recipient-picker limitation, which
+precluded sending from that actor's session. All finance counters remained zero, and the browser
+qualification used loopback only.
+
+All 1,422 product and test source files in the original archive matched this revision before the
+connected test overlay. Native Supabase used PostgreSQL 17.12 with 210 expand and seven contract
+migrations, ordered SHA-256 `758f35d5cd85a9a8750ef7fc6f5a76c4007340082ec89e7646f7a4cfbc52aa49`
+and managed catalog SHA-256 `39f2e17230f850746b4366d78f3f81fbf3039aef8f870cf043dd14a5745f7664`.
+The product revision passed the preview build, TypeScript, lint, 1,092 unit tests, embedded SQL, and
+migration and schedule checks. The preview document register and Spanish import routes returned HTTP 200.
+
+### Earlier 208-migration checkpoint
+
 The Cloud preview revision `2198a2b7455d0dfcf8aa2ed071475e98bda75b6b` passed all **25 strict connected
 cases** across 15 specs, with standard deadlines and zero failures or skips. PostgreSQL readback
 verified nine balanced journals, exact lease and deposit evidence, and the audited local TOTP
