@@ -324,6 +324,14 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     await page.getByRole("link", { name: "First page", exact: true }).click();
     await expectArchiveHistory(page, ordered.slice(0, 25));
 
+    await page.goto(`${historyPath}?before=invalid`);
+    await expect(page.getByText("This page is unavailable", { exact: true })).toBeVisible();
+    await expect(page.getByText(reviewed.manifestSha256, { exact: true })).toHaveCount(0);
+    const recover = page.getByRole("link", { name: "First page", exact: true });
+    await expect(recover).toHaveAttribute("href", historyPath);
+    await recover.click();
+    await expectArchiveHistory(page, ordered.slice(0, 25));
+
     const coOwnerSession = await browser.newContext({ baseURL });
     const outsideSession = await browser.newContext({ baseURL });
     try {
@@ -353,7 +361,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     expect(after).toEqual(before);
     expect(status()).toBe(beforeStatus);
     await testInfo.attach("native archive history receipt and unchanged audit readback", {
-      body: JSON.stringify({ browserPages: [25, 3], seededHistoryReceipts: seeded.length, actualDownloads: 1,
+      body: JSON.stringify({ browserPages: [25, 3], malformedCursorRecovered: true, seededHistoryReceipts: seeded.length, actualDownloads: 1,
         recentReviewId: reviewed.reviewId, earliestReviewId: earlier.at(-1)?.reviewId, before, after }, null, 2),
       contentType: "application/json",
     });
