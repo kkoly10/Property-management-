@@ -11,7 +11,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 const organizationId = "10000000-0000-4000-8000-000000000001";
 const documentId = "10000000-0000-4000-8000-000000000002";
 const jobId = "10000000-0000-4000-8000-000000000003";
-const sources = [{ id: documentId, title: "File submitted by operator", filename: "first-portfolio.csv" }];
+const versionId = "10000000-0000-4000-8000-000000000004";
+const sources = [{ id: documentId, title: "File submitted by operator", filename: "first-portfolio.csv", versionId, versionNumber: 12 }];
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -35,6 +36,8 @@ it("localizes source validation without changing the organization, document, or 
   expect(fetcher).not.toHaveBeenCalled();
   fireEvent.change(source, { target: { value: documentId } });
   expect(source).toHaveDisplayValue("File submitted by operator — first-portfolio.csv");
+  expect(screen.getByText("Última versión disponible: 12")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abre solo este archivo" })).toHaveAttribute("href", `/app/imports/new?lang=es-MX&sourceDocumentId=${documentId}`);
   fireEvent.click(submit);
   await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/app/imports/${jobId}?lang=es-MX`));
   expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/v1/imports", {
@@ -42,6 +45,18 @@ it("localizes source validation without changing the organization, document, or 
     headers: { "content-type": "application/json", "idempotency-key": expect.stringMatching(/^[0-9a-f-]{36}$/) },
     body: JSON.stringify({ organizationId, importType: "portfolio", sourceDocumentId: documentId }),
   });
+});
+
+it("preserves the chosen import type across pages and resets an option absent on the next page", () => {
+  const view = render(<CreateImportForm organizationId={organizationId} sources={sources} disabled={false} />);
+  fireEvent.change(screen.getByLabelText("Import type"), { target: { value: "leases" } });
+  fireEvent.change(screen.getByLabelText("Scanned spreadsheet source"), { target: { value: documentId } });
+  expect(screen.getByText("Latest eligible version: 12")).toBeVisible();
+  view.rerender(<CreateImportForm organizationId={organizationId} sources={[]} disabled={false} />);
+  expect(screen.getByLabelText("Import type")).toHaveValue("leases");
+  expect(screen.getByLabelText("Scanned spreadsheet source")).toHaveValue("");
+  expect(screen.queryByText("Latest eligible version: 12")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start import" })).toBeDisabled();
 });
 
 it("keeps headers, mapping keys, accounting date locale and commit receipt exact in Spanish", async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, Upload } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -11,6 +12,7 @@ import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ImportSourceDocument } from "@/lib/data/imports";
 import { importTypes, type ImportType } from "@/lib/validation/imports";
 import { IMPORT_COPY, importError, SPANISH_IMPORT_HINTS, SPANISH_IMPORT_TYPES } from "./import-copy";
+import { importStartHref } from "./import-start-href";
 
 
 /** One label and one plain-language consequence per leg, so the operator picks by outcome. */
@@ -30,8 +32,8 @@ export const IMPORT_TYPE_HINTS: Record<ImportType, string> = {
   opening_balances: "Posts a balanced opening receivable for a tenancy imported without one. A tenancy that already has an opening balance is refused.",
 };
 
-export function CreateImportForm({ organizationId, sources, disabled, locale = "en-US" }: {
-  organizationId: string | null; sources: ImportSourceDocument[]; disabled: boolean; locale?: AuthEntryLocale;
+export function CreateImportForm({ organizationId, sources, disabled, locale = "en-US", initialSourceId = null }: {
+  organizationId: string | null; sources: ImportSourceDocument[]; disabled: boolean; locale?: AuthEntryLocale; initialSourceId?: string | null;
 }) {
   const router = useRouter();
   const copy = IMPORT_COPY[locale];
@@ -40,6 +42,8 @@ export function CreateImportForm({ organizationId, sources, disabled, locale = "
   const typeHints = spanish ? SPANISH_IMPORT_HINTS : IMPORT_TYPE_HINTS;
   const [pending, setPending] = useState(false);
   const [importType, setImportType] = useState<ImportType>("portfolio");
+  const [choice, setChoice] = useState<{ preset: string | null; id: string } | null>(null);
+  const selectedSource = sources.find(({ id }) => id === (choice?.preset === initialSourceId ? choice.id : initialSourceId));
   const [error, setError] = useState<string | null>(null);
   const [invalidSource, setInvalidSource] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
@@ -87,12 +91,17 @@ export function CreateImportForm({ organizationId, sources, disabled, locale = "
       </div>
       <div className="space-y-2">
         <Label htmlFor="source-document">{copy.scannedSource}</Label>
-        <NativeSelect id="source-document" name="sourceDocumentId" required defaultValue="" disabled={disabled || pending}
+        <NativeSelect id="source-document" name="sourceDocumentId" required value={selectedSource?.id ?? ""} disabled={disabled || pending || !sources.length}
+          onChange={(event) => setChoice({ preset: initialSourceId, id: event.target.value })}
           aria-invalid={invalidSource || undefined} aria-describedby={invalidSource ? "import-source-error import-source-help" : "import-source-help"}>
           <option value="" disabled>{copy.selectSource}</option>
           {sources.map((source) => <option key={source.id} value={source.id}>{source.title} — {source.filename}</option>)}
         </NativeSelect>
         <p id="import-source-help" className="text-xs leading-5 text-muted-foreground">{copy.sourceHelp}</p>
+        {selectedSource ? <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+          <p>{copy.sourceVersion(selectedSource.versionNumber)}</p>
+          {!initialSourceId ? <Link href={importStartHref(locale, { sourceDocumentId: selectedSource.id })} className="font-semibold underline">{copy.selectedSourceLink}</Link> : null}
+        </div> : null}
       </div>
       {error ? <Alert ref={feedback} tabIndex={-1} variant="destructive"><Upload aria-hidden="true" className="h-5 w-5" />
         <AlertTitle>{copy.startFailed}</AlertTitle><AlertDescription id="import-source-error">{error}</AlertDescription>
