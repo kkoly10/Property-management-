@@ -99,3 +99,10 @@ The `5e237af` catalog ran 203 expand and seven contract migrations. Ordered SHA-
 The restricted evidence scan claim retained service-role-only execution. The disposable native
 Supabase comparison showed the same structural delta, with managed catalog SHA-256
 `96258c71bb86bb78bd2c1a6788a6043b13dafff5ac20d11f31909fadf999a0c9`.
+
+The `08d5270` catalog ran 205 expand and seven contract migrations. Ordered SHA-256 was
+`0576236f1de2b75ca57e856191aad29991c7c5fd74e6ea6bcdf97e54de99d798`. Clean PostgreSQL 17.12 observed
+625 functions, 75 policies and 610 indexes, with inventory SHA-256
+`ce49b9eaeb47028dec25ee93b7d12b37a08c0a5d9061c2d0f5ef1ccea5010b75`. The comparison against
+203 expand migrations added the operator approval queue index and its two authenticated-only RPCs,
+and changed the follow-up attention projection. All earlier catalog identities were present.
