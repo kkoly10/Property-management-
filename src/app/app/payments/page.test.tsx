@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PaymentSummaryItem, ReceivableSummaryItem } from "@/lib/data/finance";
+import type { PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem } from "@/lib/data/finance";
 import PaymentsPage from "./page";
 import type { PaymentRegisterQuery } from "./payment-register";
 
@@ -19,6 +19,12 @@ const scoped = (payments: PaymentSummaryItem[], items: ReceivableSummaryItem[] =
 function receivable(number: number, balanceMinor: number, currencyCode: ReceivableSummaryItem["currencyCode"], tenancyStatus = "active"): ReceivableSummaryItem {
   return { tenancyId: id(number), propertyName: `Balance fixture ${number}`, unitCode: "101", currencyCode, balanceMinor,
     tenancyStatus, nextDueDate: null, nextDueAmountMinor: null, nextDueStatus: null };
+}
+
+function settlement(reconciliationStatus: string, matchedCount: number): SettlementSummaryItem {
+  return { settlementId: id(35), publicReference: "SET-REVIEWED", providerStatus: "paid", reconciliationStatus,
+    grossMinor: 50000, feeMinor: 1000, netMinor: 49000, currencyCode: "USD",
+    expectedArrivalDate: "2026-12-08", receivedAt: "2026-12-08T12:00:00.000Z", itemCount: 2, matchedCount };
 }
 
 function payment(number: number, overrides: Partial<PaymentSummaryItem> = {}): PaymentSummaryItem {
@@ -175,4 +181,32 @@ test("shows a credit-only currency without presenting it as outstanding", async 
   const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
   expect(metric.getByText("No outstanding receivables")).toBeVisible();
   expect(metric.getByText("Resident credits").parentElement).toHaveTextContent("Resident credits · USD $500.00");
+});
+
+test("keeps a waived or resolved batch unreconciled after the last exception leaves the queue", async () => {
+  // The database fixture closes the last exception while preserving the batch's unreconciled status.
+  workspace.mockResolvedValueOnce({ ...scoped([]), settlements: [settlement("unreconciled", 1)] });
+  await open();
+  expect(screen.getByText("0 open")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "No open exceptions" })).toBeVisible();
+  expect(screen.getByText("unreconciled", { exact: true })).toBeVisible();
+  expect(screen.getByText("Some settlement batches still need reconciliation.")).toBeVisible();
+  expect(screen.queryByText("All listed settlement batches are reconciled.")).not.toBeInTheDocument();
+});
+
+test("confirms reconciliation for a verified reconciled payout with an empty exception queue", async () => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), settlements: [settlement("reconciled", 2)] });
+  await open();
+  expect(screen.getByText("0 open")).toBeVisible();
+  expect(screen.getByText("reconciled", { exact: true })).toBeVisible();
+  expect(screen.getByText("All listed settlement batches are reconciled.")).toBeVisible();
+});
+
+test("reports an unavailable exception queue without a zero count", async () => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), mode: "error" });
+  await open();
+  expect(screen.getByRole("heading", { name: "Exception queue unavailable" })).toBeVisible();
+  expect(screen.getByText("Current count unavailable")).toBeVisible();
+  expect(screen.queryByText("0 open")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No open exceptions" })).not.toBeInTheDocument();
 });

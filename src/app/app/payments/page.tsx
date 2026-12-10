@@ -71,6 +71,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   ]);
   const register = paymentRegisterPage(workspace.payments, query);
   const { outstanding, credits } = receivableTotals(workspace.items);
+  const queueUnavailable = workspace.mode === "error";
+  const needsReconciliation = workspace.settlements.some((batch) => batch.reconciliationStatus !== "reconciled");
   const collected = workspace.payments.filter((payment) => ["succeeded", "partially_refunded", "refunded"].includes(payment.status)).length;
   const reviewPaymentIds = new Set(
     workspace.payments
@@ -114,8 +116,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     },
     {
       label: "Reconciliation exceptions",
-      value: workspace.exceptions.length,
-      detail: "Provider-settlement mismatches still open",
+      value: queueUnavailable ? "—" : workspace.exceptions.length,
+      detail: queueUnavailable ? "Current count unavailable" : "Provider-settlement mismatches still open",
       emphasis: workspace.exceptions.length ? "danger" : "default",
     },
   ];
@@ -375,10 +377,12 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <WorkspacePanel
           title="Exception queue"
           description="Mismatches remain open until an operator records an explicit resolution."
-          actions={<Badge variant={workspace.exceptions.length ? "warning" : "success"}>{workspace.exceptions.length} open</Badge>}
+          actions={queueUnavailable ? null : <Badge variant={workspace.exceptions.length ? "warning" : "neutral"}>{workspace.exceptions.length} open</Badge>}
           bodyClassName="p-0"
         >
-          {workspace.exceptions.length ? (
+          {queueUnavailable ? (
+            <EmptyState icon={CircleAlert} title="Exception queue unavailable" description="Refresh to review current exceptions." className="py-10" />
+          ) : workspace.exceptions.length ? (
             <div className="divide-y">
               {workspace.exceptions.map((exception) => (
                 <div key={exception.exceptionId} className="px-5 py-5">
@@ -403,9 +407,11 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             </div>
           ) : (
             <EmptyState
-              icon={CircleCheckBig}
+              icon={needsReconciliation ? CircleAlert : CircleCheckBig}
               title="No open exceptions"
-              description="Imported settlement totals and references are aligned."
+              description={needsReconciliation
+                ? "Some settlement batches still need reconciliation."
+                : workspace.settlements.length > 0 ? "All listed settlement batches are reconciled." : undefined}
               className="py-10"
             />
           )}
