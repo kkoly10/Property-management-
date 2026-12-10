@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { localSql, prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
 test("owners reapprove a revised estimate while scoped staff hand off the repair", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3127");
-  const { command, admin, predecessor, successor, previousStaff, nextStaff, property, ownerA, ownerB, owners,
+  const { command, admin, predecessor, successor, previousStaff, nextStaff, primaryProperty, separateProperty, ownerA, ownerB, owners,
     createOrder, episode, today, org, read, password, nonce, identities, databaseUrl } = await prepareLocalMaintenance({
     successorRole: "maintenance_coordinator",
   });
@@ -17,6 +17,7 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
   const seeded = createOrder(predecessor, "browser estimate", 140000);
   const requestPath = `/app/maintenance/${seeded.requestId}`;
   const order = quote(seeded.workOrderId);
+  const organizationId = read<string>(`select to_json(organization_id) from public.work_orders where id=${order};`);
   const recentRent = read<{ generatedCount: number }>(`set role service_role; select public.generate_recurring_charges(${quote(today)},
     array[${quote(episode.chargeScheduleId)}]::uuid[],${quote(`browser-estimate-rent-${nonce}`)});`);
   expect(recentRent.generatedCount).toBe(1);
@@ -28,6 +29,29 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
   expect(before.transactions).toHaveLength(1);
   expect(before.lines).toHaveLength(2);
   expect(before.lines.reduce((total, line) => total + line.debit_minor - line.credit_minor, 0)).toBe(0);
+  const sideEffects = () => read<Record<string, number>>(`begin read only;
+    select jsonb_build_object(
+      'invitations',(select count(*) from public.invitations where organization_id=${org}),
+      'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
+      'stripeConnections',(select count(*) from public.provider_connections),
+      'paymentWebhooks',(select count(*) from private.provider_webhook_events),
+      'billingWebhooks',(select count(*) from private.platform_billing_events),
+      'mailEvents',(select count(*) from private.resend_notification_events),
+      'notificationDeliveries',(select count(*) from private.notification_deliveries));
+    commit;`);
+  const membershipIds = `${quote(previousStaff.membershipId)},${quote(nextStaff.membershipId)}`;
+  const accessEvidence = () => read<{ members: Record<string, unknown>; audits: unknown[] }>(`begin read only;
+    select jsonb_build_object('members',(select jsonb_object_agg(m.id,jsonb_build_object('status',m.status,
+      'role',m.role_code,'version',m.version,'propertyIds',(select jsonb_agg(s.property_id order by s.property_id)
+        from public.membership_property_scopes s where s.organization_id=m.organization_id and s.membership_id=m.id)))
+      from public.organization_memberships m where m.organization_id=${org} and m.id in (${membershipIds})),
+      'audits',coalesce((select jsonb_agg(jsonb_build_object('membershipId',a.resource_id,'action',a.action_code,
+        'actorId',a.actor_user_id,'reason',a.reason,'before',a.before_data,'after',a.after_data,'outboxCount',(
+          select count(*) from private.outbox_events o where o.organization_id=a.organization_id and o.event_type=a.action_code
+            and o.aggregate_id=a.resource_id and o.correlation_id=a.correlation_id)) order by a.action_code)
+        from audit.audit_events a where a.organization_id=${org} and a.resource_id in (${membershipIds})
+          and a.action_code in ('membership.scopes_changed','membership.revoked')),'[]'::jsonb));
+    commit;`);
 
   type Approval = { id: string; owner: string; round: number; amount: number; status: string; requestedAt: string; decidedAt: string | null; reason: string | null };
   const approvals = () => read<Approval[]>(`select jsonb_agg(jsonb_build_object('id',a.id,'owner',a.owner_entity_id,
@@ -46,17 +70,18 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
     browser.newContext({ baseURL, viewport: { width: 768, height: 920 } }),
     browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } }),
     browser.newContext({ baseURL, viewport: { width: 414, height: 896 } }),
+    browser.newContext({ baseURL, viewport: { width: 414, height: 896 } }),
   ]);
-  const [operatorPage, ownerAPage, ownerBPage, successorPage] = await Promise.all(contexts.map((context) => context.newPage()));
-  const waitForPost = (page: Page, path: string) => page.waitForResponse((response) =>
-    response.request().method() === "POST" && new URL(response.url()).pathname === path);
+  const [operatorPage, ownerAPage, ownerBPage, successorPage, teamPage] = await Promise.all(contexts.map((context) => context.newPage()));
+  const waitForWrite = (page: Page, path: string, method = "POST") => page.waitForResponse((response) =>
+    response.request().method() === method && new URL(response.url()).pathname === path);
 
   try {
     await test.step("the first owner rejects their original estimate", async () => {
       await signIn(ownerAPage, ownerA.email, password, `/owner/approvals/${initialA.id}`);
       await expect(ownerAPage.getByText("$1,400.00", { exact: true }).first()).toBeVisible();
       await ownerAPage.getByLabel("Comment").fill("Choose the permitted replacement valve");
-      const receipt = waitForPost(ownerAPage, `/api/v1/owner-approvals/${initialA.id}/decision`);
+      const receipt = waitForWrite(ownerAPage, `/api/v1/owner-approvals/${initialA.id}/decision`);
       await ownerAPage.getByRole("button", { name: "Reject", exact: true }).click();
       const result = await receipt;
       expect(result.status(), await result.text()).toBe(200);
@@ -72,7 +97,7 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       await expect(estimate).toHaveValue("1400.00");
       await estimate.fill("1250.00");
       await operatorPage.getByLabel("Reason for revision").fill("Confirmed vendor price for the replacement valve");
-      const receipt = waitForPost(operatorPage, `/api/v1/work-orders/${seeded.workOrderId}/estimate-approval`);
+      const receipt = waitForWrite(operatorPage, `/api/v1/work-orders/${seeded.workOrderId}/estimate-approval`);
       await operatorPage.getByRole("button", { name: "Request estimate approval" }).click();
       const result = await receipt;
       expect(result.status(), await result.text()).toBe(200);
@@ -97,22 +122,94 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       await ownerAPage.goto(`/owner/approvals/${revisedB.id}`);
       await expect(ownerAPage.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
       await ownerAPage.goto(`/owner/approvals/${revisedA.id}`);
-      const responseA = waitForPost(ownerAPage, `/api/v1/owner-approvals/${revisedA.id}/decision`);
+      const responseA = waitForWrite(ownerAPage, `/api/v1/owner-approvals/${revisedA.id}/decision`);
       await ownerAPage.getByRole("button", { name: "Approve", exact: true }).click();
       expect(await (await responseA).json()).toMatchObject({ decision: "approved", workOrderApprovalStatus: "pending", workOrderStatus: "assigned" });
     });
 
-    await test.step("the replacement operator takes over with one current decision pending", async () => {
+    await test.step("the workspace owner verifies MFA and hands off exact property access in Team settings", async () => {
       await signIn(successorPage, successor.email, password, "/app/owner-approvals");
       await expect(successorPage.locator(`a[href="${exactPending}"]`)).toHaveCount(0);
       expect((await successorPage.goto(exactPending))?.status()).toBe(404);
       await operatorPage.goto(exactPending);
       await expect(operatorPage.getByText("Round 2 · Latest", { exact: true })).toBeVisible();
       const beforeHandoff = approvals();
-      expect(command(admin, `replace_staff_property_scopes(${quote(nextStaff.membershipId)},array[${property}]::uuid[],
-        ${nextStaff.version},'Cover the open estimate review',${quote(randomUUID())})`).propertyIds).toHaveLength(1);
-      expect(command(admin, `revoke_staff_membership(${quote(previousStaff.membershipId)},${previousStaff.version},
-        'Fixture property authority ended',${quote(randomUUID())})`).status).toBe("revoked");
+      const effectsBefore = sideEffects();
+      const accessBefore = accessEvidence();
+      expect(accessBefore).toMatchObject({ members: {
+        [nextStaff.membershipId]: { status: "active", role: "maintenance_coordinator", version: nextStaff.version, propertyIds: [separateProperty] },
+        [previousStaff.membershipId]: { status: "active", role: "property_manager", version: previousStaff.version, propertyIds: [primaryProperty] },
+      }, audits: [] });
+
+      const allowedOrigins = new Set([baseURL, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin]);
+      await teamPage.route("**/*", (route) => allowedOrigins.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+      await signIn(teamPage, admin.email, password, "/settings/team");
+      await expect(teamPage.getByRole("heading", { name: "Team and property access" })).toBeVisible();
+      const memberCard = (membershipId: string) => teamPage.locator('[data-slot="card"]')
+        .filter({ has: teamPage.locator(`#role-${membershipId}`) });
+      const successorCard = memberCard(nextStaff.membershipId);
+      const formerCard = memberCard(previousStaff.membershipId);
+      const addPrimary = successorCard.getByRole("checkbox", { name: "Handoff fixture primary", exact: true });
+      const removeSeparate = successorCard.getByRole("checkbox", { name: "Handoff fixture separate", exact: true });
+      const scopeButton = successorCard.getByRole("button", { name: "Save property access", exact: true });
+      const revokeButton = formerCard.getByRole("button", { name: "Revoke access", exact: true });
+      const scopePath = `/api/v1/staff/${nextStaff.membershipId}/property-scopes`;
+      const revokePath = `/api/v1/staff/${previousStaff.membershipId}/revoke`;
+      const scopeReason = "Cover the open estimate review";
+      const revokeReason = "Fixture property authority ended";
+
+      async function saveScope() {
+        await expect(addPrimary).not.toBeChecked();
+        await expect(removeSeparate).toBeChecked();
+        await addPrimary.check();
+        await removeSeparate.uncheck();
+        await successorCard.getByLabel("Audit reason").fill(scopeReason);
+        const pending = waitForWrite(teamPage, scopePath, "PUT");
+        await scopeButton.click();
+        return pending;
+      }
+      async function revokeAccess() {
+        await formerCard.getByLabel("Audit reason").fill(revokeReason);
+        const pending = waitForWrite(teamPage, revokePath);
+        await revokeButton.click();
+        return pending;
+      }
+
+      for (const change of [saveScope, revokeAccess]) {
+        const response = await change();
+        expect(response.status()).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "MFA_REQUIRED" });
+      }
+      expect(accessEvidence()).toEqual(accessBefore);
+      await successorCard.getByRole("link", { name: "Verify now", exact: true }).click();
+      await enrollLocalAuthenticator(teamPage);
+      await expect(teamPage).toHaveURL("/settings/team");
+      await expect(successorCard.getByRole("link", { name: "Verify now", exact: true })).toHaveCount(0);
+
+      const scoped = await saveScope();
+      expect(scoped.status(), await scoped.text()).toBe(200);
+      expect(await scoped.json()).toMatchObject({ membershipId: nextStaff.membershipId, organizationId,
+        propertyIds: [primaryProperty], version: nextStaff.version + 1 });
+      await expect(successorCard.getByText(`${successor.email} · v${nextStaff.version + 1}`, { exact: true })).toBeVisible();
+      const revoked = await revokeAccess();
+      expect(revoked.status(), await revoked.text()).toBe(200);
+      expect(await revoked.json()).toMatchObject({ membershipId: previousStaff.membershipId, organizationId,
+        status: "revoked", version: previousStaff.version + 1 });
+      await expect(formerCard.getByText("revoked", { exact: true })).toBeVisible();
+      await expect(revokeButton).toBeDisabled();
+
+      const accessAfter = accessEvidence();
+      const effectsAfter = sideEffects();
+      expect(accessAfter).toMatchObject({ members: {
+        [nextStaff.membershipId]: { status: "active", role: "maintenance_coordinator", version: nextStaff.version + 1, propertyIds: [primaryProperty] },
+        [previousStaff.membershipId]: { status: "revoked", role: "property_manager", version: previousStaff.version + 1, propertyIds: [primaryProperty] },
+      }, audits: [
+        { membershipId: previousStaff.membershipId, action: "membership.revoked", actorId: admin.id, reason: revokeReason,
+          before: { status: "active", version: previousStaff.version }, after: { status: "revoked", version: previousStaff.version + 1 }, outboxCount: 1 },
+        { membershipId: nextStaff.membershipId, action: "membership.scopes_changed", actorId: admin.id, reason: scopeReason,
+          before: { propertyIds: [separateProperty] }, after: { propertyIds: [primaryProperty], version: nextStaff.version + 1 }, outboxCount: 1 },
+      ] });
+      expect(effectsAfter).toEqual(effectsBefore);
       expect(read(`select to_json(role_code) from public.organization_memberships where id=${quote(nextStaff.membershipId)};`))
         .toBe("maintenance_coordinator");
       await operatorPage.reload();
@@ -131,12 +228,17 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       await expect(successorPage.getByText("$1,400.00", { exact: true })).toBeVisible();
       expect(approvals()).toEqual(beforeHandoff);
       expect(journal()).toEqual(before);
+      await testInfo.attach("team-access-handoff-native-readback", { contentType: "application/json",
+        body: JSON.stringify({ organizationId, workOrderId: seeded.workOrderId, exactPendingApprovalId: revisedB.id,
+          primaryProperty, separateProperty, ownerMfaVerified: true, lowAssuranceChangesDenied: true,
+          previousAccessDenied: true, originalApprovalsAndJournalRetained: true, accessBefore, accessAfter,
+          effectsBefore, effectsAfter }, null, 2) });
     });
 
     await test.step("the second owner approves and the successor sees a resolved pre-work review", async () => {
       await signIn(ownerBPage, ownerB.email, password, `/owner/approvals/${revisedB.id}`);
       await expect(ownerBPage.getByText("$1,250.00", { exact: true }).first()).toBeVisible();
-      const responseB = waitForPost(ownerBPage, `/api/v1/owner-approvals/${revisedB.id}/decision`);
+      const responseB = waitForWrite(ownerBPage, `/api/v1/owner-approvals/${revisedB.id}/decision`);
       await ownerBPage.getByRole("button", { name: "Approve", exact: true }).click();
       expect(await (await responseB).json()).toMatchObject({ decision: "approved", workOrderApprovalStatus: "approved", workOrderStatus: "assigned" });
       await successorPage.getByRole("link", { name: "Open maintenance request" }).click();
