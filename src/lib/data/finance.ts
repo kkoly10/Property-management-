@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -48,11 +49,18 @@ export type PaymentAttemptItem = {
   attemptId: string; method: "card" | "bank" | "unknown"; providerStatus: string; failureCode: string | null;
   initiatedAt: string; expiresAt: string | null; confirmedAt: string | null; isCurrent: boolean;
 };
+const postedReceiptAdjustment = z.object({
+  kind: z.enum(["refund", "bank_return", "bank_return_recovery"]),
+  amountMinor: z.int().positive(),
+  currencyCode: z.enum(["USD", "CAD", "MXN"]),
+  effectiveOn: z.iso.date(),
+});
 export type PaymentReceipt = Omit<PaymentSummaryItem, "receivedAt" | "receiptDocumentId"> & {
   receivedAt: string; receiptDocumentId: string;
   documentId: string; organizationName: string; householdName: string; reason: string; generatedAt: string;
   unappliedMinor?: number;
   allocations: { chargeId: string; description: string; dueDate: string; amountMinor: number }[];
+  postedAdjustments: z.infer<typeof postedReceiptAdjustment>[];
 };
 type PaymentReferenceChange = { before: string | null; after: string | null };
 export type PaymentDetail = PaymentSummaryItem & {
@@ -307,7 +315,7 @@ export async function getResidentPaymentRetryContext(paymentId: string): Promise
 export async function getPaymentReceipt(documentId: string): Promise<{ mode: DataMode | "not_found"; receipt?: PaymentReceipt; requestId?: string }> {
   if (!getPublicSupabaseConfig()) {
     if (documentId !== previewPayment.receiptDocumentId) return { mode: "not_found" };
-    return { mode: "setup", receipt: { ...previewPayment, receivedAt: previewPayment.receivedAt!, receiptDocumentId: previewPayment.receiptDocumentId!, documentId, organizationName: "Crecy Demo", householdName: "Morgan household", reason: "Check received at the office", generatedAt: previewPayment.receivedAt!, allocations: [{ chargeId: previewOption.charges[0].chargeId, description: "Monthly rent", dueDate: "2026-08-01", amountMinor: 85000 }] } };
+    return { mode: "setup", receipt: { ...previewPayment, receivedAt: previewPayment.receivedAt!, receiptDocumentId: previewPayment.receiptDocumentId!, documentId, organizationName: "Crecy Demo", householdName: "Morgan household", reason: "Check received at the office", generatedAt: previewPayment.receivedAt!, allocations: [{ chargeId: previewOption.charges[0].chargeId, description: "Monthly rent", dueDate: "2026-08-01", amountMinor: 85000 }], postedAdjustments: [] } };
   }
   try {
     const supabase = await createClient();
@@ -315,7 +323,11 @@ export async function getPaymentReceipt(documentId: string): Promise<{ mode: Dat
     if (error || !data) return { mode: "not_found" };
     const item = data as Record<string, unknown>;
     if (!isCurrency(item.currencyCode)) return { mode: "not_found" };
-    return { mode: "ready", receipt: { paymentId: String(item.paymentId), documentId: String(item.documentId), publicReference: String(item.publicReference), organizationName: String(item.organizationName), propertyName: String(item.propertyName), unitCode: String(item.unitCode), householdName: String(item.householdName), source: String(item.source), amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode, status: String(item.status), reconciliationStatus: String(item.reconciliationStatus), receivedAt: String(item.receivedAt), receiptDocumentId: String(item.documentId), reason: String(item.reason), generatedAt: String(item.generatedAt), unappliedMinor: Number(item.unappliedMinor ?? 0), externalReference: item.externalReference ? String(item.externalReference) : null, allocations: objects(item, "allocations").map((allocation) => { const value = allocation as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor) }; }) } };
+    const postedAdjustments = objects(item, "postedAdjustments").flatMap((adjustment) => {
+      const parsed = postedReceiptAdjustment.safeParse(adjustment);
+      return parsed.success && parsed.data.currencyCode === item.currencyCode ? [parsed.data] : [];
+    });
+    return { mode: "ready", receipt: { paymentId: String(item.paymentId), documentId: String(item.documentId), publicReference: String(item.publicReference), organizationName: String(item.organizationName), propertyName: String(item.propertyName), unitCode: String(item.unitCode), householdName: String(item.householdName), source: String(item.source), amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode, status: String(item.status), reconciliationStatus: String(item.reconciliationStatus), receivedAt: String(item.receivedAt), receiptDocumentId: String(item.documentId), reason: String(item.reason), generatedAt: String(item.generatedAt), unappliedMinor: Number(item.unappliedMinor ?? 0), externalReference: item.externalReference ? String(item.externalReference) : null, allocations: objects(item, "allocations").map((allocation) => { const value = allocation as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor) }; }), postedAdjustments } };
   } catch { return { mode: "error", requestId: crypto.randomUUID() }; }
 }
 
