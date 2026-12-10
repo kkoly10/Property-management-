@@ -22,6 +22,24 @@ The September observation showed no hosted backups. Current backup availability 
 
 Until then, §7.2 cannot pass and Gate 9 stays red on this criterion.
 
+On December 10, Supabase’s read-only project and organization metadata reported that the Crecy
+project was healthy and its organization remained on the Free plan. Supabase documents managed
+daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR configuration
+and a representative hosted restore into an approved target still need direct evidence.
+[Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
+
+## Cloud 240-migration upgrade and restore on December 10, 2026
+
+PostgreSQL 17.12 replayed `dc70911` with 240 expand and seven contract migrations and ordered
+SHA-256 `393cd406a1efe32c10beb22c90343f97944b72b1c5cdd5f0ea6339621833b4b5`. The populated replay
+applied the resident maintenance migration to the sealed 239 database, then recovered it from
+an offline archive. The clean and restored v2 catalogs matched apart from the fixture marker.
+The two resident maintenance functions carried the intended projection change. All function
+owners and permissions, 30 selected record sets and both separate file hashes matched. Local
+restore and verification took 1.195 seconds. The Cloud evidence manifest has SHA-256
+`066d9b207abbde023e47187041dfe425fcefdf0386bdc49751ef2c6afa9d85b8`.
+[Resident maintenance replay](./MAINTENANCE_WORK_ORDER_CONTINUITY.md) · [Catalog verification](./SCHEMA_INVENTORY_PREFLIGHT.md)
+
 ## Cloud 239-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed exact `6c9b572` with 239 expand and seven contract migrations and
