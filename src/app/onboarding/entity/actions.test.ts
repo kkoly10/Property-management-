@@ -63,7 +63,7 @@ describe("workspace book setup", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("localizes a draft save without persisting presentation language, then follows the same portfolio path", async () => {
+  it("localizes a draft save without persisting presentation language, then carries Spanish to the portfolio choice", async () => {
     const form = setupForm();
     form.set("lang", "es-MX");
     form.set("saveDraft", "yes");
@@ -84,6 +84,14 @@ describe("workspace book setup", () => {
       p_legal_name: "Crecy Test Management", p_display_name: "Crecy Test", p_country_code: "CA", p_entity_type: "company",
       p_currency_code: "CAD", p_book_name: "Operating book", p_operation_key: "30000000-0000-4000-8000-000000000003",
     });
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/onboarding/property?lang=es-MX");
+  });
+
+  it("keeps the current portfolio path when no supported display language is selected", async () => {
+    const form = setupForm();
+    form.set("lang", "fr-CA");
+    rpc.mockResolvedValueOnce({ error: null });
+    await createEntityBookAction({ status: "idle" }, form);
     expect(redirect).toHaveBeenCalledExactlyOnceWith("/onboarding/property");
   });
 });

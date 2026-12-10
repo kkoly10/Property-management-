@@ -28,7 +28,7 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
         ) : setup?.hasBook ? (
           <>
             <p className="text-sm text-muted-foreground">{copy.bookExists}</p>
-            <Button asChild><Link href="/onboarding/property">{copy.continuePortfolio}</Link></Button>
+            <Button asChild><Link href={locale === "es-MX" ? "/onboarding/property?lang=es-MX" : "/onboarding/property"}>{copy.continuePortfolio}</Link></Button>
           </>
         ) : draft || context.state === "setup" ? (
           <EntityBookForm key={active?.organizationId} organizationId={active?.organizationId} presentationLocale={locale}

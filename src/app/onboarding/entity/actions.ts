@@ -90,5 +90,5 @@ export async function createEntityBookAction(previous: EntitySetupActionState, f
     return { status: "error", revision, message: copy.unexpected, requestId: crypto.randomUUID() };
   }
 
-  redirect("/onboarding/property");
+  redirect(locale === "es-MX" ? "/onboarding/property?lang=es-MX" : "/onboarding/property");
 }

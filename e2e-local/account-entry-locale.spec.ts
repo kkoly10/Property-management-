@@ -125,7 +125,7 @@ test("Spanish guidance and a real local recovery credential complete without sen
   await expect(page).toHaveURL(new RegExp("/onboarding/organization|/app$"));
 });
 
-test("Spanish signup, cross-device setup, and first accounting book retain the exact price preference and English consent", async ({ browser, baseURL }) => {
+test("Spanish signup, cross-device setup, first book, and portfolio choice retain the exact workspace", async ({ browser, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const nonce = randomUUID();
   const email = `spanish-setup-${nonce}@example.invalid`;
@@ -236,11 +236,42 @@ test("Spanish signup, cross-device setup, and first accounting book retain the e
     await expect(legalName).toHaveValue("Synthetic Maple Management Inc");
     await expect(currency).toHaveValue("CAD");
     await createBook.click();
-    await expect(second).toHaveURL(`${baseURL}/onboarding/property`);
+    const portfolioSetup = `${baseURL}/onboarding/property?lang=es-MX`;
+    await expect(second).toHaveURL(portfolioSetup);
     const book = await admin.from("accounting_books").select("functional_currency_code")
       .eq("organization_id", receipt.data.organization_id).single();
     expect(book.error).toBeNull();
     expect(book.data).toEqual({ functional_currency_code: "CAD" });
+
+    await second.setViewportSize({ width: 390, height: 844 });
+    const portfolioTitle = second.getByRole("heading", { name: "Agrega propiedades a tu portafolio", exact: true });
+    await expect(portfolioTitle.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    const manual = second.getByRole("link", { name: "Agrega manualmente", exact: true });
+    const upload = second.getByRole("link", { name: "Importa el portafolio", exact: true });
+    const later = second.getByRole("link", { name: "Continúa después", exact: true });
+    await expect.poll(() => second.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await manual.press("Enter");
+    await expect(second).toHaveURL(`${portfolioSetup}#manual-property-setup`);
+    const manualForm = second.locator("#manual-property-setup");
+    await expect(manualForm.getByRole("heading", { name: "Agrega una propiedad manualmente" })).toBeVisible();
+    await expect(manualForm.getByLabel("Operating entity and accounting book")).toHaveDisplayValue(/Synthetic Ontario book · CAD/);
+    await expect(second.getByText(/Verifica tu autenticador en la configuración de implementación/)).toBeVisible();
+    await expect(second.getByRole("link", { name: "Abre la configuración de implementación asistida", exact: true }))
+      .toHaveAttribute("href", "/settings/assisted-implementation");
+    await upload.click();
+    await expect(second).toHaveURL(`${baseURL}/app/imports/new`);
+    await expect(second.getByRole("heading", { name: "Start spreadsheet import", exact: true })).toBeVisible();
+    await second.goBack();
+    await expect(portfolioTitle).toBeVisible();
+    await later.click();
+    await expect(second).toHaveURL(`${baseURL}/app`);
+    await expect(second.getByRole("link", { name: "Set up portfolio", exact: true })).toHaveAttribute("href", "/onboarding/property");
+    const [properties, imports] = await Promise.all([
+      admin.from("properties").select("id", { count: "exact", head: true }).eq("organization_id", receipt.data.organization_id),
+      admin.from("import_jobs").select("id", { count: "exact", head: true }).eq("organization_id", receipt.data.organization_id),
+    ]);
+    expect(properties).toMatchObject({ error: null, count: 0 });
+    expect(imports).toMatchObject({ error: null, count: 0 });
   } finally {
     await phone.close();
     await desktop.close();
