@@ -48,7 +48,7 @@ async function recoverActivation(page: Page, start: string, fixture: Awaited<Ret
   }, { times: 1 });
   await page.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
   await expect(page.getByText("Activation could not be confirmed", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Scanned signed lease version")).toBeDisabled();
+  await expect(page.getByLabel("Scanned signed lease version", { exact: true })).toBeDisabled();
   if (!intercepted.key || !intercepted.receipt || !intercepted.body) throw new Error("The first activation never committed.");
   const committed = fixture.activationEvidence(intercepted.key);
   expect(committed).toEqual({ tenancies: 1, leases: 1, schedules: 1, leaseAudits: 1, receipt: intercepted.receipt });

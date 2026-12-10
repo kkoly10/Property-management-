@@ -133,12 +133,11 @@ test("an owner clears an unfinished import from closure readiness and retains th
       await page.getByRole("button", { name: "Create entity and book" }).click();
       await expect(page).toHaveURL(/\/onboarding\/property$/);
       await page.getByRole("link", { name: "Import portfolio" }).click();
-      await page.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
-      await page.locator("#document-title").fill(title);
-      await page.locator("#document-type").selectOption("portfolio_import");
-      await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "text/csv", buffer: csv });
+      await expect(page).toHaveURL(/\/app\/imports\/new$/);
+      await page.getByLabel("Spreadsheet title", { exact: true }).fill(title);
+      await page.getByLabel("CSV or Excel file", { exact: true }).setInputFiles({ name: filename, mimeType: "text/csv", buffer: csv });
       const finalized = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/documents/finalize");
-      await page.getByRole("button", { name: "Upload securely" }).click();
+      await page.getByRole("button", { name: "Upload spreadsheet securely", exact: true }).click();
       const upload = await finalized;
       expect(upload.ok()).toBe(true);
       ({ documentId, versionId } = await upload.json());
@@ -149,7 +148,7 @@ test("an owner clears an unfinished import from closure readiness and retains th
       expect(claimed.jobs[0]?.documentVersionId).toBe(versionId);
       nativeSql(`begin; set local role service_role; select to_json(public.complete_document_scan_attempt(
         ${[claimed.jobs[0].documentScanJobId, scanRun, "clean", checksum, "connected_fixture", randomUUID()].map(literal).join(",")})); commit;`);
-      await page.goto("/app/imports/new");
+      await page.getByRole("button", { name: "Check for scanned spreadsheets", exact: true }).click();
       await page.locator("#source-document").selectOption({ label: `${title} — ${filename}` });
       await page.getByRole("button", { name: "Start import" }).click();
       await expect(page).toHaveURL(/\/app\/imports\/[0-9a-f-]{36}$/);

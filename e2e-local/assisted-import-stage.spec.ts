@@ -135,19 +135,20 @@ test("an assisted workspace owner holds and approves the exact clean import befo
 
     await test.step("upload the source to native private Storage and admit only the exact scanned version", async () => {
       await page.getByRole("link", { name: "Import portfolio" }).click();
-      await page.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
-      await page.locator("#document-title").fill(sourceTitle);
-      await page.locator("#document-type").selectOption("portfolio_import");
-      await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "text/csv", buffer: csv });
+      await expect(page).toHaveURL(/\/app\/imports\/new$/);
+      await page.getByLabel("Spreadsheet title", { exact: true }).fill(sourceTitle);
+      await page.getByLabel("CSV or Excel file", { exact: true }).setInputFiles({ name: filename, mimeType: "text/csv", buffer: csv });
       const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
-      await page.getByRole("button", { name: "Upload securely" }).click();
+      await page.getByRole("button", { name: "Upload spreadsheet securely", exact: true }).click();
       const upload = await finalized;
       expect(upload.ok()).toBe(true);
       const document = await upload.json();
       versionId = document.versionId;
       expect(versionId).toMatch(/^[0-9a-f-]{36}$/);
-      await expect(page.getByText(/The document is quarantined/)).toBeVisible();
-      await page.goto("/app/imports/new");
+      await expect(page.getByText(/The spreadsheet stays in quarantine/)).toBeVisible();
+      const recheck = page.getByRole("button", { name: "Check for scanned spreadsheets", exact: true });
+      await recheck.click();
+      await expect(page.getByText("Spreadsheet received", { exact: true })).toHaveCount(0);
       await expect(page.getByText("No scanned spreadsheet is ready")).toBeVisible();
       const run = `assisted-stage-${nonce}`;
       const claimed = nativeSql<{ jobs: { documentVersionId: string; documentScanJobId: string }[] }>(
@@ -161,7 +162,7 @@ test("an assisted workspace owner holds and approves the exact clean import befo
       const original = await page.request.get(`/api/v1/documents/${document.documentId}/download?versionId=${versionId}`);
       expect(original.ok()).toBe(true);
       expect(await original.body()).toEqual(csv);
-      await page.reload();
+      await recheck.click();
       await page.locator("#source-document").selectOption({ label: `${sourceTitle} — ${filename}` });
       await page.getByRole("button", { name: "Start import" }).click();
       await expect(page).toHaveURL(/\/app\/imports\/[0-9a-f-]{36}$/);
@@ -345,9 +346,9 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
     postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", primaryFirstName: "First", primaryLastName: "Last",
     leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency", openingBalanceMinor: "Opening" };
-  const finalize = async () => {
+  const finalize = async (buttonName: "Upload spreadsheet securely" | "Upload securely") => {
     const finalized = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/documents/finalize");
-    await page.getByRole("button", { name: "Upload securely" }).click();
+    await page.getByRole("button", { name: buttonName, exact: true }).click();
     const upload = await finalized;
     expect(upload.ok()).toBe(true);
     return await upload.json() as { documentId: string; versionId: string };
@@ -369,11 +370,10 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("link", { name: "Upload a portfolio CSV or Excel file" }).click();
-  await page.locator("#document-title").fill("Original recovery portfolio");
-  await page.locator("#document-type").selectOption("portfolio_import");
-  await page.locator("#document-file").setInputFiles({ name: "recovery-source.csv", mimeType: "text/csv", buffer: csv });
-  const { documentId, versionId } = await finalize();
+  await expect(page).toHaveURL(/\/app\/imports\/new$/);
+  await page.getByLabel("Spreadsheet title", { exact: true }).fill("Original recovery portfolio");
+  await page.getByLabel("CSV or Excel file", { exact: true }).setInputFiles({ name: "recovery-source.csv", mimeType: "text/csv", buffer: csv });
+  const { documentId, versionId } = await finalize("Upload spreadsheet securely");
   settleLocalScan(versionId, sourceSha256);
 
   asOwner(`claim_assisted_workspace(${org},${assessmentId},${literal(randomUUID())})`);
@@ -530,7 +530,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
       const pdf = syntheticPdf(filename);
       await page.locator("#document-title").fill(`Signed agreement ${member.unitCode}`);
       await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "application/pdf", buffer: pdf });
-      const signed = await finalize();
+      const signed = await finalize("Upload securely");
       await expect(page.getByText(/document is quarantined/)).toBeVisible();
       await expect(page.getByLabel("Scanned signed agreement")).toHaveCount(0);
       settleLocalScan(signed.versionId, createHash("sha256").update(pdf).digest("hex"));
