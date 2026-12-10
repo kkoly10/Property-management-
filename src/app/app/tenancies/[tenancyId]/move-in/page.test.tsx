@@ -2,10 +2,11 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MoveInPage from "./page";
 
-const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), assurance: vi.fn() }));
+const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), assurance: vi.fn(),
+  from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ rpc: mocks.rpc, auth: { mfa: { getAuthenticatorAssuranceLevel: mocks.assurance } } }),
+  createClient: async () => ({ rpc: mocks.rpc, from: mocks.from, auth: { mfa: { getAuthenticatorAssuranceLevel: mocks.assurance } } }),
 }));
 vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
@@ -14,22 +15,32 @@ vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: () => <bu
 
 const tenancyId = "10000000-0000-4000-8000-000000000001";
 const organizationId = "20000000-0000-4000-8000-000000000002";
+const unitId = "30000000-0000-4000-8000-000000000003";
+const versionId = "40000000-0000-4000-8000-000000000004";
+const documentId = "50000000-0000-4000-8000-000000000005";
+const otherVersionId = "60000000-0000-4000-8000-000000000006";
+const filedAgreement = { unitId, versionId, choices: [], total: 0, nextId: null, selected: null };
+const noRelease = { canRelease: false, releasedAt: null, evidenceReference: null };
 const moveIn = {
   tenancyId, status: "scheduled", localToday: "2026-12-04", startOn: "2026-12-05", endOn: null,
   canManage: true, version: 0, state: "unplanned", plannedOn: null, handedOverOn: null,
   keysTransferred: null, conditionReference: null, events: [],
 };
-const showPage = async (release: object) => {
+const showPage = async (release: object, imported: object | null = null) => {
   mocks.rpc.mockImplementation(async (name: string) => ({
-    data: name === "get_tenancy_move_in" ? moveIn : name === "get_tenancy_reservation_release" ? release : null,
+    data: name === "get_tenancy_move_in" ? moveIn : name === "get_tenancy_reservation_release" ? release : imported,
   }));
-  render(await MoveInPage({ params: Promise.resolve({ tenancyId }) }));
+  render(await MoveInPage({ params: Promise.resolve({ tenancyId }), searchParams: Promise.resolve({ agreementVersion: otherVersionId }) }));
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { organizationId } });
   mocks.assurance.mockResolvedValue({ data: { currentLevel: "aal2" } });
+  const query = { select: mocks.select, eq: mocks.eq, maybeSingle: mocks.maybeSingle };
+  mocks.from.mockReturnValue(query);
+  mocks.select.mockReturnValue(query);
+  mocks.eq.mockReturnValue(query);
 });
 afterEach(cleanup);
 
@@ -62,4 +73,35 @@ it("preserves the recorded release receipt when there is no blocker projection",
   expect(screen.getByRole("heading", { name: "Reservation released" })).toBeVisible();
   expect(screen.getByText("Cancellation record Approved cancellation 42")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Financial review required" })).toBeNull();
+});
+
+it("reopens only the clean filed version for the exact imported tenancy", async () => {
+  mocks.maybeSingle.mockResolvedValue({ data: { document_id: documentId } });
+  await showPage(noRelease, filedAgreement);
+
+  expect(screen.getByRole("link", { name: "Download filed signed PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+  expect(mocks.from).toHaveBeenCalledExactlyOnceWith("document_versions");
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith("document_id,documents!document_versions_document_id_fkey!inner(id)");
+  expect(mocks.eq.mock.calls).toEqual([
+    ["organization_id", organizationId], ["id", versionId], ["upload_status", "clean"],
+    ["mime_type", "application/pdf"], ["storage_bucket", "private-documents"], ["documents.tenancy_id", tenancyId], ["documents.unit_id", unitId],
+  ]);
+});
+
+it("shows the filing receipt without offering an alternate version when the filed PDF is unavailable", async () => {
+  mocks.maybeSingle.mockResolvedValue({ data: null });
+  await showPage(noRelease, filedAgreement);
+
+  expect(screen.getByText("The exact signed PDF version is filed on this tenancy.")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("The filed copy is currently unavailable to download.");
+  expect(screen.queryByRole("link", { name: "Download filed signed PDF" })).not.toBeInTheDocument();
+  expect(mocks.from).toHaveBeenCalledOnce();
+});
+
+it("does not look up a document from the URL without scoped filed evidence", async () => {
+  await showPage(noRelease);
+
+  expect(screen.queryByRole("heading", { name: "Signed agreement for this import" })).not.toBeInTheDocument();
+  expect(mocks.from).not.toHaveBeenCalled();
 });

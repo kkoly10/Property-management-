@@ -540,6 +540,13 @@ test("an owner verifies the exact source and opening posting while reviewing a h
       await page.locator("form").filter({ has: file }).getByRole("checkbox").check();
       await file.click();
       await expect(page.getByText("The exact signed PDF version is filed on this tenancy.")).toBeVisible();
+      await page.reload();
+      const filed = page.getByRole("link", { name: "Download filed signed PDF", exact: true });
+      const filedPath = `/api/v1/documents/${signed.documentId}/download?versionId=${signed.versionId}`;
+      await expect(filed).toHaveAttribute("href", filedPath);
+      const download = await page.request.get(filedPath);
+      expect(download.ok()).toBe(true);
+      expect(await download.body()).toEqual(pdf);
       signedVersions.push(signed.versionId);
     }
 
