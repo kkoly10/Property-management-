@@ -159,7 +159,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     });
 
     const privateReference = `fixture-deposit-${nonce}`;
-    await test.step("record the external deduction with the pinned image and deliver only the intended notice", async () => {
+    const deposit = await test.step("record the external deduction with the pinned image and deliver only the intended notice", async () => {
       await operator.goto(closeoutPath);
       await operator.getByLabel("Amount (USD)", { exact: true }).fill("100.00");
       await saveDeposit(1);
@@ -212,6 +212,84 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         deductionAmount: 2500, deliveryId: deliveries[resident.id], primaryDecision: "disagreed", secondaryDecision: "acknowledged", noticeCount: 1 });
       await expect.poll(() => primary.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       await primary.screenshot({ path: testInfo.outputPath("390px-inspection-disagreement-notice.png"), fullPage: true });
+      return { receiptId, deductionId };
+    });
+
+    await test.step("record the remainder refund after handback and share it with the exact former resident", async () => {
+      const refundNotice = "The external deposit register records a $75 refund of the remaining deposit.";
+      const entries = () => read<Record<string, unknown>[]>(`select jsonb_agg(to_jsonb(e) order by e.version)
+        from private.tenancy_deposit_entries e where e.organization_id=${org} and e.tenancy_id=${tenancy};`);
+      const originalEntries = entries();
+      expect(originalEntries).toHaveLength(3);
+
+      await operator.goto(closeoutPath);
+      await operator.getByLabel("Actual handback date").fill(localDate);
+      await operator.getByRole("checkbox", { name: "I confirm the household has returned possession on the date above." }).check();
+      const handbackResponse = post(operator, `/api/v1/tenancies/${tenancyId}/closeout`);
+      await operator.getByRole("button", { name: "Record handback", exact: true }).click();
+      const handback = await handbackResponse;
+      expect(handback.status(), await handback.text()).toBe(200);
+      expect(await handback.json()).toMatchObject({ tenancyId, state: "returned", returnedOn: localDate });
+      await expect(operator.getByText("Possession returned", { exact: true }).first()).toBeVisible();
+
+      const register = operator.locator("#tenancy-deposit");
+      const held = register.getByText("Still held externally", { exact: true }).locator("..").locator("dd");
+      await expect(held).toHaveText("$75.00");
+      await register.getByLabel("Entry type", { exact: true }).selectOption("refund");
+      await register.getByLabel("Source receipt", { exact: true }).selectOption(deposit.receiptId);
+      await register.getByLabel("Amount (USD)", { exact: true }).fill("75.00");
+      await register.getByLabel("External activity date", { exact: true }).fill(localDate);
+      await register.getByLabel("External evidence reference", { exact: true }).fill(`${privateReference}-refund`);
+      await register.getByLabel("I confirm that this activity already occurred outside Crecy.").check();
+      const refundId = await saveDeposit(4);
+      await expect(held).toHaveText("$0.00");
+      const afterRefund = entries();
+      expect(afterRefund).toHaveLength(4);
+      expect(afterRefund.slice(0, 3)).toEqual(originalEntries);
+      expect(afterRefund[3]).toMatchObject({ id: refundId, kind: "refund", target_id: deposit.receiptId,
+        amount_minor: 7500, currency_code: "USD", effective_on: localDate });
+
+      await operator.goto(reportPath);
+      await expect(operator.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true })).toHaveAttribute("href", evidence.downloadPath);
+      await operator.getByLabel("Resident", { exact: true }).selectOption({ label: "Fixture Resident" });
+      await operator.getByLabel("Deposit entry", { exact: true }).selectOption(refundId);
+      await operator.getByLabel("Explanation for the resident").fill(refundNotice);
+      await operator.getByRole("button", { name: "Share deposit notice", exact: true }).click();
+      await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
+
+      await Promise.all([primary.goto(residentPath), secondary.reload()]);
+      await primary.getByRole("link", { name: `Move-out · ${localDate}`, exact: true }).click();
+      await expect(primary.getByRole("heading", { name: "Move-out inspection", exact: true })).toBeVisible();
+      await expect(primary.getByText(notice, { exact: true })).toBeVisible();
+      await expect(primary.getByText(refundNotice, { exact: true })).toBeVisible();
+      await expect(primary.getByText(`External refund · ${localDate} · $75.00`, { exact: true })).toBeVisible();
+      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
+      await expect(secondary.getByRole("heading", { name: "Deposit notices", exact: true })).toHaveCount(0);
+      for (const page of [primary, secondary]) {
+        const html = await page.content();
+        for (const privateValue of [privateReference, deposit.receiptId, deposit.deductionId, refundId, evidence.versionId]) {
+          expect(html.includes(privateValue)).toBe(false);
+        }
+      }
+      await secondary.goto(`${residentPath}?inspection=${deliveries[resident.id]}`);
+      await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+      await expect(secondary.getByText(refundNotice, { exact: true })).toHaveCount(0);
+
+      const trace = read<Record<string, unknown>>(`select jsonb_build_object(
+        'tenancyStatus',t.status,'returnedOn',c.returned_on,'refundRecordedAfterHandback',e.recorded_at>=c.updated_at,
+        'refundNoticeRecipient',(select n.delivery_id from private.inspection_deposit_notices n where n.entry_id=e.id),
+        'refundAudit',(select count(*) from audit.audit_events a where a.organization_id=${org} and a.resource_id=e.id
+          and a.action_code='tenancy.deposit_disposition_recorded'),
+        'noticeOutbox',(select count(*) from private.outbox_events o where o.organization_id=${org} and o.aggregate_id=e.id
+          and o.event_type='tenancy.deposit_notice_shared'))
+        from public.tenancies t join private.tenancy_closeouts c on c.organization_id=t.organization_id and c.tenancy_id=t.id
+        join private.tenancy_deposit_entries e on e.organization_id=t.organization_id and e.tenancy_id=t.id and e.id=${quote(refundId)}
+        where t.organization_id=${org} and t.id=${tenancy};`);
+      expect(trace).toEqual({ tenancyStatus: "closed", returnedOn: localDate, refundRecordedAfterHandback: true,
+        refundNoticeRecipient: deliveries[resident.id], refundAudit: 1, noticeOutbox: 1 });
+      await testInfo.attach("former resident external deposit refund", { body: JSON.stringify({ ...trace, refundMinor: 7500,
+        remainingHeldMinor: 0, priorEntriesPreserved: true, otherRecipientDenied: true }), contentType: "application/json" });
     });
 
     expect(journalCount()).toBe(originalJournalCount);
