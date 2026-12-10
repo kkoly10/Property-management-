@@ -196,10 +196,31 @@ test("an operator reviews exact management agreements without affecting owner st
       expect((await page.request.get(downloadPath(original))).status()).toBe(404);
       expect(command(admin, `get_management_agreement_evidence(${org},${property},${quote(ownerId)})`).records).toHaveLength(0);
       processScans([original, replacement, sibling]);
+      // These unselected rows qualify the choice ordering only. The reviewed files use actual local Storage and scan receipts above.
+      const filler = Array.from({ length: 31 }, () => ({ documentId: randomUUID(), versionId: randomUUID() }));
+      localSql(databaseUrl, `begin;
+        insert into public.documents(id,organization_id,property_id,document_type,title) values ${filler.map((row) =>
+          `(${quote(row.documentId)},${org},${property},'management_agreement','Paging fixture agreement')`).join(",")};
+        insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+          size_bytes,sha256_hex,original_filename,upload_status) values ${filler.map((row) =>
+          `(${quote(row.versionId)},${org},${quote(row.documentId)},1,'private-documents',${quote(`fixtures/${row.versionId}.pdf`)},
+            'application/pdf',1,${quote(hash(Buffer.from(row.versionId)))},'tied-filename.pdf','clean')`).join(",")};
+        commit;`);
       await page.reload();
-      const picker = page.getByLabel("Signed agreement PDF");
-      await expect(picker.locator("option")).toHaveCount(3);
+      const recordForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record reviewed agreement", exact: true }) });
+      const picker = recordForm.getByLabel("Signed agreement PDF");
+      await expect(picker.locator("option")).toHaveCount(26);
+      await expect(picker.locator(`option[value="${original.versionId}"]`)).toHaveCount(0);
+      await recordForm.getByLabel("Signed on").fill(propertyDate);
+      await recordForm.getByRole("button", { name: "Load more signed agreement pdf options", exact: true }).click();
+      await expect(picker.locator(`option[value="${original.versionId}"]`)).toHaveCount(1);
+      await expect(recordForm.getByLabel("Signed on")).toHaveValue(propertyDate);
       await expect(picker.locator(`option[value="${sibling.versionId}"]`)).toHaveCount(0);
+      await recordForm.getByRole("searchbox", { name: "Search signed agreement pdf", exact: true }).fill("synthetic-original-agreement.pdf");
+      await recordForm.getByRole("button", { name: "Search signed agreement pdf options", exact: true }).click();
+      await expect(picker.locator("option")).toHaveCount(2);
+      await expect(picker.locator(`option[value="${original.versionId}"]`)).toHaveCount(1);
+      await expect(recordForm.getByLabel("Signed on")).toHaveValue(propertyDate);
       await openReview("Record reviewed agreement", original);
       expect(statement()).toEqual(originalStatement);
       expect(postingInputs()).toEqual(baseline);
@@ -217,7 +238,14 @@ test("an operator reviews exact management agreements without affecting owner st
     });
 
     await test.step("append a replacement and withdrawal while preserving the original statement digest", async () => {
-      await page.getByText("Record a replacement", { exact: true }).click();
+      const recordReceipt = new URL(page.url()).searchParams.get("saved");
+      expect(recordReceipt).toBeTruthy();
+      const focus = new URLSearchParams({ replaceReview: recordReceipt!, replaceVersionId: replacement.versionId, replaceQ: "no-matching-pdf.pdf" });
+      await page.goto(`${registerPath}&${focus}`);
+      const replacementForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record replacement evidence", exact: true }) });
+      await expect(replacementForm.getByLabel("Signed agreement PDF")).toHaveValue(replacement.versionId);
+      const recordForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Record reviewed agreement", exact: true }) });
+      await expect(recordForm.getByLabel("Signed agreement PDF")).toHaveValue("");
       await openReview("Record replacement evidence", replacement, "External parties provided a corrected copy");
       expect(postingInputs()).toEqual(baseline);
       expect(statement()).toEqual(originalStatement);
@@ -243,9 +271,17 @@ test("an operator reviews exact management agreements without affecting owner st
         from private.outbox_events where organization_id=${org} and event_type like 'management_agreement.evidence_%';`);
       expect(events.map(({ action, revision }) => ({ action, revision }))).toEqual(revisions.map(({ action, revision }) => ({ action, revision })));
       expect(events.every((event) => Object.keys(event).sort().join(",") === "action,recordId,revision")).toBe(true);
+      const withdrawalReceipt = new URL(page.url()).searchParams.get("saved");
+      expect(withdrawalReceipt).toBeTruthy();
+      await page.goto(`${registerPath}&before=${withdrawalReceipt}&q=legacy-history-search`);
+      for (const [label, file] of [["Review 2 · replaced", replacement], ["Review 1 · recorded", original]] as const) {
+        const historyRow = page.getByRole("listitem").filter({ hasText: label });
+        await expect(historyRow.getByRole("link", { name: "Download reviewed PDF" })).toHaveAttribute("href", downloadPath(file));
+      }
       await testInfo.attach("management-agreement-checkpoint.json", { contentType: "application/json", body: JSON.stringify({
         exactRevisions: revisions.length, verifiedDownloads: 2, ownerStatementSha256: originalStatement.sha256Hex,
         ownerNetMinor: originalStatement.netOwnerPositionMinor, postedTransactions: 1, timelineEvents: events.length,
+        pagedEvidence: true, exactReplacementLink: true, historicalLinksPreserved: true,
       }) });
     });
   } finally {
