@@ -25,14 +25,16 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   );
   const service = (statement) => sql(`set role service_role; ${statement}`);
   const rpc = (run, call) => JSON.parse(run(`select to_json(public.${call});`) || "null");
-  const [owner, resident, otherResident] = Array.from({ length: 3 }, randomUUID);
+  const [owner, resident, otherResident, auditor, propertyManager] = Array.from({ length: 5 }, randomUUID);
   const ownerRpc = (call) => rpc(asUser(owner), call);
   const fixedResidentRpc = (call) => rpc(asUser(resident), call);
   const rollingResidentRpc = (call) => rpc(asUser(otherResident), call);
-  const [ownerEmail, fixedEmail, rollingEmail] = ["owner", "fixed", "rolling"].map((name) => `${name}@effective-term.example.invalid`);
+  const [ownerEmail, fixedEmail, rollingEmail, auditorEmail, managerEmail] = ["owner", "fixed", "rolling", "auditor", "manager"]
+    .map((name) => `${name}@effective-term.example.invalid`);
   sql(`insert into auth.users(id,email,email_confirmed_at) values
     (${quote(owner)},${quote(ownerEmail)},now()),(${quote(resident)},${quote(fixedEmail)},now()),
-    (${quote(otherResident)},${quote(rollingEmail)},now());`);
+    (${quote(otherResident)},${quote(rollingEmail)},now()),(${quote(auditor)},${quote(auditorEmail)},now()),
+    (${quote(propertyManager)},${quote(managerEmail)},now());`);
   const { organizationId } = rpc(service, `create_organization_as_actor(${quote(owner)},'Effective Term Fixture','effective-term-fixture',
     'self_managing','US','en-US',${quote(priorZone)},
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())})`);
@@ -50,6 +52,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     locality: "Richmond", subdivisionCode: "VA", postalCode: "23220", countryCode: "US", timeZone: priorZone }, "Fixed lease");
   const rolling = createRental({ kind: "existing", propertyId: fixed.propertyId }, "Existing open-ended lease");
   const parcel = quote(fixed.propertyId);
+  sql(`with staff as (insert into public.organization_memberships(organization_id,user_id,role_code,status)
+      values(${org},${quote(auditor)},'read_only_auditor','active'),(${org},${quote(propertyManager)},'property_manager','active')
+      returning id)
+    insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+      select ${org},id,${parcel} from staff;`);
   function document(unitId, title, type = "signed_lease", tenancyId = null) {
     const [id, version] = [randomUUID(), randomUUID()];
     const digest = createHash("sha256").update(title).digest("hex");
@@ -135,7 +142,22 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   );`));
   const priorPaymentState = paymentState();
 
-  const renewalRead = ownerRpc(`get_tenancy_renewal(${org},${tenancy})`);
+  const readRenewal = `get_tenancy_renewal(${org},${tenancy})`;
+  const renewalRead = ownerRpc(readRenewal);
+  function assertRenewalEvidence(renewalId, state) {
+    const record = ownerRpc(readRenewal);
+    const reviewed = record.renewals.find(({ id }) => id === renewalId);
+    assert.equal(record.canManage, true);
+    assert.equal(reviewed?.state, state);
+    assert.deepEqual(reviewed.signedDocument, { documentId: checkedRenewal.id, versionId: checkedRenewal.version });
+    for (const reader of [auditor, propertyManager]) {
+      const restricted = rpc(asUser(reader), readRenewal);
+      const history = restricted.renewals.find(({ id }) => id === renewalId);
+      assert.equal(restricted.canManage, false);
+      assert.equal(history?.state, state);
+      assert.equal(history.signedDocument, null);
+    }
+  }
   const firstRenewedChargeDate = renewalRead.firstContinuingChargeOn;
   assert.ok(renewalRead.canSchedule && firstRenewedChargeDate > priorEnd);
   const termCommand = (action, pieces, operationKey = randomUUID(), run = asUser(owner)) => rpc(
@@ -176,6 +198,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const scheduling = termDates(followingEnd) + (amended ? reviewFields() : "");
   let renewal = termCommand("schedule", scheduling, scheduleKey);
   assert.deepEqual(termCommand("schedule", scheduling, scheduleKey), renewal);
+  assertRenewalEvidence(renewal.renewalId, "scheduled");
   const transitionFields = (renewalId, revision) =>
     `${quote(renewalId)},null,null,null,null,false${revision ? `,null,${quote(revision)}` : ""}`;
   if (amended) {
@@ -200,9 +223,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     assert.deepEqual(readCharges(original.tenancyId), [firstCharge]);
     assert.deepEqual(paymentState(), priorPaymentState);
     const afterCancellation = ownerRpc(`get_tenancy_renewal(${org},${tenancy})`);
-    const historical = afterCancellation.renewals.find(({ id }) => id === canceled.renewalId);
-    assert.equal(historical.state, "canceled");
-    assert.deepEqual(historical.signedDocument, { documentId: checkedRenewal.id, versionId: checkedRenewal.version });
+    assertRenewalEvidence(canceled.renewalId, "canceled");
     assert.ok(afterCancellation.canSchedule && afterCancellation.documents.some(({ id }) => id === checkedRenewal.version));
     const cancellationEffects = JSON.parse(sql(`select jsonb_build_object(
       'audit',(select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.renewal_canceled'
@@ -216,6 +237,15 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     renewal = termCommand("schedule", termDates(followingEnd) + reviewFields(renewedRent, afterCancellation.rentChange.revision));
     assert.notEqual(renewal.renewalId, canceled.renewalId);
     assert.notEqual(renewal.amendedRent.approvalRevision, approvalRevision);
+  } else {
+    const cancellationKey = randomUUID();
+    const fields = transitionFields(renewal.renewalId);
+    const canceled = termCommand("cancel", fields, cancellationKey);
+    assert.deepEqual(canceled, { ...renewal, state: "canceled" });
+    assert.deepEqual(termCommand("cancel", fields, cancellationKey), canceled);
+    assertRenewalEvidence(canceled.renewalId, "canceled");
+    renewal = termCommand("schedule", scheduling);
+    assert.notEqual(renewal.renewalId, canceled.renewalId);
   }
   const change = transitionFields(renewal.renewalId, renewal.amendedRent?.approvalRevision);
   assert.throws(() => termCommand("apply", change), /RENEWAL_EFFECTIVE_DATE_UNAVAILABLE/);
@@ -227,12 +257,13 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     sql(`update public.household_members set is_financially_responsible=false where household_id=${activeHousehold};`);
     assert.throws(() => termCommand("apply", change), /RENEWAL_APPROVAL_CHANGED/);
     sql(`update public.household_members set is_financially_responsible=true where household_id=${activeHousehold};`);
-    assert.equal(ownerRpc(`get_tenancy_renewal(${org},${tenancy})`).renewals[0].signedDocument.versionId, checkedRenewal.version);
+    assertRenewalEvidence(renewal.renewalId, "scheduled");
   }
   const applyKey = randomUUID();
   const effective = termCommand("apply", change, applyKey);
   assert.equal(effective.state, "effective");
   assert.deepEqual(termCommand("apply", change, applyKey), effective);
+  assertRenewalEvidence(effective.renewalId, "effective");
   assert.deepEqual(paymentState(), priorPaymentState);
   assert.equal(sql(`select count(*) from public.payment_attempts where organization_id=${org};`), "1");
   assert.equal(sql(`select count(*) from public.payments where organization_id=${org};`), "1");
@@ -301,6 +332,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({ postgres, migrations, originalTermCharges: 2, renewedTermCharges: 1, priorTermCaughtUpOnOriginalSchedule: true,
     priorTermLateConnectedPaymentMinor: lateOnlinePayment, priorTermLateExternalPaymentMinor: remainder,
     unchangedRenewedTermReceivableMinor: renewedRent, originalAndRenewedDocumentsVisible: true, renewedSignedVersionPinned: true,
+    exactRenewalPdfHistory: ["scheduled", "canceled", "effective"], renewalPdfHiddenWithoutFullManagePermissions: true,
     ...(amended && { signedAmendedRentMinor: renewedRent, mfaExactApprovalAndRoster: true, oldRateAndPaymentAllocationsPreserved: true,
       exactCancellationReplay: true, reservationAndPdfReleased: true, canceledApprovalIneligible: true }),
     openEndedRecordedTermCharges: recurring.length,

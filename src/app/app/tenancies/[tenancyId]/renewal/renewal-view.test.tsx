@@ -129,3 +129,12 @@ it("opens exact effective evidence only when the historical read includes it", (
   expect(screen.getByText("effective", { exact: true })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Download reviewed renewal PDF" })).toBeNull();
 });
+
+it.each(["scheduled", "effective", "canceled"] as const)("links the exact reviewed PDF for a %s same-rate renewal", (state) => {
+  const sameRate = { ...signedScheduled.renewals[0], state, amendedRent: undefined };
+  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, renewals: [sameRate] }} />);
+
+  expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+  expect(screen.queryByText(/Signed rent \$1,375\.00/)).not.toBeInTheDocument();
+});
