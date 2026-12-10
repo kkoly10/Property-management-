@@ -44,6 +44,52 @@ test("English is the fallback and the verified operator keeps the existing sign-
   await expect(page).toHaveURL(/\/onboarding\/organization$/);
 });
 
+test("English manual property setup focuses the error summary at 1440px", async ({ page, baseURL }) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const { admin, email, password } = await identity();
+  const slug = `english-property-focus-${randomUUID().slice(0, 8)}`;
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await page.goto(`/login?${new URLSearchParams({ next })}`);
+  await page.getByLabel("Work email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${next}`);
+  await page.getByLabel("Workspace name").fill("Synthetic English property setup");
+  await page.getByLabel("Workspace identifier").fill(slug);
+  await page.locator('input[name="acceptedTerms"]').check();
+  await page.getByRole("button", { name: "Create Crecy workspace", exact: true }).click();
+  await expect(page).toHaveURL(`${baseURL}/onboarding/entity`);
+  await page.getByLabel("Legal name", { exact: true }).fill("Synthetic Property Management Inc");
+  await page.getByLabel("Display name", { exact: true }).fill("Synthetic Property Management");
+  await page.getByLabel("Accounting book name", { exact: true }).fill("Synthetic US book");
+  await page.getByRole("button", { name: "Create entity and book", exact: true }).click();
+  await expect(page).toHaveURL(`${baseURL}/onboarding/property`);
+
+  await page.getByRole("link", { name: "Add manually", exact: true }).press("Enter");
+  const form = page.locator("#manual-property-setup");
+  const propertyName = form.getByLabel("Property name", { exact: true });
+  const street = form.getByLabel("Street address", { exact: true });
+  const timeZone = form.getByLabel("Time zone", { exact: true });
+  const selectedBook = form.getByLabel("Operating entity and accounting book", { exact: true });
+  const bookId = await selectedBook.inputValue();
+  expect(bookId).toMatch(/^[0-9a-f-]{36}$/);
+  await propertyName.fill("Synthetic English property");
+  await timeZone.selectOption("America/Chicago");
+  await form.getByRole("button", { name: "Create property", exact: true }).press("Enter");
+  const summary = form.getByRole("alert");
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("Check the highlighted fields.");
+  await expect(street).toHaveAttribute("aria-invalid", "true");
+  await expect(street).toHaveAccessibleDescription("Enter the street address.");
+  await expect(propertyName).toHaveValue("Synthetic English property");
+  await expect(selectedBook).toHaveValue(bookId);
+  await expect(timeZone).toHaveValue("America/Chicago");
+  const workspace = await admin.from("organizations").select("id").eq("slug", slug).single();
+  if (workspace.error || !workspace.data?.id) throw new Error("The synthetic workspace was not created.");
+  expect(await admin.from("properties").select("id", { count: "exact", head: true }).eq("organization_id", workspace.data.id))
+    .toMatchObject({ error: null, count: 0 });
+});
+
 test("Spanish guidance and a real local recovery credential complete without sending an email", async ({ page, baseURL }) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   await page.setViewportSize({ width: 320, height: 780 });
@@ -277,16 +323,28 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
 
     await resumePortfolio.press("Enter");
     await expect(second).toHaveURL(portfolioSetup);
+    await second.setViewportSize({ width: 320, height: 780 });
     const propertyName = manualForm.getByLabel("Nombre de la propiedad");
     const street = manualForm.getByLabel("Calle y número");
+    const propertyBook = manualForm.getByLabel("Entidad operativa y libro contable");
+    const propertyTimeZone = manualForm.getByLabel("Zona horaria");
     const createProperty = manualForm.getByRole("button", { name: "Crea la propiedad", exact: true });
     await expect(manualForm.getByLabel("País")).toHaveValue("Canadá");
-    await createProperty.click();
-    await expect(propertyName).toHaveAccessibleDescription("Escribe el nombre de la propiedad con un máximo de 160 caracteres.");
-    await expect(street).toHaveAttribute("aria-invalid", "true");
     await propertyName.fill("Synthetic Ontario Property");
+    await propertyTimeZone.selectOption("America/Vancouver");
+    await createProperty.press("Enter");
+    const summary = manualForm.getByRole("alert");
+    await expect(summary).toBeFocused();
+    await expect(summary).toContainText("Revisa los campos marcados.");
+    await expect(street).toHaveAttribute("aria-invalid", "true");
+    await expect(street).toHaveAccessibleDescription("Escribe la calle y el número con un máximo de 200 caracteres.");
+    await expect(propertyName).toHaveValue("Synthetic Ontario Property");
+    await expect(propertyBook).toHaveValue(book.data!.id);
+    await expect(propertyTimeZone).toHaveValue("America/Vancouver");
+    await expect.poll(() => second.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await admin.from("properties").select("id", { count: "exact", head: true }).eq("organization_id", receipt.data.organization_id))
+      .toMatchObject({ error: null, count: 0 });
     await street.fill("34 Synthetic Avenue");
-    await manualForm.getByLabel("Zona horaria").selectOption("America/Vancouver");
     await manualForm.getByRole("button", { name: "Guarda el borrador de la propiedad", exact: true }).click();
     await expect(manualForm.getByRole("status")).toHaveText("Borrador guardado. Puedes continuar en otro dispositivo.");
 
@@ -296,7 +354,8 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await expect(second).toHaveURL(portfolioSetup);
     await expect(propertyName).toHaveValue("Synthetic Ontario Property");
     await expect(street).toHaveValue("34 Synthetic Avenue");
-    await expect(manualForm.getByLabel("Zona horaria")).toHaveValue("America/Vancouver");
+    await expect(propertyBook).toHaveValue(book.data!.id);
+    await expect(propertyTimeZone).toHaveValue("America/Vancouver");
     await createProperty.click();
     await expect(second).toHaveURL(new RegExp(`${baseURL}/app/properties/[0-9a-f-]+$`));
     const property = await admin.from("properties").select("name,country_code,accounting_book_id,time_zone")
