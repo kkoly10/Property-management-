@@ -6,11 +6,25 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getFinalizedOwnerStatementPage } from "@/lib/data/finalized-owner-statements";
+import { getOperatorOwnerStatementWorkspace } from "@/lib/data/owner-statements";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { finalizedStatementHistoryPath } from "@/lib/owner-statements/finalized-statement-history";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
+
+async function getPreviewHistory(ownerEntityId: string, propertyId: string, bookId: string) {
+  if (getPublicSupabaseConfig()) notFound();
+  const workspace = await getOperatorOwnerStatementWorkspace(null);
+  const owner = workspace.mode === "setup" && workspace.owners.find((item) =>
+    item.ownerEntityId === ownerEntityId && item.propertyId === propertyId && item.accountingBookId === bookId);
+  if (!owner) notFound();
+  const items = owner.latestStatement
+    ? [{ ...owner.latestStatement, currencyCode: owner.currencyCode, superseded: false }]
+    : [];
+  return { mode: "ready" as const, ownerName: owner.ownerName, propertyName: owner.propertyName, items, nextId: null };
+}
 
 export default async function FinalizedOwnerStatementHistoryPage({ params, searchParams }: {
   params: Promise<{ ownerEntityId: string }>;
@@ -19,18 +33,24 @@ export default async function FinalizedOwnerStatementHistoryPage({ params, searc
   const [organizationId, { ownerEntityId }, query] = await Promise.all([getActiveOrganizationId(), params, searchParams]);
   const propertyId = queueRecordId(query.propertyId);
   const bookId = queueRecordId(query.bookId);
-  if (!organizationId || !queueRecordId(ownerEntityId) || !propertyId || !bookId) notFound();
+  if (!queueRecordId(ownerEntityId) || !propertyId || !bookId) notFound();
 
   const afterId = queueCursorId(query.after, "finalized-statements");
-  const history = await getFinalizedOwnerStatementPage({ organizationId, ownerEntityId, propertyId, accountingBookId: bookId }, afterId);
+  const history = organizationId
+    ? await getFinalizedOwnerStatementPage({ organizationId, ownerEntityId, propertyId, accountingBookId: bookId }, afterId)
+    : await getPreviewHistory(ownerEntityId, propertyId, bookId);
   if (history.mode === "missing") notFound();
-  const invalidPage = history.mode === "cursorUnavailable" || (query.after !== undefined && !afterId);
+  const invalidPage = history.mode === "cursorUnavailable" || (query.after !== undefined && (!afterId || !organizationId));
   const firstPage = finalizedStatementHistoryPath(ownerEntityId, propertyId, bookId);
   const ownerPath = `/app/owner-statements/${ownerEntityId}?${new URLSearchParams({ propertyId })}`;
 
   return <div className="mx-auto max-w-4xl space-y-6">
     <Button asChild variant="ghost" size="sm"><Link href={ownerPath}><ArrowLeft aria-hidden="true" className="h-4 w-4" />Owner statement</Link></Button>
     <PageHeader title="Finalized statement history" description={history.mode === "ready" ? `${history.ownerName} · ${history.propertyName}` : undefined} />
+    {!organizationId ? <Alert variant="info">
+      <AlertTitle>Statement preview</AlertTitle>
+      <AlertDescription>CSV downloads require a connected workspace.</AlertDescription>
+    </Alert> : null}
     {invalidPage ? <Alert variant="info">
       <AlertTitle>Statement page unavailable</AlertTitle>
       <AlertDescription><Link href={firstPage} className="font-medium underline">Start from the first page</Link></AlertDescription>
@@ -47,10 +67,10 @@ export default async function FinalizedOwnerStatementHistoryPage({ params, searc
               {new Intl.NumberFormat("en-US", { style: "currency", currency: item.currencyCode }).format(item.netOwnerPositionMinor / 100)}
             </span></p>
           </div>
-          <Button asChild size="sm" variant="outline"><a href={`/api/v1/owner-statements/${item.statementSnapshotId}/export`}
+          {organizationId ? <Button asChild size="sm" variant="outline"><a href={`/api/v1/owner-statements/${item.statementSnapshotId}/export`}
             aria-label={`Download statement ${item.periodStart} to ${item.periodEnd}, version ${item.versionNumber}`}>
             <Download aria-hidden="true" className="h-4 w-4" />Download CSV
-          </a></Button>
+          </a></Button> : null}
         </li>)}
       </ul> : <p className="rounded-xl border p-5 text-sm text-muted-foreground">
         {afterId ? "No finalized statements on this page." : "No statements have been finalized."}

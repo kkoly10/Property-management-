@@ -29,8 +29,14 @@ const NARROW = { width: 320, height: 720 };  // The floor: iPhone SE 1st gen, an
  * Keyed by full route first so that `[ownerEntityId]` can differ between the owner directory and the
  * owner-statements register, then by bare segment name.
  */
-const ROUTE_FIXTURES: Record<string, string> = {
-  "/app/owner-statements/[ownerEntityId]": "d1000000-0000-4000-8000-000000000001",
+const previewStatementOwner = "d1000000-0000-4000-8000-000000000001";
+const previewStatementProperty = "e2000000-0000-4000-8000-000000000001";
+const ROUTE_FIXTURES: Record<string, { id: string; search?: Record<string, string> }> = {
+  "/app/owner-statements/[ownerEntityId]": { id: previewStatementOwner },
+  "/app/owner-statements/[ownerEntityId]/history": { id: previewStatementOwner, search: {
+    propertyId: previewStatementProperty, bookId: "d2000000-0000-4000-8000-000000000001",
+  } },
+  "/app/owner-statements/[ownerEntityId]/remittances": { id: previewStatementOwner, search: { propertyId: previewStatementProperty } },
 };
 const SEGMENT_FIXTURES: Record<string, string> = {
   "[unitId]": "80000000-0000-4000-8000-000000000008",
@@ -77,11 +83,12 @@ function routes(): string[] {
   return [...new Set(patterns)].sort().map((pattern) => {
     if (!pattern.includes("[")) return pattern;
     const override = ROUTE_FIXTURES[pattern];
-    return pattern.replace(/\[[^\]]+\]/g, (segment) => {
-      const value = override ?? SEGMENT_FIXTURES[segment];
+    const path = pattern.replace(/\[[^\]]+\]/g, (segment) => {
+      const value = override?.id ?? SEGMENT_FIXTURES[segment];
       if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so this route is covered on a phone.`);
       return value;
     });
+    return override?.search ? `${path}?${new URLSearchParams(override.search)}` : path;
   });
 }
 

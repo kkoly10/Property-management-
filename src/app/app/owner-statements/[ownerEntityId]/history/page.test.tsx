@@ -2,9 +2,12 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import FinalizedOwnerStatementHistoryPage from "./page";
 
-const { activeOrganization, fetchPage } = vi.hoisted(() => ({ activeOrganization: vi.fn(), fetchPage: vi.fn() }));
+const { activeOrganization, fetchPage, supabaseConfig } = vi.hoisted(() => ({
+  activeOrganization: vi.fn(), fetchPage: vi.fn(), supabaseConfig: vi.fn(),
+}));
 vi.mock("@/lib/data/finalized-owner-statements", () => ({ getFinalizedOwnerStatementPage: fetchPage }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
+vi.mock("@/lib/supabase/config", () => ({ getPublicSupabaseConfig: supabaseConfig }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); } }));
 
 const id = (value: number) => `99000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
@@ -16,15 +19,18 @@ const corrected = { ...prior, statementSnapshotId: id(6), versionNumber: 2, netO
 const zero = { ...prior, statementSnapshotId: id(7), periodStart: "2026-10-01", periodEnd: "2026-10-31",
   netOwnerPositionMinor: 0, superseded: false };
 const labels = { mode: "ready", ownerName: "Fixture owner", propertyName: "Fixture property" };
+const previewOwner = "d1000000-0000-4000-8000-000000000001";
+const previewQuery = { propertyId: "e2000000-0000-4000-8000-000000000001", bookId: "d2000000-0000-4000-8000-000000000001" };
 
-function open(query: { propertyId?: string; bookId?: string; after?: string } = {}) {
-  return FinalizedOwnerStatementHistoryPage({ params: Promise.resolve({ ownerEntityId: scope.ownerEntityId }),
+function open(query: { propertyId?: string; bookId?: string; after?: string } = {}, ownerEntityId = scope.ownerEntityId) {
+  return FinalizedOwnerStatementHistoryPage({ params: Promise.resolve({ ownerEntityId }),
     searchParams: Promise.resolve({ propertyId: scope.propertyId, bookId: scope.accountingBookId, ...query }) });
 }
 
 beforeEach(() => {
   activeOrganization.mockReset().mockResolvedValue(scope.organizationId);
   fetchPage.mockReset().mockResolvedValue({ ...labels, items: [zero, corrected], nextId: corrected.statementSnapshotId });
+  supabaseConfig.mockReset().mockReturnValue({ url: "https://fixture.example.invalid", publishableKey: "fixture" });
 });
 afterEach(cleanup);
 
@@ -68,4 +74,34 @@ test("still checks read authority when a cursor is malformed", async () => {
   fetchPage.mockResolvedValue({ mode: "missing" });
   await expect(open({ after: "bad-cursor" })).rejects.toThrow("NOT_FOUND");
   expect(fetchPage).toHaveBeenCalledWith(scope, null);
+});
+
+test("renders the exact existing sample statement without a connected download", async () => {
+  activeOrganization.mockResolvedValue(null);
+  supabaseConfig.mockReturnValue(null);
+  render(await open(previewQuery, previewOwner));
+  expect(screen.getByRole("heading", { name: "Finalized statement history" })).toBeVisible();
+  expect(screen.getByText("Maple Court Holdings · Maple Court")).toBeVisible();
+  expect(screen.getByText("Statement preview")).toBeVisible();
+  expect(within(screen.getByRole("list", { name: "Finalized statement versions" })).getByText("$7,245.00")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Download statement/ })).not.toBeInTheDocument();
+  expect(fetchPage).not.toHaveBeenCalled();
+});
+
+test("rejects neighboring preview scopes and keeps connected users without an active workspace denied", async () => {
+  activeOrganization.mockResolvedValue(null);
+  await expect(open(previewQuery, previewOwner)).rejects.toThrow("NOT_FOUND");
+  supabaseConfig.mockReturnValue(null);
+  await expect(open(previewQuery)).rejects.toThrow("NOT_FOUND");
+  await expect(open({ ...previewQuery, propertyId: id(9) }, previewOwner)).rejects.toThrow("NOT_FOUND");
+  await expect(open({ ...previewQuery, bookId: id(8) }, previewOwner)).rejects.toThrow("NOT_FOUND");
+  expect(fetchPage).not.toHaveBeenCalled();
+});
+
+test("does not invent a second preview page", async () => {
+  activeOrganization.mockResolvedValue(null);
+  supabaseConfig.mockReturnValue(null);
+  render(await open({ ...previewQuery, after: `finalized-statements.${id(5)}` }, previewOwner));
+  expect(screen.getByText("Statement page unavailable")).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Finalized statement versions" })).not.toBeInTheDocument();
 });

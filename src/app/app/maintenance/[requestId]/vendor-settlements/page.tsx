@@ -9,6 +9,7 @@ import { getOperatorWorkOrderDetail } from "@/lib/data/maintenance";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { getVendorSettlementHistory } from "@/lib/data/vendor-settlement-history";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +19,29 @@ export default async function VendorSettlementHistoryPage({ params, searchParams
   params: Promise<{ requestId: string }>;
   searchParams: Promise<{ after?: string; receipt?: string }>;
 }) {
-  const [organizationId, { requestId }, query] = await Promise.all([getActiveOrganizationId(), params, searchParams]);
+  const preview = !getPublicSupabaseConfig();
+  const [organizationId, { requestId }, query] = await Promise.all([preview ? null : getActiveOrganizationId(), params, searchParams]);
   const receiptId = queueRecordId(query.receipt);
-  if (!organizationId || !queueRecordId(requestId) || (query.receipt !== undefined && !receiptId)) notFound();
+  if (!queueRecordId(requestId) || (query.receipt !== undefined && !receiptId)) notFound();
+  const requestPath = `/app/maintenance/${requestId}`;
+
+  if (preview) {
+    if (query.after !== undefined || query.receipt !== undefined) notFound();
+    const detail = await getOperatorWorkOrderDetail(null, requestId);
+    if (detail.mode !== "setup" || detail.item?.maintenanceRequestId !== requestId) notFound();
+    return <div className="mx-auto max-w-4xl space-y-6">
+      <Button asChild variant="ghost" size="sm"><Link href={requestPath}>
+        <ArrowLeft aria-hidden="true" className="h-4 w-4" />Maintenance request
+      </Link></Button>
+      <PageHeader title="Vendor payment history" description={detail.item.title} />
+      <Alert variant="info">
+        <AlertTitle>No vendor payment receipts in this preview</AlertTitle>
+        <AlertDescription>Vendor payments appear here when recorded in a connected workspace.</AlertDescription>
+      </Alert>
+    </div>;
+  }
+
+  if (!organizationId) notFound();
 
   const detail = await getOperatorWorkOrderDetail(organizationId, requestId);
   const item = detail.mode === "ready" && detail.item?.organizationId === organizationId
@@ -36,7 +57,6 @@ export default async function VendorSettlementHistoryPage({ params, searchParams
   const receipt = receiptId && history.mode === "ready" ? history.items.find((item) => item.id === receiptId) : undefined;
   if (receiptId && history.mode === "ready" && !receipt) notFound();
 
-  const requestPath = `/app/maintenance/${requestId}`;
   const historyPath = `${requestPath}/vendor-settlements`;
   const amount = history.mode === "ready" ? new Intl.NumberFormat("en-US", { style: "currency", currency: history.currency })
     .format(Number(history.amountMinor) / 100) : "";
