@@ -118,8 +118,11 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     {
       label: "Owner approvals",
       value: dashboard.domains.owners ? dashboard.metrics.pendingOwnerApprovals : "Restricted",
-      detail: dashboard.domains.owners ? "Open the workspace approval queue" : "Owner approval access required",
-      href: dashboard.domains.owners ? "/app/owner-approvals?view=open" : undefined,
+      detail: dashboard.domains.owners ? <>
+        Pending in the selected scope
+        {dashboard.domains.ownerApprovalQueue ? <Link href="/app/owner-approvals?view=open"
+          className="mt-1 flex min-h-11 w-fit items-center font-semibold text-primary underline underline-offset-4 sm:min-h-7">Workspace approval queue</Link> : null}
+      </> : "Owner approval access required",
       emphasis: dashboard.metrics.pendingOwnerApprovals > 0 ? "brand" : "default",
     },
   ];
@@ -196,7 +199,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
                       : null}
                   </>
                 ),
-                href: item.href,
+                href: item.href ?? undefined,
                 status: <Badge variant="neutral">{titleCase(item.kind)}</Badge>,
               }))}
             />
@@ -480,27 +483,26 @@ function ActivityTimeline({ dashboard }: { dashboard: DashboardState }) {
     >
       {dashboard.activity.length ? (
         <ol className="relative">
-          {dashboard.activity.slice(0, 10).map((item, index) => (
-            <li key={`${item.resourceType}:${item.resourceId}:${item.occurredAt}:${index}`} className="relative grid grid-cols-[14px_minmax(0,1fr)] gap-3 py-4">
+          {dashboard.activity.slice(0, 10).map((item, index) => {
+            const content = (
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tracking-[-0.01em] group-hover:text-primary">{titleCase(item.actionCode)}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {item.propertyName} · {titleCase(item.resourceType)} · {titleCase(item.actorType)}
+                  </p>
+                </div>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt)}</span>
+              </div>
+            );
+            return <li key={`${item.resourceType}:${item.resourceId}:${item.occurredAt}:${index}`} className="relative grid grid-cols-[14px_minmax(0,1fr)] gap-3 py-4">
               {index < Math.min(dashboard.activity.length, 10) - 1 ? (
                 <span aria-hidden="true" className="absolute top-7 bottom-[-1rem] left-[5px] w-px bg-border" />
               ) : null}
               <span aria-hidden="true" className="mt-1.5 h-[11px] w-[11px] rounded-full border-2 border-card bg-primary ring-1 ring-primary/25" />
-              <Link href={item.href} className="group min-w-0">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold tracking-[-0.01em] group-hover:text-primary">
-                      {titleCase(item.actionCode)}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      {item.propertyName} · {titleCase(item.resourceType)} · {titleCase(item.actorType)}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt)}</span>
-                </div>
-              </Link>
-            </li>
-          ))}
+              {item.href ? <Link href={item.href} className="group min-w-0">{content}</Link> : <div className="min-w-0">{content}</div>}
+            </li>;
+          })}
         </ol>
       ) : (
         <EmptyState

@@ -21,6 +21,8 @@ const conversationId = "10000000-0000-4000-8000-000000000004";
 const inquiryId = "10000000-0000-4000-8000-000000000005";
 const unitId = "10000000-0000-4000-8000-000000000006";
 const tourId = "10000000-0000-4000-8000-000000000007";
+const approvalId = "10000000-0000-4000-8000-000000000008";
+const earlierApprovalId = "10000000-0000-4000-8000-000000000009";
 const createdAt = "2026-12-01T10:00:00Z";
 const noSearch = () => Promise.resolve({});
 
@@ -28,7 +30,7 @@ const dashboard: DashboardState = {
   mode: "ready", organizationName: "Fixture workspace",
   scope: { organizationId, propertyId: null, accountingBookId: null, propertyCount: 1, fromDate: "2026-11-01", toDate: "2026-12-01",
     cutoffAt: createdAt, timeZone: "UTC" },
-  domains: { portfolio: true, finance: false, maintenance: true, owners: true },
+  domains: { portfolio: true, finance: false, maintenance: true, owners: true, ownerApprovalQueue: false },
   filters: { properties: [], books: [] },
   metrics: { currency: [], totalUnits: 1, occupiedUnits: 1, openWorkOrders: 1, expiringLeases: 0,
     pendingOwnerApprovals: 0, openReconciliationExceptions: 0 },
@@ -51,21 +53,49 @@ afterEach(cleanup);
 it("keeps the bounded dashboard alert count distinct from the workspace queue and preserves approval links", async () => {
   services.dashboard.mockResolvedValueOnce({
     ...dashboard,
+    domains: { ...dashboard.domains, ownerApprovalQueue: true },
     metrics: { ...dashboard.metrics, pendingOwnerApprovals: 105 },
     attention: [{ kind: "owner_approval", title: "Owner approval requested", description: "Fixture property", occurredAt: createdAt,
-      propertyId: null, currencyCode: null, amountMinor: null, href: `/app/maintenance/${requestId}` }],
+      propertyId: requestId, currencyCode: null, amountMinor: null, href: `/app/owner-approvals/${approvalId}` }],
+    activity: [{ actionCode: "owner_approval.responded", resourceType: "owner_approval_request", resourceId: earlierApprovalId,
+      actorType: "user", occurredAt: createdAt, propertyId: requestId, propertyName: "Fixture property",
+      href: `/app/owner-approvals/${earlierApprovalId}` }],
   }).mockResolvedValueOnce(dashboard);
   const { rerender } = render(await DashboardPage({ searchParams: noSearch() }));
   expect(screen.getByText("1 shown")).toBeVisible();
   expect(screen.queryByText("1 open")).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Owner approval requested/ })).toHaveAttribute("href", `/app/maintenance/${requestId}`);
-  expect(screen.getByRole("link", { name: /Owner approvals.*105/ })).toHaveAttribute("href", "/app/owner-approvals?view=open");
+  expect(screen.getByRole("link", { name: /Owner approval requested/ })).toHaveAttribute("href", `/app/owner-approvals/${approvalId}`);
+  expect(screen.getByRole("link", { name: /Owner Approval Responded/ })).toHaveAttribute("href", `/app/owner-approvals/${earlierApprovalId}`);
+  expect(screen.getByText("105", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Owner approvals.*105/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Workspace approval queue" })).toHaveAttribute("href", "/app/owner-approvals?view=open");
   expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
 
   rerender(await DashboardPage({ searchParams: noSearch() }));
   expect(screen.getByRole("heading", { name: "No dashboard alerts" })).toBeVisible();
   expect(screen.queryByText("Queue is clear")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Workspace follow-ups" })).toHaveAttribute("href", "/app/follow-ups");
+});
+
+it("retains read-only approval alerts and activity without approval actions", async () => {
+  services.dashboard.mockResolvedValue({
+    ...dashboard,
+    metrics: { ...dashboard.metrics, pendingOwnerApprovals: 3 },
+    attention: [{ kind: "owner_approval", title: "Owner approval requested", description: "Fixture property", occurredAt: createdAt,
+      propertyId: requestId, currencyCode: "USD", amountMinor: 125000, href: null },
+    { kind: "work_order", title: "Work order needs attention", description: "Workspace repair", occurredAt: createdAt,
+      propertyId: requestId, currencyCode: null, amountMinor: null, href: `/app/maintenance/${requestId}` }],
+    activity: [{ actionCode: "owner_approval.responded", resourceType: "owner_approval_request", resourceId: approvalId,
+      actorType: "user", occurredAt: createdAt, propertyId: requestId, propertyName: "Fixture property", href: null }],
+  });
+  render(await DashboardPage({ searchParams: noSearch() }));
+  const metrics = within(screen.getByRole("region", { name: "Summary metrics" }));
+  expect(metrics.getByText("3", { exact: true })).toBeVisible();
+  expect(screen.getByText("Owner approval requested", { exact: true })).toBeVisible();
+  expect(screen.getByText(/\$1,250/)).toBeVisible();
+  expect(screen.getByText("Owner Approval Responded", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Owner approval requested|Owner Approval Responded|Workspace approval queue/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Work order needs attention/ })).toHaveAttribute("href", `/app/maintenance/${requestId}`);
 });
 
 it("keeps dashboard filters on reports and labels workspace-wide destinations", async () => {

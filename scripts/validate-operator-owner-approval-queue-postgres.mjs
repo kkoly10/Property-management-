@@ -125,7 +125,45 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(first.command(first.ownerA, `get_owner_approval_detail(${quote(otherOpen[0])})`).items, []);
   assert.throws(() => run(`set role service_role; select public.get_operator_owner_approval_page(${first.org},'open',null,1);`), /permission denied/);
 
+  const dashboard = (who, selectedProperty = "null", workspace = first.org) => first.command(who,
+    `get_operator_command_center(${workspace},${selectedProperty},null,current_date-29,current_date)`, "aal1");
+  const pendingAlerts = (center) => center.attention.filter(({ kind }) => kind === "owner_approval");
+  const historicalActivity = (center) => center.activity.find(({ resourceId }) => resourceId === rejectedId);
+  const approvalPath = "/app/owner-approvals/";
+  const manager = dashboard(first.predecessor);
+  const ownerFinance = dashboard(accountant, first.property);
+  const auditor = dashboard(readOnly, first.property);
+  const managerOnAnotherProperty = dashboard(first.successor);
+  const secondWorkspace = dashboard(first.admin, "null", other.org);
+  for (const [center, expected, allowedIds] of [[manager, expectedOpen, expectedOpen], [ownerFinance, expectedOpen, expectedOpen],
+    [auditor, expectedOpen, []], [managerOnAnotherProperty, outside, outside], [secondWorkspace, otherOpen, otherOpen]]) {
+    assert.equal(center.domains.owners, true);
+    assert.equal(center.domains.ownerApprovalQueue, allowedIds.length > 0);
+    assert.equal(center.metrics.pendingOwnerApprovals, expected.length);
+    const alerts = pendingAlerts(center);
+    assert.equal(alerts.length, Math.min(expected.length, 12));
+    for (const { href, amountMinor, currencyCode } of alerts) {
+      assert.equal(amountMinor, 15000);
+      assert.equal(currencyCode, "USD");
+      if (!allowedIds.length) assert.equal(href, null);
+      else {
+        assert.ok(href.startsWith(approvalPath));
+        assert.ok(allowedIds.includes(href.slice(approvalPath.length)));
+      }
+    }
+  }
+  assert.equal(historicalActivity(manager).href, approvalPath + rejectedId);
+  assert.equal(historicalActivity(ownerFinance).href, approvalPath + rejectedId);
+  assert.equal(historicalActivity(auditor).href, null);
+  assert.equal(historicalActivity(managerOnAnotherProperty), undefined);
+  assert.equal(historicalActivity(secondWorkspace), undefined);
+  assert.equal(approval(first, accountant, rejectedId).items[0].approvalRequestId, rejectedId);
+  assert.deepEqual(approval(first, readOnly, rejectedId), empty);
+  assert.throws(() => dashboard(first.predecessor, scopedElsewhere), /PROPERTY_FILTER_SCOPE_DENIED/);
+  assert.ok(managerOnAnotherProperty.attention.some(({ kind, href }) => kind === "work_order" && href.startsWith("/app/maintenance/")));
+
   console.log(JSON.stringify({ postgres, migrations, repairs: Number(countBacklog), pendingApprovals: expectedOpen.length,
     sameTimestamps: true, historicalApprovals: expectedHistory.length, replacedWorkOrderRead: true, financeOnlyDetail: true,
-    propertyAndWorkspaceIsolation: true, ownerPortalPreserved: true, stablePagesAndExactTotals: true }));
+    propertyAndWorkspaceIsolation: true, ownerPortalPreserved: true, stablePagesAndExactTotals: true,
+    dashboardApprovalActionScope: true, dashboardReadOnlyCountsPreserved: true, exactDashboardApprovalHistory: true }));
 });

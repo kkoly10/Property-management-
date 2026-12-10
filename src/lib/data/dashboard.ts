@@ -44,7 +44,7 @@ type DashboardAttentionItem = {
   propertyId: string | null;
   currencyCode: CurrencyCode | null;
   amountMinor: number | null;
-  href: string;
+  href: string | null;
 };
 
 type DashboardActivityItem = {
@@ -55,7 +55,7 @@ type DashboardActivityItem = {
   occurredAt: string;
   propertyId: string;
   propertyName: string;
-  href: string;
+  href: string | null;
 };
 
 export type DashboardState = {
@@ -72,7 +72,7 @@ export type DashboardState = {
     timeZone: string;
     propertyCount: number;
   };
-  domains: { portfolio: boolean; finance: boolean; maintenance: boolean; owners: boolean };
+  domains: { portfolio: boolean; finance: boolean; maintenance: boolean; owners: boolean; ownerApprovalQueue: boolean };
   filters: { properties: DashboardPropertyFilter[]; books: DashboardBookFilter[] };
   metrics: {
     currency: DashboardCurrencyMetric[];
@@ -95,6 +95,8 @@ const objects = (value: unknown, key: string) => {
 };
 const stringOrNull = (value: unknown) => value == null ? null : String(value);
 const currencyOrNull = (value: unknown) => currencies.has(value as CurrencyCode) ? value as CurrencyCode : null;
+const dashboardItemHref = (value: unknown, isOwnerApproval: boolean) =>
+  typeof value === "string" && (!isOwnerApproval || value.startsWith("/app/owner-approvals/")) ? value : null;
 
 function emptyDashboard(filters: DashboardFilters, mode: DashboardMode, requestId?: string): DashboardState {
   return {
@@ -111,7 +113,7 @@ function emptyDashboard(filters: DashboardFilters, mode: DashboardMode, requestI
       timeZone: "UTC",
       propertyCount: 0,
     },
-    domains: { portfolio: false, finance: false, maintenance: false, owners: false },
+    domains: { portfolio: false, finance: false, maintenance: false, owners: false, ownerApprovalQueue: false },
     filters: { properties: [], books: [] },
     metrics: {
       currency: [],
@@ -154,6 +156,7 @@ function normalizeDashboard(data: unknown, filters: DashboardFilters): Dashboard
       finance: Boolean(domains?.finance),
       maintenance: Boolean(domains?.maintenance),
       owners: Boolean(domains?.owners),
+      ownerApprovalQueue: domains?.ownerApprovalQueue === true,
     },
     filters: {
       properties: objects(filterData, "properties").flatMap((raw) => {
@@ -219,7 +222,7 @@ function normalizeDashboard(data: unknown, filters: DashboardFilters): Dashboard
         propertyId: stringOrNull(item.propertyId),
         currencyCode: currencyOrNull(item.currencyCode),
         amountMinor: item.amountMinor == null ? null : Number(item.amountMinor),
-        href: String(item.href),
+        href: dashboardItemHref(item.href, item.kind === "owner_approval"),
       };
     }),
     activity: objects(root, "activity").map((raw) => {
@@ -232,7 +235,7 @@ function normalizeDashboard(data: unknown, filters: DashboardFilters): Dashboard
         occurredAt: String(item.occurredAt),
         propertyId: String(item.propertyId),
         propertyName: String(item.propertyName),
-        href: String(item.href),
+        href: dashboardItemHref(item.href, item.resourceType === "owner_approval_request"),
       };
     }),
   };
