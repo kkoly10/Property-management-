@@ -7,18 +7,40 @@ import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { assistedImplementationPath as path, possessionRecoveryHref } from "./possession-navigation";
 
+const actionUuid = z.uuid().toLowerCase();
+const actionScope = { organizationId: actionUuid, operationKey: actionUuid, assessmentId: actionUuid };
 const actionInput = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("claim"), organizationId: z.uuid(), operationKey: z.uuid(), assessmentId: z.uuid(),
-    requestedImport: z.uuid().optional() }),
-  z.object({ action: z.literal("validation"), organizationId: z.uuid(), operationKey: z.uuid(), assessmentId: z.uuid(),
+  z.object({ action: z.literal("claim"), ...actionScope, requestedImport: actionUuid.optional() }),
+  z.object({ action: z.literal("validation"), ...actionScope,
     revision: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
-    importJobId: z.uuid(), validationHash: z.string().regex(/^[0-9a-f]{64}$/) }),
-  z.object({ action: z.literal("cutover-review"), organizationId: z.uuid(), operationKey: z.uuid(),
-    assessmentId: z.uuid(), validationReceiptId: z.uuid(), proofHash: z.string().regex(/^[0-9a-f]{64}$/),
+    importJobId: actionUuid, validationHash: z.string().regex(/^[0-9a-f]{64}$/) }),
+  z.object({ action: z.literal("cutover-review"), ...actionScope,
+    validationReceiptId: actionUuid, proofHash: z.string().regex(/^[0-9a-f]{64}$/),
     confirmed: z.literal("on") }),
 ]);
+type AssistedAction = z.infer<typeof actionInput>;
+type AssistedActionState = { error: string; retry?: AssistedAction };
+const actionTime = z.iso.datetime({ offset: true });
+const claimReceipt = z.object({ assessmentId: actionUuid, claimedAt: actionTime });
+const validationReceipt = z.object({ receiptId: actionUuid, revision: z.int().positive(), recordedAt: actionTime });
+const cutoverReceipt = z.object({ reviewId: actionUuid, recordedAt: actionTime });
+const definitiveActionErrors = new Set(["22023", "23505", "40001", "42501", "55000", "P0002"]);
 
-export async function saveAssistedImplementation(_state: { error: string }, form: FormData) {
+function confirmsAction(action: AssistedAction, data: unknown) {
+  switch (action.action) {
+    case "claim": {
+      const receipt = claimReceipt.safeParse(data);
+      return receipt.success && receipt.data.assessmentId === action.assessmentId;
+    }
+    case "validation": {
+      const receipt = validationReceipt.safeParse(data);
+      return receipt.success && receipt.data.revision === action.revision + 1;
+    }
+    case "cutover-review": return cutoverReceipt.safeParse(data).success;
+  }
+}
+
+export async function saveAssistedImplementation(_state: AssistedActionState, form: FormData): Promise<AssistedActionState> {
   const input = actionInput.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Check the assessment reference and try again." };
   const value = input.data;
@@ -27,6 +49,8 @@ export async function saveAssistedImplementation(_state: { error: string }, form
     || context.active.organizationId !== value.organizationId) {
     return { error: "The selected workspace changed. Reopen its implementation settings." };
   }
+
+  const unconfirmed = { error: "We couldn’t confirm the workspace update. Retry the same action.", retry: value };
 
   try {
     const supabase = await createClient();
@@ -54,9 +78,14 @@ export async function saveAssistedImplementation(_state: { error: string }, form
     if (result.error?.message === "ASSISTED_CUTOVER_PROOF_CHANGED" || result.error?.message === "ASSISTED_CUTOVER_REVIEW_UNAVAILABLE") {
       return { error: "The committed import or portfolio proof changed. Refresh and review the current evidence." };
     }
-    if (result.error || !result.data) return { error: "The workspace update could not be recorded." };
+    if (result.error) {
+      // PostgREST can use HTTP 500 for a definitive database rejection such as P0002.
+      return !definitiveActionErrors.has(result.error.code) && (result.status === 0 || result.status >= 500)
+        ? unconfirmed : { error: "The workspace update could not be recorded." };
+    }
+    if (!confirmsAction(value, result.data)) return unconfirmed;
   } catch {
-    return { error: "We couldn’t confirm the workspace update. Try again with the same details." };
+    return unconfirmed;
   }
   revalidatePath(path);
   const importJob = value.action === "claim" ? value.requestedImport : value.action === "validation" ? value.importJobId : undefined;

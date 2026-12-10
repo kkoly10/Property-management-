@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(), redirect: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
+
+import { CutoverReviewForm } from "./cutover-review-form";
+import { ImplementationForm } from "./implementation-form";
+
+const [organizationId, assessmentId, operationKey, refreshedKey, importJobId, validationReceiptId] = Array.from({ length: 6 },
+  (_, index) => `a0000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
+const proofHash = "a".repeat(64);
+const transportFailure = { data: null, error: { code: "", message: "Unconfirmed" }, status: 0 };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.context.mockResolvedValue({ state: "active", active: { organizationId, roleCode: "org_owner" } });
+  mocks.rpc.mockResolvedValue(transportFailure);
+});
+afterEach(cleanup);
+
+async function retry(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
+  expect(mocks.rpc.mock.calls[1]).toEqual(mocks.rpc.mock.calls[0]);
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+}
+
+it("holds the typed claim reference and original operation across an unconfirmed response", async () => {
+  const view = render(<ImplementationForm organizationId={organizationId} operationKey={operationKey} requestedImport={importJobId} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Assessment reference" }), { target: { value: assessmentId.toUpperCase() } });
+  fireEvent.click(screen.getByRole("button", { name: "Link assessment to workspace" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  expect(screen.getByText(assessmentId, { exact: true })).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Assessment reference" })).not.toBeInTheDocument();
+  view.rerender(<ImplementationForm organizationId={organizationId} operationKey={refreshedKey} requestedImport={importJobId} />);
+  await retry("Link the same assessment");
+  expect(mocks.rpc).toHaveBeenLastCalledWith("claim_assisted_workspace", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
+  });
+});
+
+it("replays the exact validation revision, hash and operation", async () => {
+  const props = { organizationId, validation: { assessmentId, importJobId, validationHash: proofHash, revision: 3 } };
+  const view = render(<ImplementationForm {...props} operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("button", { name: "Record exact validation" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  view.rerender(<ImplementationForm {...props} operationKey={refreshedKey} />);
+  await retry("Record exact validation again");
+  expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_import_validation", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
+    p_import_job_id: importJobId, p_expected_validation_hash: proofHash, p_expected_revision: 3,
+  });
+});
+
+it("retains the exact cutover confirmation rather than a reset checkbox", async () => {
+  const props = { organizationId, assessmentId, validationReceiptId, proofHash };
+  const view = render(<CutoverReviewForm {...props} operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Record cutover review" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  view.rerender(<CutoverReviewForm {...props} operationKey={refreshedKey} />);
+  await retry("Record cutover review again");
+  expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_cutover_review", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
+    p_validation_receipt_id: validationReceiptId, p_expected_proof_hash: proofHash, p_review_confirmed: true,
+  });
+});

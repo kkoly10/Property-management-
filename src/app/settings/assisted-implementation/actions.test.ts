@@ -9,13 +9,27 @@ vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
 
-import { saveAssistedPossessionStage } from "./actions";
+import { saveAssistedImplementation, saveAssistedPossessionStage } from "./actions";
 
 const [organizationId, importJobId, propertyId, reviewId, operationKey, cursor, stageActionId] =
   Array.from({ length: 7 }, (_, index) => `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
 const proofHash = "a".repeat(64);
 const settings = "/settings/assisted-implementation";
 const recovery = `${settings}?possessionProperty=${propertyId}&importJob=${importJobId}`;
+const assessmentId = "ab000000-0000-4000-8000-000000000001";
+const validationReceiptId = "ab000000-0000-4000-8000-000000000002";
+const timestamp = "2026-12-10T20:00:00+00:00";
+
+function implementationInput(action: "claim" | "validation" | "cutover-review") {
+  const form = new FormData();
+  const fields = action === "claim" ? { requestedImport: importJobId }
+    : action === "validation" ? { importJobId, validationHash: proofHash, revision: "3" }
+      : { validationReceiptId, proofHash, confirmed: "on" };
+  for (const [name, value] of Object.entries({ action, assessmentId: assessmentId.toUpperCase(), organizationId, operationKey, ...fields })) {
+    if (value !== undefined) form.set(name, value);
+  }
+  return form;
+}
 
 function input(state: "held" | "released", possessionAfter?: string) {
   const form = new FormData();
@@ -29,6 +43,62 @@ function input(state: "held" | "released", possessionAfter?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { roleCode: "org_owner", organizationId } });
+});
+
+it.each([
+  ["claim", { assessmentId, claimedAt: timestamp }, "claim_assisted_workspace", { }, `${settings}?importJob=${importJobId}`],
+  ["validation", { receiptId: validationReceiptId, revision: 4, recordedAt: timestamp }, "record_assisted_import_validation",
+    { p_expected_revision: 3, p_import_job_id: importJobId, p_expected_validation_hash: proofHash }, `${settings}?importJob=${importJobId}`],
+  ["cutover-review", { reviewId, recordedAt: timestamp }, "record_assisted_cutover_review",
+    { p_validation_receipt_id: validationReceiptId, p_expected_proof_hash: proofHash, p_review_confirmed: true }, settings],
+] as const)("accepts only the existing %s receipt and preserves its continuation", async (action, data, rpc, details, redirect) => {
+  mocks.rpc.mockResolvedValue({ data, error: null, status: 200 });
+  await expect(saveAssistedImplementation({ error: "" }, implementationInput(action))).rejects.toThrow("Next.js redirect");
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(rpc, {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey, ...details,
+  });
+  expect(mocks.revalidate).toHaveBeenCalledExactlyOnceWith(settings);
+  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(redirect);
+});
+
+it.each([
+  ["claim", { assessmentId: propertyId, claimedAt: timestamp }],
+  ["claim", { assessmentId, claimedAt: "not a timestamp" }],
+  ["validation", { receiptId: validationReceiptId, revision: 3, recordedAt: timestamp }],
+  ["validation", { receiptId: validationReceiptId, revision: 4 }],
+  ["cutover-review", { reviewId: "invalid", recordedAt: timestamp }],
+  ["cutover-review", null],
+] as const)("does not confirm an incomplete or mismatched %s receipt", async (action, data) => {
+  mocks.rpc.mockResolvedValue({ data, error: null, status: 200 });
+  await expect(saveAssistedImplementation({ error: "" }, implementationInput(action))).resolves.toMatchObject({
+    retry: { action, assessmentId, organizationId, operationKey },
+  });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ code: "P0002", message: "ASSESSMENT_NOT_FOUND" }, 500, "The workspace update could not be recorded."],
+  [{ code: "42501", message: "MFA_REQUIRED" }, 403, "Verify with your authenticator and try again."],
+  [{ code: "40001", message: "ASSISTED_VALIDATION_REVISION_CHANGED" }, 409, "The import validation or assessment changed. Reopen the validated job before recording it."],
+] as const)("preserves a definitive rejection without an uncertain retry (%j)", async (error, status, message) => {
+  mocks.rpc.mockResolvedValue({ data: null, error, status });
+  await expect(saveAssistedImplementation({ error: "" }, implementationInput("validation"))).resolves.toEqual({ error: message });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it("checks the current workspace again before replaying an uncertain claim", async () => {
+  mocks.rpc.mockRejectedValueOnce(new Error("Response unavailable"));
+  const form = implementationInput("claim");
+  const state = await saveAssistedImplementation({ error: "" }, form);
+  expect(state).toMatchObject({ retry: { action: "claim", assessmentId, organizationId, operationKey, requestedImport: importJobId } });
+  mocks.context.mockResolvedValueOnce({ state: "active", active: { roleCode: "org_owner", organizationId: propertyId } });
+  await expect(saveAssistedImplementation(state, form)).resolves.toEqual({
+    error: "The selected workspace changed. Reopen its implementation settings.",
+  });
+  expect(mocks.rpc).toHaveBeenCalledOnce();
+  expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
 it.each([

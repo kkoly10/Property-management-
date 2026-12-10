@@ -92,7 +92,8 @@ export default async function AssistedImplementationPage({
           <p className="text-sm text-muted-foreground">
             Use the reference from your assessment receipt after the validation handoff. Sign in with the verified work email on the request.
           </p>
-          <ImplementationForm organizationId={workspace.organizationId} operationKey={randomUUID()}
+          <ImplementationForm key={`claim-${workspace.organizationId}-${importJob ?? ""}`}
+            organizationId={workspace.organizationId} operationKey={randomUUID()}
             requestedImport={importJob} />
         </CardContent></Card>
       ) : null}
@@ -114,7 +115,8 @@ export default async function AssistedImplementationPage({
             <>
               <p className="text-sm font-medium">{readyImport.sourceTitle}</p>
               <p className="break-all font-mono text-xs">{readyImport.validationHash}</p>
-              <ImplementationForm organizationId={workspace.organizationId} operationKey={randomUUID()}
+              <ImplementationForm key={`validation-${workspace.organizationId}-${item.assessmentId}-${readyImport.id}-${item.revision}-${readyImport.validationHash}`}
+                organizationId={workspace.organizationId} operationKey={randomUUID()}
                 validation={{ assessmentId: item.assessmentId, importJobId: readyImport.id,
                   validationHash: readyImport.validationHash, revision: item.revision }} />
             </>
@@ -162,7 +164,8 @@ export default async function AssistedImplementationPage({
               </a> : null}
             </details>
             {currentReview ? null : (
-              <CutoverReviewForm organizationId={workspace.organizationId} assessmentId={item.assessmentId}
+              <CutoverReviewForm key={`${workspace.organizationId}-${item.assessmentId}-${proof.validationReceiptId}-${proof.proofHash}`}
+                organizationId={workspace.organizationId} assessmentId={item.assessmentId}
                 validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} />
             )}
           </> : null}

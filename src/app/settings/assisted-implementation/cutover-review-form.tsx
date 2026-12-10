@@ -8,20 +8,21 @@ export function CutoverReviewForm({ organizationId, assessmentId, validationRece
   organizationId: string; assessmentId: string; validationReceiptId: string; proofHash: string; operationKey: string;
 }) {
   const [state, action, pending] = useActionState(saveAssistedImplementation, { error: "" });
+  const retry = state.retry?.action === "cutover-review" ? state.retry : undefined;
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="action" value="cutover-review" />
-      <input type="hidden" name="organizationId" value={organizationId} />
-      <input type="hidden" name="assessmentId" value={assessmentId} />
-      <input type="hidden" name="validationReceiptId" value={validationReceiptId} />
-      <input type="hidden" name="proofHash" value={proofHash} />
-      <input type="hidden" name="operationKey" value={operationKey} />
-      <label className="flex min-h-10 items-center gap-3 text-sm">
-        <input required type="checkbox" name="confirmed" className="size-4 accent-primary" />
+      <input type="hidden" name="organizationId" value={retry?.organizationId ?? organizationId} />
+      <input type="hidden" name="assessmentId" value={retry?.assessmentId ?? assessmentId} />
+      <input type="hidden" name="validationReceiptId" value={retry?.validationReceiptId ?? validationReceiptId} />
+      <input type="hidden" name="proofHash" value={retry?.proofHash ?? proofHash} />
+      <input type="hidden" name="operationKey" value={retry?.operationKey ?? operationKey} />
+      {retry ? <input type="hidden" name="confirmed" value={retry.confirmed} /> : <label className="flex min-h-10 items-center gap-3 text-sm">
+        <input required type="checkbox" name="confirmed" className="size-4 accent-primary" disabled={pending} />
         I reviewed the linked tenancy, agreement, and opening balance evidence.
-      </label>
+      </label>}
       {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending}>{pending ? "Recording…" : "Record cutover review"}</Button>
+      <Button type="submit" disabled={pending}>{pending ? "Recording…" : retry ? "Record cutover review again" : "Record cutover review"}</Button>
     </form>
   );
 }
