@@ -187,3 +187,12 @@ The `39cca0c` catalog ran 223 expand and seven contract migrations. Ordered SHA-
 professional lease picker context function and its authenticated selector RPC. Every other inventory
 entry matched the corresponding 222 checkpoint. The disposable Supabase inventory SHA-256 was
 `4dc84120d45536d6ee8d49a348bb24132c7a7ea6389d4fbac4f4bc46797ce807`.
+
+The `f9006d0` catalog ran 225 expand and seven contract migrations. Ordered SHA-256 was
+`e0825881c51e4410343dcb50e25a9e5fd4a8414df3ae9babbc4f010b564bf903`. Clean PostgreSQL 17.12 observed
+645 functions, 75 policies and 616 indexes, with inventory SHA-256
+`08f3d4dbc9040e1a6d95f4e7e9fe8af2efdaa98d62d4e65009cc5762e2343a6b`. Both catalogs added the private
+standalone signing context helper, its authenticated picker, the authenticated vendor history reader
+and the private vendor settlement paging index. All existing catalog entries matched their 223
+inventories. The disposable Supabase inventory SHA-256 was
+`a366fb5ee53497badb33b77f91dc14daa1712fcef80f26c2583dc910df9bffc3`.

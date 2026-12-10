@@ -2,6 +2,38 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `f9006d0ed2d0c184cd35aa66295480b7d031a6c0` passed all **25 strict connected
+cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified the
+committed import, active tenancies, nine balanced journals, exact lease and deposit evidence, and
+closure of the audited support session. The five hosted workflows remain open.
+
+The professional lease case passed again after the shared picker refactor. It recovered exact
+off-page selections and verified both source versions by SHA-256. The standalone signing case
+paged 29 properties, rentals and PDFs in groups of 25 and 4. After owner MFA, the issue command
+pinned the exact downloaded whole-property PDF to the selected rental. The picker refused staff
+access and a neighboring rental's PDF, and issuance refused an unconfirmed recipient. The named
+verified renter signed with the published consent. The request remained open for the owner's
+signature. No financial records or provider activity changed. A separate PostgreSQL replay on the
+same schema verified the earlier version cap and retained issue receipt after replacement.
+[Professional lease case](../../e2e-local/professional-lease-picker.spec.ts) · [Standalone signing case](../../e2e-local/standalone-agreement-picker.spec.ts) · [Native signing fixture](../../scripts/validate-standalone-agreement-options-postgres.mjs)
+
+In the vendor case, an operator recovered the exact corrected $320 external fixture receipt from
+the work order. The assigned finance reader could open it, and neighboring-property staff were
+denied. The report CSV and owner payable stayed intact through correction and plan recovery.
+[Vendor settlement case](../../e2e-local/restricted-vendor-correction.spec.ts)
+
+All 1,519 archived source files matched. PostgreSQL 17.12 replayed 225 expand and seven contract
+migrations with ordered SHA-256 `e0825881c51e4410343dcb50e25a9e5fd4a8414df3ae9babbc4f010b564bf903`.
+The disposable Supabase catalog SHA-256 was `a366fb5ee53497badb33b77f91dc14daa1712fcef80f26c2583dc910df9bffc3`.
+All 1,216 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+The 25 strict and three focused cases ran on one build from the archived tests. All five provider
+counters stayed at zero. The disposable services stopped.
+The separate Cloud preview passed the mobile property layout and Spanish Canadian annual pricing
+keyboard cases, plus 14 route checks including agreement signing, pricing, and exact sample PDF
+selection. [Pricing case](../../e2e/signup-recovery.spec.ts)
+
+### Earlier 223-migration checkpoint
+
 The production build at `39cca0cf9e699b782cae310392bc86374301a354` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. Four PostgreSQL probes verified one
 committed import, four active tenancies, nine balanced journals, exact lease and deposit evidence,
