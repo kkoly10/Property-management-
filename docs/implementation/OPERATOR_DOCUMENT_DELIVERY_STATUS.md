@@ -13,3 +13,11 @@ The scoped picker now loads when the operator opens **Deliver** on a clean versi
 PostgreSQL 17.12 verified the new picker on 212 expand and seven contract migrations with schema digest `443ba61c7df3cff57b7747273c333ae2e9f01907f8663a8f23a5afeef5264bcf`. The scoped manager could choose current residents and owners even though the underlying relationship table returned zero rows for that account. The fixture checked separate units and tenancies, expired and invited relationships, inconsistent document links, read-only roles and the minimal recipient fields. The picker read created zero deliveries. [Native recipient fixture](../../scripts/validate-scoped-document-recipients-postgres.mjs)
 
 Connected Chromium passed on `d8691fa` with the checked-in test. The property manager opened the exact older document, saw the active resident and owner after opening the picker, and confirmed that opening it created zero deliveries. The manager then sent the explicit email notification from version 2 and saw queueing, provider acceptance and mail-server delivery as the fixture recorded synthetic outcomes. Version 1 retained its separate portal receipt. Independent database readback found one synthetic worker acceptance and one tagged mail event for the exact test job. [Connected scenario](../../e2e-local/operator-document-deliveries.spec.ts) · [Local test configuration](../../playwright.operator-document-deliveries-local.config.ts)
+
+
+On `f73879e`, native PostgreSQL 17.12 checked direct role access on all 237 expand and seven
+contract migrations. The scoped operator could see both clean object records for the selected
+property. The verified owner and resident saw only their exact portal deliveries, and a
+different owner, off-property staff, and a separate workspace could not read them. A valid
+portal receipt replay kept exactly two delivery rows and unchanged notification state.
+[Exact native fixture](../../scripts/validate-scoped-document-recipients-postgres.mjs)
