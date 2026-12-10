@@ -2,6 +2,41 @@
 
 ## Disposable native qualification — December 10, 2026
 
+The production build at `f41e3fa65118cafcc228cc1840b9e6917d0a5299` passed all **25 strict connected
+cases** across 15 specs and four focused cases without required skips, retries, or source overlays.
+The strict PostgreSQL probes verified the committed import, exact active tenancies, nine balanced
+journals, lease and deposit evidence, and closure of the audited support session. All five provider
+counters stayed at zero. Five hosted scenarios remain outside this evidence.
+
+- The priced signup case let the server create the new workspace and deliberately dropped the create
+  response. A fresh browser still selected the original workspace. The operator reopened the verified
+  intent, explicitly selected the completed workspace, and opened its CAD book setup. Readback found
+  one new workspace and consent and zero setup writes in the original workspace.
+  [Account recovery case](../../e2e-local/account-entry-locale.spec.ts)
+- The assisted possession case opened an older import URL at the same property as a current held
+  cohort. The old link showed a recovery state without a live action. An explicit current-case link
+  opened the exact file and opening entries and let the owner release the reviewed tranche.
+  [Assisted import case](../../e2e-local/assisted-import-stage.spec.ts)
+- The 390px inspection case showed a New York appointment in Follow-ups from a Los Angeles
+  browser. The exact link reached the selected appointment, unrelated property staff saw no link, and
+  reschedule and cancellation removed it from the queue with no new delivery jobs.
+  [Appointment case](../../e2e-local/inspection-continuity.spec.ts)
+- The three-episode tenancy case applied two reference corrections to the former resident’s original
+  external check. The authorized operator saw both reference changes and the explicit clear. Read-only
+  finance staff and the former resident retained their scoped views, and the original receipt,
+  allocations and journal survived readback. [Repeat tenancy case](../../e2e-local/repeat-tenancy.spec.ts)
+
+All 1,544 archived source files matched. PostgreSQL 17.12 replayed 229 expand and seven contract
+migrations with ordered SHA-256 `a408a81b34e122eaa25fb157ba0c532074509d16cfdac2fa28f4632d372ddeb9`.
+The disposable Supabase catalog SHA-256 was `fb0a04c3d73a794ee32ca02a8d45e3529be9fdd8d10415c10e05c641b521ca07`.
+All 1,261 unit tests and TypeScript, lint, embedded schema, migration and schedule checks passed.
+The exact native owner settlement replay observed nine separate lock waits and preserved the
+expected journals, statements, and receipts. The separate Cloud preview passed five browser cases
+and 15 route and content checks, including Follow-ups. All disposable services stopped.
+[Native settlement replay](./OWNER_STATEMENT_SETTLEMENT_CONCURRENCY.md)
+
+### Earlier 227-migration checkpoint
+
 The production build at `e8b97c0462710df9ae494017dc8bba66ee44074d` passed all **25 strict connected
 cases** across 15 specs with zero failures or required skips. The PostgreSQL probes verified the
 committed import, active tenancies, nine balanced journals, exact lease and deposit evidence,

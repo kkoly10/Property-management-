@@ -41,3 +41,10 @@ The exact `39cca0c` build passed six account-entry cases. At 320px an unpriced p
 At `f9006d0`, the 320px public preview let a Spanish signup user review the same Canadian annual prices by keyboard, choose Starter and return to signup. Country, period, language and the explicit professional workspace choice stayed selected. The new signup link carried a fresh plan choice, and the existing published Operator Terms remained available. [Pricing review browser case](../../e2e/signup-recovery.spec.ts)
 
 At `e8b97c0`, the signup browser kept the workspace type and email after keyboard submission returned a validation error. The form cleared and re-masked a revealed password and focused the error at 320px and 1440px in English and at 320px in Mexican Spanish. The Spanish Canadian annual pricing case passed on the same separate preview build. [Signup validation browser cases](../../e2e/signup-recovery.spec.ts)
+
+At `f41e3fa`, the browser dropped the response after separate workspace creation. A fresh context
+still selected the original workspace. The operator recovered the completed workspace using the
+original verified pricing intent and explicitly continued in Spanish to set up its CAD accounting
+book. PostgreSQL recorded one workspace and one current consent. The original workspace had zero
+book or property writes. Membership is checked again when the operator resumes.
+[Connected recovery case](../../e2e-local/account-entry-locale.spec.ts)

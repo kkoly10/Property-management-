@@ -22,6 +22,14 @@ PostgreSQL observed all six staff lock waits. Each case produced one authorized 
 
 All nine cases passed again against the combined 217 expand and seven contract migrations, ordered SHA-256 `b578856cbfb8d60b6d74599cac0f17483daee0764bfcacef8e7f8167744235c2`.
 
+The exact `f41e3fa65118cafcc228cc1840b9e6917d0a5299` archive passed all nine cases on PostgreSQL
+17.12 with 229 expand and seven contract migrations and ordered SHA-256
+`a408a81b34e122eaa25fb157ba0c532074509d16cfdac2fa28f4632d372ddeb9`. PostgreSQL observed all nine lock
+waits. The three accounting cases left $390, $90 and $390 respectively. The six staff revocation
+cases preserved the expected receipts, statement versions and journals under both commit orders
+and stale snapshots. No journal was unbalanced, and no provider connection or payment attempt was
+created. The disposable cluster stopped after the fixture exited successfully.
+
 Run with PostgreSQL 17 binaries on `PATH`, or set `CRECY_TEST_POSTGRES_BIN` to the binary directory.
 
 ```sh

@@ -37,3 +37,11 @@ The tenancy inspection register supports one open appointment per purpose for th
 The closure review counts open appointments. During `closing`, staff can resolve existing appointments. Final `closed` status retains historical reads and exact authorized replay. Native PostgreSQL verified daylight-saving gaps and repeated times, including a half-hour transition, revoked assignment, exact report linking, real handback, final-state denial and one sanitized outbox record per action. Earlier owner readiness receipts kept their original counts. [Native fixture](../../scripts/validate-inspection-appointments-postgres.mjs)
 
 The `4aed410` product with the exact `c341f9b` appointment scope passed both Chromium inspection cases against 198 expand and seven contract migrations. The ordered migration SHA-256 was `cf04e99c6435fcaaaf65294c8863e3261c7622f92d9d85bf3f5c38e51bd68766`. A 390px browser set to Los Angeles saved a New York property time, then reloaded, rescheduled and canceled it. Other-property staff were denied. The three actions produced three sanitized outbox records and the mail-job count stayed unchanged. The existing inspection evidence and deduction case also passed. [Connected fixture](../../e2e-local/inspection-continuity.spec.ts)
+
+At `f41e3fa`, the 390px browser also opened the exact scheduled appointment from Follow-ups. The
+row showed the saved New York time and linked to the exact appointment card. Other-property staff
+saw their normal queue without the appointment. Cancellation removed the row and the mail-job
+count stayed unchanged. Native PostgreSQL reproduced the missing row, then paged 32 scheduled
+appointments in 30 and two. It preserved the original work-order row, retained scheduled work
+during closure, and rejected stale or out-of-scope appointment cursors.
+[Connected fixture](../../e2e-local/inspection-continuity.spec.ts) · [Native fixture](../../scripts/validate-inspection-appointments-postgres.mjs)
