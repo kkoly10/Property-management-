@@ -409,6 +409,8 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   const assistedPath = "/settings/assisted-implementation";
   const recoveryPath = `${assistedPath}?possessionProperty=${first.propertyId}`;
   const exactRecoveryPath = `${recoveryPath}&importJob=${importJobId}#scheduled-possession`;
+  const continuedRecoveryPath = `${recoveryPath}&importJob=${importJobId}&possessionAfter=${first.tenancyId}#scheduled-possession`;
+  const exactPage = (url: URL, expected: string) => `${url.pathname}${url.search}${url.hash}` === expected;
   const held = page.getByRole("heading", { name: "Held recovery property" }).locator("..");
   const recordCutoverReview = async () => {
     const button = page.getByRole("button", { name: "Record cutover review", exact: true });
@@ -484,10 +486,11 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
     await held.getByRole("checkbox").check();
     await held.getByRole("button", { name: "Hold scheduled possession" }).click();
+    await expect(page).toHaveURL((url) => exactPage(url, exactRecoveryPath));
     await expect(held.getByText(/Hold recorded.*2 of 2 scheduled/)).toBeVisible();
+    await expect(held.getByRole("heading", { name: "Unit 1A" })).toBeVisible();
     asOwner(`record_tenancy_move_in(${org},${literal(second.tenancyId)},0,${literal(randomUUID())},'plan',${literal(start)},null,null,false)`);
-    await expect(held.getByRole("link", { name: "Review imported tenancies" })).toHaveAttribute("href", exactRecoveryPath);
-    await held.getByRole("link", { name: "Review imported tenancies" }).click();
+    await page.reload();
     const openingUnit = held.getByRole("heading", { name: "Unit 1A" }).locator("..");
     const plannedUnit = held.getByRole("heading", { name: "Unit 2B" }).locator("..");
     await expect(openingUnit.getByText(/Signed agreement needs review · No handover recorded/)).toBeVisible();
@@ -561,10 +564,16 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(recover).toHaveAttribute("href", exactRecoveryPath);
     await recover.click();
     await expect(held.getByRole("heading", { name: "Unit 1A" })).toBeVisible();
+    await page.goto(continuedRecoveryPath);
+    await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    await expect(held.getByRole("heading", { name: "Unit 2B" })).toBeVisible();
     await expect(releaseButton).toBeVisible();
     await held.getByRole("checkbox").check();
     await releaseButton.click();
+    await expect(page).toHaveURL((url) => exactPage(url, continuedRecoveryPath));
     await expect(held.getByText(/Hold released.*2 of 2 scheduled/)).toBeVisible();
+    await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    await expect(held.getByRole("heading", { name: "Unit 2B" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Separate recovery property" }).locator("..").getByText(/No hold recorded.*1 of 1 scheduled/)).toBeVisible();
     await page.getByText("Exact import evidence", { exact: true }).click();
     await expect(page.getByText(refreshed.reviews[1].proofHash, { exact: true })).toBeVisible();
@@ -593,7 +602,8 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(readSideEffects()).toEqual(before);
     expect(readLedger()).toEqual(originalLedger);
     await testInfo.attach("native tranche release and unchanged opening entries", {
-      body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before }, null, 2),
+      body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
+        samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true }, null, 2),
       contentType: "application/json",
     });
   });

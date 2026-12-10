@@ -4,10 +4,11 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveAssistedPossessionStage } from "./actions";
 
-export function PossessionStageForm({ organizationId, importJobId, propertyId, reviewId, proofHash, version, state, operationKey }: {
+export function PossessionStageForm({ organizationId, importJobId, propertyId, possessionAfter, reviewId, proofHash, version, state, operationKey }: {
   organizationId: string;
   importJobId: string;
   propertyId: string;
+  possessionAfter?: string;
   reviewId: string;
   proofHash: string;
   version: number;
@@ -19,6 +20,7 @@ export function PossessionStageForm({ organizationId, importJobId, propertyId, r
     <input type="hidden" name="organizationId" value={organizationId} />
     <input type="hidden" name="importJobId" value={importJobId} />
     <input type="hidden" name="propertyId" value={propertyId} />
+    {possessionAfter ? <input type="hidden" name="possessionAfter" value={possessionAfter} /> : null}
     <input type="hidden" name="reviewId" value={reviewId} />
     <input type="hidden" name="proofHash" value={proofHash} />
     <input type="hidden" name="version" value={version} />

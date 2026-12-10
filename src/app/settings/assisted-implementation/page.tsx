@@ -13,7 +13,8 @@ import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
-import { assistedImplementationPath as path, PossessionRecovery, possessionRecoveryHref } from "./possession-recovery";
+import { assistedImplementationPath as path, possessionRecoveryHref } from "./possession-navigation";
+import { PossessionRecovery } from "./possession-recovery";
 
 const queryUuid = z.uuid().transform((id) => id.toLowerCase());
 type QueryValue = string | string[];
@@ -192,6 +193,7 @@ export default async function AssistedImplementationPage({
               ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, currentJobId)}>Review imported tenancies</Link>}
               {ready && proof && currentReview ? <PossessionStageForm key={`${stage.version}-${currentReview.reviewId}`}
                 organizationId={workspace.organizationId} importJobId={currentJobId} propertyId={stage.propertyId}
+                possessionAfter={detail?.mode === "ready" ? after : undefined}
                 reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
                 state={stage.state === "held" ? "released" : "held"} operationKey={randomUUID()} /> : null}
             </li>;

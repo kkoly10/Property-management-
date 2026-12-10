@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { assistedImplementationPath as path, possessionRecoveryHref } from "./possession-navigation";
 
 const actionInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("claim"), organizationId: z.uuid(), operationKey: z.uuid(), assessmentId: z.uuid(),
@@ -16,7 +17,6 @@ const actionInput = z.discriminatedUnion("action", [
     assessmentId: z.uuid(), validationReceiptId: z.uuid(), proofHash: z.string().regex(/^[0-9a-f]{64}$/),
     confirmed: z.literal("on") }),
 ]);
-const path = "/settings/assisted-implementation";
 
 export async function saveAssistedImplementation(_state: { error: string }, form: FormData) {
   const input = actionInput.safeParse(Object.fromEntries(form));
@@ -107,6 +107,7 @@ export async function saveAssistedImportStage(_state: { error: string }, form: F
 
 const possessionInput = z.object({
   organizationId: z.uuid(), importJobId: z.uuid(), propertyId: z.uuid(), reviewId: z.uuid(), operationKey: z.uuid(),
+  possessionAfter: z.uuid().optional(),
   proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
   state: z.enum(["held", "released"]), confirmed: z.literal("on"),
 });
@@ -145,5 +146,5 @@ export async function saveAssistedPossessionStage(_state: { error: string }, for
     return { error: "The action could not be confirmed. Try again with the same details." };
   }
   revalidatePath(path);
-  redirect(path);
+  redirect(possessionRecoveryHref(value.propertyId, value.importJobId, value.possessionAfter));
 }

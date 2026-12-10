@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { getAssistedPossessionPropertyDetail } from "@/lib/data/assisted-implementation";
+import { possessionRecoveryHref } from "./possession-navigation";
 
 const tenancyStatus = {
   scheduled: "Scheduled",
@@ -15,15 +16,6 @@ const handoverStatus = {
   no_show: "No-show recorded",
   handed_over: "Handover confirmed",
 };
-
-export const assistedImplementationPath = "/settings/assisted-implementation";
-
-export function possessionRecoveryHref(propertyId: string, importJobId?: string, after?: string) {
-  const search = new URLSearchParams({ possessionProperty: propertyId });
-  if (importJobId !== undefined) search.set("importJob", importJobId);
-  if (after !== undefined) search.set("possessionAfter", after);
-  return `${assistedImplementationPath}?${search}#scheduled-possession`;
-}
 
 export function PossessionRecovery({ detail, propertyId, importJobId, after }: {
   detail: Awaited<ReturnType<typeof getAssistedPossessionPropertyDetail>>;

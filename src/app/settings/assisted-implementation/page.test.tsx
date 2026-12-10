@@ -79,6 +79,21 @@ it("keeps the exact property recovery link available when the current proof or c
   expect(screen.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", recoveryPath(job));
 });
 
+it("carries a valid recovery cursor only on the selected property's form", async () => {
+  api.getAssistedPossessionStages.mockResolvedValue([
+    { ...heldStage, cleanAgreements: 1 },
+    { ...heldStage, propertyId: alternateProperty, propertyName: "Ordinary property", state: null, version: 0 },
+  ]);
+  api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "ready", nextId: null, items: [] });
+  render(await AssistedImplementationPage({ searchParams: Promise.resolve({
+    importJob: job, possessionProperty: property, possessionAfter: tenancy,
+  }) }));
+  const release = screen.getByRole("button", { name: "Release possession hold" }).closest("form");
+  const hold = screen.getByRole("button", { name: "Hold scheduled possession" }).closest("form");
+  expect(release?.querySelector('input[name="possessionAfter"]')).toHaveValue(tenancy);
+  expect(hold?.querySelector('input[name="possessionAfter"]')).toBeNull();
+});
+
 it("keeps a stale link from switching to a later import that reused the same property", async () => {
   api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "ready", workspaceCase: {
     assessmentId: assessment, acceptingValidation: true,
