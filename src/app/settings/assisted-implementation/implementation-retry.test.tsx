@@ -10,11 +10,15 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mock
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImplementationForm } from "./implementation-form";
 import { ImportStageForm } from "./import-stage-form";
+import { PossessionStageForm } from "./possession-stage-form";
 
 const [organizationId, assessmentId, operationKey, refreshedKey, importJobId, validationReceiptId] = Array.from({ length: 6 },
   (_, index) => `a0000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
 const proofHash = "a".repeat(64);
 const transportFailure = { data: null, error: { code: "", message: "Unconfirmed" }, status: 0 };
+const propertyId = "a0000000-0000-4000-8000-000000000007";
+const reviewId = "a0000000-0000-4000-8000-000000000008";
+const possessionCursor = "a0000000-0000-4000-8000-000000000009";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -91,4 +95,42 @@ it("retries the already-confirmed cancellation with its original operation and p
   expect(screen.queryByRole("button", { name: "Retry the same cancellation" })).not.toBeInTheDocument();
   expect(screen.getByRole("checkbox")).not.toBeChecked();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["held", undefined, possessionCursor, "Hold scheduled possession", "Retry the same hold"],
+  ["released", possessionCursor, undefined, "Release possession hold", "Retry the same release"],
+] as const)("retains the original %s payload and return cursor through a refreshed form", async (state, cursor, refreshedCursor, label, retryLabel) => {
+  const props = { organizationId, importJobId, propertyId, reviewId, proofHash, version: 3, state };
+  const view = render(<PossessionStageForm {...props} operationKey={operationKey} possessionAfter={cursor} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  view.rerender(<PossessionStageForm {...props} operationKey={refreshedKey} possessionAfter={refreshedCursor} />);
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  const retryForm = screen.getByRole("button", { name: retryLabel }).closest("form");
+  expect(new FormData(retryForm!).get("possessionAfter")).toBe(cursor ?? null);
+  await retry(retryLabel);
+  expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_possession_stage", {
+    p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId, p_review_id: reviewId,
+    p_proof_hash: proofHash, p_expected_version: 3, p_state: state, p_confirmed: true, p_operation_key: operationKey,
+  });
+});
+
+it("does not carry a lost possession receipt to a different property, import, review or action", async () => {
+  const props = { organizationId, importJobId, propertyId, reviewId, proofHash, version: 3, state: "released" } as const;
+  const view = render(<PossessionStageForm {...props} operationKey={operationKey} possessionAfter={possessionCursor} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Release possession hold" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+
+  const mismatches = [{ propertyId: assessmentId }, { importJobId: assessmentId }, { organizationId: assessmentId },
+    { reviewId: assessmentId }, { proofHash: "b".repeat(64) }, { version: 4 }, { state: "held" as const }];
+  for (const changes of mismatches) {
+    view.rerender(<PossessionStageForm {...props} {...changes} operationKey={refreshedKey} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry the same/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  }
+  expect(mocks.rpc).toHaveBeenCalledOnce();
 });

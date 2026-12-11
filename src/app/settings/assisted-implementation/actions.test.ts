@@ -163,7 +163,7 @@ it.each([
   ["held", undefined],
   ["released", cursor],
 ] as const)("returns to the exact property after a confirmed %s receipt", async (state, after) => {
-  mocks.rpc.mockResolvedValue({ data: { stageActionId, state, version: 2 }, error: null });
+  mocks.rpc.mockResolvedValue({ data: { stageActionId, state, version: 2, recordedAt: timestamp }, error: null, status: 200 });
   await expect(saveAssistedPossessionStage({ error: "" }, input(state, after))).rejects.toThrow("Next.js redirect");
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_assisted_possession_stage", {
     p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId,
@@ -176,16 +176,48 @@ it.each([
   );
 });
 
-it("keeps the operator on the form when MFA or receipt confirmation fails", async () => {
-  mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "MFA_REQUIRED" } })
-    .mockResolvedValueOnce({ data: { stageActionId, state: "released", version: 3 }, error: null });
-  const form = input("released", cursor);
-  await expect(saveAssistedPossessionStage({ error: "" }, form)).resolves.toEqual({
-    error: "Verify with your authenticator and try again.",
+it.each([
+  { data: null, error: { code: "", message: "Fetch failed" }, status: 0 },
+  { data: null, error: { code: "PGRST000", message: "Temporarily unavailable" }, status: 503 },
+  { data: null, error: null, status: 200 },
+  { data: { stageActionId, state: "released", version: 2 }, error: null, status: 200 },
+  { data: { stageActionId, state: "released", version: 3, recordedAt: timestamp }, error: null, status: 200 },
+  { data: { stageActionId, state: "held", version: 2, recordedAt: timestamp }, error: null, status: 200 },
+])("keeps the exact release when PostgREST does not confirm its receipt (%j)", async (response) => {
+  mocks.rpc.mockResolvedValue(response);
+  await expect(saveAssistedPossessionStage({ error: "" }, input("released", cursor))).resolves.toMatchObject({ retry: {
+    organizationId, importJobId, propertyId, reviewId, operationKey, proofHash, version: 1, state: "released",
+    possessionAfter: cursor, confirmed: "on",
+  } });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ code: "P0002", message: "IMPORT_NOT_FOUND" }, 500, "The scheduled possession action could not be recorded."],
+  [{ code: "42501", message: "MFA_REQUIRED" }, 403, "Verify with your authenticator and try again."],
+  [{ code: "23505", message: "ASSISTED_POSSESSION_VERSION_CONFLICT" }, 409, "The property stage changed. Refresh to see its current state."],
+  [{ code: "55000", message: "ASSISTED_POSSESSION_REVIEW_CHANGED" }, 409, "The cutover proof changed. Review the current import evidence again."],
+  [{ code: "55000", message: "ASSISTED_POSSESSION_CLEAN_AGREEMENTS_REQUIRED" }, 409, "File a clean signed agreement for every scheduled tenancy at this property."],
+  [{ code: "55000", message: "ASSISTED_POSSESSION_UNAVAILABLE" }, 409, "The workspace or assessment can no longer accept this action."],
+  [{ code: "55P03", message: "ASSISTED_POSSESSION_BUSY" }, 500, "A tenancy is being updated for this property. Retry after it finishes."],
+] as const)("keeps the definitive possession error distinct from a lost receipt (%j)", async (error, status, message) => {
+  mocks.rpc.mockResolvedValue({ data: null, error, status });
+  await expect(saveAssistedPossessionStage({ error: "" }, input("released", cursor))).resolves.toEqual({ error: message });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it("rechecks workspace authority before retrying a lost possession receipt", async () => {
+  mocks.rpc.mockRejectedValueOnce(new Error("Response unavailable"));
+  const form = input("held");
+  const pending = await saveAssistedPossessionStage({ error: "" }, form);
+  expect(pending).toMatchObject({ retry: { operationKey, propertyId, reviewId, state: "held" } });
+  mocks.context.mockResolvedValueOnce({ state: "active", active: { roleCode: "org_admin", organizationId } });
+  await expect(saveAssistedPossessionStage(pending, form)).resolves.toEqual({
+    error: "The selected workspace changed. Reopen its implementation settings.",
   });
-  await expect(saveAssistedPossessionStage({ error: "" }, form)).resolves.toEqual({
-    error: "The action could not be confirmed. Retry the same form.",
-  });
+  expect(mocks.rpc).toHaveBeenCalledOnce();
   expect(mocks.revalidate).not.toHaveBeenCalled();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });

@@ -148,12 +148,16 @@ export async function saveAssistedImportStage(_state: ImportStageActionState, fo
 }
 
 const possessionInput = z.object({
-  organizationId: z.uuid(), importJobId: z.uuid(), propertyId: z.uuid(), reviewId: z.uuid(), operationKey: z.uuid(),
-  possessionAfter: z.uuid().optional(),
+  organizationId: actionUuid, importJobId: actionUuid, propertyId: actionUuid, reviewId: actionUuid, operationKey: actionUuid,
+  possessionAfter: actionUuid.optional(),
   proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
   state: z.enum(["held", "released"]), confirmed: z.literal("on"),
 });
-const possessionReceipt = z.object({ stageActionId: z.uuid(), version: z.int().positive(), state: possessionInput.shape.state });
+type PossessionAction = z.infer<typeof possessionInput>;
+type PossessionActionState = { error: string; retry?: PossessionAction };
+const possessionReceipt = z.object({
+  stageActionId: actionUuid, version: z.int().positive(), state: possessionInput.shape.state, recordedAt: actionTime,
+});
 const possessionErrors: Record<string, string> = {
   MFA_REQUIRED: "Verify with your authenticator and try again.",
   ASSISTED_POSSESSION_VERSION_CONFLICT: "The property stage changed. Refresh to see its current state.",
@@ -163,7 +167,7 @@ const possessionErrors: Record<string, string> = {
   ASSISTED_POSSESSION_UNAVAILABLE: "The workspace or assessment can no longer accept this action.",
 };
 
-export async function saveAssistedPossessionStage(_state: { error: string }, form: FormData) {
+export async function saveAssistedPossessionStage(_state: PossessionActionState, form: FormData): Promise<PossessionActionState> {
   const input = possessionInput.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Confirm the scheduled possession action and try again." };
   const value = input.data;
@@ -172,20 +176,24 @@ export async function saveAssistedPossessionStage(_state: { error: string }, for
     || context.active.organizationId !== value.organizationId) {
     return { error: "The selected workspace changed. Reopen its implementation settings." };
   }
+  const unconfirmed = { error: "We couldn’t confirm the property stage. Retry the same action.", retry: value };
   try {
-    const { data, error } = await (await createClient()).rpc("record_assisted_possession_stage", {
+    const { data, error, status } = await (await createClient()).rpc("record_assisted_possession_stage", {
       p_organization_id: value.organizationId, p_import_job_id: value.importJobId, p_property_id: value.propertyId,
       p_review_id: value.reviewId, p_proof_hash: value.proofHash, p_expected_version: value.version,
       p_state: value.state, p_confirmed: true, p_operation_key: value.operationKey,
     });
-    if (error?.code === "55P03") return { error: "A tenancy is being updated for this property. Retry the hold after it finishes." };
-    if (error) return { error: possessionErrors[error.message] ?? "The scheduled possession action could not be recorded." };
+    if (error?.code === "55P03") return { error: "A tenancy is being updated for this property. Retry after it finishes." };
+    if (error) {
+      if (Object.hasOwn(possessionErrors, error.message)) return { error: possessionErrors[error.message] };
+      return isUnconfirmedAction(error.code, status) ? unconfirmed : { error: "The scheduled possession action could not be recorded." };
+    }
     const receipt = possessionReceipt.safeParse(data);
     if (!receipt.success || receipt.data.state !== value.state || receipt.data.version !== value.version + 1) {
-      return { error: "The action could not be confirmed. Retry the same form." };
+      return unconfirmed;
     }
   } catch {
-    return { error: "The action could not be confirmed. Try again with the same details." };
+    return unconfirmed;
   }
   revalidatePath(path);
   redirect(possessionRecoveryHref(value.propertyId, value.importJobId, value.possessionAfter));

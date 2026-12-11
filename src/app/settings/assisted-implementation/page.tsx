@@ -194,7 +194,8 @@ export default async function AssistedImplementationPage({
               {detail ? (
                 <PossessionRecovery detail={detail} propertyId={stage.propertyId} importJobId={currentJobId} after={after} />
               ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, currentJobId)}>Review imported tenancies</Link>}
-              {ready && proof && currentReview ? <PossessionStageForm key={`${stage.version}-${currentReview.reviewId}`}
+              {ready && proof && currentReview ? <PossessionStageForm
+                key={`${workspace.organizationId}-${currentJobId}-${stage.propertyId}-${stage.version}-${currentReview.reviewId}-${proof.proofHash}`}
                 organizationId={workspace.organizationId} importJobId={currentJobId} propertyId={stage.propertyId}
                 possessionAfter={detail?.mode === "ready" ? after : undefined}
                 reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
