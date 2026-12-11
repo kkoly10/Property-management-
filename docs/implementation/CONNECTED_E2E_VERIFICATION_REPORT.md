@@ -1,5 +1,30 @@
 # Connected browser verification
 
+## Focused Mexican Spanish qualification on December 11, 2026
+
+Branch revision `fd795750408a8f1d271f2ec9b41834c55cc4e20c` passed both configured
+local Auth cases on one production build and the unchanged 260+7 schema. All
+1,696 unit tests across 240 files, lint, TypeScript, scheduler and migration
+checks passed. The static manifest has SHA-256 `77e55699ea88de6c1ad2264359dda978d4d49380cf4fcbd4eafd42d1f93de222`.
+
+The operator selected Mexican Spanish for the resident invitation. The local
+job retained that language through the rendered email, verified sign-in and
+activation. The invited resident downloaded the exact signed PDF and the
+unrelated account was denied the invitation and download. The email remained in
+the local queue with zero deliveries. [Resident invitation browser](../../e2e-local/direct-resident-invitation.spec.ts)
+
+A landlord resumed a private Canadian rental draft in a second browser context,
+created the same intended rental, and opened and reopened the selected existing-
+renter setup in Mexican Spanish with CAD. The readback found zero tenancies,
+listings, invitations and charges. The workspace preference and presentation
+language remained separate. [Landlord first-use browser](../../e2e-local/landlord-first-use.spec.ts)
+
+The disposable catalog and both private Storage settings matched the exact
+260 restore. Both case ports and the managed stack were stopped. The focused
+manifest has SHA-256 `62d072baf1ce92c93157be91d0aa87697f20279588fff34d80ea167dae08b1f2`.
+The active Cloud preview remains on qualified finance revision `812f0a5`.
+Full preview qualification for the bilingual follow-on remains open.
+
 ## Integrated 260-migration qualification on December 11, 2026
 
 Exact build `812f0a593cdd8c1569c838b620210933e12313cd` passed all 1,679 unit tests across
