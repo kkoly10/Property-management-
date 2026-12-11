@@ -58,6 +58,87 @@ it("lets an MFA-verified owner review and submit the already signed amount", asy
   });
 });
 
+it("requires fresh confirmation after changing renewal mode, rent, or end date", async () => {
+  const fetchRenewal = vi.fn().mockResolvedValue(Response.json({
+    tenancyId, renewalId, leaseId: null, state: "scheduled", startOn: "2026-12-07", endOn: "2027-05-31",
+    amendedRent: { amountMinor: "140000", approvalRevision },
+  }));
+  vi.stubGlobal("fetch", fetchRenewal);
+  const { container } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const end = screen.getByLabelText("Renewed term ends");
+  fireEvent.change(end, { target: { value: "2027-04-30" } });
+  fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
+  fireEvent.click(screen.getByLabelText(/I confirm this signed renewal keeps the same household/));
+
+  fireEvent.click(screen.getByLabelText("Record a different rent from the signed renewal"));
+  const confirm = screen.getByLabelText(/I reviewed the externally signed renewal/);
+  expect(confirm).not.toBeChecked();
+  const amount = screen.getByLabelText("New signed rent (USD)");
+  fireEvent.change(amount, { target: { value: "1375.00" } });
+  fireEvent.click(confirm);
+  fireEvent.change(amount, { target: { value: "1400.00" } });
+  expect(confirm).not.toBeChecked();
+  fireEvent.click(confirm);
+  fireEvent.change(end, { target: { value: "2027-05-31" } });
+  expect(confirm).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Schedule renewal" })).toBeDisabled();
+  fireEvent.submit(container.querySelector("form")!);
+  expect(fetchRenewal).not.toHaveBeenCalled();
+
+  expect(amount).toHaveValue("1400.00");
+  expect(end).toHaveValue("2027-05-31");
+  expect(screen.getByLabelText("Signed renewal PDF")).toHaveValue(versionId);
+  fireEvent.click(confirm);
+  fireEvent.click(screen.getByRole("button", { name: "Schedule renewal" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Renewal scheduled.");
+  expect(JSON.parse(fetchRenewal.mock.calls[0][1].body)).toMatchObject({ priorLeaseId: currentLeaseId, endOn: "2027-05-31",
+    documentVersionId: versionId, confirmed: true, amendedRent: { amountMinor: 140000, expectedRevision: revision } });
+});
+
+it.each([
+  ["review revision", { rentChange: { revision: approvalRevision, mfaVerified: true } }],
+  ["property-local start", { renewalStart: "2026-12-08" }],
+  ["first charge date", { firstContinuingChargeOn: "2026-12-14" }],
+  ["current shown amount", { rentMinor: "130000" }],
+] as const)("clears confirmation when the %s changes while preserving the existing draft", (_field, change) => {
+  const { rerender } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  fireEvent.change(screen.getByLabelText("Renewed term ends"), { target: { value: "2027-04-30" } });
+  fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
+  fireEvent.click(screen.getByLabelText("Record a different rent from the signed renewal"));
+  fireEvent.change(screen.getByLabelText("New signed rent (USD)"), { target: { value: "1375.00" } });
+  const confirmation = screen.getByLabelText(/I reviewed the externally signed renewal/);
+  fireEvent.click(confirmation);
+
+  rerender(<RenewalView record={{ ...signedTerm }} organizationId={organizationId} />);
+  expect(confirmation).toBeChecked();
+  rerender(<RenewalView record={{ ...signedTerm, ...change }} organizationId={organizationId} />);
+  expect(confirmation).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Schedule renewal" })).toBeDisabled();
+  expect(screen.getByLabelText("Signed renewal PDF")).toHaveValue(versionId);
+  expect(screen.getByLabelText("Renewed term ends")).toHaveValue("2027-04-30");
+  expect(screen.getByLabelText("New signed rent (USD)")).toHaveValue("1375.00");
+
+  rerender(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  expect(confirmation).not.toBeChecked();
+});
+
+it("declines to send dates that differ from the reviewed form even without an input change event", () => {
+  const fetchRenewal = vi.fn();
+  vi.stubGlobal("fetch", fetchRenewal);
+  const { container } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const end = screen.getByLabelText<HTMLInputElement>("Renewed term ends");
+  fireEvent.change(end, { target: { value: "2027-04-30" } });
+  fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
+  const confirmation = screen.getByLabelText(/I confirm this signed renewal keeps the same household/);
+  fireEvent.click(confirmation);
+  expect(confirmation).toBeChecked();
+
+  end.value = "2027-05-31";
+  fireEvent.submit(container.querySelector("form")!);
+  expect(fetchRenewal).not.toHaveBeenCalled();
+  expect(confirmation).not.toBeChecked();
+});
+
 it("refreshes unavailable PDF choices and requires a new review without dropping the draft dates and rent", async () => {
   const replacementVersionId = "80000000-0000-4000-8000-000000000008";
   const fetchRenewal = vi.fn()
