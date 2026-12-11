@@ -20,7 +20,7 @@ function submitRelease() {
   render(<ReservationReleaseForm organizationId={organizationId} actorId={actorId} tenancyId={tenancyId} version={2} operationId={operationId} />);
   const input = screen.getByLabelText("Cancellation record reference");
   const confirmed = screen.getByRole("checkbox", { name: /I have authority to record this cancellation/ });
-  const button = screen.getByRole("button", { name: "Release reservation", exact: true });
+  const button = screen.getByRole("button", { name: /^Release reservation$/ });
   fireEvent.change(input, { target: { value: reference } });
   fireEvent.click(confirmed);
   fireEvent.click(button);

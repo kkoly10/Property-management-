@@ -23,7 +23,7 @@ function renderCloseout(actor: string | null = handbackActorId) {
 function submit() {
   fireEvent.change(screen.getByLabelText("Actual handback date"), { target: { value: date } });
   fireEvent.click(screen.getByRole("checkbox", { name: /I confirm the household has returned possession/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Record handback", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Record handback$/ }));
 }
 
 afterEach(() => {
@@ -85,6 +85,6 @@ it("allows a date correction after a definite initial date rejection", async () 
 it("keeps the other closeout controls available when the handback operator cannot be verified", () => {
   renderCloseout(null);
   expect(screen.getByRole("alert")).toHaveTextContent("The signed-in operator could not be verified.");
-  expect(screen.getByRole("button", { name: "Record handback", exact: true })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Update plan", exact: true })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /^Record handback$/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Update plan$/ })).toBeEnabled();
 });

@@ -151,7 +151,8 @@ export function AgreementIssueForm({ options, organizationId, actorId, agreement
   </form>;
 }
 
-type SignatureFeedback = AgreementSignatureResult | { status: "uncertain"; form: FormData; message?: string };
+type SignatureFeedback = Exclude<AgreementSignatureResult, { status: "uncertain" }>
+  | { status: "uncertain"; form: FormData; message?: string };
 
 export function AgreementSignatureForm({ agreement, consent, surface, organizationId, actorId, locale = "en-US" }: {
   agreement: AgreementSummary;
@@ -168,7 +169,7 @@ export function AgreementSignatureForm({ agreement, consent, surface, organizati
   const inFlight = useRef(false);
   const retryButton = useRef<HTMLButtonElement>(null);
   const state = clientResult ?? nativeResult;
-  const retryForm = state?.status === "uncertain" && "form" in state ? state.form : null;
+  const retryForm = clientResult?.status === "uncertain" ? clientResult.form : null;
   const pending = submitting || nativePending;
   const locked = pending || state?.status === "uncertain" || state?.status === "success";
   const spanish = surface === "participant" && locale === "es-MX";

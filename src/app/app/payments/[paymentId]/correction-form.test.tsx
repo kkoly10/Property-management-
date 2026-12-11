@@ -8,8 +8,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const id = (number: number) => `90000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const actorId = id(4);
-const payment = { paymentId: id(1), organizationId: id(5), version: 3, status: "succeeded", canCorrect: true, amountMinor: 4500,
-  reason: "Original payment", externalReference: "FIXTURE-CHECK", currencyCode: "USD", allocations: [], eligibleCharges: [] } as PaymentDetail;
+const payment: PaymentDetail = {
+  paymentId: id(1), organizationId: id(5), version: 3, status: "succeeded", canCorrect: true, amountMinor: 4500,
+  publicReference: "PAYMENT-FIXTURE", propertyName: "Maple Court", unitCode: "1A", source: "check",
+  reason: "Original payment", externalReference: "FIXTURE-CHECK", currencyCode: "USD",
+  receivedAt: "2026-12-10T10:00:00Z", receiptDocumentId: id(6), journalTransactionId: id(7),
+  canRefund: false, refundableMinor: 0,
+  allocations: [], eligibleCharges: [], refunds: [], disputes: [], settlements: [], attempts: [], corrections: [],
+};
 const receipt = { paymentId: id(1), correctionType: "reversal", paymentStatus: "reversed", version: 4,
   correctiveJournalTransactionId: id(2), correctedAt: "2026-12-11T10:00:00.123456+00:00" };
 const reason = "External receipt entered against the wrong tenancy.";
