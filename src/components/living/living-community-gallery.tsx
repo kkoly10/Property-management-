@@ -49,7 +49,7 @@ export function LivingCommunityGallery({
   if (!primary && !secondary.length) return null;
 
   return (
-    <section aria-labelledby="living-community-gallery-title" className={cn("space-y-4", className)}>
+    <section lang="en-US" aria-labelledby="living-community-gallery-title" className={cn("space-y-4", className)}>
       <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div>
           <h2 id="living-community-gallery-title" className="text-base font-semibold tracking-[-0.015em]">

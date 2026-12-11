@@ -16,29 +16,34 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientAnnouncementWorkspace } from "@/lib/data/announcements";
 import { getResidentBalance } from "@/lib/data/finance";
 import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { getConversationWorkspace } from "@/lib/data/messaging";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
+import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
 
 export const dynamic = "force-dynamic";
 
-const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", {
+const money = (amount: number, currency: string, locale: AuthEntryLocale) => new Intl.NumberFormat(locale, {
   style: "currency",
   currency,
 }).format(amount / 100);
 
-const shortDate = (value: string) => new Intl.DateTimeFormat("en-US", {
+const shortDate = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
   year: "numeric",
   timeZone: "UTC",
 }).format(new Date(`${value}T12:00:00.000Z`));
 
-export default async function ResidentHomePage() {
-  const [summary, announcements, maintenance, conversations, communities, moveIns] = await Promise.all([
+export default async function ResidentHomePage({ searchParams }: {
+  searchParams: Promise<{ lang?: string | string[] }>;
+}) {
+  const [params, summary, announcements, maintenance, conversations, communities, moveIns] = await Promise.all([
+    searchParams,
     getResidentBalance(),
     getRecipientAnnouncementWorkspace(),
     getResidentMaintenanceWorkspace(),
@@ -47,6 +52,8 @@ export default async function ResidentHomePage() {
     getResidentMoveInChecklist(),
   ]);
 
+  const locale = authEntryLocale(params.lang);
+  const copy = residentHomeCopy[locale];
   const home = summary.items.find((item) => item.tenancyStatus !== "closed");
   const pastTenancies = summary.items.filter((item) => item.tenancyStatus === "closed");
   const community = home
@@ -57,35 +64,35 @@ export default async function ResidentHomePage() {
 
   return (
     <LivingShell>
-      <div className="space-y-6 sm:space-y-7">
+      <div lang={locale} className="space-y-6 sm:space-y-7">
         <header className="max-w-2xl">
           <h1 className="text-[2rem] font-semibold leading-[1.08] tracking-[-0.04em] text-foreground sm:text-[2.35rem]">
-            Welcome home.
+            {copy.welcome}
           </h1>
           <p className="mt-2.5 text-sm leading-6 text-muted-foreground sm:text-[0.9375rem]">
-            Payments, requests, messages, and community updates in one calm place.
+            {copy.intro}
           </p>
         </header>
 
         {summary.mode === "setup" ? (
           <Alert variant="info">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Resident preview</AlertTitle>
-            <AlertDescription>This sample shows the resident experience until Supabase is connected.</AlertDescription>
+            <AlertTitle>{copy.preview}</AlertTitle>
+            <AlertDescription>{copy.previewDetail}</AlertDescription>
           </Alert>
         ) : null}
 
         {summary.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Home unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {summary.requestId}.</AlertDescription>
+            <AlertTitle>{copy.unavailable}</AlertTitle>
+            <AlertDescription>{copy.retry}{summary.requestId ? ` ${copy.request(summary.requestId)}` : null}</AlertDescription>
           </Alert>
         ) : null}
 
         {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} canMessage />)}
         <Link href="/home/inspections" className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">
-          Condition inspections
+          {copy.inspections}
         </Link>
 
         {home ? (
@@ -93,7 +100,7 @@ export default async function ResidentHomePage() {
             <LivingCommunityIdentity
               title={community?.displayName ?? home.propertyName}
               subtitle={[
-                `Unit ${home.unitCode}`,
+                copy.unit(home.unitCode),
                 community?.publicAddressText,
               ].filter(Boolean).join(" · ")}
               media={community?.heroImageUrl ? (
@@ -107,10 +114,10 @@ export default async function ResidentHomePage() {
                   className="object-cover"
                 />
               ) : undefined}
-              badge={<Badge className="border-white/20 bg-black/15 text-white backdrop-blur-sm">{community?.isDemo ? "Demo community" : "Your home"}</Badge>}
+              badge={<Badge className="border-white/20 bg-black/15 text-white backdrop-blur-sm">{community?.isDemo ? copy.demoCommunity : copy.home}</Badge>}
               action={
                 <Button asChild variant="secondary" size="sm" className="bg-white text-[#05603e] hover:bg-white/90">
-                  <Link href="/documents">Documents</Link>
+                  <Link href="/documents">{copy.documents}</Link>
                 </Button>
               }
             />
@@ -121,57 +128,57 @@ export default async function ResidentHomePage() {
             >
               <div className="grid md:grid-cols-[1.15fr_.85fr]">
                 <div className="px-5 py-5 sm:px-6 sm:py-6">
-                  <p id="resident-balance-title" className="text-sm font-medium text-muted-foreground">Current balance</p>
+                  <p id="resident-balance-title" className="text-sm font-medium text-muted-foreground">{copy.balance}</p>
                   <p data-financial-value className="mt-2 text-[2.45rem] font-semibold leading-none tracking-[-0.05em] text-foreground">
-                    {money(home.balanceMinor, home.currencyCode)}
+                    {money(home.balanceMinor, home.currencyCode, locale)}
                   </p>
                   <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
                     <span>{home.currencyCode}</span>
-                    <Link href="/payments/new" className="font-semibold text-primary hover:underline">View payment options</Link>
+                    <Link href="/payments/new" className="font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
                   </div>
                 </div>
 
                 <div className="border-t bg-[var(--brand-subtle)] px-5 py-5 md:border-l md:border-t-0 sm:px-6 sm:py-6">
                   <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                     <CalendarDays aria-hidden="true" className="h-4 w-4 text-primary" />
-                    Upcoming payment
+                    {copy.upcomingPayment}
                   </div>
                   <p data-financial-value className="mt-2 text-2xl font-semibold tracking-[-0.035em]">
-                    {home.nextDueAmountMinor !== null ? money(home.nextDueAmountMinor, home.currencyCode) : "No payment scheduled"}
+                    {home.nextDueAmountMinor !== null ? money(home.nextDueAmountMinor, home.currencyCode, locale) : copy.noScheduledPayment}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {home.nextDueDate ? `Due ${shortDate(home.nextDueDate)}` : "Your next charge has not been posted yet."}
+                    {home.nextDueDate ? copy.due(shortDate(home.nextDueDate, locale)) : copy.nextChargeNotPosted}
                   </p>
                   <Button asChild className="mt-5 w-full sm:w-auto">
                     <Link href="/payments/new">
-                      Make a payment <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                      {copy.makePayment} <ArrowRight aria-hidden="true" className="h-4 w-4" />
                     </Link>
                   </Button>
                 </div>
               </div>
             </section>
           </>
-        ) : moveIns.length || pastTenancies.length ? null : (
+        ) : summary.mode === "error" || moveIns.length || pastTenancies.length ? null : (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>No active home found</AlertTitle>
-            <AlertDescription>Your property manager can confirm your invitation and tenancy status.</AlertDescription>
+            <AlertTitle>{copy.noActiveHome}</AlertTitle>
+            <AlertDescription>{copy.noActiveHomeDetail}</AlertDescription>
           </Alert>
         )}
 
         {pastTenancies.length ? (
           <section aria-labelledby="past-tenancy-balances" className="rounded-xl border bg-card px-5 py-4">
-            <h2 id="past-tenancy-balances" className="font-semibold">Past tenancy balances</h2>
+            <h2 id="past-tenancy-balances" className="font-semibold">{copy.pastBalances}</h2>
             <ul className="mt-2 divide-y">
               {pastTenancies.map((item) => (
                 <li key={item.tenancyId} className="flex items-center justify-between gap-4 py-2 text-sm">
-                  <span>{item.propertyName} · Unit {item.unitCode}</span>
-                  <span data-financial-value>{money(item.balanceMinor, item.currencyCode)}</span>
+                  <span>{item.propertyName} · {copy.unit(item.unitCode)}</span>
+                  <span data-financial-value>{money(item.balanceMinor, item.currencyCode, locale)}</span>
                 </li>
               ))}
             </ul>
             {pastTenancies.some((item) => item.nextDueAmountMinor && item.nextDueAmountMinor > 0) ? (
-              <Link href="/payments/new" className="text-sm font-semibold text-primary hover:underline">View payment options</Link>
+              <Link href="/payments/new" className="text-sm font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
             ) : null}
           </section>
         ) : null}
@@ -179,35 +186,35 @@ export default async function ResidentHomePage() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(300px,.95fr)]">
           <section aria-labelledby="resident-needs-title" className="overflow-hidden rounded-xl border bg-card">
             <header className="border-b px-5 py-4 sm:px-6">
-              <h2 id="resident-needs-title" className="text-base font-semibold tracking-[-0.015em]">Your home</h2>
-              <p className="mt-1 text-sm text-muted-foreground">The things residents come back for most.</p>
+              <h2 id="resident-needs-title" className="text-base font-semibold tracking-[-0.015em]">{copy.home}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{copy.homeDetail}</p>
             </header>
             <div className="divide-y">
               <ResidentTaskRow
                 href="/maintenance"
                 icon={Wrench}
-                title="Maintenance requests"
+                title={copy.maintenance}
                 detail={maintenance.mode === "error"
-                  ? "Temporarily unavailable"
+                  ? copy.temporarilyUnavailable
                   : openMaintenance
-                    ? `${openMaintenance} open request${openMaintenance === 1 ? "" : "s"}`
-                    : "No open requests"}
+                    ? copy.openRequests(openMaintenance)
+                    : copy.noOpenRequests}
               />
               <ResidentTaskRow
                 href="/messages"
                 icon={MessageSquareText}
-                title="Messages"
+                title={copy.messages}
                 detail={conversations.mode === "error"
-                  ? "Temporarily unavailable"
+                  ? copy.temporarilyUnavailable
                   : openConversations
-                    ? `${openConversations} open conversation${openConversations === 1 ? "" : "s"}`
-                    : "Contact your property team"}
+                    ? copy.openConversations(openConversations)
+                    : copy.contactTeam}
               />
               <ResidentTaskRow
                 href="/documents"
                 icon={FileText}
-                title="Documents"
-                detail="Lease, notices, signatures, and records"
+                title={copy.documents}
+                detail={copy.documentsDetail}
               />
             </div>
           </section>
@@ -215,24 +222,24 @@ export default async function ResidentHomePage() {
           <section aria-labelledby="community-updates-title" className="overflow-hidden rounded-xl border bg-card">
             <header className="flex items-start justify-between gap-4 border-b px-5 py-4 sm:px-6">
               <div>
-                <h2 id="community-updates-title" className="text-base font-semibold tracking-[-0.015em]">Community updates</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Notices from your property team.</p>
+                <h2 id="community-updates-title" className="text-base font-semibold tracking-[-0.015em]">{copy.communityUpdates}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{copy.communityUpdatesDetail}</p>
               </div>
               {announcements.items.length ? <Badge variant="default">{announcements.items.length}</Badge> : null}
             </header>
 
             {announcements.mode === "error" ? (
               <div className="px-5 py-7 sm:px-6">
-                <p className="text-sm font-medium text-destructive">Updates are temporarily unavailable.</p>
-                <p className="mt-1 text-xs text-muted-foreground">Request {announcements.requestId}.</p>
+                <p className="text-sm font-medium text-destructive">{copy.updatesUnavailable}</p>
+                {announcements.requestId ? <p className="mt-1 text-xs text-muted-foreground">{copy.request(announcements.requestId)}</p> : null}
               </div>
             ) : announcements.items.length ? (
               <div className="divide-y">
                 {announcements.items.slice(0, 3).map((item) => (
                   <article key={item.deliveryId} className="px-5 py-4 sm:px-6">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs font-medium text-primary">{item.propertyName ?? "Management"}</p>
-                      <time className="text-[11px] text-muted-foreground">{new Date(item.publishedAt).toLocaleDateString()}</time>
+                      <p className="text-xs font-medium text-primary">{item.propertyName ?? copy.management}</p>
+                      <time className="text-[11px] text-muted-foreground">{new Date(item.publishedAt).toLocaleDateString(locale)}</time>
                     </div>
                     <h3 className="mt-2 text-sm font-semibold">{item.title}</h3>
                     <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.bodyText}</p>
@@ -241,8 +248,8 @@ export default async function ResidentHomePage() {
               </div>
             ) : (
               <div className="px-5 py-8 sm:px-6">
-                <p className="text-sm font-medium">Nothing new right now.</p>
-                <p className="mt-1 text-sm text-muted-foreground">Community notices will appear here when your property team publishes them.</p>
+                <p className="text-sm font-medium">{copy.noUpdates}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{copy.noUpdatesDetail}</p>
               </div>
             )}
           </section>
@@ -253,12 +260,12 @@ export default async function ResidentHomePage() {
         <section aria-labelledby="recent-payments-title" className="overflow-hidden rounded-xl border bg-card">
           <header className="flex items-start justify-between gap-4 border-b px-5 py-4 sm:px-6">
             <div>
-              <h2 id="recent-payments-title" className="text-base font-semibold tracking-[-0.015em]">Recent payments</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Receipts appear only after a payment is confirmed and posted.</p>
+              <h2 id="recent-payments-title" className="text-base font-semibold tracking-[-0.015em]">{copy.recentPayments}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{copy.receiptDetail}</p>
             </div>
             <div className="flex flex-wrap justify-end gap-1">
-              <Button asChild variant="ghost" size="sm"><Link href="/home/receipts">Receipt history</Link></Button>
-              <Button asChild variant="ghost" size="sm"><Link href="/payments/new">Payments</Link></Button>
+              <Button asChild variant="ghost" size="sm"><Link href="/home/receipts">{copy.receiptHistory}</Link></Button>
+              <Button asChild variant="ghost" size="sm"><Link href="/payments/new">{copy.payments}</Link></Button>
             </div>
           </header>
 
@@ -269,9 +276,9 @@ export default async function ResidentHomePage() {
                   <div className="flex min-w-0 items-start gap-3">
                     <ReceiptText aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                     <div className="min-w-0">
-                      <p data-financial-value className="font-semibold">{money(payment.amountMinor, payment.currencyCode)}</p>
+                      <p data-financial-value className="font-semibold">{money(payment.amountMinor, payment.currencyCode, locale)}</p>
                       <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString() : "Awaiting provider confirmation"}
+                        {payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString(locale) : copy.awaitingConfirmation}
                         <span aria-hidden="true"> · </span>
                         {payment.publicReference}
                       </p>
@@ -282,25 +289,27 @@ export default async function ResidentHomePage() {
                     {payment.receiptDocumentId ? (
                       <Button asChild size="sm" variant="ghost">
                         <Link href={`/receipts/${payment.receiptDocumentId}`}>
-                          Receipt <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                          {copy.receipt} <ArrowRight aria-hidden="true" className="h-4 w-4" />
                         </Link>
                       </Button>
                     ) : payment.status === "failed" ? (
                       <>
-                        <Badge variant="warning">Failed</Badge>
+                        <Badge variant="warning">{copy.failed}</Badge>
                         <Button asChild size="sm" variant="outline">
-                          <Link href={`/payments/new?retry=${payment.paymentId}`}>Try again</Link>
+                          <Link href={`/payments/new?retry=${payment.paymentId}`}>{copy.tryAgain}</Link>
                         </Button>
                       </>
                     ) : (
-                      <Badge variant="warning">{payment.status.replaceAll("_", " ")}</Badge>
+                      <Badge variant="warning">{residentHomePaymentStatus(locale, payment.status)}</Badge>
                     )}
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="px-5 py-8 text-sm text-muted-foreground sm:px-6">No payments yet.</div>
+            <div className="px-5 py-8 text-sm text-muted-foreground sm:px-6">
+              {summary.mode === "error" ? copy.paymentsUnavailable : copy.noPayments}
+            </div>
           )}
         </section>
       </div>

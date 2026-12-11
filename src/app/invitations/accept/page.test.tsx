@@ -57,7 +57,7 @@ it("localizes unconfigured and incomplete invitation states without enabling acc
   expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument();
 });
 
-it("localizes a recipient mismatch and successful resident activation without changing the POST or destination", async () => {
+it("localizes a recipient mismatch and carries Spanish to the resident home after acceptance", async () => {
   getUser.mockResolvedValue({ data: { user: { id: "synthetic-resident" } } });
   const accept = vi.fn().mockResolvedValueOnce(Response.json({ code: "INVITATION_RECIPIENT_MISMATCH", error: "Use the invited email." }, { status: 403 }))
     .mockResolvedValueOnce(Response.json({ redirectSurface: "crecy_living" }));
@@ -71,11 +71,23 @@ it("localizes a recipient mismatch and successful resident activation without ch
   fireEvent.click(button);
 
   expect(await screen.findByText("Tu portal de residente ya está activo.")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Ir al inicio de tu portal" })).toHaveAttribute("href", "/home");
+  expect(screen.getByRole("link", { name: "Ir al inicio de tu portal" })).toHaveAttribute("href", "/home?lang=es-MX");
   expect(accept).toHaveBeenCalledTimes(2);
   expect(accept).toHaveBeenNthCalledWith(1, "/api/v1/invitations/accept", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
   });
   expect(accept.mock.calls[1]).toEqual(accept.mock.calls[0]);
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { lang: undefined, surface: "crecy_living", acceptLabel: "Accept invitation", link: "Open your home", href: "/home" },
+  { lang: "es-MX", surface: "crecy_owner", acceptLabel: "Aceptar invitación", link: "Abrir tu portal de propietario", href: "/owner" },
+])("keeps the existing $surface success destination for $lang", async ({ lang, surface, acceptLabel, link, href }) => {
+  getUser.mockResolvedValue({ data: { user: { id: "synthetic-recipient" } } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ redirectSurface: surface })));
+  await open({ token, lang });
+  fireEvent.click(screen.getByRole("button", { name: acceptLabel }));
+
+  expect(await screen.findByRole("link", { name: link })).toHaveAttribute("href", href);
 });

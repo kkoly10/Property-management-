@@ -19,7 +19,7 @@ export function ResidentMoveInChecklist({ moveIn, canMessage = false }: {
   const handedOver = moveIn.state === "handed_over";
   const missed = moveIn.state === "no_show";
   return (
-    <section aria-labelledby={titleId} className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
+    <section lang="en-US" aria-labelledby={titleId} className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
       <div className="flex items-start gap-3">
         <CalendarDays aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div className="min-w-0 space-y-1">

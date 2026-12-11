@@ -162,8 +162,12 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
       expect(await acceptInvitation(resident, 200)).toMatchObject(receipt);
       await expect(resident.getByText("Tu portal de residente ya está activo.", { exact: true })).toBeVisible();
       await resident.getByRole("link", { name: "Ir al inicio de tu portal", exact: true }).click();
-      await expect(resident).toHaveURL("/home");
-      await expect(resident.getByText(fixture.propertyName, { exact: true }).first()).toBeVisible();
+      await expect(resident).toHaveURL("/home?lang=es-MX");
+      const home = resident.getByRole("main").locator('[lang="es-MX"]');
+      await expect(home.getByRole("heading", { name: "Te damos la bienvenida a casa.", exact: true })).toBeVisible();
+      await expect(home.getByRole("heading", { name: fixture.propertyName, exact: true })).toBeVisible();
+      await expect(home.getByText("Unidad Direct Suite", { exact: false })).toBeVisible();
+      await expect(home.getByRole("region", { name: "Saldo actual", exact: true }).getByText("USD", { exact: true })).toBeVisible();
 
       const accepted = fixture.readScope(activated.tenancyId);
       expect(accepted).toMatchObject({ ...exactLease, personId: before.personId,
@@ -171,7 +175,7 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
         invitations: [{ ...portal.pending.invitations[0], status: "accepted" }],
         deliveries: [{ id: expect.any(String), userId: recipientId, versionId: pdf.versionId }],
         activationAudits: 1, activationEvents: 1 });
-      await resident.goto("/documents");
+      await home.getByRole("link", { name: "Documentos", exact: true }).click();
       const delivered = resident.getByRole("region", { name: "Delivered documents" });
       await expect(delivered.getByRole("heading", { name: pdf.title, exact: true })).toBeVisible();
       const download = `/api/v1/document-deliveries/${accepted.deliveries[0].id}/download`;
