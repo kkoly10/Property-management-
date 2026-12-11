@@ -128,8 +128,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const invalid = asOwner(stagedPropertyPage(key(), held));
   assert.deepEqual([invalid.invalidCursor, invalid.items, invalid.selected, invalid.nextId], [true, [], null, null]);
   assert.equal(asOwner(stagedPropertyPage("null", key())).selected, null);
-  assert.equal(asOwner(stagedPropertyPage("null", held, key())), null);
-  assert.equal(asOwner(stagedPropertyPage("null", held, job, key())), null);
+  assert.equal(run(auth(owner) + `select public.${stagedPropertyPage("null", held, key())} is null;`), "t");
+  assert.equal(run(auth(owner) + `select public.${stagedPropertyPage("null", held, job, key())} is null;`), "t");
   assert.throws(() => asOwner(stagedPropertyPage(), "aal1"), /MFA_REQUIRED/);
   assert.throws(() => run(auth(stranger) + `select public.${stagedPropertyPage()};`), /ORGANIZATION_SCOPE_DENIED/);
   assert.throws(() => run(auth(owner) + `set crecy.active_organization_id=${key()}; select public.${stagedPropertyPage()};`), /ORGANIZATION_SCOPE_DENIED/);
