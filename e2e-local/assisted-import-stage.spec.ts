@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -25,6 +25,29 @@ function nativeSql<T>(statement: string): T {
   });
   if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || "no response"}`);
   return JSON.parse(result.stdout.trim() || "null") as T;
+}
+
+async function submittedStageFields(request: Request) {
+  const body = request.postDataBuffer();
+  if (!body) throw new Error("The Next Server Action did not send a form body.");
+  const parts = await new Response(Uint8Array.from(body), {
+    headers: { "Content-Type": request.headers()["content-type"] },
+  }).formData();
+  // React Flight's root entry points to the multipart fields for the single FormData argument.
+  const envelope = parts.get("0");
+  const args: unknown = typeof envelope === "string" ? JSON.parse(envelope) : null;
+  const reference = Array.isArray(args) && args.length === 1 && typeof args[0] === "string"
+    ? /^\$K([0-9a-f]+)$/.exec(args[0]) : null;
+  if (!reference) throw new Error("Expected one encoded FormData argument for the staged action.");
+  const prefix = `_${Number.parseInt(reference[1], 16)}_`;
+  const fields = new Map<string, string>();
+  for (const [name, value] of parts) {
+    if (!name.startsWith(prefix)) continue;
+    const field = name.slice(prefix.length);
+    if (fields.has(field) || typeof value !== "string") throw new Error("Unexpected staged action field encoding.");
+    fields.set(field, value);
+  }
+  return Object.fromEntries(fields);
 }
 
 function authenticatorCode(secret: string) {
@@ -218,8 +241,69 @@ test("an assisted workspace owner holds and approves the exact clean import befo
       await page.getByRole("button", { name: "Link assessment to workspace" }).click();
       await page.getByRole("button", { name: "Record exact validation" }).click();
       await expect(page.getByText(checksum, { exact: true })).toBeVisible();
-      await submitStage(page, "Hold for owner review");
-      await expect(page.getByText("Waiting for owner approval", { exact: true })).toBeVisible();
+      const hold = page.getByRole("button", { name: "Hold for owner review", exact: true });
+      const holdForm = page.locator("form").filter({ has: hold });
+      await holdForm.getByRole("checkbox").check();
+      const submitted = await holdForm.evaluate((form) => Object.fromEntries(new FormData(form as HTMLFormElement)));
+      expect(submitted).toMatchObject({ expectedActorId: actor, assessmentId: assessment, importJobId: jobId,
+        state: "held", version: "0", confirmed: "on", operationKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        proofHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      const readHold = () => nativeSql<Record<string, unknown>[]>(`begin read only;
+        select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'organizationId',s.organization_id,'state',s.state,
+          'version',s.version,'recordedAt',s.recorded_at,'recordedBy',s.recorded_by,'assessmentId',s.assessment_id,'operationKey',s.operation_key,
+          'proofHash',s.proof_hash,'validationHash',s.proof->>'validationHash','sourceVersionId',s.proof->>'sourceVersionId',
+          'sourceSha256',s.proof->>'sourceSha256',
+          'auditCount',(select count(*) from audit.audit_events a where a.organization_id=s.organization_id
+            and a.action_code='assisted_implementation.import_stage_recorded' and a.correlation_id=s.operation_key
+            and a.after_data->>'actionId'=s.id::text),
+          'outboxCount',(select count(*) from private.outbox_events e where e.organization_id=s.organization_id
+            and e.event_type='assisted_implementation.import_stage_recorded' and e.correlation_id=s.operation_key
+            and e.payload->>'actionId'=s.id::text)) order by s.version),'[]'::jsonb)
+        from private.assisted_import_stage_actions s where s.import_job_id=${literal(jobId)}::uuid;
+        commit;`);
+      const exactUrl = new URL(assistedPath(), localOnboardingOrigin).href;
+      const matchesHoldPage = (url: URL) => url.href === exactUrl;
+      const attempts: { action: string; fields: Record<string, string> }[] = [];
+      let heldBeforeLoss: ReturnType<typeof readHold> | undefined;
+      await page.route(matchesHoldPage, async (route) => {
+        const request = route.request();
+        const action = request.headers()["next-action"];
+        if (request.method() !== "POST" || !action) return route.continue();
+        const fields = await submittedStageFields(request);
+        expect(fields).toEqual(submitted);
+        attempts.push({ action, fields });
+        const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(upstream.status()).toBe(200);
+        expect(upstream.headers()["x-action-redirect"]).toBeUndefined();
+        if (attempts.length === 1) {
+          heldBeforeLoss = readHold();
+          expect(heldBeforeLoss).toEqual([expect.objectContaining({ organizationId: submitted.organizationId, state: "held",
+            id: expect.stringMatching(/^[0-9a-f-]{36}$/), version: 1, recordedAt: expect.any(String),
+            recordedBy: actor, assessmentId: assessment, operationKey: submitted.operationKey,
+            proofHash: submitted.proofHash, validationHash: priorHash, sourceVersionId: versionId, sourceSha256: checksum,
+            auditCount: 1, outboxCount: 1 })]);
+          await route.abort("connectionreset");
+        } else {
+          await route.fulfill({ response: upstream });
+        }
+      });
+      try {
+        await hold.click();
+        await expect(page.getByRole("alert").filter({ hasText: "We couldn’t confirm the import stage." })).toBeVisible();
+        await expect(holdForm.getByRole("checkbox")).toBeDisabled();
+        const retry = page.getByRole("button", { name: "Retry the same hold", exact: true });
+        await expect(retry).toBeFocused();
+        await retry.click();
+        await expect(page.getByText("Waiting for owner approval", { exact: true })).toBeVisible();
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+        expect(readHold()).toEqual(heldBeforeLoss);
+        await testInfo.attach("exact hold retained after the browser response was lost", {
+          body: JSON.stringify({ submitted, heldBeforeLoss, identicalRetry: true }, null, 2), contentType: "application/json",
+        });
+      } finally {
+        await page.unroute(matchesHoldPage);
+      }
       expect(snapshot()).toMatchObject({ jobStatus: "ready", properties: 0, stageStates: ["held"] });
       await page.screenshot({ path: testInfo.outputPath("390px-assisted-import-held.png"), fullPage: true });
 
