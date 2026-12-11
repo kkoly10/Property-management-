@@ -2,10 +2,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgreementSummary } from "@/lib/data/rental-agreements";
 
-const data = vi.hoisted(() => ({ agreement: vi.fn(), delivery: vi.fn() }));
+const data = vi.hoisted(() => ({ agreement: vi.fn(), delivery: vi.fn(), filing: vi.fn() }));
 vi.mock("@/lib/data/rental-agreements", () => ({
   getRentalAgreement: data.agreement, getAgreementInvitationDelivery: data.delivery,
-  getAgreementFiling: vi.fn(), getStandaloneAgreementIssueOptionsPage: vi.fn(), listRentalAgreements: vi.fn(),
+  getAgreementFiling: data.filing, getStandaloneAgreementIssueOptionsPage: vi.fn(), listRentalAgreements: vi.fn(),
 }));
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: () => null }));
 vi.mock("./agreement-forms", () => ({
@@ -22,6 +22,9 @@ const organizationId = "86000000-0000-4000-8000-000000000086";
 const sourceVersionId = "88000000-0000-4000-8000-000000000088";
 const unitId = "8a000000-0000-4000-8000-00000000008a";
 const applicationId = "8b000000-0000-4000-8000-00000000008b";
+const propertyId = "89000000-0000-4000-8000-000000000089";
+const documentId = "87000000-0000-4000-8000-000000000087";
+const filing = { agreementId, propertyId, unitId, documentId, tenancyId: null };
 const agreement: AgreementSummary = {
   agreementId, sourceVersionId, title: "Fixture agreement", propertyLabel: "Fixture property", unitLabel: "Fixture unit",
   sourceSha256: "a".repeat(64), issuedAt: "2026-11-23T12:00:00Z", expiresAt: "2026-12-06T12:00:00Z",
@@ -98,4 +101,38 @@ it("withholds operator delivery metadata and gives the renter an expiry recovery
   expect(data.delivery).not.toHaveBeenCalled();
   expect(screen.queryByText("Email delivery")).toBeNull();
   expect(screen.getByText("Contact your landlord for a new signing invitation.")).toBeVisible();
+});
+
+it("carries the executed standalone agreement's exact filed version into the scoped lease wizard", async () => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId,
+    agreement: { ...agreement, applicationLinked: false, status: "executed", signedCount: 2, iSigned: true } });
+  data.filing.mockResolvedValue(filing);
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(data.filing).toHaveBeenCalledExactlyOnceWith(organizationId, agreementId);
+  expect(screen.getByRole("link", { name: "Continue to tenancy setup", exact: true })).toHaveAttribute("href",
+    `/app/leases/record?propertyId=${propertyId}&unitId=${unitId}&versionId=${sourceVersionId}`);
+});
+
+it.each([
+  { ...filing, documentId: null },
+  { ...filing, agreementId: documentId },
+])("withholds the wizard continuation before an exact executed filing is confirmed", async (record) => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId,
+    agreement: { ...agreement, applicationLinked: false, status: "executed", signedCount: 2, iSigned: true } });
+  data.filing.mockResolvedValue(record);
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(screen.queryByRole("link", { name: "Continue to tenancy setup", exact: true })).toBeNull();
+});
+
+it.each([
+  { record: { ...filing, applicationId, applicationSetupId: sourceVersionId }, label: "Continue application lease setup",
+    href: `/app/rentals/${unitId}/setup?setupId=${sourceVersionId}` },
+  { record: { ...filing, tenancyId: documentId }, label: "Open exact tenancy", href: `/app/tenancies/${documentId}/move-in` },
+])("preserves the original direct destination for $label", async ({ record, label, href }) => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId,
+    agreement: { ...agreement, status: "executed", signedCount: 2, iSigned: true } });
+  data.filing.mockResolvedValue(record);
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(screen.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+  expect(screen.queryByRole("link", { name: "Continue to tenancy setup", exact: true })).toBeNull();
 });

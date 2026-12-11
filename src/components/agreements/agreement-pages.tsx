@@ -207,17 +207,19 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
       <p className="break-all text-sm"><a className="underline" href={participantUrl}>{participantUrl}</a></p>
       <p className="text-sm text-muted-foreground">Share this link with the renters you named. Each renter signs in with their own verified account.</p>
     </section> : null}
-    {filing && organizationId ? <section className="space-y-3 rounded-xl border p-4">
+    {filing?.agreementId === agreement.agreementId && organizationId ? <section className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Tenancy setup</h2>
       {filing.tenancyId ? <Button asChild variant="outline"><Link href={`/app/tenancies/${filing.tenancyId}/move-in`}>Open exact tenancy</Link></Button>
         : filing.documentId ? <>
           <p className="text-sm text-muted-foreground">{filing.applicationId
             ? "Continue the linked setup and review the signed PDF and confirmed terms."
-            : "Choose this agreement in tenancy setup. Enter the verified signing addresses for the responsible renters."}</p>
+            : "Review this filed agreement in tenancy setup. Enter the verified signing addresses for the responsible renters."}</p>
           {filing.applicationId ? filing.applicationSetupId ? (
             <Button asChild><Link href={`/app/rentals/${filing.unitId}/setup?setupId=${filing.applicationSetupId}`}>Continue application lease setup</Link></Button>
           ) : <p className="text-sm">The original application lease setup is unavailable to this account.</p>
-          : <Button asChild><Link href={"/app/leases/record?propertyId=" + filing.propertyId + "&unitId=" + filing.unitId}>Continue to tenancy setup</Link></Button>}
+          : <Button asChild><Link href={{ pathname: "/app/leases/record", query: {
+            propertyId: filing.propertyId, unitId: filing.unitId, ...(!agreement.applicationLinked ? { versionId: agreement.sourceVersionId } : {}),
+          } }}>Continue to tenancy setup</Link></Button>}
         </> : <>
           <p className="text-sm text-muted-foreground"><Link className="underline" href={mfaHref}>Verify with MFA</Link> to file the agreement.</p>
           <AgreementFilingForm agreementId={agreement.agreementId} organizationId={organizationId} />
