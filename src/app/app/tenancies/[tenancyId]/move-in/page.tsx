@@ -79,9 +79,10 @@ export default async function MoveInPage({ params, searchParams }: {
     .eq("documents.organization_id", organizationId).eq("documents.tenancy_id", tenancyId.data).eq("documents.unit_id", importedFile.data.unitId)
     .maybeSingle() : null;
   const filedDocumentId = z.uuid().safeParse(filedVersion?.error ? null : filedVersion?.data?.document_id);
+  const scheduledWindowEnded = moveIn.status === "scheduled" && moveIn.endOn !== null && moveIn.endOn < moveIn.localToday;
   const mayEdit = moveIn.canManage && moveIn.state !== "handed_over";
   const references = moveIn.state === "handed_over" && moveIn.conditionReference;
-  const planned = mayEdit && moveIn.status === "scheduled" && (!moveIn.endOn || moveIn.endOn >= moveIn.localToday);
+  const planned = mayEdit && moveIn.status === "scheduled" && !scheduledWindowEnded;
   const noShow = mayEdit && moveIn.status === "scheduled" && moveIn.state === "planned" && moveIn.plannedOn && moveIn.plannedOn <= moveIn.localToday;
   const canHandover = mayEdit && (moveIn.status === "scheduled" || moveIn.status === "active") && moveIn.startOn <= moveIn.localToday;
   const parsedRelease = reservationReleaseState.safeParse(release.data);
@@ -101,9 +102,12 @@ export default async function MoveInPage({ params, searchParams }: {
     <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
     <section id="physical-handover" className="space-y-2 rounded-xl border p-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted-foreground">Tenancy record</dt><dd>{tenancyLabels[moveIn.status]}</dd></div>
+        <div><dt className="text-muted-foreground">Tenancy record</dt><dd>{scheduledWindowEnded ? "Scheduled start window ended" : tenancyLabels[moveIn.status]}</dd></div>
         <div><dt className="text-muted-foreground">Recorded tenancy start date</dt><dd>{moveIn.startOn}</dd></div>
       </dl>
+      {scheduledWindowEnded ? <p className="text-sm text-muted-foreground">
+        The recorded end date was {moveIn.endOn}. The scheduler starts eligible tenancies through their recorded end date.
+      </p> : null}
       <h2 className="text-sm text-muted-foreground">Physical handover</h2>
       <p className="font-semibold">{stateLabels[moveIn.state]}</p>
       {moveIn.plannedOn ? <p className="text-sm">Appointment {moveIn.plannedOn}</p> : null}
@@ -111,7 +115,9 @@ export default async function MoveInPage({ params, searchParams }: {
         <p className="text-sm">Actual handover {moveIn.handedOverOn}</p>
         <p className="text-sm">Keys or access devices transferred {moveIn.keysTransferred}</p>
         <p className="break-words text-sm">{moveIn.conditionReference}</p>
-        {moveIn.status === "scheduled" ? <p className="text-sm text-muted-foreground">Confirmed. The eligible tenancy will start on the next scheduler run.</p> : null}
+        {moveIn.status === "scheduled" && !scheduledWindowEnded ? <p className="text-sm text-muted-foreground">
+          The scheduler can start this tenancy while it is eligible and within its recorded dates.
+        </p> : null}
       </> : null}
     </section>
     {imported.error ? <p role="alert">The signed agreement choices are unavailable. Reload to try again.</p> : null}
@@ -124,7 +130,9 @@ export default async function MoveInPage({ params, searchParams }: {
           : <p role="status" className="text-muted-foreground">The filed copy is currently unavailable to download.</p>}
       </div>
         : <div className="mt-3 space-y-4">
-          <p className="text-sm text-muted-foreground">{moveIn.status === "scheduled" ? "File the signed lease for the recorded household before this tenancy can start." : "File the signed lease for the recorded household."}</p>
+          <p className="text-sm text-muted-foreground">{moveIn.status === "scheduled" && !scheduledWindowEnded
+            ? "File the signed lease for the recorded household before this tenancy can start."
+            : "File the signed lease for the recorded household."}</p>
           <form action={moveInPath} method="get" className="space-y-2">
             <Label htmlFor="imported-agreement-search">Find an uploaded signed PDF</Label>
             <div className="flex flex-wrap gap-2">
