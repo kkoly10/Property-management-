@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { isCliEntrypoint } from "./is-cli-entrypoint.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 import { reviewedMigrationPhase } from "./schema-migration-plan.mjs";
 
@@ -161,6 +160,6 @@ async function main(args) {
   throw new Error("Use: node scripts/schema-inventory.mjs [--sql | --at <review-plan.json> | --compare <expected.json> <observed.json>]");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCliEntrypoint(import.meta.url)) {
   await main(process.argv.slice(2));
 }

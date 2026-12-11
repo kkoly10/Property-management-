@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { RUNTIME_JOB_FRESHNESS_MINUTES, runtimeJobStatus } from "../src/lib/runtime/health.ts";
 import { scheduledJobs } from "../src/lib/runtime/schedule.ts";
+import { isCliEntrypoint } from "./is-cli-entrypoint.mjs";
 
 const deploymentIdPattern = /^dpl_[A-Za-z0-9]{8,80}$/;
 const revisionPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -101,7 +100,7 @@ function readJson(file, label) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCliEntrypoint(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     if (args.length !== 2) throw new Error("Use node scripts/reconcile-runtime-heartbeats.mjs <expected-release.json> <runtime-observation.json>.");

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { isCliEntrypoint } from "./is-cli-entrypoint.mjs";
 import { compareInventories, currentInventoryFormatVersion, inventoryQuery } from "./schema-inventory.mjs";
 import { reviewedMigrationPhase, schemaMigrationPlan } from "./schema-migration-plan.mjs";
 
@@ -337,7 +336,7 @@ function readJson(file, label) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCliEntrypoint(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     if (args.length === 1 && args[0] === "--sql") {
