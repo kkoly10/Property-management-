@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { paymentRegisterCounts, paymentRegisterInput, paymentRegisterPage, paymentRegisterPageSize, type PaymentRegisterPage, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -265,22 +266,82 @@ const previewRetryContext: ResidentPaymentRetryContext = { paymentId: previewFai
 const previewSettlement: SettlementSummaryItem = { settlementId: "90000000-0000-4000-8000-000000000009", publicReference: "SET-3F7A91C224BE", providerStatus: "paid", reconciliationStatus: "reconciled", grossMinor: 185000, feeMinor: 5665, netMinor: 179335, currencyCode: "USD", expectedArrivalDate: "2026-07-23", receivedAt: "2026-07-23T14:00:00Z", itemCount: 1, matchedCount: 1 };
 const previewException: ReconciliationExceptionItem = { exceptionId: "91000000-0000-4000-8000-000000000010", organizationId: "10000000-0000-4000-8000-000000000001", settlementId: "92000000-0000-4000-8000-000000000011", settlementReference: "SET-5DB42C991F10", paymentId: null, paymentReference: null, exceptionType: "amount_mismatch", status: "open", expectedMinor: 179335, actualMinor: 178835, currencyCode: "USD", detail: "The payout amount does not equal the net of its imported provider balance transactions.", detectedAt: "2026-07-24T14:00:00Z" };
 
-export async function getOperatorPaymentWorkspace(organizationId: string | null): Promise<{ mode: DataMode; items: ReceivableSummaryItem[]; payments: PaymentSummaryItem[]; options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[]; paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewReceivable], payments: [previewPayment, previewFailedPayment], options: [previewOption], settlements: [previewSettlement], exceptions: [previewException], paymentAllocationConflicts: [] };
-  if (!organizationId) return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [] };
+const operatorPaymentPageSchema = z.object({
+  items: z.array(z.unknown()).max(paymentRegisterPageSize), total: z.int().nonnegative(), start: z.int().nonnegative(),
+  invalidPage: z.boolean(), collected: z.int().nonnegative(), review: z.int().nonnegative(),
+});
+
+async function readOperatorPaymentRegister(
+  supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string, query: PaymentRegisterQuery,
+) {
+  const input = paymentRegisterInput(query);
+  const scope = { p_organization_id: organizationId };
+  const after = input.validReference && !input.invalidPage ? input.after : null;
+  const result = await supabase.rpc("get_operator_payment_register", {
+    ...scope, p_reference: input.reference || null, p_after_id: after,
+    p_after_date: after ? input.afterDate : null, p_limit: paymentRegisterPageSize,
+  });
+  if (result.error?.code === "PGRST202") {
+    // During an expand-first rollout the legacy reader remains available until PostgREST sees the new RPC.
+    const legacy = await supabase.rpc("get_operator_payment_summary", scope);
+    if (legacy.error) throw legacy.error;
+    const payments = normalizePayments(legacy.data);
+    return { register: paymentRegisterPage(payments, query), ...paymentRegisterCounts(payments) };
+  }
+  if (result.error) throw result.error;
+  const page = operatorPaymentPageSchema.parse(result.data);
+  const invalidPage = input.invalidPage || page.invalidPage;
+  const items = input.validReference && !invalidPage ? normalizePayments(page) : [];
+  const total = input.validReference ? page.total : 0;
+  return {
+    register: { ...input, invalidPage, items, total, start: page.start,
+      next: page.start + items.length < total ? items.at(-1) : undefined },
+    collected: page.collected, review: page.review,
+  };
+}
+
+export async function getOperatorPaymentWorkspace(organizationId: string | null, query: PaymentRegisterQuery = {}): Promise<{
+  mode: DataMode; items: ReceivableSummaryItem[]; register: PaymentRegisterPage; collected: number; review: number;
+  options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[];
+  paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig()) {
+    const payments = [previewPayment, previewFailedPayment];
+    return { mode: "setup", items: [previewReceivable], register: paymentRegisterPage(payments, query),
+      ...paymentRegisterCounts(payments), options: [previewOption], settlements: [previewSettlement],
+      exceptions: [previewException], paymentAllocationConflicts: [] };
+  }
+  const unavailable = { mode: "error" as const, items: [], register: paymentRegisterPage([], query), collected: 0, review: 0,
+    options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [] };
+  if (!organizationId) return unavailable;
   try {
     const supabase = await createClient();
     const scope = { p_organization_id: organizationId };
-    const [balances, payments, options, reconciliation] = await Promise.all([supabase.rpc("get_operator_receivables_summary", scope), supabase.rpc("get_operator_payment_summary", scope), supabase.rpc("get_manual_payment_options", scope), supabase.rpc("get_settlement_reconciliation_workspace", scope)]);
-    if (balances.error || payments.error || options.error || reconciliation.error) throw balances.error ?? payments.error ?? options.error ?? reconciliation.error;
+    const [balances, register, options, reconciliation] = await Promise.all([
+      supabase.rpc("get_operator_receivables_summary", scope), readOperatorPaymentRegister(supabase, organizationId, query),
+      supabase.rpc("get_manual_payment_options", scope), supabase.rpc("get_settlement_reconciliation_workspace", scope),
+    ]);
+    if (balances.error || options.error || reconciliation.error) throw balances.error ?? options.error ?? reconciliation.error;
     const settlementWorkspace = normalizeSettlementWorkspace(reconciliation.data);
-    return { mode: "ready", items: normalizeReceivables(balances.data), payments: normalizePayments(payments.data), options: normalizeOptions(options.data), settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
-  } catch { return { mode: "error", items: [], payments: [], options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [], requestId: crypto.randomUUID() }; }
+    return { mode: "ready", items: normalizeReceivables(balances.data), ...register, options: normalizeOptions(options.data),
+      settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
+  } catch { return { ...unavailable, requestId: crypto.randomUUID() }; }
 }
 
 export async function getOperatorReceivables(organizationId: string | null) {
   const workspace = await getOperatorPaymentWorkspace(organizationId);
   return { mode: workspace.mode, items: workspace.items, requestId: workspace.requestId };
+}
+
+export async function getManualPaymentOptions(organizationId: string | null): Promise<{ mode: DataMode; options: ManualPaymentOption[]; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) return { mode: "setup", options: [previewOption] };
+  if (!organizationId) return { mode: "error", options: [] };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_manual_payment_options", { p_organization_id: organizationId });
+    if (error) throw error;
+    return { mode: "ready", options: normalizeOptions(data) };
+  } catch { return { mode: "error", options: [], requestId: crypto.randomUUID() }; }
 }
 
 export async function getResidentBalance(): Promise<{ mode: DataMode; items: ReceivableSummaryItem[]; payments: PaymentSummaryItem[]; requestId?: string }> {

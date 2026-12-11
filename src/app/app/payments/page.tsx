@@ -17,11 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getOperatorPaymentWorkspace, type ReceivableSummaryItem } from "@/lib/data/finance";
 import { getPaymentExportProperties } from "@/lib/data/payment-exports";
+import { paymentReferenceLimit, paymentRegisterHref, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffChargesForm } from "./write-off-charges-form";
-import { paymentReferenceLimit, paymentRegisterHref, paymentRegisterPage, type PaymentRegisterQuery } from "./payment-register";
 
 export const dynamic = "force-dynamic";
 
@@ -66,26 +66,13 @@ function ReceivedDate({ value }: { value: string | null }) {
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery> }) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
   const [workspace, exportProperties] = await Promise.all([
-    getOperatorPaymentWorkspace(organizationId),
+    getOperatorPaymentWorkspace(organizationId, query),
     getPaymentExportProperties(organizationId),
   ]);
-  const register = paymentRegisterPage(workspace.payments, query);
+  const { register, collected, review } = workspace;
   const { outstanding, credits } = receivableTotals(workspace.items);
   const queueUnavailable = workspace.mode === "error";
   const needsReconciliation = workspace.settlements.some((batch) => batch.reconciliationStatus !== "reconciled");
-  const collected = workspace.payments.filter((payment) => ["succeeded", "partially_refunded", "refunded"].includes(payment.status)).length;
-  const reviewPaymentIds = new Set(
-    workspace.payments
-      .filter((payment) => {
-        const statusReview = ["pending", "created", "failed", "returned"].includes(payment.status);
-        // Earlier summary schemas omit the ledger balance during a rolling release.
-        const unappliedMinor = payment.unappliedMinor ?? (payment.amountMinor - (payment.allocatedMinor ?? 0));
-        const unapplied = ["succeeded", "partially_refunded"].includes(payment.status)
-          && unappliedMinor > 0;
-        return statusReview || unapplied;
-      })
-      .map((payment) => payment.paymentId),
-  );
 
   const outstandingValue = outstanding.length === 0
     ? "—"
@@ -105,14 +92,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     },
     {
       label: "Collected payments",
-      value: collected,
+      value: queueUnavailable ? "—" : collected,
       detail: "Succeeded or subsequently refunded receipts",
     },
     {
       label: "Payments to review",
-      value: reviewPaymentIds.size,
+      value: queueUnavailable ? "—" : review,
       detail: "Pending, failed, returned, or unapplied",
-      emphasis: reviewPaymentIds.size ? "warning" : "default",
+      emphasis: review ? "warning" : "default",
     },
     {
       label: "Reconciliation exceptions",

@@ -1,11 +1,16 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem } from "@/lib/data/finance";
+import { paymentRegisterCounts, paymentRegisterPage, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import PaymentsPage from "./page";
-import type { PaymentRegisterQuery } from "./payment-register";
 
 const { workspace, activeOrganization } = vi.hoisted(() => ({ workspace: vi.fn(), activeOrganization: vi.fn() }));
-vi.mock("@/lib/data/finance", () => ({ getOperatorPaymentWorkspace: workspace }));
+vi.mock("@/lib/data/finance", () => ({
+  getOperatorPaymentWorkspace: async (id: string, query: PaymentRegisterQuery) => {
+    const { payments, ...rest } = await workspace(id, query);
+    return { ...rest, register: paymentRegisterPage(payments, query), ...paymentRegisterCounts(payments) };
+  },
+}));
 vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: async () => [] }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -55,7 +60,7 @@ test("finds an exact external reference without choosing between properties or c
   const b = payment(2, { externalReference: "CHECK-210", source: "external_bank_transfer", propertyName: "Fixture South" });
   workspace.mockResolvedValue(scoped([a, b, payment(3, { externalReference: "CHECK-2100" })]));
   await open({ paymentReference: " check-210 " });
-  expect(workspace).toHaveBeenCalledWith(organizationId);
+  expect(workspace).toHaveBeenCalledWith(organizationId, { paymentReference: " check-210 " });
   expect(screen.getByRole("searchbox", { name: "Payment or external reference" })).toHaveValue("check-210");
   expect(screen.getByText("Showing 1–2 of 2 payments")).toBeVisible();
   expect(mobileRows().map((row) => row.getAttribute("href"))).toEqual([`/app/payments/${b.paymentId}`, `/app/payments/${a.paymentId}`]);
