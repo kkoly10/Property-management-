@@ -47,6 +47,24 @@ export const submitMaintenanceRequestSchema = z.object({
   evidenceDocumentIds: z.array(z.uuid()).max(5).refine((items) => new Set(items).size === items.length, "Evidence images must be unique.").default([]),
 });
 
+export const maintenanceRequestReceipt = z.object({
+  maintenanceRequestId: z.uuid(),
+  publicReference: z.string(),
+  status: z.literal("new"),
+}).refine(({ maintenanceRequestId, publicReference }) =>
+  publicReference === `MR-${maintenanceRequestId.replaceAll("-", "").slice(0, 12).toUpperCase()}`);
+
+export const maintenanceRequestRejection = z.object({
+  error: z.string().min(1),
+  code: z.enum([
+    "INVALID_REQUEST", "AUTHENTICATION_REQUIRED", "TENANCY_SCOPE_DENIED", "TENANCY_UNAVAILABLE",
+    "MAINTENANCE_RATE_LIMITED", "EVIDENCE_NOT_AVAILABLE", "IDEMPOTENCY_CONFLICT",
+  ]),
+});
+
+export type MaintenanceRequestReceipt = z.infer<typeof maintenanceRequestReceipt>;
+export type MaintenanceRequestRejectionCode = z.infer<typeof maintenanceRequestRejection>["code"];
+
 export const createVendorSchema = z.object({
   organizationId: z.uuid(),
   displayName: z.string().trim().min(1).max(160),

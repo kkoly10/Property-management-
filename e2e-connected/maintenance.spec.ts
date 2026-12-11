@@ -36,16 +36,54 @@ async function signIn(page: import("@playwright/test").Page, email: string, pass
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30_000 });
 }
 
-test("resident submits a maintenance request", async ({ page }) => {
+test("resident submits a maintenance request", async ({ page }, testInfo) => {
   await signIn(page, RES_EMAIL!, RES_PASSWORD!, "/maintenance/new");
   await page.waitForURL(/\/maintenance\/new/, { timeout: 30_000 });
+  const attempts: Array<{ key: string | undefined; body: string | null; status: number; receipt: unknown }> = [];
+  await page.route("**/api/v1/maintenance-requests", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    attempts.push({
+      key: request.headers()["idempotency-key"], body: request.postData(), status: response.status(), receipt: await response.json(),
+    });
+    // Only the browser loses the response after the ordinary command commits.
+    if (attempts.length === 1) await route.abort("failed");
+    else await route.fulfill({ response });
+  });
+
   await page.locator("#maintenance-home").selectOption({ index: 0 });
   await page.locator("#maintenance-category").selectOption("plumbing");
-  await page.locator("#maintenance-title").fill(TITLE);
-  await page.locator("#maintenance-description").fill("Water is dripping steadily from the faucet base and pooling in the cabinet.");
-  await page.getByRole("button", { name: /Submit request/i }).click();
-  // On success the form redirects to the created request detail.
-  await page.waitForURL(/\/maintenance\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const title = page.locator("#maintenance-title");
+  await title.fill(TITLE);
+  const description = "Water is dripping steadily from the faucet base and pooling in the cabinet.";
+  await page.locator("#maintenance-description").fill(description);
+  await page.getByRole("button", { name: "Submit request", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The request could not be confirmed." })).toBeVisible();
+  await expect(title).toHaveValue(TITLE);
+  await expect(title).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]).toEqual({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), body: expect.any(String), status: 201,
+    receipt: { maintenanceRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/), publicReference: expect.stringMatching(/^MR-[0-9A-F]{12}$/), status: "new" } });
+  expect(JSON.parse(attempts[0].body!)).toMatchObject({ title: TITLE, description, category: "plumbing", evidenceDocumentIds: [] });
+
+  const receipt = attempts[0].receipt as { maintenanceRequestId: string; publicReference: string };
+  const exactPath = `/maintenance/${receipt.maintenanceRequestId}`;
+  await page.getByRole("button", { name: "Confirm submission", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === exactPath);
+  await expect(page.getByRole("heading", { name: TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(receipt.publicReference, { exact: true })).toBeVisible();
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+
+  await page.goto("/maintenance");
+  const recovered = page.getByRole("region", { name: "Your maintenance requests" }).getByRole("link", { name: new RegExp(TITLE, "i") });
+  await expect(recovered).toHaveCount(1);
+  await expect(recovered).toHaveAttribute("href", exactPath);
+  await testInfo.attach("resident-maintenance-submission-replay", {
+    contentType: "application/json",
+    body: Buffer.from(JSON.stringify({ requestId: receipt.maintenanceRequestId, publicReference: receipt.publicReference,
+      idempotencyKey: attempts[0].key, confirmations: attempts.length, identicalRequestAndReceipt: true })),
+  });
 });
 
 test("operator runs the work order to completion and posts cost to the ledger", async ({ page }, testInfo) => {
