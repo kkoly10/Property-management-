@@ -42,7 +42,8 @@ export function StaffInviteForm({
     setBusy(true);
     setError(undefined);
     setSuccess(undefined);
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const localStart = String(form.get("startsAt") ?? "");
     const localEnd = String(form.get("endsAt") ?? "");
     try {
@@ -83,7 +84,7 @@ export function StaffInviteForm({
           : "The invitation is recorded. Share the activation link with the recipient.",
         activationUrl: result.activationUrl,
       });
-      event.currentTarget.reset();
+      formElement.reset();
       setPropertyIds([]);
       router.refresh();
     } catch (cause) {
@@ -128,7 +129,7 @@ export function StaffInviteForm({
           <Label htmlFor="staff-locale">Invitation language</Label>
           <NativeSelect id="staff-locale" name="locale" defaultValue="en-US" disabled={disabled || busy}>
             <option value="en-US">English (United States)</option>
-            <option value="es-MX">Español (México)</option>
+            <option value="es-MX" lang="es-MX">Español (México)</option>
             <option value="en-CA">English (Canada)</option>
             <option value="fr-CA">Français (Canada)</option>
           </NativeSelect>

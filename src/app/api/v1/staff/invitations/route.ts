@@ -1,7 +1,9 @@
 import { createHash, createHmac } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { generateInvitationAuthToken } from "@/lib/auth/invitation-link";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { staffDatabaseError, staffErrorResponse } from "@/lib/api/staff";
 import { inviteStaffSchema } from "@/lib/validation/staff";
 
@@ -47,7 +49,7 @@ export async function POST(request: Request) {
     .digest("base64url");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
   const tokenPrefix = tokenHash.slice(0, 10);
-  const activationPath = `/settings/team/accept?token=${encodeURIComponent(rawToken)}`;
+  const activationPath = staffInvitationPath(rawToken, authEntryLocale(input.locale));
   const command = (invitedUserId: string) => ({
     p_organization_id: input.organizationId,
     p_invited_user_id: invitedUserId,

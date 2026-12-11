@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { originForAudience, rentalsOrigin, type LinkAudience } from "@/lib/runtime/host";
 import { EMAIL_CHROME } from "@/lib/notifications/email-brand";
 import { isRentalInquiryTopic, rentalInquiryTopicLabels } from "@/lib/rental-inquiry-topics";
@@ -259,12 +260,11 @@ function documentPortalUrl(audience: LinkAudience | null | undefined): string | 
  * `authTokenRequired` is refused by the worker rather than rendered this way, because this template's
  * own copy says opening the link signs the recipient in, and without the credential that is false.
  */
-function invitationCta(p: Record<string, unknown>, path: string, audience: LinkAudience, locale: AuthEntryLocale = "en-US"): string {
+function invitationCta(p: Record<string, unknown>, path: "/invitations/accept" | "/settings/team/accept", audience: LinkAudience, locale: AuthEntryLocale = "en-US"): string {
   const candidate = typeof p.invitationToken === "string" ? p.invitationToken.trim() : "";
   // base64url only — the shape the invitation route mints. Anything else is not appended.
   const token = /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : null;
-  const acceptPath = path === "/invitations/accept" ? relationshipInvitationPath(token, locale)
-    : token ? `${path}?token=${encodeURIComponent(token)}` : path;
+  const acceptPath = path === "/invitations/accept" ? relationshipInvitationPath(token, locale) : staffInvitationPath(token, locale);
 
   const hash = typeof p.authTokenHash === "string" ? p.authTokenHash.trim() : "";
   const origin = originForAudience(audience);
@@ -575,12 +575,12 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         subject: `${org} te invitó a unirte a su equipo en Crecy`,
         heading: `Te invitaron a ${org}`,
         paragraphs: [
-          `${org} usa Crecy para administrar sus propiedades y te invitó a unirte al equipo. Al abrir el enlace de abajo inicias sesión y aceptas la invitación.`,
-          ...(p.mfaRequired === true ? ["Esta función requiere autenticación de dos factores. Se te pedirá configurarla después de iniciar sesión."] : []),
+          `${org} usa Crecy para administrar sus propiedades y te invitó a unirte al equipo. Abre el enlace para iniciar sesión y después acepta la invitación.`,
+          ...(p.mfaRequired === true ? ["Este rol requiere autenticación de dos factores."] : []),
         ],
         details: invitationDetails(p, "es", { organization: org, withRole: true }),
         ctaLabel: "Aceptar la invitación",
-        ctaUrl: invitationCta(p, "/settings/team/accept", "operator"),
+        ctaUrl: invitationCta(p, "/settings/team/accept", "operator", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },

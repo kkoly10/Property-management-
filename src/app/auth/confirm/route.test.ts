@@ -325,7 +325,7 @@ describe("the token-hash confirmation route", () => {
     }
   });
 
-  it("completes the invitation journey a template actually builds", async () => {
+  it.each(["en-US", "es-MX", "fr-CA"])("redeems the exact staff invitation link rendered for %s", async (locale) => {
     // The joined proof the review asked for: the URL the worker renders is redeemed by this route and
     // lands on the acceptance path carrying the Crecy invitation token. The link is not hand-written
     // here — it is the one `renderNotification` emits for a staff invitation, so if the template's
@@ -333,21 +333,28 @@ describe("the token-hash confirmation route", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.crecyos.com");
     const rendered = renderNotification({
       templateCode: "staff_invitation",
-      locale: "en-US",
-      payload: { organizationName: "Northstar", invitationToken: "tok-abc_123", authTokenHash: GOOD_HASH },
+      locale,
+      payload: { organizationName: "Northstar", invitationToken: "tok-abc_123", authTokenHash: GOOD_HASH, mfaRequired: true },
     })!;
 
     const built = new URL(rendered.ctaUrl!);
     expect(built.pathname, "the template did not build a confirm URL").toBe("/auth/confirm");
+    const spanish = locale === "es-MX";
+    expect(built.searchParams.get("lang")).toBe(spanish ? "es-MX" : null);
+    if (spanish) expect(rendered.paragraphs).toContain("Este rol requiere autenticación de dos factores.");
 
     const response = await GET(confirmRequest(built.search));
 
     expect(verifyOtp).toHaveBeenCalledWith({ type: "magiclink", token_hash: GOOD_HASH });
     const location = response.headers.get("location") ?? "";
-    expect(location).toBe("https://app.crecyos.com/settings/team/accept?token=tok-abc_123");
+    expect(location).toBe(`https://app.crecyos.com/settings/team/accept?token=tok-abc_123${spanish ? "&lang=es-MX" : ""}`);
     // The credential does not survive into the page the recipient lands on.
     expect(location).not.toContain(GOOD_HASH);
     expect(location).not.toContain("token_hash");
+
+    verifyOtp.mockResolvedValueOnce({ error: { message: "Expired credential." } });
+    const expired = await GET(confirmRequest(built.search));
+    expect(expired.headers.get("location")).toBe(`https://app.crecyos.com/login?auth_error=1${spanish ? "&lang=es-MX" : ""}`);
   });
 
   it("redeems a replay exactly once, because the second attempt fails upstream", async () => {
