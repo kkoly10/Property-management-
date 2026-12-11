@@ -72,6 +72,7 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
   unfinishedImportJobs: "/app/imports",
   openMaintenanceRequests: "/app/maintenance?view=open",
   unappliedResidentPayments: "/app/payments#allocation-review",
+  pendingRefunds: "/settings/organization-closure/refunds",
   openDisputes: "/settings/organization-closure/disputes",
   pendingSettlements: "/app/payments#settlement-reconciliation",
   reconciliationExceptions: "/app/payments#settlement-reconciliation",

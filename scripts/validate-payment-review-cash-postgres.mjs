@@ -8,8 +8,10 @@ const database = "crecy_payment_review_cash";
 const reviewMigration = "20261210200402";
 const receiptAdjustmentsMigration = "20261210202001";
 const closureDisputeMigration = "20261211100200";
+const closureRefundMigration = "20261211100600";
 const verifyClosureDisputes = process.argv.includes("--closure-disputes");
-const verifyReceiptAdjustments = verifyClosureDisputes || process.argv.includes("--receipt-adjustments");
+const verifyClosureRefunds = process.argv.includes("--closure-refunds");
+const verifyReceiptAdjustments = verifyClosureDisputes || verifyClosureRefunds || process.argv.includes("--receipt-adjustments");
 const key = () => quote(randomUUID());
 
 await withLocalPostgres(async ({ psql, postgres }) => {
@@ -149,13 +151,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
       effectiveOn: sql(`select effective_date from public.journal_transactions where id=${quote(journalId)};`) });
     const postedRefund = adjustment("refund", 200, completed.correctiveJournalTransactionId);
     assert.deepEqual(getReceipt(), { ...beforeHistory, postedAdjustments: [postedRefund] });
-    const pending = command(admin, `request_provider_refund(${payment},1,'Synthetic pending refund','partially_refunded',${applied.version + 1},${key()})`);
-    assert.equal(pending.refundStatus, "requested");
-    assert.deepEqual(getReceipt().postedAdjustments, [postedRefund]);
-    service(`complete_provider_refund(${quote(pending.refundId)},null,'failed','fixture_failed',null,now())`);
-    assert.deepEqual(getReceipt().postedAdjustments, [postedRefund]);
-
-    const closurePlan = verifyClosureDisputes ? schemaMigrationPlan() : null;
+    const closurePlan = verifyClosureDisputes || verifyClosureRefunds ? schemaMigrationPlan() : null;
     const readiness = (who = admin) => command(who, `get_organization_closure_readiness(${org})`);
     const disputePage = (after = null, limit = 25) =>
       `get_workspace_closure_dispute_blockers(${org},${after ? quote(after) : "null"},${limit})`;
@@ -166,19 +162,78 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     if (closurePlan) {
       const readinessIdentity = () => sql(`select jsonb_build_array(p.oid,p.proowner,p.proacl,p.prosecdef,p.provolatile,p.proconfig)
         from pg_catalog.pg_proc p where p.oid='public.get_organization_closure_readiness(uuid)'::regprocedure;`);
-      let testedMigration = false;
+      const remainingChecks = new Set([
+        ...(verifyClosureDisputes ? [closureDisputeMigration] : []), ...(verifyClosureRefunds ? [closureRefundMigration] : []),
+      ]);
       for (const migration of closurePlan.selected.filter(({ directory, version }) => directory === "migrations" && version > receiptAdjustmentsMigration)) {
-        if (migration.version !== closureDisputeMigration) {
+        if (!remainingChecks.has(migration.version)) {
           sql(migration.sql);
           continue;
         }
         const originalReadinessIdentity = readinessIdentity();
         sql(migration.sql);
         assert.equal(readinessIdentity(), originalReadinessIdentity);
-        testedMigration = true;
+        remainingChecks.delete(migration.version);
       }
-      assert.equal(testedMigration, true);
-      assert.equal(readiness().counts.openDisputes, 0);
+      assert.equal(remainingChecks.size, 0);
+      if (verifyClosureDisputes) assert.equal(readiness().counts.openDisputes, 0);
+      if (verifyClosureRefunds) assert.equal(readiness().counts.pendingRefunds, 0);
+    }
+
+    const pending = command(admin, `request_provider_refund(${payment},1,'Synthetic pending refund','partially_refunded',${applied.version + 1},${key()})`);
+    assert.equal(pending.refundStatus, "requested");
+    assert.deepEqual(getReceipt().postedAdjustments, [postedRefund]);
+    const refundPage = (after = null, limit = 25) =>
+      `get_workspace_closure_pending_refund_blockers(${org},${after ? quote(after) : "null"},${limit})`;
+    if (verifyClosureRefunds) {
+      const before = financialTrace();
+      const refund = command(admin, refundPage());
+      const requestedAt = JSON.parse(sql(`select to_json(requested_at) from public.payment_refunds where id=${quote(pending.refundId)};`));
+      assert.deepEqual(refund, { organizationId: org.slice(1, -1), total: 1, nextId: null, items: [{
+        refundId: pending.refundId, paymentId, paymentReference: "PAY-REVIEWFIXTURE", status: "requested", requestedAt,
+      }] });
+      assert.equal(readiness().counts.pendingRefunds, 1);
+      assert.throws(() => command(predecessor, refundPage()), /WORKSPACE_OWNER_REQUIRED/);
+      assert.throws(() => command(admin, refundPage(), "aal1"), /MFA_REQUIRED/);
+      assert.throws(() => actor(admin, `set crecy.active_organization_id=${key()}; select public.${refundPage()};`), /ORGANIZATION_SCOPE_DENIED/);
+      assert.throws(() => command(admin, refundPage(randomUUID())), /CLOSURE_REFUND_CURSOR_UNAVAILABLE/);
+      assert.throws(() => command(admin, refundPage(null, 0)), /INVALID_CLOSURE_REFUND_PAGE/);
+      assert.equal(financialTrace(), before);
+
+      const inFlight = service(`complete_provider_refund(${quote(pending.refundId)},'re_ClosurePendingRefund','pending',null,null,now())`);
+      assert.equal(inFlight.refundStatus, "pending");
+      assert.deepEqual(command(admin, refundPage()).items, [{ ...refund.items[0], status: "pending" }]);
+      assert.equal(readiness().counts.pendingRefunds, 1);
+      const claims = quote(JSON.stringify({ sub: admin.id, aal: "aal2", role: "authenticated" }));
+      // These older, tied reservations only exist in this transaction. Enforce the actual refund limit before reading them.
+      const pages = JSON.parse(sql(`begin;
+        insert into public.payment_refunds(organization_id,payment_id,amount_minor,currency_code,reason,requested_at)
+          select ${org},${payment},1,'USD','Synthetic paginated refund',statement_timestamp()-interval '1 day'
+          from generate_series(1,26);
+        set constraints all immediate;
+        set local role authenticated; set local request.jwt.claims=${claims};
+        with first as materialized (select public.${refundPage()} as data)
+        select jsonb_build_array(first.data,public.get_workspace_closure_pending_refund_blockers(
+          ${org},(first.data->>'nextId')::uuid,25)) from first;
+        rollback;`));
+      assert.deepEqual(pages.map(({ items, total }) => [items.length, total]), [[25, 27], [2, 27]]);
+      assert.equal(pages[0].items[0].refundId, pending.refundId);
+      assert.equal(new Set(pages.flatMap(({ items }) => items.map(({ refundId }) => refundId))).size, 27);
+      assert.equal(pages[0].items.at(-1).requestedAt, pages[1].items[0].requestedAt);
+      assert.equal(pages[1].nextId, null);
+      assert.equal(readiness().counts.pendingRefunds, 1);
+    }
+    service(`complete_provider_refund(${quote(pending.refundId)},null,'failed','fixture_failed',null,now())`);
+    assert.deepEqual(getReceipt().postedAdjustments, [postedRefund]);
+    if (verifyClosureRefunds) {
+      assert.deepEqual(command(admin, refundPage()), { organizationId: org.slice(1, -1), total: 0, items: [], nextId: null });
+      assert.equal(readiness().counts.pendingRefunds, 0);
+      assert.throws(() => command(admin, refundPage(pending.refundId)), /CLOSURE_REFUND_CURSOR_UNAVAILABLE/);
+      const detail = command(admin, `get_payment_refund_eligibility(${org},${payment})`);
+      assert.ok(detail.refunds.some(({ refundId, status }) => refundId === pending.refundId && status === "failed"));
+      console.log(JSON.stringify({ closureRefundBlockers: { counts: closurePlan.counts, sha256: closurePlan.sha256,
+        pageSizes: [25, 2], refundStates: ["requested", "pending", "failed"], liveTotalAfterFailure: 0,
+        terminalHistoryRetained: true, staleCursorDenied: true, readTraceUnchanged: true } }));
     }
 
     const returnEvent = (eventId, kind, status) => service(`process_stripe_dispute_webhook(${quote(eventId)},${bankAccount},
@@ -191,7 +246,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const postedReturn = adjustment("bank_return", 800, returned.reversalJournalTransactionId);
     assert.deepEqual(getReceipt(), { ...beforeHistory, status: "returned", allocations: [], reconciliationStatus: "exception",
       postedAdjustments: [postedRefund, postedReturn] });
-    if (closurePlan) {
+    if (verifyClosureDisputes) {
       const single = command(admin, disputePage());
       assert.deepEqual(single, { organizationId: org.slice(1, -1), total: 1, nextId: null, items: [{
         disputeId: returned.disputeId, paymentId, paymentReference: "PAY-REVIEWFIXTURE", status: "needs_response",
@@ -235,7 +290,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const postedRecovery = adjustment("bank_return_recovery", 800, recovery.recoveryJournalTransactionId);
     const restored = getReceipt();
     assert.equal(restored.status, "partially_refunded");
-    if (closurePlan) {
+    if (verifyClosureDisputes) {
       const first = command(admin, disputePage());
       assert.equal(first.total, 26);
       assert.equal(readiness().counts.openDisputes, 26);
