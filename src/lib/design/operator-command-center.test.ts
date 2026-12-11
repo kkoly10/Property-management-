@@ -24,9 +24,9 @@ describe("operator command-center design contract", () => {
   });
 
   it("keeps work queues and tables in the anchor instead of decorative chart filler", () => {
-    expect(page).toContain("Needs attention");
-    expect(page).toContain("Portfolio performance");
-    expect(page).toContain("Recent activity");
+    expect(page).toContain("title={copy.attention}");
+    expect(page).toContain("<PropertyPerformance");
+    expect(page).toContain("<ActivityTimeline");
     expect(page).not.toMatch(/recharts|ResponsiveContainer|LineChart|BarChart/);
   });
 });
