@@ -11,6 +11,7 @@ const sqlValue = (value) => {
 const args = (...values) => values.map(sqlValue).join(",");
 const userContext = (user) => `set role authenticated; set request.jwt.claim.sub=${sqlValue(user)}; set request.jwt.claim.aal='aal2';`;
 const elapsed = (start) => Math.round(Number(process.hrtime.bigint() - start) / 1e6);
+const partialManualOnly = process.argv.includes("--partial-manual");
 
 function openSession(connect, database, user, isolation = "read committed") {
   const child = connect(database);
@@ -47,8 +48,7 @@ async function contend({ connect, psql, database, winner, contender, expected, i
     leading.send(`select 'WINNER:' || (${winner.sql})::text;`);
     const winnerReceipt = JSON.parse((await leading.until(/WINNER:(\{[^\n]+\})\n/))[1]);
     const start = process.hrtime.bigint();
-    const perform = contender.sql.replace(/^select /, "perform ");
-    waiting.send(`do $race$ begin ${perform}; perform set_config('crecy.fixture_result','UNEXPECTED_SUCCESS',true);
+    waiting.send(`do $race$ begin perform set_config('crecy.fixture_result',(${contender.sql})::text,true);
       exception when others then perform set_config('crecy.fixture_result',sqlerrm,true); end $race$;
       select 'CONTENDER:' || current_setting('crecy.fixture_result');`);
     let lockWaitObserved = false;
@@ -61,13 +61,16 @@ async function contend({ connect, psql, database, winner, contender, expected, i
     await pause(125);
     assert.equal(waiting.output.includes("CONTENDER:"), false, "The contender changed state before the charge lock released.");
     leading.send("commit; select 'WINNER_COMMITTED';");
-    const loserError = (await waiting.until(/CONTENDER:([^\n]+)\n/))[1];
+    const outcome = (await waiting.until(/CONTENDER:([^\n]+)\n/))[1];
     const callLatencyMs = elapsed(start);
-    assert.equal(loserError, expected);
+    if (expected !== null) assert.equal(outcome, expected);
     await leading.until(/WINNER_COMMITTED/);
     waiting.send("commit; select 'CONTENDER_COMMITTED';");
     await waiting.until(/CONTENDER_COMMITTED/);
-    return { winnerPaymentId: winnerReceipt.paymentId, lockWaitObserved, contenderResult: loserError, contenderElapsedMsIncluding125msHold: callLatencyMs };
+    const summary = { winnerPaymentId: winnerReceipt.paymentId, lockWaitObserved };
+    return expected === null
+      ? { ...summary, winnerReceipt, contenderReceipt: JSON.parse(outcome), contenderElapsedMsIncluding125msHold: callLatencyMs }
+      : { ...summary, contenderResult: outcome, contenderElapsedMsIncluding125msHold: callLatencyMs };
   } finally {
     leading.close();
     waiting.close();
@@ -94,10 +97,6 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const prop = rpc("create_property", [org.organizationId, entity.operatingEntityId, entity.accountingBookId,
     "US_NATIONAL", "W2 Fixture Property", "multifamily", "1 Test Avenue", null, "Richmond", "VA", "23220",
     "US", "America/New_York", "w2-race-property"], ownerContext);
-  query(`insert into public.provider_connections(organization_id,operating_entity_id,provider_code,provider_account_id,
-    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled)
-    values(${args(org.organizationId, entity.operatingEntityId, "stripe", "acct_W2NativeRace", "standard", "full",
-      "connected_account", "stripe", "enabled", { us_bank_account_ach_payments: "active" }, true)})`);
   const amount = 185000;
   function seed(index, resident, secondPayer = null) {
     const unit = rpc("create_unit", [org.organizationId, prop.propertyId, null, `${index}01`, "Apartment", 2, 1, 850,
@@ -129,12 +128,18 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     const allocation = [{ chargeId: charge, amountMinor: amount }];
     const checkout = (user, key) => ({ user, sql: `select public.prepare_resident_payment_session(${args(tenancyId, amount, "USD",
       allocation, "bank", "https://crecyliving.com/payments/new?payment=returned", key)})` });
+    const receivedAt = new Date().toISOString();
+    const manualPayment = (amountMinor, suffix = "") => {
+      const key = `w2-race-manual-${index}${suffix}`;
+      const selected = [{ chargeId: charge, amountMinor }];
+      return { user: owner, key, sql: `select public.record_manual_payment(${args(org.organizationId, tenancyId, "check", amountMinor,
+        "USD", receivedAt, "Synthetic payment after handback", doc, selected, `W2-${index}${suffix}`, key)})` };
+    };
     return {
-      charge, tenancyId,
+      charge, tenancyId, manualPayment,
       checkout: checkout(resident, `w2-race-checkout-${index}`),
       secondCheckout: secondPayer && checkout(secondPayer, `w2-race-second-checkout-${index}`),
-      manual: { user: owner, sql: `select public.record_manual_payment(${args(org.organizationId, tenancyId, "check",
-        amount, "USD")},now(),${args("Synthetic payment after handback", doc, allocation, `W2-${index}`, `w2-race-manual-${index}`)})` },
+      manual: manualPayment(amount),
     };
   }
   function inspect(fixture) {
@@ -154,6 +159,76 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
         join public.journal_entries je on je.journal_transaction_id=p.journal_transaction_id
         where p.tenancy_id=${sqlValue(fixture.tenancyId)}) as "paymentJournalNetMinor") x`));
   }
+  if (partialManualOnly) {
+    const fitting = seed(5, resident1);
+    const overflowing = seed(6, resident2);
+    const fittingFirst = fitting.manualPayment(70000, "-first");
+    const fittingSecond = fitting.manualPayment(100000, "-second");
+    const overflowingFirst = overflowing.manualPayment(80000, "-first");
+    const overflowingSecond = overflowing.manualPayment(105001, "-overflow");
+    const concurrent = await contend({ connect, psql, database, winner: fittingFirst, contender: fittingSecond, expected: null });
+    const rejected = await contend({ connect, psql, database, winner: overflowingFirst, contender: overflowingSecond,
+      expected: "CHARGE_OVERALLOCATED" });
+
+    function readScopedPayment(fixture, paymentId) {
+      return JSON.parse(query(`select jsonb_build_object('amountMinor',p.amount_minor,'receiptDocumentId',p.receipt_document_id,
+        'validReceipt',exists(select 1 from public.documents d where d.id=p.receipt_document_id and d.organization_id=p.organization_id
+          and d.tenancy_id=p.tenancy_id and d.property_id=${sqlValue(prop.propertyId)} and d.document_type='payment_receipt'),
+        'activeAllocations',(select jsonb_agg(jsonb_build_array(a.charge_id,a.amount_minor) order by a.id)
+          from public.payment_allocations a where a.payment_id=p.id and a.organization_id=p.organization_id and a.reversed_at is null),
+        'journalEntries',(select jsonb_agg(jsonb_build_array(a.account_code,e.debit_minor,e.credit_minor,e.accounting_book_id,
+          e.property_id,e.tenancy_id) order by a.account_code) from public.journal_entries e
+          join public.ledger_accounts a on a.id=e.ledger_account_id and a.accounting_book_id=e.accounting_book_id
+          where e.journal_transaction_id=j.id and e.organization_id=p.organization_id),
+        'recordedAudits',(select count(*) from audit.audit_events a where a.organization_id=p.organization_id and a.resource_id=p.id
+          and a.action_code='manual_payment.recorded'),
+        'recordedEvents',(select count(*) from private.outbox_events e where e.organization_id=p.organization_id and e.aggregate_id=p.id
+          and e.event_type='manual_payment.recorded'))
+        from public.payments p join public.journal_transactions j on j.id=p.journal_transaction_id
+          and j.organization_id=p.organization_id and j.accounting_book_id=p.accounting_book_id and j.source_id=p.id
+          and j.transaction_type='manual_payment'
+        where p.id=${sqlValue(paymentId)} and p.organization_id=${sqlValue(org.organizationId)} and p.tenancy_id=${sqlValue(fixture.tenancyId)};`));
+    }
+    function checkedReplay(fixture, command, receipt, amountMinor) {
+      const before = readScopedPayment(fixture, receipt.paymentId);
+      assert.deepEqual(JSON.parse(query(command.sql, userContext(command.user))), receipt);
+      const dimension = [entity.accountingBookId, prop.propertyId, fixture.tenancyId];
+      assert.deepEqual(before, { amountMinor, receiptDocumentId: receipt.receiptDocumentId, validReceipt: true,
+        activeAllocations: [[fixture.charge, amountMinor]], recordedAudits: 1, recordedEvents: 1,
+        journalEntries: [["1010", amountMinor, 0, ...dimension], ["1100", 0, amountMinor, ...dimension]] });
+      assert.deepEqual(readScopedPayment(fixture, receipt.paymentId), before);
+    }
+
+    assert.notEqual(concurrent.winnerReceipt.paymentId, concurrent.contenderReceipt.paymentId);
+    assert.notEqual(concurrent.winnerReceipt.receiptDocumentId, concurrent.contenderReceipt.receiptDocumentId);
+    checkedReplay(fitting, fittingFirst, concurrent.winnerReceipt, 70000);
+    checkedReplay(fitting, fittingSecond, concurrent.contenderReceipt, 100000);
+    const survivingReceipt = JSON.parse(query(overflowingFirst.sql, ownerContext));
+    assert.equal(survivingReceipt.paymentId, rejected.winnerPaymentId);
+    checkedReplay(overflowing, overflowingFirst, survivingReceipt, 80000);
+    assert.equal(query(`select (select count(*) from private.idempotency_records where organization_id=${sqlValue(org.organizationId)}
+      and route='RecordManualPayment' and idempotency_key=${sqlValue(overflowingSecond.key)}) +
+      (select count(*) from public.journal_transactions where organization_id=${sqlValue(org.organizationId)}
+        and idempotency_key=${sqlValue(`manual-payment:${overflowingSecond.key}`)});`), "0");
+
+    const fittingState = inspect(fitting);
+    const overflowingState = inspect(overflowing);
+    assert.deepEqual(fittingState, { episodeStatus: "closed", chargeStatus: "partially_paid", paymentRows: 2, attemptRows: 0,
+      allocationRevision: 0, allocatedMinor: 170000, reservedMinor: 0, postedPaymentReceipts: 2, paymentJournalNetMinor: 0 });
+    assert.deepEqual(overflowingState, { ...fittingState, paymentRows: 1, allocatedMinor: 80000, postedPaymentReceipts: 1 });
+    assert.equal(query(`select count(*) from public.provider_connections where organization_id=${sqlValue(org.organizationId)};`), "0");
+    console.log(JSON.stringify({ postgres, migrations, chargeAmountMinor: amount, currencyCode: "USD", providerCalls: 0,
+      recordedWithinCapacity: { ...fittingState, lockWaitObserved: concurrent.lockWaitObserved, chargeRemainingMinor: amount - fittingState.allocatedMinor },
+      oneCentOverflow: { ...overflowingState, lockWaitObserved: rejected.lockWaitObserved, requestedMinor: 105001,
+        chargeRemainingMinor: amount - overflowingState.allocatedMinor, error: rejected.contenderResult },
+      distinctScopedReceipts: 3, exactReplays: 3, balancedScopedJournals: 3 }));
+    return;
+  }
+
+  query(`insert into public.provider_connections(organization_id,operating_entity_id,provider_code,provider_account_id,
+    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled)
+    values(${args(org.organizationId, entity.operatingEntityId, "stripe", "acct_W2NativeRace", "standard", "full",
+      "connected_account", "stripe", "enabled", { us_bank_account_ach_payments: "active" }, true)})`);
   const prepareFirst = seed(1, resident1);
   const manualFirst = seed(2, resident2);
   const staleSnapshot = seed(3, resident1);
