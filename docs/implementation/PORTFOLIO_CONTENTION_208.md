@@ -44,3 +44,20 @@ The published Pro limit remained in force for 150 units. The larger fixtures use
 local overrides. API timing, provider costs and representative sustained throughput
 still require measurement. The evidence manifest has SHA-256
 `f1aa65479c7fda9ce2718c8cc57e34476991d02e50bec079f90f9b2f545c35df`.
+
+## Competing-workspace fixture
+
+Run `node scripts/validate-professional-portfolio-postgres.mjs --competing-workspaces`
+with PostgreSQL 17 and a private temporary directory. The fixture replays the
+current expand and contract migrations over a single disposable Unix-socket
+cluster. A 150-unit Pro workspace and a separate 10-unit Pro workspace use
+ordinary limits and have separate staff, books, schedules and repair histories.
+
+The fixture holds a due schedule in the larger workspace and checks the actual
+PostgreSQL blocking session. Before releasing it, the smaller workspace must
+post its own second cycle, return its exact authorized repair page and statement
+draft, and reject reciprocal cross-workspace reads. After release, the larger
+workspace must post its own second cycle. Each workspace must have the expected
+rent total and distinct scoped balanced journals, and provider counters must
+remain zero. Timings describe this synthetic local contention window. Use the
+separate capacity modes for 500 and 1,000 units.

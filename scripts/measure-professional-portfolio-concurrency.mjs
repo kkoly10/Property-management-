@@ -32,22 +32,35 @@ function summarizePhases(whileRentBlocked, afterLockRelease) {
 }
 
 export async function measureConcurrentPortfolioWork({ connect, execute, asUser, admin, manager, organization, book,
-  property, owner, fixtureDate, periodEnd, schedules, chargeBatchLimit, unitCount, unitsPerProperty, pageSize }) {
+  property, owner, fixtureDate, periodEnd, schedules, chargeBatchLimit, unitCount, unitsPerProperty, pageSize,
+  rentMinor, competing }) {
   const nextPeriod = `((${fixtureDate}::date + interval '1 month')::date)`;
-  const staffQueue = `public.get_operator_maintenance_page(${organization},'open',null,${pageSize})`;
-  const staffStatement = `public.get_owner_statement_draft(${organization},${book},${owner},${property},${fixtureDate},${periodEnd})`;
-  // Capture the fixture's expected first page from base records in the assigned property.
-  const expectedQueueIds = execute(`select jsonb_agg(id order by created_at desc,id desc) from (
-    select id,created_at from public.maintenance_requests
-    where organization_id=${organization} and property_id=${property} and status not in ('closed','canceled')
-    order by created_at desc,id desc limit ${pageSize}) first_page;`);
-  assert.equal(JSON.parse(expectedQueueIds).length, pageSize);
-  const queueScope = `payload#>>'{summary,open}'='${unitsPerProperty}' and
-    (select jsonb_agg(item->'maintenanceRequestId' order by position)
-      from jsonb_array_elements(payload->'items') with ordinality as page(item,position))='${expectedQueueIds}'::jsonb`;
-  const statementScope = `(payload->>'incomeMinor')::bigint>0 and payload->>'organizationId'=${organization}
-    and payload->>'accountingBookId'=${book} and payload->>'ownerEntityId'=${owner} and payload->>'propertyId'=${property}
-    and payload->>'periodStart'=${fixtureDate} and payload->>'periodEnd'=${periodEnd}`;
+  function scopedReads(scope) {
+    const { organization, book, property, owner, fixtureDate, periodEnd, unitsPerProperty } = scope;
+    const staffQueue = `public.get_operator_maintenance_page(${organization},'open',null,${pageSize})`;
+    const staffStatement = `public.get_owner_statement_draft(${organization},${book},${owner},${property},${fixtureDate},${periodEnd})`;
+    // Compare the authorized page to rows in the assigned property's base records.
+    const expectedQueueIds = execute(`select jsonb_agg(id order by created_at desc,id desc) from (
+      select id,created_at from public.maintenance_requests
+      where organization_id=${organization} and property_id=${property} and status not in ('closed','canceled')
+      order by created_at desc,id desc limit ${pageSize}) first_page;`);
+    assert.equal(JSON.parse(expectedQueueIds).length, Math.min(unitsPerProperty, pageSize));
+    const queueScope = `payload#>>'{summary,open}'='${unitsPerProperty}' and
+      (select jsonb_agg(item->'maintenanceRequestId' order by position)
+        from jsonb_array_elements(payload->'items') with ordinality as page(item,position))='${expectedQueueIds}'::jsonb`;
+    const statementScope = `(payload->>'incomeMinor')::bigint>0 and payload->>'organizationId'=${organization}
+      and payload->>'accountingBookId'=${book} and payload->>'ownerEntityId'=${owner} and payload->>'propertyId'=${property}
+      and payload->>'periodStart'=${fixtureDate} and payload->>'periodEnd'=${periodEnd}`;
+    return { staffQueue, staffStatement, queueScope, statementScope, admin: scope.admin, manager: scope.manager };
+  }
+  const primaryReads = scopedReads({ organization, book, property, owner, fixtureDate, periodEnd, unitsPerProperty, admin, manager });
+  const competingReads = competing && scopedReads(competing);
+  if (competing) {
+    assert.notEqual(organization, competing.organization);
+    assert.equal(competing.fixtureDate, fixtureDate);
+    assert.equal(competing.schedules.some(id => schedules.includes(id)), false);
+    assert.ok(competing.schedules.length > 0 && competing.schedules.length <= chargeBatchLimit);
+  }
   const held = runSession(connect, "portfolio_schedule_holder", `begin;
     select id from public.charge_schedules where id=${schedules[0]} for update;`);
 
@@ -74,14 +87,32 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     }));
   }
 
-  function measureStaff() {
+  function measureStaff(prefix, { manager, admin, staffQueue, queueScope, staffStatement, statementScope }) {
     return Promise.all([
-      measureRead("portfolio_scoped_staff", manager, staffQueue, queueScope),
-      measureRead("portfolio_book_staff", admin, staffStatement, statementScope),
+      measureRead(`${prefix}_scoped_staff`, manager, staffQueue, queueScope),
+      measureRead(`${prefix}_book_staff`, admin, staffStatement, statementScope),
     ]);
   }
 
+  function verifySecondCycle(scope, expectedCount) {
+    const readback = JSON.parse(execute(`select jsonb_build_object(
+      'charges',count(*),'amountMinor',coalesce(sum(c.amount_minor),0),
+      'scopedBalancedJournals',count(j.id) filter (where j.source_type='charge' and j.source_id=c.id
+        and j.transaction_type='rent_charge' and j.effective_date=c.due_date
+        and (select count(*)=2 and sum(e.debit_minor)=c.amount_minor and sum(e.credit_minor)=c.amount_minor
+          from public.journal_entries e where e.journal_transaction_id=j.id
+          and e.organization_id=c.organization_id and e.accounting_book_id=c.accounting_book_id)))
+      from public.charges c left join public.journal_transactions j on j.id=c.journal_transaction_id
+        and j.organization_id=c.organization_id and j.accounting_book_id=c.accounting_book_id
+      where c.organization_id=${scope.organization} and c.charge_type='rent'
+        and c.due_date>=${nextPeriod} and c.due_date<${nextPeriod}+interval '1 month';`));
+    assert.deepEqual(readback, { charges: expectedCount, amountMinor: expectedCount ? scope.rentMinor : 0,
+      scopedBalancedJournals: expectedCount });
+    return readback;
+  }
+
   let worker;
+  let competingWorker;
   let result;
   try {
     await Promise.race([
@@ -101,18 +132,46 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
       and holder.application_name='portfolio_schedule_holder' and worker.wait_event_type='Lock');`;
     await Promise.race([waitForState(blocked), worker.done.then(() => assert.fail("Worker bypassed the held schedule."))]);
     const waitStarted = performance.now();
-    const waitingReads = await measureStaff();
+    const waiting = measureStaff("portfolio", primaryReads);
+    let otherWorkspace;
+    let waitingReads;
+    if (competing) {
+      competingWorker = runSession(connect, "competing_portfolio_rent_worker", `set role service_role;
+        select public.generate_recurring_charges(${nextPeriod},array[${competing.schedules.join(",")}]::uuid[],
+          'benchmark-competing-rent')->>'generatedCount';`);
+      competingWorker.finish();
+      const [primarySamples, competingSamples, competingCounts] = await Promise.all([
+        waiting, measureStaff("competing_portfolio", competingReads), competingWorker.done,
+      ]);
+      waitingReads = primarySamples;
+      const competingCount = Number(competingCounts[0]);
+      assert.equal(competingCount, competing.schedules.length);
+      const secondCycle = verifySecondCycle(competing, competingCount);
+      verifySecondCycle({ organization, rentMinor }, 0);
+      for (const [actor, foreign] of [[primaryReads, competingReads], [competingReads, primaryReads]]) {
+        assert.throws(() => asUser(actor.manager, `select ${foreign.staffQueue};`), /ORGANIZATION_SCOPE_DENIED/);
+        assert.throws(() => asUser(actor.admin, `select ${foreign.staffStatement};`), /OWNER_STATEMENT_SCOPE_DENIED/);
+      }
+      otherWorkspace = { secondCycle, crossWorkspaceQueueAndStatementDeniedInBothDirections: true,
+        scopedQueue: summarize(competingSamples[0]), ownerStatementDraft: summarize(competingSamples[1]) };
+    } else {
+      waitingReads = await waiting;
+    }
     assert.equal(execute(blocked), "t", "The rent worker must still be waiting after both staff reads.");
     const observedLockWaitMs = Math.round(performance.now() - waitStarted);
     held.finish("commit;");
-    const [resumedReads, generatedCounts] = await Promise.all([measureStaff(), worker.done]);
+    const [resumedReads, generatedCounts] = await Promise.all([measureStaff("portfolio", primaryReads), worker.done]);
     assert.equal(generatedCounts.reduce((total, count) => total + Number(count), 0), unitCount);
     result = { observedLockWaitMs, secondCycleCharges: unitCount, exactScopedQueuePage: true, exactStatementContext: true,
       scopedQueue: summarizePhases(waitingReads[0], resumedReads[0]),
       ownerStatementDraft: summarizePhases(waitingReads[1], resumedReads[1]) };
+    if (competing) {
+      result.primarySecondCycle = verifySecondCycle({ organization, rentMinor }, unitCount);
+      result.competingWorkspaceWhilePrimaryBlocked = { ...otherWorkspace, primaryStillWaitingAfterCompletion: true };
+    }
   } finally {
     held.finish();
-    await Promise.allSettled([held.done, worker?.done]);
+    await Promise.allSettled([held.done, worker?.done, competingWorker?.done]);
   }
 
   const explain = (actor, expression) => {
@@ -126,6 +185,6 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) unmatched;`));
   assert.equal(mismatches, 0);
   return { ...result, unbalancedJournals: mismatches, rpcPlanTopLevel: {
-    scopedQueue: explain(manager, staffQueue), ownerStatementDraft: explain(admin, staffStatement),
+    scopedQueue: explain(manager, primaryReads.staffQueue), ownerStatementDraft: explain(admin, primaryReads.staffStatement),
   } };
 }
