@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { issueAgreementAction } from "@/lib/agreements/actions";
+import { normalizeStandaloneAgreementRoster, standaloneAgreementRosterMaxLength } from "@/lib/agreements/standalone-roster";
 import {
   parseStandaloneAgreementOptionsPage, type StandaloneAgreementOptionKind, type StandaloneAgreementOptionsInput,
 } from "@/lib/validation/standalone-agreement-options";
@@ -34,6 +35,7 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
   const issuance = useAgreementIssue(agreementId, issueAgreementAction);
   const [selection, setSelection] = useState(initial.sources);
   const [issue, setIssue] = useState(initial.issue);
+  const [emails, setEmails] = useState("");
   const properties = useScopedOptionPage(initial.pages.properties, optionId);
   const units = useScopedOptionPage(initial.pages.units, optionId);
   const documents = useScopedOptionPage(initial.pages.documents, optionId);
@@ -43,6 +45,7 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
   const version = unit && !documents.failed ? documents.options.find((item) => item.id === selection.versionId
     && item.propertyId === unit.propertyId && (!item.unitId || item.unitId === unit.id)) : null;
   const loading = properties.loading || units.loading || documents.loading;
+  const authorityKey = JSON.stringify([unit?.id, version?.id, normalizeStandaloneAgreementRoster(emails)]);
   const unavailable = issue ?? (!loading && (
     selection.propertyId && !property ? "The selected property is unavailable. Choose a property to continue."
       : selection.unitId && !unit ? "The selected rental is unavailable. Choose a rental to continue."
@@ -117,10 +120,11 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
       </a> : null}
       <div className="grid gap-2">
         <Label htmlFor="agreement-emails">Renter email addresses</Label>
-        <Textarea id="agreement-emails" name="emails" aria-describedby="agreement-emails-help" required maxLength={2200} rows={3} />
+        <Textarea id="agreement-emails" name="emails" aria-describedby="agreement-emails-help" required
+          maxLength={standaloneAgreementRosterMaxLength} rows={3} value={emails} onChange={(event) => setEmails(event.target.value)} />
         <p id="agreement-emails-help" className="text-sm text-muted-foreground">Enter up to eight verified Crecy account addresses, one per line.</p>
       </div>
-      <AgreementIssueTerms authorityKey={`${unit?.id ?? ""}/${version?.id ?? ""}`} />
+      <AgreementIssueTerms authorityKey={authorityKey} />
       <Button className="w-fit" type="submit" disabled={loading || !version}>
         {issuance.pending ? "Saving signing request…" : "Create signing request"}
       </Button>

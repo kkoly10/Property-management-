@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
+import { normalizeStandaloneAgreementRoster } from "./standalone-roster";
 import { getAgreementSession, getRentalAgreement, issuedAgreementSchema, signedAgreementReceiptSchema } from "@/lib/data/rental-agreements";
 import { resolveEsignConsent } from "@/lib/data/signatures";
 import { scheduleCriticalRentalMail } from "@/lib/notifications/rental-fast-mail";
@@ -89,14 +90,13 @@ function finishIssue(data: unknown, expectedAgreementId: string, applicationLink
 }
 
 export async function issueAgreementAction(form: FormData): Promise<AgreementIssueResult> {
-  const emails = form.get("emails");
   const input = issueSchema.safeParse({
     organizationId: form.get("organizationId"),
     expectedActorId: form.get("expectedActorId"),
     agreementId: form.get("agreementId"),
     unitId: form.get("unitId"),
     versionId: form.get("versionId"),
-    emails: typeof emails === "string" && emails.length <= 2200 ? emails.split(/[\n,]+/).map((email) => email.trim().toLowerCase()).filter(Boolean) : [],
+    emails: normalizeStandaloneAgreementRoster(form.get("emails")),
     validDays: form.get("validDays"),
     authority: form.get("authority"),
   });

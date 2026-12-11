@@ -68,11 +68,17 @@ it("retries the same standalone request after an unmatched receipt without accep
   expect(await screen.findByRole("alert")).toHaveTextContent("The signing request could not be confirmed.");
   expect(navigation.push).not.toHaveBeenCalled();
   expect(emails).toBeDisabled();
+  expect(emails).toHaveValue("first@example.test\nsecond@example.test");
+  const authority = screen.getByRole("checkbox", { name: /I have authority to sign/ });
+  expect(authority).toBeDisabled();
+  expect(authority).toBeChecked();
   expect(screen.getByLabelText("Agreement PDF version")).toBeDisabled();
   expect(screen.getByRole("link", { name: "Check signing request" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
   fireEvent.click(screen.getByRole("button", { name: "Retry same signing request" }));
   expect(await screen.findByText("Signing request confirmed.")).toBeVisible();
   expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/app/agreements/${agreementId}`);
+  expect(action).toHaveBeenCalledTimes(2);
+  expect(action.mock.calls[1][0]).toBe(action.mock.calls[0][0]);
   for (const [request] of action.mock.calls) {
     expect(Object.fromEntries(request)).toEqual({ organizationId, expectedActorId: actorId, agreementId, unitId: firstUnit.id,
       versionId: unitPdf.id, emails: "first@example.test\nsecond@example.test", validDays: "8", authority: "on" });
@@ -117,6 +123,37 @@ it("submits the exact selected PDF and clears its authority confirmation when se
   expect(screen.getByLabelText("Renter email addresses")).toHaveValue("verified@example.test");
   expect(screen.getByLabelText("Days to sign")).toHaveValue(8);
   expect(window.location.search).toBe(`?propertyId=${property.id}&unitId=${otherUnit.id}`);
+});
+
+it("requires renewed authority after replacing, adding or removing a renter but keeps equivalent formatting", () => {
+  const { container } = renderForm({
+    pages: { properties: optionPage([property]), units: optionPage([firstUnit]), documents: optionPage([unitPdf]) },
+    sources: { propertyId: property.id, unitId: firstUnit.id, versionId: unitPdf.id }, issue: null,
+  });
+  const emails = screen.getByLabelText("Renter email addresses");
+  const authority = () => screen.getByRole("checkbox", { name: /I have authority to sign/ });
+  const changeRoster = (value: string) => fireEvent.change(emails, { target: { value } });
+  const readForm = () => new FormData(container.querySelector("form")!);
+
+  changeRoster("first@example.test\nsecond@example.test");
+  fireEvent.click(authority());
+  changeRoster("  FIRST@EXAMPLE.TEST, \n  second@EXAMPLE.test  ");
+  expect(authority()).toBeChecked();
+  expect(readForm().get("authority")).toBe("on");
+
+  changeRoster("first@example.test\nreplacement@example.test");
+  expect(authority()).not.toBeChecked();
+  expect(readForm().has("authority")).toBe(false);
+  fireEvent.click(authority());
+
+  changeRoster("first@example.test\nreplacement@example.test\nthird@example.test");
+  expect(authority()).not.toBeChecked();
+  fireEvent.click(authority());
+
+  changeRoster("first@example.test\nthird@example.test");
+  expect(authority()).not.toBeChecked();
+  expect(readForm().get("emails")).toBe("first@example.test\nthird@example.test");
+  expect(readForm().get("versionId")).toBe(unitPdf.id);
 });
 
 it("keeps the exact off-page selection from a direct link and clears stale linked PDFs", async () => {
