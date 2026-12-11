@@ -418,6 +418,32 @@ export async function getOperatorOwnerStatementWorkspace(organizationId: string 
   }
 }
 
+export async function getOperatorOwnerStatementContext(organizationId: string | null, ownerEntityId: string, propertyId: string | undefined): Promise<{
+  mode: DataMode; owner?: OperatorOwnerStatementContext; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig()) {
+    const matches = ownerEntityId === previewContext.ownerEntityId && propertyId === previewContext.propertyId;
+    return { mode: "setup", owner: matches ? { ...previewContext, remittances: previewContext.remittances.slice(0, 5) } : undefined };
+  }
+  if (!organizationId) return { mode: "error" };
+  const ownerId = z.uuid().safeParse(ownerEntityId);
+  const siteId = z.uuid().safeParse(propertyId);
+  if (!ownerId.success || !siteId.success) return { mode: "ready" };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_owner_statement_context", {
+      p_organization_id: organizationId, p_owner_entity_id: ownerId.data, p_property_id: siteId.data,
+    });
+    if (error) throw error;
+    if (!data) return { mode: "ready" };
+    const owner = normalizeContext(data);
+    if (owner.organizationId !== organizationId || owner.ownerEntityId !== ownerId.data.toLowerCase()
+      || owner.propertyId !== siteId.data.toLowerCase() || !z.uuid().safeParse(owner.accountingBookId).success) return { mode: "ready" };
+    return { mode: "ready", owner };
+  } catch { return { mode: "error", requestId: crypto.randomUUID() }; }
+}
+
 export async function getOwnerStatementDetail(statementSnapshotId: string): Promise<{ mode: DataMode; item?: OwnerStatementDetail; requestId?: string }> {
   if (!getPublicSupabaseConfig()) return { mode: "setup", item: previewDetail };
   try {

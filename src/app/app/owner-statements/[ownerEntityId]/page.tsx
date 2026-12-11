@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CircleAlert, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { getOperatorOwnerStatementWorkspace, getOwnerRemittanceStatementSeries, type OwnerRemittanceStatementSeries } from "@/lib/data/owner-statements";
+import { getOperatorOwnerStatementContext, getOwnerRemittanceStatementSeries, type OwnerRemittanceStatementSeries } from "@/lib/data/owner-statements";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { finalizedStatementHistoryPath } from "@/lib/owner-statements/finalized-statement-history";
 import { ownerRemittanceHistoryPath } from "@/lib/owner-statements/remittance-history";
@@ -30,9 +30,8 @@ export default async function OwnerStatementPreparationPage({
 }) {
   const organizationId = await getActiveOrganizationId();
   const [{ ownerEntityId }, query] = await Promise.all([params, searchParams]);
-  const workspace = await getOperatorOwnerStatementWorkspace(organizationId);
-  const context = workspace.owners.find((item) => item.ownerEntityId === ownerEntityId && item.propertyId === query.propertyId);
-  const owner = context ? { ...context, remittances: context.remittances.slice(0, 5) } : undefined;
+  const workspace = await getOperatorOwnerStatementContext(organizationId, ownerEntityId, query.propertyId);
+  const owner = workspace.owner;
   if (workspace.mode === "ready" && !owner) notFound();
   const period = previousMonth();
   const selectionRequested = query.statementId !== undefined;

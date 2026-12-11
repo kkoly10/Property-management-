@@ -160,4 +160,54 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     availableBeforeMinor: 100000, remainingOwnerPayableMinor: 55000, exactPages: 2, immutableStatements: true,
     foreignScopeDenied: true, supersededDenied: true, mfaRequired: true, exactReplay: true, providerCalls: 0,
     finalizedStatementVersions: 4, exactArchivePinned: true, historicalSuspensionChecked: true, historyReadSideEffects: 0 }));
+
+  if (!process.argv.includes("--exact-context")) return;
+
+  const contextSignature = "'public.get_operator_owner_statement_context(uuid,uuid,uuid)'";
+  assert.equal(sql(`select has_function_privilege('authenticated',${contextSignature},'execute')
+    and not has_function_privilege('anon',${contextSignature},'execute')
+    and not has_function_privilege('service_role',${contextSignature},'execute');`), "t");
+  const readContext = (site = property, entity = owner) => `get_operator_owner_statement_context(${org},${entity},${site})`;
+  const exact = (user = admin, site = property, entity = owner) => command(user, readContext(site, entity), "aal1");
+  const otherSite = quote(separateProperty);
+  sql(`update public.organization_subscriptions set status='active' where organization_id=${org} and plan_code='pro';`);
+  command(admin, `create_ownership_interest(${org},${owner},${otherSite},1,${quote(today)},null,${key()})`);
+  assert.equal(exact(admin, otherSite).latestStatement, null);
+  assert.equal(exact().settlementOnly, false);
+  const extra = Array.from({ length: 6 }, (_, index) => command(admin,
+    remittance(middle.statementSnapshotId, 100, `SYNTHETIC-SCOPED-${index}`)));
+  const siblingReceipt = command(admin, `record_owner_remittance(${org},${quote(sibling.ownerEntityId)},${property},
+    ${quote(siblingStatement.statementSnapshotId)},100,'USD',${quote(today)},'SYNTHETIC-SIBLING',${evidence},${key()})`);
+  const beforeExact = financialState();
+  const immutableBefore = snapshots();
+  const projection = exact();
+  const old = command(admin, `get_operator_owner_statement_workspace(${org})`, "aal1").owners
+    .find((row) => row.ownerEntityId === ownerEntityId && row.propertyId === property.slice(1, -1));
+  for (const field of ["organizationId", "ownerEntityId", "propertyId", "accountingBookId", "currencyCode", "settlementOnly",
+    "settlementVerificationRequired", "ownerName", "propertyName", "effectiveFrom", "effectiveTo", "ownerPayableMinor",
+    "latestStatement", "evidenceDocuments"]) assert.deepEqual(projection[field], old[field], field);
+  const historyFive = command(admin, `get_operator_owner_remittance_history(${org},${owner},${property},null,null,5)`, "aal1");
+  assert.equal(projection.remittances.length, 5);
+  assert.deepEqual(projection.remittances, historyFive.items);
+  assert.equal(projection.remittances[0].remittanceId, extra.at(-1).remittanceId);
+  assert.equal(projection.remittances.some((item) => item.remittanceId === siblingReceipt.remittanceId), false);
+  assert.deepEqual(exact(admin, property, quote(sibling.ownerEntityId)).remittances.map(({ remittanceId }) => remittanceId), [siblingReceipt.remittanceId]);
+  assert.equal(exact(predecessor), null);
+  assert.equal(exact(successor), null);
+  assert.equal(exact(admin, property, key()), null);
+  assert.throws(() => actor(admin, `set crecy.active_organization_id=${otherWorkspace}; select public.${readContext()};`), /ORGANIZATION_SCOPE_DENIED/);
+
+  sql(`update public.organization_subscriptions set status='restricted',plan_code='free' where organization_id=${org};`);
+  assert.deepEqual(exact(), { ...projection, settlementOnly: true, settlementVerificationRequired: true });
+  assert.equal(command(admin, readContext()).settlementVerificationRequired, false);
+  assert.equal(exact(admin, otherSite), null);
+  sql(`update public.organization_subscriptions set status='active',plan_code='pro' where organization_id=${org};
+    update public.organizations set status='suspended' where id=${org};`);
+  assert.equal(exact(), null);
+  assert.equal(financialState(), beforeExact);
+  assert.equal(snapshots(), immutableBefore);
+  console.log(JSON.stringify({ postgres, migrations, exactOwnerContext: true, samePayableAndNewestStatement: true,
+    scopedCleanEvidencePreserved: true, recentRemittances: projection.remittances.length, exactHistoryReused: true,
+    differentOwnerExcluded: true, restrictedExistingOnly: true, suspendedAndForeignDenied: true, immutableStatements: true,
+    journalsAuditOutboxReadOnly: true }));
 });

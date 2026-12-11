@@ -3,12 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OperatorOwnerStatementContext, OwnerRemittanceStatement } from "@/lib/data/owner-statements";
 import OwnerStatementPreparationPage from "./page";
 
-const { workspace, listSeries } = vi.hoisted(() => ({ workspace: vi.fn(), listSeries: vi.fn() }));
+const { context, listSeries, notFound } = vi.hoisted(() => ({ context: vi.fn(), listSeries: vi.fn(), notFound: vi.fn() }));
 vi.mock("@/lib/data/owner-statements", () => ({
-  getOperatorOwnerStatementWorkspace: workspace, getOwnerRemittanceStatementSeries: listSeries,
+  getOperatorOwnerStatementContext: context, getOwnerRemittanceStatementSeries: listSeries,
 }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: async () => "organization" }));
-vi.mock("next/navigation", () => ({ notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ notFound, useRouter: () => ({ refresh: vi.fn() }) }));
 
 const older: OwnerRemittanceStatement = {
   statementSnapshotId: "99000000-0000-4000-8000-000000000001",
@@ -37,13 +37,15 @@ async function open(query: { statementId?: string; after?: string } = {}) {
 }
 
 beforeEach(() => {
-  workspace.mockReset().mockResolvedValue({ mode: "ready", owners: [owner] });
+  context.mockReset().mockResolvedValue({ mode: "ready", owner });
+  notFound.mockReset().mockImplementation(() => { throw new Error("Not found"); });
   listSeries.mockReset().mockResolvedValue({ mode: "ready", items: [older], selected: null, nextId: null });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 test("keeps the newest default and offers the exact older payable period", async () => {
   await open();
+  expect(context).toHaveBeenCalledExactlyOnceWith(owner.organizationId, owner.ownerEntityId, owner.propertyId);
   expect(screen.getByText("2026-10-01 – 2026-10-31 · v1")).toBeVisible();
   expect(within(screen.getByText("Total owner payable").parentElement!).getByText("$424.75")).toBeVisible();
   expect(screen.getByRole("link", { name: "Remittance history" })).toHaveAttribute("href", "/app/owner-statements/owner/remittances?propertyId=property");
@@ -54,7 +56,7 @@ test("keeps the newest default and offers the exact older payable period", async
 });
 
 test("preserves the explicit period through restricted-workspace MFA and pagination", async () => {
-  workspace.mockResolvedValue({ mode: "ready", owners: [{ ...owner, settlementVerificationRequired: true }] });
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementVerificationRequired: true } });
   listSeries.mockResolvedValue({ mode: "ready", items: [older], selected: older, nextId: newest.statementSnapshotId });
   await open({ statementId: older.statementSnapshotId });
   expect(listSeries).toHaveBeenCalledWith(expect.objectContaining({
@@ -82,7 +84,7 @@ test("still shows the normal newest form when the series projection is unavailab
 });
 
 test("records against the selected version and uses its exact available amount", async () => {
-  workspace.mockResolvedValue({ mode: "ready", owners: [{ ...owner, ownerPayableMinor: 82475 }] });
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, ownerPayableMinor: 82475 } });
   listSeries.mockResolvedValue({ mode: "ready", items: [older], selected: older, nextId: null });
   const remittanceId = "99000000-0000-4000-8000-000000000006";
   const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(
@@ -107,4 +109,11 @@ test("records against the selected version and uses its exact available amount",
   expect(await screen.findByText("External remittance recorded")).toBeVisible();
   expect(screen.getByRole("link", { name: "View recorded remittance" })).toHaveAttribute("href",
     `/app/owner-statements/owner/remittances?propertyId=property&receipt=${remittanceId}`);
+});
+
+test("stops before loading statement series when the exact scoped context is absent", async () => {
+  context.mockResolvedValueOnce({ mode: "ready" });
+  await expect(open()).rejects.toThrow("Not found");
+  expect(notFound).toHaveBeenCalledTimes(1);
+  expect(listSeries).not.toHaveBeenCalled();
 });

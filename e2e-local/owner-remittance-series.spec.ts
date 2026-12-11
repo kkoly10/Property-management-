@@ -140,6 +140,7 @@ test("records an external owner remittance on a selected earlier finalized serie
   await test.step("recover the exact external receipt without widening property authority", async () => {
     const history = `/app/owner-statements/${ownerEntityId}/remittances?propertyId=${primaryProperty}`;
     const detail = `${history}&receipt=${receipt.remittanceId}`;
+    await expect(page.getByRole("link", { name: receipt.publicReference, exact: true })).toHaveAttribute("href", detail);
     const recorded = page.getByRole("link", { name: "View recorded remittance" });
     await expect(recorded).toHaveAttribute("href", detail);
     await recorded.click();
@@ -158,6 +159,10 @@ test("records an external owner remittance on a selected earlier finalized serie
       const unavailable = await other.request.get(detail);
       expect(unavailable.status()).toBe(404);
       expect(await unavailable.text()).not.toContain(receipt.publicReference);
+      await other.goto(path);
+      await expect(other.getByRole("heading", { name: "Owner settlement", exact: true })).toHaveCount(0);
+      await expect(other.getByRole("button", { name: "Record funds paid outside Crecy", exact: true })).toHaveCount(0);
+      await expect(other.getByRole("link", { name: receipt.publicReference, exact: true })).toHaveCount(0);
     } finally {
       await otherContext.close();
     }
@@ -169,6 +174,6 @@ test("records an external owner remittance on a selected earlier finalized serie
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
     exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
     exactReceiptHistory: true, neighboringPropertyDenied: true, originalFinalizedDownloads: 2,
-    foreignStatementCursorDenied: true, providerCalls: 0 }, null, 2) + "\n");
+    foreignStatementCursorDenied: true, exactOperatorContextAndRecentReceipt: true, providerCalls: 0 }, null, 2) + "\n");
   await testInfo.attach("older owner remittance evidence", { path: report, contentType: "application/json" });
 });
