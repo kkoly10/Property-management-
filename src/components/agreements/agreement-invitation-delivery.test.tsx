@@ -109,7 +109,7 @@ it("carries the executed standalone agreement's exact filed version into the sco
   data.filing.mockResolvedValue(filing);
   render(await AgreementDetail({ surface: "operator", agreementId }));
   expect(data.filing).toHaveBeenCalledExactlyOnceWith(organizationId, agreementId);
-  expect(screen.getByRole("link", { name: "Continue to tenancy setup", exact: true })).toHaveAttribute("href",
+  expect(screen.getByRole("link", { name: /^Continue to tenancy setup$/ })).toHaveAttribute("href",
     `/app/leases/record?propertyId=${propertyId}&unitId=${unitId}&versionId=${sourceVersionId}`);
 });
 
@@ -121,7 +121,7 @@ it.each([
     agreement: { ...agreement, applicationLinked: false, status: "executed", signedCount: 2, iSigned: true } });
   data.filing.mockResolvedValue(record);
   render(await AgreementDetail({ surface: "operator", agreementId }));
-  expect(screen.queryByRole("link", { name: "Continue to tenancy setup", exact: true })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Continue to tenancy setup$/ })).toBeNull();
 });
 
 it.each([
@@ -133,6 +133,6 @@ it.each([
     agreement: { ...agreement, status: "executed", signedCount: 2, iSigned: true } });
   data.filing.mockResolvedValue(record);
   render(await AgreementDetail({ surface: "operator", agreementId }));
-  expect(screen.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
-  expect(screen.queryByRole("link", { name: "Continue to tenancy setup", exact: true })).toBeNull();
+  expect(screen.getByRole("link", { name: (accessibleName) => accessibleName === label })).toHaveAttribute("href", href);
+  expect(screen.queryByRole("link", { name: /^Continue to tenancy setup$/ })).toBeNull();
 });
