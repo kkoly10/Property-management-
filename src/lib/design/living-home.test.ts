@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { residentHomeCopy } from "@/app/home/resident-home-copy";
 
 const home = readFileSync(resolve(__dirname, "../../app/home/page.tsx"), "utf8");
 const navigation = readFileSync(resolve(__dirname, "../../components/living/living-navigation.tsx"), "utf8");
@@ -9,8 +10,12 @@ const shell = readFileSync(resolve(__dirname, "../../components/living/living-sh
 describe("Crecy Living home design contract", () => {
   it("is place-led and task-led rather than a generic resident card dashboard", () => {
     expect(home).toContain("<LivingCommunityIdentity");
-    expect(home).toContain("Current balance");
-    expect(home).toContain("Community updates");
+    expect(home).toContain("{copy.balance}");
+    expect(home).toContain("{copy.communityUpdates}");
+    expect(residentHomeCopy["en-US"]).toMatchObject({
+      balance: "Current balance",
+      communityUpdates: "Community updates",
+    });
     expect(home).not.toMatch(/from ["']@\/components\/ui\/card["']/);
     expect(home).not.toContain("#312e81");
   });
