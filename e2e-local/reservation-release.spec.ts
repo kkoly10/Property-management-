@@ -209,7 +209,7 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
   }
 });
 
-test("a funded reservation requires review after a no-show and retains its booked records", async ({ page }, testInfo) => {
+test("a funded reservation requires review after a no-show and retains its booked records", async ({ page, browser, baseURL }, testInfo) => {
   const fixture = await prepareReservationRelease();
   const receivableMinor = 11500;
   const depositMinor = 25000;
@@ -231,12 +231,12 @@ test("a funded reservation requires review after a no-show and retains its booke
 
   const tenancy = `/app/tenancies/${recorded.tenancyId}`;
   const pdf = `/api/v1/documents/${fixture.pdf.documentId}/download?versionId=${fixture.pdf.versionId}`;
-  async function signedPdfDigest() {
-    const file = await page.request.get(pdf);
+  async function signedPdfDigest(viewer: Page) {
+    const file = await viewer.request.get(pdf);
     expect(file.status()).toBe(200);
     return digest(await file.body());
   }
-  const originalPdf = await signedPdfDigest();
+  const originalPdf = await signedPdfDigest(page);
   expect(originalPdf).toBe(fixture.pdf.digest);
   await page.goto(`${tenancy}/move-in`);
   await page.getByLabel("Appointment date").fill(fixture.start);
@@ -275,10 +275,21 @@ test("a funded reservation requires review after a no-show and retains its booke
     p_evidence_reference: "Synthetic funded cancellation decision", p_confirmed: true });
   expect(denied.error?.message).toBe("RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED");
   expect(fixture.fundedSnapshot(recorded)).toEqual(before);
-  expect(await signedPdfDigest()).toBe(originalPdf);
-  await testInfo.attach("funded-reservation-release-evidence.json", { contentType: "application/json", body: JSON.stringify({
-    postgres: fixture.postgres, realOwnerMfa: true, scheduledNoShowRetained: true, ledgerAndDepositBlockersVisible: true,
-    signedPdfSha256: originalPdf, receivableMinor, externalDepositHeldMinor: depositMinor, unchangedReadback: true,
-    releaseAuditEvents: 0, releaseOutboxEvents: 0, providerCounters: before.accounting.providerCounters,
-  }) });
+
+  // Establish browser authentication again after enrolling MFA from the separate SDK session.
+  const renewedOwner = await browser.newContext({ baseURL });
+  try {
+    const viewer = await renewedOwner.newPage();
+    await signIn(viewer, fixture.owner.email, fixture.owner.password, `${tenancy}/move-in`);
+    const retainedPdf = await signedPdfDigest(viewer);
+    expect(retainedPdf).toBe(originalPdf);
+    await testInfo.attach("funded-reservation-release-evidence.json", { contentType: "application/json", body: JSON.stringify({
+      postgres: fixture.postgres, realOwnerMfa: true, scheduledNoShowRetained: true, ledgerAndDepositBlockersVisible: true,
+      signedPdfSha256: originalPdf, signedPdfSha256AfterDeniedRelease: retainedPdf,
+      receivableMinor, externalDepositHeldMinor: depositMinor, unchangedReadback: true,
+      releaseAuditEvents: 0, releaseOutboxEvents: 0, providerCounters: before.accounting.providerCounters,
+    }) });
+  } finally {
+    await renewedOwner.close();
+  }
 });
