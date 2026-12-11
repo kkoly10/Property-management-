@@ -297,21 +297,37 @@ test("three households use one unit in order while former residents retain their
       await page.locator(`#allocation-${former.chargeId}`).fill((finalAmount / 100).toFixed(2));
       await page.getByRole("button", { name: "Review payment", exact: true }).click();
       await expect(page.getByText("Final review", { exact: true })).toBeVisible();
-      const captured = capturePost(page, manualPaymentPath);
+      type CheckReceipt = { paymentId: string; receiptDocumentId: string; publicReference: string };
+      const attempts: { key: string | undefined; body: string | null; status: number; receipt: CheckReceipt }[] = [];
+      const intercepted = `**${manualPaymentPath}`;
+      await page.route(intercepted, async (route) => {
+        const request = route.request();
+        const upstream = await route.fetch({ maxRetries: 0 });
+        attempts.push({ key: request.headers()["idempotency-key"], body: request.postData(),
+          status: upstream.status(), receipt: await upstream.json() as CheckReceipt });
+        if (attempts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after commit" } });
+        else await route.fulfill({ response: upstream });
+      });
       await page.getByRole("button", { name: "Confirm and record payment", exact: true }).click();
-      const response = await captured;
-      expect(response.status(), await response.text()).toBe(201);
-      const body = response.request().postDataJSON();
+      await expect(page.getByText("Payment outcome unconfirmed", { exact: true })).toBeVisible();
+      await expect(evidencePicker).toBeDisabled();
+      await expect(page.getByText("Payment stopped", { exact: true })).toHaveCount(0);
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0].status).toBe(201);
+      expect(attempts[0].key).toMatch(/^[0-9a-f-]{36}$/);
+      const body = JSON.parse(attempts[0].body!);
       const allocation = { chargeId: former.chargeId, amountMinor: finalAmount };
       expect(body).toMatchObject({ organizationId: fixture.organizationId, tenancyId: former.tenancyId, source: "check",
         amountMinor: finalAmount, currencyCode: "USD", evidenceDocumentId: evidence.documentId, externalReference, allocations: [allocation] });
       expect(Date.parse(body.receivedAt)).toBeGreaterThan(Date.parse(formerEpisode.returned!));
-      const receipt = await response.json() as { paymentId: string; receiptDocumentId: string; publicReference: string };
+      const receipt = attempts[0].receipt;
+      const committed = fixture.readManualPayment(receipt.paymentId);
+      await page.getByRole("button", { name: "Retry payment confirmation", exact: true }).click();
       await expect(page.getByRole("link", { name: "Open receipt", exact: true })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
-      const replay = await page.request.post(manualPaymentPath, { data: body,
-        headers: { "idempotency-key": response.request().headers()["idempotency-key"] } });
-      expect(replay.status()).toBe(201);
-      expect(await replay.json()).toEqual(receipt);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1]).toEqual(attempts[0]);
+      expect(fixture.readManualPayment(receipt.paymentId)).toEqual(committed);
+      await page.unroute(intercepted);
       const dimensions = { book: fixture.accountingBookId, property: fixture.propertyId, unit: fixture.unitId,
         tenancy: former.tenancyId, receivable: former.receivableAccountId };
       expect(fixture.readManualPayment(receipt.paymentId)).toEqual({ accountingBookId: fixture.accountingBookId, tenancyId: former.tenancyId,
@@ -458,7 +474,7 @@ test("three households use one unit in order while former residents retain their
       successorReceiptDenials: 2, successorDocumentDenials: 2,
       operatorFormerBalanceAndCrossFilterStateVerified: true,
       formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
-        exactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true,
+        exactReplay: true, gatewayInterruptedExactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true,
         auditedReferenceChanges: 2, explicitClear: true, readOnlyAuditorExcluded: true, correctionJournalChange: false } }, null, 2) + "\n");
     await testInfo.attach("repeat tenancy readback", { path: output, contentType: "application/json" });
   } finally {

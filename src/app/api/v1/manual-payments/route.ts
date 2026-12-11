@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { recordManualPaymentSchema } from "@/lib/validation/finance";
 
+const rejectedPaymentSqlStates = new Set(["22003", "22007", "22023", "23502", "23503", "23505", "23514", "28000", "40001", "42501", "P0002"]);
+
 function errorResponse(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
@@ -39,7 +41,10 @@ export async function POST(request: Request) {
     if (code.includes("PAYMENT_RESERVATION_CONFLICT")) return errorResponse("An online payment is pending against a selected charge. Wait for its confirmed outcome before allocating this payment.", 409);
     if (code.includes("CHARGE_OVERALLOCATED") || code.includes("ALLOCATION_CHARGE_NOT_AVAILABLE")) return errorResponse("A selected charge is already paid or cannot accept that allocation.", 422);
     if (code.includes("ALLOCATION_TOTAL_MISMATCH")) return errorResponse("Allocations must equal the payment amount.", 422);
-    return errorResponse("The payment could not be recorded. No financial rows were committed.", 422);
+    if (error && rejectedPaymentSqlStates.has(error.code)) {
+      return errorResponse("The payment could not be recorded. No financial rows were committed.", 422);
+    }
+    return errorResponse("The payment outcome could not be confirmed.", 502);
   }
   return NextResponse.json(data, { status: 201 });
 }
