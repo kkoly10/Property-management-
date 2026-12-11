@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { strFromU8, unzipSync } from "fflate";
 import { signIn } from "./maintenance-fixture";
@@ -13,6 +13,19 @@ const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const capturePost = (page: Page, path: string) => page.waitForResponse(
   (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
 );
+
+async function readReleaseSubmission(request: Request) {
+  const action = request.headers()["next-action"];
+  const contentType = request.headers()["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) throw new Error("The release action lacked form data.");
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("The release action unexpectedly contained a file.");
+    return [name, value];
+  });
+  return { action, fields };
+}
 
 function authenticatorCode(secret: string) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -142,7 +155,7 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
       financial: { charges: 0, attempts: 0, payments: 0, journals: 0, deposits: 0 },
       closeoutRows: 0, receipt: null, auditRows: 0, eventRows: 0 });
 
-    await test.step("require genuine MFA and record the exact authorized release", async () => {
+    const releaseReplay = await test.step("require genuine MFA and recover the exact committed release after a lost response", async () => {
       const aalOne = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
       expect((await aalOne.auth.signInWithPassword({ email: fixture.owner.email, password: fixture.owner.password })).error).toBeNull();
       const denied = await aalOne.rpc("release_unstarted_tenancy_reservation", { p_organization_id: fixture.organizationId,
@@ -153,19 +166,72 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
 
       await enterMfa(page, moveIn);
       const release = page.locator("form").filter({ has: page.getByRole("button", { name: "Release reservation", exact: true }) });
+      const submit = release.getByRole("button", { name: "Release reservation", exact: true });
+      const retry = release.getByRole("button", { name: "Retry same release", exact: true });
+      const reference = release.getByLabel("Cancellation record reference");
+      const confirmation = release.getByRole("checkbox", { name: "I have authority to record this cancellation, and the household never received possession." });
       const operationId = await release.locator('input[name="operationId"]').inputValue();
       await expect(release.locator('input[name="expectedVersion"]')).toHaveValue("2");
-      await release.getByLabel("Cancellation record reference").fill(evidence);
-      await release.getByRole("checkbox", { name: "I have authority to record this cancellation, and the household never received possession." }).check();
-      await release.getByRole("button", { name: "Release reservation", exact: true }).click();
+      await expect(release.locator('input[name="expectedActorId"]')).toHaveValue(fixture.owner.id);
+      await reference.fill(evidence);
+      await confirmation.check();
+      const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === moveIn;
+      const isRelease = (request: Request) => request.method() === "POST" && request.headers()["next-action"] && actionUrl(new URL(request.url()));
+      let submitted: Awaited<ReturnType<typeof readReleaseSubmission>> | undefined;
+      let committed: ReturnType<typeof fixture.snapshot> | undefined;
+      const loseFirstResponse = async (route: Route) => {
+        if (submitted || !isRelease(route.request())) return route.fallback();
+        try {
+          submitted = await readReleaseSubmission(route.request());
+          const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          expect(upstream.status()).toBe(200);
+          committed = fixture.snapshot(recorded);
+          expect(committed).toEqual({ ...prior, tenancyStatus: "closed", leaseStatus: "terminated",
+            schedule: { ...prior.schedule, status: "ended", nextRun: null },
+            receipt: { version: 2, reference: evidence, operationId, exactOwner: true, releasedAt: expect.any(String) }, auditRows: 1, eventRows: 1 });
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      await page.route(actionUrl, loseFirstResponse);
+      try {
+        await submit.click();
+        await expect(page.getByRole("alert").filter({ hasText: "The reservation release could not be confirmed." })).toBeVisible();
+        await expect(retry).toBeFocused();
+        await expect(reference).toHaveValue(evidence);
+        await expect(reference).toBeDisabled();
+        await expect(confirmation).toBeChecked();
+        await expect(confirmation).toBeDisabled();
+        await expect(submit).toBeDisabled();
+        const readback = release.getByRole("link", { name: "Check reservation record", exact: true });
+        await expect(readback).toHaveAttribute("href", `${moveIn}#reservation-release`);
+        const popup = page.waitForEvent("popup");
+        await readback.click();
+        const checked = await popup;
+        try {
+          await expect(checked).toHaveURL(`${moveIn}#reservation-release`);
+          await expect(checked.locator("#reservation-release").getByText(`Cancellation record ${evidence}`, { exact: true })).toBeVisible();
+          await expect(checked.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
+        } finally {
+          await checked.close();
+        }
+        await expect(submit).toBeDisabled();
+      } finally {
+        await page.unroute(actionUrl, loseFirstResponse);
+      }
+      if (!submitted || !committed?.receipt) throw new Error("The original release did not commit before its response was lost.");
+      const replayResponse = page.waitForResponse((response) => Boolean(isRelease(response.request())));
+      await retry.click();
+      const replay = await replayResponse;
+      expect(replay.status()).toBe(200);
+      expect(await readReleaseSubmission(replay.request())).toEqual(submitted);
       await expect(page.getByRole("heading", { name: "Reservation released", exact: true })).toBeVisible();
       await expect(page.getByText(`Cancellation record ${evidence}`, { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
-      expect(fixture.snapshot(recorded)).toEqual({ ...prior, tenancyStatus: "closed", leaseStatus: "terminated",
-        schedule: { ...prior.schedule, status: "ended", nextRun: null },
-        receipt: { version: 2, reference: evidence, operationId, exactOwner: true }, auditRows: 1, eventRows: 1 });
+      expect(fixture.snapshot(recorded)).toEqual(committed);
       await page.getByRole("link", { name: "Back to tenancy" }).click();
       await expect(page.getByText("Reservation released", { exact: true })).toBeVisible();
+      return { exactActionReplay: true, exactScopedReadback: true, originalReleasedAt: committed.receipt.releasedAt, operationId };
     });
 
     await test.step("verify stopped rent, preserved evidence and permitted future publication", async () => {
@@ -202,7 +268,7 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
     await writeFile(path, JSON.stringify({ postgres: fixture.postgres, realOwnerMfa: true, aalOneWriteDenied: true,
       moveInVersion: 2, physicalHandover: false, recordedHandback: false, chargeScheduleEnded: true, futureChargesGenerated: 0,
       signedPdfAndEvidencePreserved: true, releaseAuditEvents: 1, releaseOutboxEvents: 1, financialRecords: prior.financial,
-      listingStatuses, futureAvailableOn: fixture.availableAfter }, null, 2) + "\n");
+      listingStatuses, futureAvailableOn: fixture.availableAfter, releaseReplay }, null, 2) + "\n");
     await testInfo.attach("reservation release readback", { path, contentType: "application/json" });
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

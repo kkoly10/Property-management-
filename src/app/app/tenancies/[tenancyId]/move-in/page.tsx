@@ -88,11 +88,11 @@ export default async function MoveInPage({ params, searchParams }: {
   const reservation = parsedRelease.success ? parsedRelease.data : null;
   const financialBlockers = reservation?.financialBlockers ?? [];
   const canRelease = reservation?.canRelease && !financialBlockers.length;
-  const [assurance, handoverAuth] = await Promise.all([
+  const [assurance, moveInAuth] = await Promise.all([
     canRelease ? supabase.auth.mfa.getAuthenticatorAssuranceLevel() : null,
-    canHandover ? supabase.auth.getUser() : null,
+    canHandover || canRelease ? supabase.auth.getUser() : null,
   ]);
-  const handoverActorId = handoverAuth?.error ? null : handoverAuth?.data.user?.id;
+  const actorId = moveInAuth?.error ? null : moveInAuth?.data.user?.id;
   const mfaLink = `/settings/security/mfa?returnTo=${encodeURIComponent(`/app/tenancies/${tenancyId.data}/move-in`)}`;
 
   return <div className="mx-auto max-w-3xl space-y-5">
@@ -149,10 +149,10 @@ export default async function MoveInPage({ params, searchParams }: {
     </section> : null}
     {planned ? <MoveInForm key={"plan-" + moveIn.version} mode="plan" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
     {noShow ? <MoveInForm key={"no-show-" + moveIn.version} mode="no_show" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
-    {canHandover ? handoverActorId ? <MoveInHandoverForm key={`${organizationId}/${handoverActorId}/${tenancyId.data}/${moveIn.version}`}
-      moveIn={moveIn} organizationId={organizationId} actorId={handoverActorId} operationId={crypto.randomUUID()} />
+    {canHandover ? actorId ? <MoveInHandoverForm key={`${organizationId}/${actorId}/${tenancyId.data}/${moveIn.version}`}
+      moveIn={moveIn} organizationId={organizationId} actorId={actorId} operationId={crypto.randomUUID()} />
       : <p role="alert">The signed-in account could not be verified. Reopen this handover to continue.</p> : null}
-    {reservation?.releasedAt ? <section className="space-y-2 rounded-xl border p-4">
+    {reservation?.releasedAt ? <section id="reservation-release" className="scroll-mt-24 space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Reservation released</h2>
       <p className="break-words text-sm">Cancellation record {reservation.evidenceReference}</p>
     </section> : null}
@@ -174,9 +174,10 @@ export default async function MoveInPage({ params, searchParams }: {
     {canRelease ? <section className="space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Release this reservation</h2>
       <p className="text-sm text-muted-foreground">Record an authorized cancellation before handover. Releasing the reservation stops future rent schedules and keeps the recorded agreement on file.</p>
-      {assurance?.data?.currentLevel === "aal2"
-        ? <ReservationReleaseForm organizationId={organizationId} tenancyId={moveIn.tenancyId} version={moveIn.version} operationId={crypto.randomUUID()} />
-        : <Button asChild variant="outline"><Link href={mfaLink}>Verify with MFA</Link></Button>}
+      {assurance?.data?.currentLevel !== "aal2" ? <Button asChild variant="outline"><Link href={mfaLink}>Verify with MFA</Link></Button>
+        : actorId ? <ReservationReleaseForm key={`${organizationId}/${actorId}/${tenancyId.data}/${moveIn.version}`}
+          organizationId={organizationId} actorId={actorId} tenancyId={moveIn.tenancyId} version={moveIn.version} operationId={crypto.randomUUID()} />
+          : <p role="alert">The signed-in account could not be verified. Reopen this move-in record to continue.</p>}
     </section> : null}
     {oldestEvent ? <section id="handover-activity" className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Recent handover activity</h2>
