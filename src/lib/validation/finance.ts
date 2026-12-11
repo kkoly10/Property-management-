@@ -59,6 +59,8 @@ export const transitionUnappliedRentCashSchema = z.discriminatedUnion("action", 
 ]);
 
 export const correctPaymentSchema = z.object({
+  organizationId: z.uuid().optional(),
+  expectedActorId: z.uuid().optional(),
   correctionType: z.enum(["return", "reversal", "allocation_correction", "metadata_correction"]),
   reason: z.string().trim().min(3).max(1000),
   expectedStatus: z.string().trim().min(1).max(40),
@@ -69,6 +71,9 @@ export const correctPaymentSchema = z.object({
     externalReference: z.string().trim().max(160).optional(),
   }).strict().optional(),
 }).superRefine((correction, context) => {
+  if (Boolean(correction.organizationId) !== Boolean(correction.expectedActorId)) {
+    context.addIssue({ code: "custom", path: ["organizationId"], message: "Reopen the payment in its workspace before continuing." });
+  }
   if (correction.correctionType === "allocation_correction") {
     if (!correction.replacementAllocations?.length) context.addIssue({ code: "custom", path: ["replacementAllocations"], message: "Add at least one replacement allocation." });
     if (correction.replacementAllocations && new Set(correction.replacementAllocations.map(({ chargeId }) => chargeId)).size !== correction.replacementAllocations.length) {

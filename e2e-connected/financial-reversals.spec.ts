@@ -58,13 +58,53 @@ test("operator writes off the uncollectible September charge (6300 DR / 1100 CR)
   expect(attempts[1]).toEqual(attempts[0]);
 });
 
-test("operator reverses the mistaken manual payment (reversal journal)", async ({ page }) => {
+test("operator reverses the mistaken manual payment (reversal journal)", async ({ page }, testInfo) => {
   test.skip(!PAYMENT, "Set E2E_PAYMENT_ID for the correction leg.");
   await signIn(page, `/app/payments/${PAYMENT}`);
   await page.waitForURL(new RegExp(`/app/payments/${PAYMENT}`), { timeout: 30_000 });
-  await page.locator("#correction-type").selectOption("reversal");
-  await page.locator("#correction-reason").fill("Receipt entered against the wrong tenancy (E2E)");
-  await page.getByRole("button", { name: /Review correction/i }).click();
-  await page.getByRole("button", { name: /Confirm and post correction/i }).click();
-  await expect(page.getByText(/Correction posted/i)).toBeVisible({ timeout: 30_000 });
+  const actions = page.getByRole("complementary", { name: "Payment actions" });
+  const timeline = page.getByRole("region", { name: "Correction timeline" });
+  const originalJournal = page.getByText("Original journal", { exact: true }).locator("..").locator("p").last();
+  const originalJournalId = (await originalJournal.innerText()).trim();
+  expect(originalJournalId).toMatch(/^[0-9a-f-]{36}$/);
+  const reason = "Receipt entered against the wrong tenancy (E2E)";
+  await actions.getByLabel("Correction type").selectOption("reversal");
+  await actions.getByLabel("Why is this correction required?").fill(reason);
+  await actions.getByRole("button", { name: "Review correction" }).click();
+
+  type CorrectionReceipt = { paymentId: string; version: number; correctionType: string; paymentStatus: string;
+    correctiveJournalTransactionId: string; correctedAt: string };
+  const attempts: Array<{ key: string | undefined; body: string | null; status: number; receipt: CorrectionReceipt }> = [];
+  await page.route(`**/api/v1/payments/${PAYMENT}/corrections`, async (route) => {
+    const request = route.request();
+    const response = await route.fetch({ maxRetries: 0 });
+    attempts.push({ key: request.headers()["idempotency-key"], body: request.postData(),
+      status: response.status(), receipt: await response.json() as CorrectionReceipt });
+    if (attempts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic gateway response lost" } });
+    else await route.fulfill({ response });
+  });
+
+  await actions.getByRole("button", { name: "Confirm and post correction" }).click();
+  await expect(actions.getByText("Correction outcome unconfirmed", { exact: true })).toBeVisible();
+  await expect(actions.getByText("Correction stopped", { exact: true })).toHaveCount(0);
+  await expect(actions.getByLabel("Why is this correction required?")).toBeDisabled();
+  await actions.getByRole("button", { name: "Retry correction confirmation" }).click();
+  await expect(actions.getByText("Correction posted", { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(attempts).toHaveLength(2);
+  const first = attempts[0];
+  expect(first).toMatchObject({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), status: 200,
+    receipt: { paymentId: PAYMENT, correctionType: "reversal", paymentStatus: "reversed",
+      correctiveJournalTransactionId: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
+  expect(first.receipt.correctiveJournalTransactionId).not.toBe(originalJournalId);
+  expect(JSON.parse(first.body!)).toEqual({ organizationId: process.env.E2E_ORG_ID ?? expect.stringMatching(/^[0-9a-f-]{36}$/),
+    expectedActorId: expect.stringMatching(/^[0-9a-f-]{36}$/), correctionType: "reversal", reason, expectedStatus: "succeeded",
+    expectedVersion: first.receipt.version - 1 });
+  expect(attempts[1]).toEqual(first);
+  await expect(timeline.getByRole("listitem")).toHaveCount(1);
+  await expect(timeline.getByText(reason, { exact: true })).toBeVisible();
+  await expect(timeline.getByText(`journal ${first.receipt.correctiveJournalTransactionId}`, { exact: false })).toBeVisible();
+  await expect(originalJournal).toHaveText(originalJournalId);
+  await testInfo.attach("manual-correction-exact-retry", { contentType: "application/json", body: JSON.stringify({ paymentId: PAYMENT,
+    originalJournalId, correctiveJournalId: first.receipt.correctiveJournalTransactionId, version: first.receipt.version,
+    exactRetry: true, correctionTimelineRows: 1 }) });
 });
