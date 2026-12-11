@@ -53,6 +53,40 @@ afterEach(() => {
 });
 
 describe("shareable listing recovery", () => {
+  it("corrects an invalid Spanish draft field before sending and retries the same Canadian request after a timeout", async () => {
+    mocks.fetch.mockResolvedValueOnce(okay({ error: "upstream timeout" }, 502)).mockResolvedValueOnce(okay({
+      listingId: LISTING, publicId: PUBLIC, status: "draft", visibility: "unlisted", version: 1, photoCount: 0,
+    }));
+    render(<RentalListingForm organizationId={ORG} unitId={UNIT} unitName="Departamento de prueba"
+      currencyCode="CAD" initialListing={null} initialPhotos={[]} shareOrigin="https://rent.crecyos.com"
+      disabled={false} locale="es-MX" />);
+    const title = screen.getByLabelText("Título del anuncio");
+    const rent = screen.getByLabelText("Renta mensual (CAD)");
+    const save = screen.getByRole("button", { name: "Guarda el borrador" });
+    expect(title).toHaveValue("Departamento de prueba");
+    expect(screen.queryByRole("button", { name: "Publica el enlace para compartir" })).toBeNull();
+    fireEvent.click(save);
+    const rejected = await screen.findByRole("alert");
+    expect(rejected).toHaveFocus();
+    expect(rent).toHaveAccessibleDescription("Ingresa la renta con un máximo de dos decimales.");
+    expect(rent).toBeEnabled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    fireEvent.change(rent, { target: { value: "1450.25" } });
+    fireEvent.change(screen.getByLabelText("Disponible a partir del"), { target: { value: "2027-02-01" } });
+    fireEvent.click(save);
+    const retry = await screen.findByRole("button", { name: "Reintenta el mismo guardado" });
+    expect(rent).toBeDisabled();
+    fireEvent.click(retry);
+    expect(await screen.findByText("Borrador privado")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publica el enlace para compartir" })).toBeDisabled();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch.mock.calls[1]).toEqual(mocks.fetch.mock.calls[0]);
+    expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/rental-listings");
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({
+      organizationId: ORG, unitId: UNIT, expectedVersion: 0, details: { rentAmountMinor: 145025, visibility: "unlisted", photos: [] },
+    });
+  });
+
   it("previews and saves public criteria together with evidence and alternatives", async () => {
     const applicationRequirements = {
       criteriaText: "The landlord reviews applicant-provided credit information.",

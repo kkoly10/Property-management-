@@ -7,6 +7,7 @@ import { getRentalUnitActivity, rentalActivityHref } from "@/lib/data/rental-act
 import { getRentalSetupFirstAction } from "@/lib/organization/setup";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { rentalLeaseSetupPath } from "../existing-renter-path";
+import { rentalListingPath } from "../listing-path";
 export const dynamic = "force-dynamic";
 
 const rentalActions = {
@@ -85,7 +86,7 @@ export default async function RentalPage({ params, searchParams }: {
           : "Record the agreement and renter through Crecy’s existing tenancy workflow. You will review the opening balance and first rent charge before activation."}</p>
       <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link lang={occupied ? "en" : locale}
         href={occupied ? "/app/residents" : rentalLeaseSetupPath(unit.id, locale)}>{occupied ? "View renters and invitations" : spanish ? "Agrega al inquilino que ya tienes" : "Add my existing renter"}</Link></Button>
-        {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link href={`/app/rentals/${unit.id}/listing`}>Create shareable listing</Link></Button> : null}
+        {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link lang={locale} href={rentalListingPath(unit.id, locale)}>{spanish ? "Prepara un anuncio para compartir" : "Create shareable listing"}</Link></Button> : null}
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/setup?new=1`}>Record a future lease</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/applications`}>Verified applications</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/tours`}>Tour requests</Link></Button>

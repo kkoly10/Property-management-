@@ -51,6 +51,9 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
       .select("id,public_id,organization_id,property_id,unit_id,title,summary,rent_amount_minor,currency_code,available_on,lease_term_text,pets_text,utilities_text,parking_text,application_requirements,status,visibility,version,published_at,discovered_at")
       .eq("organization_id", organizationId).eq("unit_id", unitId).neq("status", "closed").maybeSingle();
     if (listingResult.error) return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
+    const book = rental.books.find((item) => item.id === property.accounting_book_id);
+    const currencyCode = listingResult.data?.currency_code ?? book?.functional_currency_code;
+    if (!currencyCode) return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
 
     const documentsResult = await supabase.from("documents")
       .select("id").eq("organization_id", organizationId).eq("unit_id", unitId)
@@ -88,7 +91,6 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
       if (a.attached && b.attached) return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
       if (a.attached) return -1; if (b.attached) return 1; return b.uploadedAt.localeCompare(a.uploadedAt);
     });
-    const book = rental.books.find((item) => item.id === property.accounting_book_id);
     const listing = listingResult.data
       ? {
         ...listingResult.data,
@@ -97,7 +99,7 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
       : null;
     return {
       mode: "ready", organizationId, unitId, unitName: unit.unit_code,
-      currencyCode: listing?.currency_code ?? book?.functional_currency_code ?? rental.books[0]?.functional_currency_code ?? "USD",
+      currencyCode,
       listing, photos, canApply,
     };
   } catch {
