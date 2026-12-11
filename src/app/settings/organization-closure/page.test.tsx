@@ -19,6 +19,7 @@ const readiness = {
     unappliedResidentPayments: 2,
     pendingSettlements: 1,
     reconciliationExceptions: 1,
+    openDisputes: 2,
     unresolvedDepositTenancies: 2,
     openPrivacyRequests: 3,
     privacyCasesWithHolds: 0,
@@ -73,6 +74,7 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
   expect(screen.getByRole("link", { name: "Pending owner approvals" })).toHaveAttribute("href", "/app/owner-approvals?view=open");
   expect(screen.getByRole("link", { name: "Resident payments awaiting allocation" }))
     .toHaveAttribute("href", "/app/payments#allocation-review");
+  expect(screen.getByRole("link", { name: "Open disputes" })).toHaveAttribute("href", "/settings/organization-closure/disputes");
   for (const name of ["Pending or unreconciled settlements", "Open reconciliation exceptions"]) {
     expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/app/payments#settlement-reconciliation");
   }
