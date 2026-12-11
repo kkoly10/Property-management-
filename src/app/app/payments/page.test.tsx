@@ -210,3 +210,14 @@ test("reports an unavailable exception queue without a zero count", async () => 
   expect(screen.queryByText("0 open")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "No open exceptions" })).not.toBeInTheDocument();
 });
+
+test("links to exact resolution history only when the settlement reader reports access", async () => {
+  const accessible = { ...settlement("unreconciled", 1), canReadResolutionHistory: true };
+  const other = { ...settlement("reconciled", 2), settlementId: id(36), publicReference: "SET-OTHER" };
+  workspace.mockResolvedValueOnce({ ...scoped([]), settlements: [accessible, other] });
+  await open();
+  expect(screen.getByRole("link", { name: "Resolution history for SET-REVIEWED" })).toHaveAttribute(
+    "href", `/app/payments/settlements/${accessible.settlementId}/history`,
+  );
+  expect(screen.queryByRole("link", { name: "Resolution history for SET-OTHER" })).not.toBeInTheDocument();
+});

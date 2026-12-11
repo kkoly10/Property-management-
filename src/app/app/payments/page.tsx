@@ -360,7 +360,15 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                     ))}
                   </dl>
 
-                  <p className="mt-3 text-xs text-muted-foreground">{settlement.matchedCount} of {settlement.itemCount} items matched</p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <p className="text-muted-foreground">{settlement.matchedCount} of {settlement.itemCount} items matched</p>
+                    {settlement.canReadResolutionHistory ? (
+                      <Link href={`/app/payments/settlements/${settlement.settlementId}/history`} aria-label={`Resolution history for ${settlement.publicReference}`}
+                        className="font-semibold text-primary underline-offset-4 hover:underline">
+                        Resolution history
+                      </Link>
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>

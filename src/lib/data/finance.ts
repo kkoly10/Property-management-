@@ -19,6 +19,7 @@ export type SettlementSummaryItem = {
   settlementId: string; publicReference: string; providerStatus: string; reconciliationStatus: string;
   grossMinor: number; feeMinor: number; netMinor: number; currencyCode: CurrencyCode;
   expectedArrivalDate: string | null; receivedAt: string | null; itemCount: number; matchedCount: number;
+  canReadResolutionHistory?: boolean;
 };
 export type ReconciliationExceptionItem = {
   exceptionId: string; organizationId: string; settlementId: string; settlementReference: string; paymentId: string | null;
@@ -225,6 +226,7 @@ function normalizeSettlementWorkspace(data: unknown) {
       reconciliationStatus: String(item.reconciliationStatus), grossMinor: Number(item.grossMinor), feeMinor: Number(item.feeMinor),
       netMinor: Number(item.netMinor), currencyCode: item.currencyCode, expectedArrivalDate: item.expectedArrivalDate ? String(item.expectedArrivalDate) : null,
       receivedAt: item.receivedAt ? String(item.receivedAt) : null, itemCount: Number(item.itemCount ?? 1), matchedCount: Number(item.matchedCount ?? 1),
+      canReadResolutionHistory: item.canReadResolutionHistory === true,
     } satisfies SettlementSummaryItem];
   });
   const exceptions = objects(data, "exceptions").flatMap((raw) => {
