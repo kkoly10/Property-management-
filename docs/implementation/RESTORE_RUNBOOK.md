@@ -28,6 +28,22 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 254-migration upgrade and restore on December 11, 2026
+
+PostgreSQL 17.12 replayed product revision `5f2c825` with 254 expand and seven
+contract migrations. The ordered SHA-256 is
+`62365ba92dba1cd476ae357ac7abb03cd098b141f8a2d18b9e15e8cce4cc4c8d`.
+The populated drill upgraded the sealed 253-migration backup and restored the result.
+The clean and restored v2 catalogs matched apart from the fixture marker. The catalog
+changed the existing settlement workspace projection and added one authenticated
+history reader and one partial index. All 659 prior function owners and grants, 30
+selected record sets, balanced journals, both file checksums and both private bucket
+settings matched. Local restore and verification took 1.100 seconds. The manifest
+has SHA-256 `3c9c610be802a40970559300b65dc84a253b7c1631c4f638dd5af93ef97c0e16`.
+Browser candidate `5fa4905` adds the private history route to mobile test discovery
+with the same product code and migrations.
+[Settlement resolution fixture](../../scripts/validate-settlement-resolution-history-postgres.mjs) · [Private bucket preflight](./MIGRATION_LEDGER_PREFLIGHT.md#check-private-storage-bucket-settings)
+
 ## Cloud 253-migration upgrade and restore on December 10, 2026
 
 PostgreSQL 17.12 replayed product revision `1a8246c` with 253 expand and seven
