@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getManualPaymentOptions, getOperatorPaymentWorkspace } from "./finance";
+import { getManualPaymentOptions, getOperatorPaymentWorkspace, getOperatorWriteOffOptions } from "./finance";
 import { paymentRegisterHref } from "./operator-payment-register";
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -27,6 +27,7 @@ it("sends the exact scoped cursor and accepts the authoritative page and indepen
   expect(rpc).toHaveBeenCalledWith("get_operator_payment_register", { p_organization_id: organizationId,
     p_reference: "PAY-EXACT", p_after_id: paymentId, p_after_date: receivedAt, p_limit: 25 });
   expect(rpc.mock.calls.some(([name]) => name === "get_operator_payment_summary")).toBe(false);
+  expect(rpc.mock.calls.some(([name]) => name === "get_manual_payment_options")).toBe(false);
   expect(workspace).toMatchObject({ mode: "ready", collected: 56, review: 8,
     register: { total: 54, start: 25, next: { paymentId: items.at(-1)?.paymentId } } });
   expect(workspace.register.items.map(({ paymentId, receivedAt }) => ({ paymentId, receivedAt })))
@@ -93,4 +94,18 @@ it("isolates the manual-entry form read from unavailable finance summaries", asy
   rpc.mockResolvedValue({ data: { tenancies: [] } });
   await expect(getManualPaymentOptions(organizationId)).resolves.toEqual({ mode: "ready", options: [] });
   expect(rpc.mock.calls).toEqual([["get_manual_payment_options", { p_organization_id: organizationId }]]);
+});
+
+it("reads only the scoped exact write-off charge page and strips unrelated evidence fields", async () => {
+  const tenancyId = "10000000-0000-4000-8000-000000000004";
+  const selected = { tenancyId, propertyName: "Fixture", unitCode: "101", tenancyStatus: "closed", householdName: "Former", currencyCode: "USD" };
+  rpc.mockResolvedValue({ data: { selected: { ...selected, evidenceDocuments: ["private"] }, tenancies: [], nextId: null,
+    charges: [{ chargeId: paymentId, description: "Rent", dueDate: "2026-09-01", remainingMinor: 2100 }], total: 1, unavailable: false } });
+  await expect(getOperatorWriteOffOptions(organizationId, tenancyId, paymentId)).resolves.toMatchObject({ selected, mode: "ready" });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_operator_write_off_options", {
+    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_after_id: paymentId, p_limit: 25,
+  });
+  expect((await getOperatorWriteOffOptions(organizationId, tenancyId, null)).selected).not.toHaveProperty("evidenceDocuments");
+  const hidden = await getOperatorWriteOffOptions(organizationId, paymentId, null);
+  expect(hidden).toMatchObject({ unavailable: true, tenancies: [], charges: [], selected: null });
 });

@@ -15,14 +15,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getOperatorPaymentWorkspace, getOperatorReceivableRegister } from "@/lib/data/finance";
+import { getOperatorPaymentWorkspace, getOperatorReceivableRegister, getOperatorWriteOffOptions } from "@/lib/data/finance";
 import { getPaymentExportProperties } from "@/lib/data/payment-exports";
 import { paymentReferenceLimit, paymentRegisterHref, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import { receivableRegisterInput, receivableRegisterSearch, type ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
+import { writeOffSearch, writeOffSelection, type WriteOffQuery } from "@/lib/data/operator-write-off-query";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
-import { WriteOffChargesForm } from "./write-off-charges-form";
+import { WriteOffPanel } from "./write-off-panel";
 import { ResidentBalancesPanel } from "./resident-balances-panel";
 
 export const dynamic = "force-dynamic";
@@ -54,12 +55,14 @@ function ReceivedDate({ value }: { value: string | null }) {
   return date && Number.isFinite(date.getTime()) ? <time dateTime={value ?? undefined}>{date.toLocaleDateString()}</time> : "No received date";
 }
 
-export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery> }) {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery & WriteOffQuery> }) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
-  const [workspace, receivables, exportProperties] = await Promise.all([
+  const writeOff = writeOffSelection(query);
+  const [workspace, receivables, exportProperties, writeOffPage] = await Promise.all([
     getOperatorPaymentWorkspace(organizationId, query),
     getOperatorReceivableRegister(organizationId, query),
     getPaymentExportProperties(organizationId),
+    getOperatorWriteOffOptions(organizationId, writeOff.invalid ? null : writeOff.tenancyId, writeOff.invalid ? null : writeOff.afterId),
   ]);
   const { register, collected, review } = workspace;
   const balanceInput = receivableRegisterInput(query);
@@ -67,6 +70,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const paymentSearch = new URLSearchParams();
   if (register.reference) paymentSearch.set("paymentReference", register.reference);
   if (register.after && !register.invalidPage && typeof query.paymentAfter === "string") paymentSearch.set("paymentAfter", query.paymentAfter);
+  const writeOffParams = writeOff.invalid || writeOffPage.unavailable ? new URLSearchParams() : writeOffSearch(writeOff);
+  const retainedForPayments = new URLSearchParams([...balanceSearch, ...writeOffParams]);
   const outstanding = receivables.totals.flatMap(({ currencyCode, outstandingMinor }): [string, number][] =>
     outstandingMinor > 0 ? [[currencyCode, outstandingMinor]] : []);
   const credits = receivables.totals.flatMap(({ currencyCode, creditMinor }): [string, number][] =>
@@ -152,14 +157,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       >
         <div id="recent-payments" className="space-y-3 border-b px-5 py-4 scroll-mt-24 sm:px-6">
           <form action="/app/payments#recent-payments" method="get" className="flex flex-wrap items-end gap-3">
-            {[...balanceSearch].map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+            {[...retainedForPayments].map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
             <div className="min-w-52 flex-1 space-y-2 sm:max-w-md">
               <Label htmlFor="payment-reference">Payment or external reference</Label>
               <Input id="payment-reference" name="paymentReference" type="search" key={register.reference}
                 defaultValue={register.reference} maxLength={paymentReferenceLimit} />
             </div>
             <Button type="submit" variant="outline">Find payment</Button>
-            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("", undefined, balanceSearch)}>Clear reference</Link></Button> : null}
+            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("", undefined, retainedForPayments)}>Clear reference</Link></Button> : null}
           </form>
           {register.items.length ? <p className="text-sm text-muted-foreground">
             Showing {register.start + 1}–{register.start + register.items.length} of {register.total} payments
@@ -170,7 +175,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </p> : queueUnavailable ? (
           <EmptyState icon={CircleAlert} title="Recent payments unavailable" description="Refresh to review recorded payments." />
         ) : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
-          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, balanceSearch)} className="font-medium underline">Start from the first page</Link>
+          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, retainedForPayments)} className="font-medium underline">Start from the first page</Link>
         </p> : register.items.length ? (
           /*
            * Six columns need 860px. On a 390px phone the register showed one — the resident — and
@@ -305,8 +310,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           />
         )}
         {!register.invalidPage && (register.after || register.next) ? <nav aria-label="Payment pages" className="flex flex-wrap gap-3 border-t px-5 py-4 sm:px-6">
-          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference, undefined, balanceSearch)}>First page</Link></Button> : null}
-          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next, balanceSearch)}>Next page</Link></Button> : null}
+          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference, undefined, retainedForPayments)}>First page</Link></Button> : null}
+          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next, retainedForPayments)}>Next page</Link></Button> : null}
         </nav> : null}
       </WorkspacePanel>
 
@@ -439,28 +444,11 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </div>
       ) : null}
 
-      <ResidentBalancesPanel page={receivables} properties={exportProperties} paymentSearch={paymentSearch}
+      <ResidentBalancesPanel page={receivables} properties={exportProperties} paymentSearch={new URLSearchParams([...paymentSearch, ...writeOffParams])}
         propertyId={balanceInput.propertyId} afterId={balanceInput.afterId} tenancyId={balanceInput.tenancyId} />
 
-      {workspace.options.some((option) => option.charges.length) ? (
-        <WorkspacePanel
-          title="Uncollectible receivables"
-          description="Write-offs post bad-debt expense against accounts receivable and can only be corrected by reversal."
-          bodyClassName="p-0"
-        >
-          <div className="divide-y">
-            {workspace.options.filter((option) => option.charges.length).map((option) => (
-              <div key={option.tenancyId} className="space-y-3 px-5 py-5 sm:px-6">
-                <div>
-                  <p className="font-semibold">{option.householdName}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{option.propertyName} · Unit {option.unitCode}</p>
-                </div>
-                <WriteOffChargesForm option={option} disabled={workspace.mode !== "ready"} />
-              </div>
-            ))}
-          </div>
-        </WorkspacePanel>
-      ) : null}
+      <WriteOffPanel page={writeOffPage} retained={new URLSearchParams([...paymentSearch, ...balanceSearch])}
+        afterId={writeOff.afterId} invalid={writeOff.invalid} />
     </div>
   );
 }

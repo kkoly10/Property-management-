@@ -1,18 +1,19 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { OperatorReceivablePage, PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem } from "@/lib/data/finance";
+import type { OperatorReceivablePage, PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem, WriteOffPage } from "@/lib/data/finance";
 import { paymentRegisterCounts, paymentRegisterPage, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import type { ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
+import type { WriteOffQuery } from "@/lib/data/operator-write-off-query";
 import PaymentsPage from "./page";
 
-const { workspace, balancesPage, properties, activeOrganization } = vi.hoisted(() => ({
-  workspace: vi.fn(), balancesPage: vi.fn(), properties: vi.fn(), activeOrganization: vi.fn(),
+const { workspace, balancesPage, writeOffOptions, properties, activeOrganization } = vi.hoisted(() => ({
+  workspace: vi.fn(), balancesPage: vi.fn(), writeOffOptions: vi.fn(), properties: vi.fn(), activeOrganization: vi.fn(),
 }));
 vi.mock("@/lib/data/finance", () => ({
   getOperatorPaymentWorkspace: async (id: string, query: PaymentRegisterQuery) => {
     const { payments, ...rest } = await workspace(id, query);
     return { ...rest, register: paymentRegisterPage(payments, query), ...paymentRegisterCounts(payments) };
-  }, getOperatorReceivableRegister: balancesPage,
+  }, getOperatorReceivableRegister: balancesPage, getOperatorWriteOffOptions: writeOffOptions,
 }));
 vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: properties }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
@@ -25,6 +26,9 @@ const scoped = (payments: PaymentSummaryItem[]) => ({
 });
 const readyBalances = (overrides: Partial<OperatorReceivablePage> = {}): OperatorReceivablePage => ({
   mode: "ready", items: [], totals: [], total: 0, nextId: null, unavailable: false, ...overrides,
+});
+const readyWriteOffs = (overrides: Partial<WriteOffPage> = {}): WriteOffPage => ({
+  mode: "ready", organizationId, tenancies: [], selected: null, charges: [], total: 0, nextId: null, unavailable: false, ...overrides,
 });
 
 function receivable(number: number, balanceMinor: number, currencyCode: ReceivableSummaryItem["currencyCode"], tenancyStatus = "active"): ReceivableSummaryItem {
@@ -47,7 +51,7 @@ function payment(number: number, overrides: Partial<PaymentSummaryItem> = {}): P
   };
 }
 
-async function open(query: PaymentRegisterQuery & ReceivableRegisterQuery = {}) {
+async function open(query: PaymentRegisterQuery & ReceivableRegisterQuery & WriteOffQuery = {}) {
   return render(await PaymentsPage({ searchParams: Promise.resolve(query) }));
 }
 
@@ -59,6 +63,7 @@ beforeEach(() => {
   activeOrganization.mockReset().mockResolvedValue(organizationId);
   workspace.mockReset().mockResolvedValue(scoped([]));
   balancesPage.mockReset().mockResolvedValue(readyBalances());
+  writeOffOptions.mockReset().mockResolvedValue(readyWriteOffs());
   properties.mockReset().mockResolvedValue([]);
 });
 afterEach(cleanup);
@@ -233,6 +238,21 @@ test("distinguishes an unavailable balance read from a genuine zero and keeps th
   expect(screen.getByRole("heading", { name: "Resident balances unavailable" })).toBeVisible();
   expect(screen.queryByText("No outstanding receivables")).not.toBeInTheDocument();
   expect(mobileRows()[0]).toHaveTextContent("PAY-001");
+});
+
+test("pages write-off tenancies without loading charge controls and preserves the other searches", async () => {
+  const tenancy = { tenancyId: id(40), propertyName: "Fixture Court", unitCode: "101", householdName: "Former household",
+    tenancyStatus: "closed", currencyCode: "USD" } as const;
+  writeOffOptions.mockResolvedValueOnce(readyWriteOffs({ tenancies: [tenancy], total: 26, nextId: tenancy.tenancyId }));
+  await open({ paymentReference: "PAY-001", balanceTenancy: id(43), writeOffAfter: `write-offs.${id(38)}` });
+  expect(writeOffOptions).toHaveBeenCalledExactlyOnceWith(organizationId, null, id(38));
+  expect(screen.getByRole("link", { name: "Write off uncollectible for Former household" })).toHaveAttribute(
+    "href", `/app/payments?paymentReference=PAY-001&balanceTenancy=${id(43)}&writeOffTenancy=${id(40)}#write-offs`,
+  );
+  expect(screen.getByRole("link", { name: "Next write-off page" })).toHaveAttribute(
+    "href", `/app/payments?paymentReference=PAY-001&balanceTenancy=${id(43)}&writeOffAfter=write-offs.${id(40)}#write-offs`,
+  );
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
 test("keeps a waived or resolved batch unreconciled after the last exception leaves the queue", async () => {

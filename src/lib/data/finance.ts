@@ -308,28 +308,28 @@ async function readOperatorPaymentRegister(
 
 export async function getOperatorPaymentWorkspace(organizationId: string | null, query: PaymentRegisterQuery = {}): Promise<{
   mode: DataMode; register: PaymentRegisterPage; collected: number; review: number;
-  options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[];
+  settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[];
   paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string;
 }> {
   if (!getPublicSupabaseConfig()) {
     const payments = [previewPayment, previewFailedPayment];
     return { mode: "setup", register: paymentRegisterPage(payments, query),
-      ...paymentRegisterCounts(payments), options: [previewOption], settlements: [previewSettlement],
+      ...paymentRegisterCounts(payments), settlements: [previewSettlement],
       exceptions: [previewException], paymentAllocationConflicts: [] };
   }
   const unavailable = { mode: "error" as const, register: paymentRegisterPage([], query), collected: 0, review: 0,
-    options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [] };
+    settlements: [], exceptions: [], paymentAllocationConflicts: [] };
   if (!organizationId) return unavailable;
   try {
     const supabase = await createClient();
     const scope = { p_organization_id: organizationId };
-    const [register, options, reconciliation] = await Promise.all([
+    const [register, reconciliation] = await Promise.all([
       readOperatorPaymentRegister(supabase, organizationId, query),
-      supabase.rpc("get_manual_payment_options", scope), supabase.rpc("get_settlement_reconciliation_workspace", scope),
+      supabase.rpc("get_settlement_reconciliation_workspace", scope),
     ]);
-    if (options.error || reconciliation.error) throw options.error ?? reconciliation.error;
+    if (reconciliation.error) throw reconciliation.error;
     const settlementWorkspace = normalizeSettlementWorkspace(reconciliation.data);
-    return { mode: "ready", ...register, options: normalizeOptions(options.data),
+    return { mode: "ready", ...register,
       settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
   } catch { return { ...unavailable, requestId: crypto.randomUUID() }; }
 }
@@ -374,6 +374,42 @@ export async function getManualPaymentOptions(organizationId: string | null): Pr
     if (error) throw error;
     return { mode: "ready", options: normalizeOptions(data) };
   } catch { return { mode: "error", options: [], requestId: crypto.randomUUID() }; }
+}
+
+const writeOffPageSize = 25;
+const writeOffTenancy = z.object({ tenancyId: z.uuid(), propertyName: z.string(), unitCode: z.string(), householdName: z.string(),
+  tenancyStatus: z.string(), currencyCode: z.enum(["USD", "CAD", "MXN"]) });
+const writeOffCharge = z.object({ chargeId: z.uuid(), description: z.string(), dueDate: z.iso.date(), remainingMinor: z.int().nonnegative() });
+const writeOffPage = z.object({ tenancies: z.array(writeOffTenancy).max(writeOffPageSize), selected: writeOffTenancy.nullable(),
+  charges: z.array(writeOffCharge).max(writeOffPageSize), nextId: z.uuid().nullable(), total: z.int().nonnegative(), unavailable: z.boolean() });
+export type WriteOffCharge = z.infer<typeof writeOffCharge>;
+export type WriteOffPage = z.infer<typeof writeOffPage> & { mode: DataMode; organizationId: string | null };
+
+export async function getOperatorWriteOffOptions(organizationId: string | null, tenancyId: string | null, afterId: string | null): Promise<WriteOffPage> {
+  const empty = { organizationId, tenancies: [], selected: null, charges: [], nextId: null, total: 0 };
+  if (!getPublicSupabaseConfig()) {
+    const { tenancyId: sampleId, propertyName, unitCode, householdName, currencyCode } = previewOption;
+    const sample = { tenancyId: sampleId, propertyName, unitCode, householdName, currencyCode, tenancyStatus: "active" };
+    if (afterId || (tenancyId && tenancyId !== sampleId)) return { ...empty, mode: "setup", unavailable: true };
+    const charges = previewOption.charges.map(({ chargeId, description, dueDate, remainingMinor }) => ({ chargeId, description, dueDate, remainingMinor }));
+    return { ...empty, organizationId: previewOption.organizationId, mode: "setup", unavailable: false,
+      tenancies: tenancyId ? [] : [sample], selected: tenancyId ? sample : null, charges: tenancyId ? charges : [],
+      total: tenancyId ? charges.length : 1 };
+  }
+  const errorPage = { ...empty, mode: "error" as const, unavailable: true };
+  if (!organizationId) return errorPage;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_write_off_options", {
+      p_organization_id: organizationId, p_tenancy_id: tenancyId, p_after_id: afterId, p_limit: writeOffPageSize,
+    });
+    if (error) throw error;
+    const page = writeOffPage.parse(data);
+    if (page.unavailable || (tenancyId && page.selected?.tenancyId !== tenancyId.toLowerCase())) {
+      return { ...empty, mode: "ready", unavailable: true };
+    }
+    return { ...page, organizationId, mode: "ready" };
+  } catch { return errorPage; }
 }
 
 export async function getResidentBalance(): Promise<{ mode: DataMode; items: ReceivableSummaryItem[]; payments: PaymentSummaryItem[]; requestId?: string }> {
