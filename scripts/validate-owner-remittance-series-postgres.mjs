@@ -171,7 +171,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const exact = (user = admin, site = property, entity = owner) => command(user, readContext(site, entity), "aal1");
   const otherSite = quote(separateProperty);
   sql(`update public.organization_subscriptions set status='active' where organization_id=${org} and plan_code='pro';`);
-  command(admin, `create_ownership_interest(${org},${owner},${otherSite},1,${quote(today)},null,${key()})`);
+  command(admin, `create_ownership_interest(${org},${otherSite},${owner},1,${quote(today)},null,${key()})`);
   assert.equal(exact(admin, otherSite).latestStatement, null);
   assert.equal(exact().settlementOnly, false);
   const extra = Array.from({ length: 6 }, (_, index) => command(admin,
