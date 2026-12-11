@@ -1,0 +1,57 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { leaseFixture, leaseOrg, leaseUnit } from "@/lib/validation/homeowner-lease.fixture";
+
+const services = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: services.workspace }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: services.rpc }) }));
+vi.mock("@/lib/data/leasing", () => ({ getResidentDirectory: vi.fn() }));
+vi.mock("next/navigation", async (load) => ({
+  ...await load<typeof import("next/navigation")>(),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
+import HomeownerLeaseSetupPage from "./page";
+
+const initial = { ...leaseFixture(), currency: "CAD" };
+const workspace = {
+  mode: "ready",
+  organization: { organizationId: leaseOrg, customerPath: "self_managing" },
+  units: [{ id: leaseUnit, unit_code: "Exact rental" }],
+};
+const params = Promise.resolve({ unitId: leaseUnit });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  services.workspace.mockResolvedValue(workspace);
+  services.rpc.mockResolvedValue({ data: initial, error: null });
+});
+afterEach(cleanup);
+
+it("shows the Spanish existing-renter form and a same-rental return without changing scoped data", async () => {
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX", setupId: initial.setupId! }) }));
+  const heading = screen.getByRole("heading", { name: "Registra una renta con contrato firmado" });
+  expect(heading.closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByText(/Exact rental · CAD/)).toBeVisible();
+  expect(screen.getByLabelText("Nombre — inquilino 1")).toHaveValue("Jamie");
+  expect(screen.getByRole("link", { name: "Volver a mi renta" })).toHaveAttribute("href", `/app/rentals/${leaseUnit}?lang=es-MX`);
+  expect(services.rpc).toHaveBeenCalledExactlyOnceWith("get_homeowner_lease_episode", {
+    p_organization_id: leaseOrg, p_unit_id: leaseUnit, p_setup_id: initial.setupId,
+    p_application_id: null, p_new: false,
+  });
+});
+
+it.each([[undefined], ["fr-CA"], [["es-MX", "en-US"]]])("preserves English default for %j", async (lang) => {
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang }) }));
+  expect(screen.getByRole("heading", { name: "Record a signed rental" }).closest("[lang]")).toHaveAttribute("lang", "en-US");
+  expect(screen.getByRole("link", { name: "Back to my rental" })).toHaveAttribute("href", `/app/rentals/${leaseUnit}`);
+});
+
+it("retries an unreadable Spanish draft at the exact selector without offering to write a new one", async () => {
+  services.rpc.mockResolvedValue({ data: null, error: { message: "temporarily unavailable" } });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX", setupId: initial.setupId! }) }));
+  expect(screen.getByRole("alert")).toHaveTextContent("No se pudo cargar esta configuración.");
+  expect(screen.getByRole("link", { name: "Vuelve a cargar esta configuración" }))
+    .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup?setupId=${initial.setupId}&lang=es-MX`);
+  expect(screen.queryByRole("button", { name: "Guarda el borrador" })).toBeNull();
+});

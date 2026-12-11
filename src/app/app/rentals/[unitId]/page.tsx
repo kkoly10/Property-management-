@@ -5,7 +5,14 @@ import { Button } from "@/components/ui/button";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getRentalUnitActivity, rentalActivityHref } from "@/lib/data/rental-activity";
 import { getRentalSetupFirstAction } from "@/lib/organization/setup";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { rentalLeaseSetupPath } from "../existing-renter-path";
 export const dynamic = "force-dynamic";
+
+const rentalActions = {
+  "en-US": { occupied: "Manage your rental", listing: "Prepare your rental listing", existing: "Do you already have a signed agreement?" },
+  "es-MX": { occupied: "Administra tu renta", listing: "Prepara el anuncio de tu renta", existing: "¿Ya tienes un contrato firmado?" },
+};
 
 function activityDateFormat(timeZone: string, country: string) {
   const options = { dateStyle: "medium", timeStyle: "short" } as const;
@@ -17,12 +24,19 @@ function activityDateFormat(timeZone: string, country: string) {
   }
 }
 
-export default async function RentalPage({ params }: { params: Promise<{ unitId: string }> }) {
-  const { unitId } = await params;
+export default async function RentalPage({ params, searchParams }: {
+  params: Promise<{ unitId: string }>;
+  searchParams: Promise<{ lang?: string | string[] }>;
+}) {
+  const [{ unitId }, query] = await Promise.all([params, searchParams]);
+  const locale = authEntryLocale(query.lang);
+  const spanish = locale === "es-MX";
   if (!z.uuid().safeParse(unitId).success) notFound();
   const workspace = await getRentalWorkspace(unitId);
   if (workspace.mode === "unavailable") redirect("/app");
-  if (workspace.mode === "error") return <p role="alert">This rental could not be loaded. Refresh to try again.</p>;
+  if (workspace.mode === "error") return <p lang={locale} role="alert">{spanish
+    ? "No se pudo cargar esta renta. Vuelve a cargar la página para intentarlo de nuevo."
+    : "This rental could not be loaded. Refresh to try again."}</p>;
   // Only the unconnected setup harness gets this explicit sample. A configured database never
   // falls back to sample data for missing or inaccessible rows.
   const preview = workspace.mode === "setup" && unitId === "80000000-0000-4000-8000-000000000008";
@@ -57,18 +71,20 @@ export default async function RentalPage({ params }: { params: Promise<{ unitId:
     workspace.organization.customerPath === "self_managing" ? getRentalSetupFirstAction(workspace.organization.organizationId, unit.id) : null,
   ]) : [null, null];
   const findRenter = firstAction === "find_renter";
+  const mainAction = occupied ? "occupied" : findRenter ? "listing" : "existing";
   const formatActivityDate = activityDateFormat(property.time_zone, property.country_code);
   return <div className="mx-auto max-w-4xl space-y-8">
-    <Link href="/app/rentals" className="text-sm font-medium text-primary">Back to my rentals</Link>
+    <Link lang={locale} href={spanish ? "/app/rentals?lang=es-MX" : "/app/rentals"} className="text-sm font-medium text-primary">{spanish ? "Volver a mis rentas" : "Back to my rentals"}</Link>
     {preview && <p className="rounded-lg border p-4 text-sm">Sample rental preview. These are fictional details, not a saved rental. Connect your workspace to use this flow.</p>}
     <header className="border-b pb-6"><h1 className="break-words text-3xl font-semibold tracking-tight">{unit.unit_code}</h1>
       <p className="mt-3 break-words text-muted-foreground">{property.address_line1} · {property.locality}</p>
-      <p className="mt-2 text-sm text-muted-foreground">Private rental record · {property.time_zone}</p></header>
-    <section className="rounded-xl border bg-card p-6"><h2 className="text-xl font-semibold">{occupied ? "Manage your rental" : findRenter ? "Prepare your rental listing" : "Do you already have a signed agreement?"}</h2>
+      <p lang={locale} className="mt-2 text-sm text-muted-foreground">{spanish ? "Registro privado de la renta" : "Private rental record"} · {property.time_zone}</p></header>
+    <section className="rounded-xl border bg-card p-6"><h2 lang={locale} className="text-xl font-semibold">{rentalActions[locale][mainAction]}</h2>
       <p className="mt-3 leading-7 text-muted-foreground">{occupied ? "Your existing renter relationship is connected to the management tools."
         : findRenter ? "Review the listing and choose when you want to publish it."
           : "Record the agreement and renter through Crecy’s existing tenancy workflow. You will review the opening balance and first rent charge before activation."}</p>
-      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link href={occupied ? "/app/residents" : `/app/rentals/${unit.id}/setup`}>{occupied ? "View renters and invitations" : "Add my existing renter"}</Link></Button>
+      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link lang={occupied ? "en" : locale}
+        href={occupied ? "/app/residents" : rentalLeaseSetupPath(unit.id, locale)}>{occupied ? "View renters and invitations" : spanish ? "Agrega al inquilino que ya tienes" : "Add my existing renter"}</Link></Button>
         {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link href={`/app/rentals/${unit.id}/listing`}>Create shareable listing</Link></Button> : null}
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/setup?new=1`}>Record a future lease</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/applications`}>Verified applications</Link></Button>

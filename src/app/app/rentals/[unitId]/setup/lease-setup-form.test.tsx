@@ -69,6 +69,30 @@ describe("signed rental recovery", () => {
     expect(mocks.fetch.mock.calls[1][1].body).toBe(mocks.fetch.mock.calls[0][1].body);
     expect(mocks.fetch.mock.calls[1][1].headers["idempotency-key"]).toBe(mocks.fetch.mock.calls[0][1].headers["idempotency-key"]);
   });
+  it("localizes the same Spanish save and recovery while retaining the exact Canadian lease draft", async () => {
+    const initial = { ...leaseFixture(), currency: "CAD" as const };
+    mocks.fetch.mockRejectedValueOnce(new TypeError("Save interrupted")).mockResolvedValueOnce(okay({
+      ...initial, revision: 4, draft: { ...initial.draft!, rentAmount: "1450.25" },
+    }));
+    render(<LeaseSetupForm organizationId={leaseOrg} unitId={leaseUnit} initial={initial} disabled={false} locale="es-MX" />);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Nombre — inquilino 1")).toHaveValue("Jamie");
+    expect(screen.getByRole("option", { name: "signed.pdf — Pasó el análisis" })).toBeVisible();
+    const rent = screen.getByLabelText("Monto de la renta (CAD)");
+    fireEvent.change(rent, { target: { value: "1450.25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guarda el borrador" }));
+    const retry = await screen.findByRole("button", { name: "Reintenta guardar el mismo borrador" });
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo confirmar el guardado.");
+    expect(screen.getByRole("alert")).toHaveFocus();
+    fireEvent.click(retry);
+    await screen.findByText("Se guardó el borrador. Puedes continuar desde otro dispositivo.");
+    expect(mocks.fetch.mock.calls[1][1]).toEqual(mocks.fetch.mock.calls[0][1]);
+    expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toMatchObject({
+      organizationId: leaseOrg, unitId: leaseUnit, setupId: initial.setupId, expectedRevision: initial.revision,
+      draft: { rentAmount: "1450.25", documentVersionId: agreementVersion },
+    });
+    expect(screen.getByLabelText("Monto de la renta (CAD)")).toHaveValue("1450.25");
+  });
   it("reloads the server revision rather than overwriting a competing tab", async () => {
     mocks.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: "This setup changed in another tab." }), { status: 409 }))
       .mockResolvedValueOnce(okay({ ...leaseFixture(), revision: 8, draft: { ...leaseFixture().draft!, rentAmount: "1500" } }));

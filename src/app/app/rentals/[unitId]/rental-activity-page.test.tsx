@@ -16,6 +16,7 @@ const organizationId = "30000000-0000-4000-8000-000000000003";
 const agreementId = "40000000-0000-4000-8000-000000000004";
 const eventId = "50000000-0000-4000-8000-000000000005";
 const eventDate = "2026-11-23T14:30:00Z";
+const route = { params: Promise.resolve({ unitId }), searchParams: Promise.resolve({}) };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -36,7 +37,7 @@ it("renders one next action with anchored scoped activity links and an accessibl
       reference: "APP-A712C3DE9901", occurredAt: eventDate,
     }],
   });
-  const { container } = render(await RentalPage({ params: Promise.resolve({ unitId }) }));
+  const { container } = render(await RentalPage(route));
   expect(services.activity).toHaveBeenCalledWith(organizationId, unitId);
   const panel = screen.getByRole("region", { name: "Rental activity" });
   expect(within(panel).getByRole("link", { name: "Review tour request" }))
@@ -49,8 +50,16 @@ it("renders one next action with anchored scoped activity links and an accessibl
 
 it("keeps a denied timeline hidden and shows a recoverable error only when its read fails", async () => {
   services.activity.mockResolvedValueOnce({ mode: "unavailable" }).mockResolvedValueOnce({ mode: "error" });
-  const { rerender } = render(await RentalPage({ params: Promise.resolve({ unitId }) }));
+  const { rerender } = render(await RentalPage(route));
   expect(screen.queryByRole("region", { name: "Rental activity" })).toBeNull();
-  rerender(await RentalPage({ params: Promise.resolve({ unitId }) }));
+  rerender(await RentalPage(route));
   expect(screen.getByRole("alert")).toHaveTextContent("Activity could not be loaded.");
+});
+
+it("returns to the same Spanish existing-renter setup while keeping the rental time zone", async () => {
+  services.activity.mockResolvedValue({ mode: "unavailable" });
+  render(await RentalPage({ ...route, searchParams: Promise.resolve({ lang: "es-MX" }) }));
+  expect(screen.getByText("Registro privado de la renta · America/New_York")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByRole("link", { name: "Agrega al inquilino que ya tienes" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}/setup?lang=es-MX`);
 });

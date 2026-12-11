@@ -14,6 +14,7 @@ import type { RentalSetupDraft } from "@/lib/validation/inventory-setup";
 import type { ZodIssue } from "zod";
 import { saveRentalSetupDraft } from "./draft-action";
 import { RENTAL_SETUP_COPY, SPANISH_RENTAL_SUBMIT_ERRORS } from "./rental-setup-copy";
+import { rentalLeaseSetupPath } from "../existing-renter-path";
 
 type FirstAction = "existing_renter" | "find_renter";
 type Attempt = { key: string; payload: HomeownerRentalInput; firstAction?: FirstAction; draftRevision?: number };
@@ -189,10 +190,11 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
         setError(spanish ? localized ?? copy.resultUnconfirmed : result.error ?? copy.resultUnconfirmed);
         return;
       }
-      if (!rentalOperationKeySchema.safeParse(result.unitId).success) { setError(copy.resultIncomplete); return; }
+      const unitId = rentalOperationKeySchema.safeParse(result.unitId);
+      if (!unitId.success) { setError(copy.resultIncomplete); return; }
       sessionStorage.removeItem(storageKey);
-      const rentalPath = `/app/rentals/${result.unitId}`;
-      const destination = review.firstAction === "existing_renter" ? `${rentalPath}/setup`
+      const rentalPath = `/app/rentals/${unitId.data}`;
+      const destination = review.firstAction === "existing_renter" ? rentalLeaseSetupPath(unitId.data, locale)
         : review.firstAction === "find_renter" ? `${rentalPath}/listing` : rentalPath;
       router.replace(destination); router.refresh();
     } catch (caught) { setError(caughtMessage(caught, copy.interrupted)); }

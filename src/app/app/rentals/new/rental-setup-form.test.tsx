@@ -86,7 +86,7 @@ describe("guided homeowner setup", () => {
   });
 
   it.each([
-    ["existing_renter", "Abre la configuración para agregar al inquilino que ya tienes.", "/setup"],
+    ["existing_renter", "Abre la configuración para agregar al inquilino que ya tienes.", "/setup?lang=es-MX"],
     ["find_renter", "Abre el editor para preparar el anuncio.", "/listing"],
     [undefined, "Abre el registro privado de la renta.", ""],
   ] as const)("shows the actual Spanish next step for %s and keeps the same replay key", async (firstAction, nextLabel, route) => {

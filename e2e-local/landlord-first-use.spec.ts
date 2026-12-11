@@ -263,8 +263,22 @@ test("Spanish private rental setup restores the chosen action and a Canadian dra
     const result = await response.json();
     expect(result.unitId).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.firstAction).toBe("existing_renter");
-    await expect(second).toHaveURL(`${baseURL}/app/rentals/${result.unitId}/setup`);
-    await expect(second.getByRole("heading", { name: "Record a signed rental", exact: true })).toBeVisible();
+    const exactRental = `/app/rentals/${result.unitId}`;
+    const signedRental = `${exactRental}/setup?lang=es-MX`;
+    await expect(second).toHaveURL(`${baseURL}${signedRental}`);
+    const leaseHeading = second.getByRole("heading", { name: "Registra una renta con contrato firmado", exact: true });
+    await expect(leaseHeading).toBeVisible();
+    await expect(leaseHeading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    await expect(second.getByRole("button", { name: "Guarda el borrador", exact: true })).toBeEnabled();
+    await expect(second.getByRole("button", { name: "Carga la versión guardada", exact: true })).toBeEnabled();
+    await expect(second.getByLabel("Monto de la renta (CAD)", { exact: true })).toBeVisible();
+    await assertNarrow(second);
+    await second.getByRole("link", { name: "Volver a mi renta", exact: true }).click();
+    await expect(second).toHaveURL(`${baseURL}${exactRental}?lang=es-MX`);
+    await expect(second.getByRole("heading", { name: space, exact: true })).toBeVisible();
+    await second.getByRole("link", { name: "Agrega al inquilino que ya tienes", exact: true }).click();
+    await expect(second).toHaveURL(`${baseURL}${signedRental}`);
+    await expect(leaseHeading).toBeVisible();
     const readback = databaseRead(`
       select jsonb_build_object('workspaceLocale',o.default_locale,'country',p.country_code,'currency',b.functional_currency_code,
         'firstAction',d.receipt->>'firstAction','name',u.unit_code,
