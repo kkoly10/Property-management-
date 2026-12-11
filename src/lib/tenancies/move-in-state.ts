@@ -39,6 +39,14 @@ export const moveInState = z.object({
 
 export type MoveInState = z.infer<typeof moveInState>;
 
+const handoverReceipt = z.object({ tenancyId: z.uuid(), version: moveInHistoryVersion, state: z.literal("handed_over") });
+
+export function readMoveInHandoverReceipt(value: unknown, expected: { tenancyId: string; expectedVersion: number }) {
+  const receipt = handoverReceipt.safeParse(value);
+  if (!receipt.success || receipt.data.tenancyId !== expected.tenancyId || receipt.data.version !== expected.expectedVersion + 1) return null;
+  return receipt.data;
+}
+
 const financialBlocker = z.enum(["charges", "payments", "ledger_entries", "deposit_records"]);
 export const reservationReleaseState = z.object({
   canRelease: z.boolean(),

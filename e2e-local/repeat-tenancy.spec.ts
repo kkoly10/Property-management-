@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { signIn } from "./maintenance-fixture";
 import { prepareRepeatTenancy, type RecordedEpisode } from "./repeat-tenancy-fixture";
 
@@ -64,18 +64,99 @@ async function recoverActivation(page: Page, start: string, fixture: Awaited<Ret
   return confirmed;
 }
 
-async function recordHandover(page: Page, tenancyId: string, start: string, index: number) {
+async function readHandoverSubmission(request: Request) {
+  const action = request.headers()["next-action"];
+  const contentType = request.headers()["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) throw new Error("The handover action lacked form data.");
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("The handover action unexpectedly contained a file.");
+    return [name, value];
+  });
+  return { action, fields };
+}
+
+async function recoverHandover(page: Page, baseURL: string, tenancyId: string, date: string, condition: string,
+  fixture: Awaited<ReturnType<typeof prepareRepeatTenancy>>) {
+  const path = `/app/tenancies/${tenancyId}/move-in`;
+  const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === path;
+  const isHandover = (request: Request) => request.method() === "POST" && request.headers()["next-action"] && actionUrl(new URL(request.url()));
+  const before = fixture.handoverEvidence(tenancyId);
+  expect(before).toMatchObject({ handover: null, event: null, events: 0, audits: 0, outbox: 0 });
+  let intercepted = false;
+  let submitted: Awaited<ReturnType<typeof readHandoverSubmission>> | undefined;
+  let committed: ReturnType<typeof fixture.handoverEvidence> | undefined;
+  const loseFirstResponse = async (route: Route) => {
+    if (intercepted || !isHandover(route.request())) return route.fallback();
+    intercepted = true;
+    try {
+      submitted = await readHandoverSubmission(route.request());
+      const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+      expect(upstream.status()).toBe(200);
+      committed = fixture.handoverEvidence(tenancyId);
+      expect(committed).toMatchObject({ terms: before.terms, handover: { state: "handed_over", version: 1, date, keys: 2, condition },
+        event: { operationId: expect.stringMatching(/^[0-9a-f-]{36}$/), actorId: fixture.owner.id, action: "handover", date,
+          digest: expect.stringMatching(/^[0-9a-f]{64}$/), receipt: { tenancyId, version: 1, state: "handed_over" } },
+        events: 1, audits: 1, outbox: 1 });
+    } finally {
+      await route.abort("connectionreset");
+    }
+  };
+  const confirm = page.getByRole("button", { name: "Confirm keys and condition", exact: true });
+  const retry = page.getByRole("button", { name: "Retry same handover", exact: true });
+  await page.route(actionUrl, loseFirstResponse);
+  try {
+    await confirm.click();
+    await expect(page.getByRole("alert").filter({ hasText: "The handover could not be confirmed." })).toBeVisible();
+    await expect(retry).toBeFocused();
+    await expect(confirm).toBeDisabled();
+    await expect(page.getByLabel("Actual handover date")).toHaveValue(date);
+    await expect(page.getByLabel("Condition checklist reference or brief summary")).toBeDisabled();
+    const readback = page.getByRole("link", { name: "Check handover record", exact: true });
+    await expect(readback).toHaveAttribute("href", `${path}#physical-handover`);
+    const popup = page.waitForEvent("popup");
+    await readback.click();
+    const checked = await popup;
+    try {
+      await expect(checked).toHaveURL(`${path}#physical-handover`);
+      await expect(checked.locator("#physical-handover").getByText(`Actual handover ${date}`, { exact: true })).toBeVisible();
+    } finally {
+      await checked.close();
+    }
+    await expect(confirm).toBeDisabled();
+  } finally {
+    await page.unroute(actionUrl, loseFirstResponse);
+  }
+  if (!submitted || !committed) throw new Error("The original handover did not commit before its response was lost.");
+  const replayResponse = page.waitForResponse((response) => Boolean(isHandover(response.request())));
+  await retry.click();
+  const replay = await replayResponse;
+  expect(replay.status()).toBe(200);
+  expect(await readHandoverSubmission(replay.request())).toEqual(submitted);
+  await expect(confirm).toHaveCount(0);
+  expect(fixture.handoverEvidence(tenancyId)).toEqual(committed);
+  return { exactSubmissionReplay: true, version: 1, events: committed.events, audits: committed.audits, outbox: committed.outbox,
+    exactReadback: true, signedTermsAndSchedulePreserved: true };
+}
+
+async function recordHandover(page: Page, baseURL: string, tenancyId: string, start: string, index: number,
+  fixture: Awaited<ReturnType<typeof prepareRepeatTenancy>>) {
   await page.getByRole("link", { name: "Move-in handover" }).click();
   await expect(page).toHaveURL(`/app/tenancies/${tenancyId}/move-in`);
   await expect(page.getByText("No handover recorded", { exact: true })).toBeVisible();
   await page.getByLabel("Actual handover date").fill(start);
   await page.getByLabel("Keys or access devices transferred").fill("2");
-  await page.getByLabel("Condition checklist reference or brief summary").fill(`Fixture condition record ${index + 1}`);
+  const condition = `Fixture condition record ${index + 1}`;
+  await page.getByLabel("Condition checklist reference or brief summary").fill(condition);
   await page.getByRole("checkbox", { name: "I reviewed the lease and rent schedule. This move-in record keeps the existing dates." }).check();
-  await page.getByRole("button", { name: "Confirm keys and condition" }).click();
+  let recovery: Awaited<ReturnType<typeof recoverHandover>> | null = null;
+  if (index === 0) recovery = await recoverHandover(page, baseURL, tenancyId, start, condition, fixture);
+  else await page.getByRole("button", { name: "Confirm keys and condition" }).click();
   await expect(page.getByText("Handover confirmed", { exact: true })).toBeVisible();
   await expect(page.getByText(`Actual handover ${start}`, { exact: true })).toBeVisible();
   await expect(page.getByText("Keys or access devices transferred 2", { exact: true })).toBeVisible();
+  return recovery;
 }
 
 async function recordHandback(page: Page, tenancyId: string, date: string) {
@@ -93,6 +174,7 @@ async function recordHandback(page: Page, tenancyId: string, date: string) {
 }
 
 test("three households use one unit in order while former residents retain their own signed evidence and receipts", async ({ page, browser, baseURL }, testInfo) => {
+  if (!baseURL) throw new Error("The repeat-tenancy fixture requires a disposable app URL.");
   const fixture = await prepareRepeatTenancy();
   const visitorContext = await browser.newContext({ baseURL });
   const visitor = await visitorContext.newPage();
@@ -102,6 +184,7 @@ test("three households use one unit in order while former residents retain their
   const listingStates: number[] = [];
   const deniedActivation: number[] = [];
   const deniedListing: number[] = [];
+  let recoveredCommittedHandover: Awaited<ReturnType<typeof recordHandover>> = null;
 
   const expectListing = async (status: number, futureDate?: string) => {
     const response = await visitor.goto(listing);
@@ -163,7 +246,8 @@ test("three households use one unit in order while former residents retain their
         } else {
           await page.getByRole("link", { name: "Tenancy closeout" }).click();
         }
-        await recordHandover(page, recorded.tenancyId, episode.start, index);
+        const recovery = await recordHandover(page, baseURL, recorded.tenancyId, episode.start, index, fixture);
+        if (recovery) recoveredCommittedHandover = recovery;
         return recorded;
       });
 
@@ -454,6 +538,7 @@ test("three households use one unit in order while former residents retain their
     const trace = fixture.trace();
     expect(deniedActivation).toEqual([409, 409]);
     expect(deniedListing).toEqual([422]);
+    expect(recoveredCommittedHandover).not.toBeNull();
     expect(listingStates).toEqual([200, 404, 404, 200, 404, 404, 200, 404]);
     expect(trace).toEqual({ episodes: results.map((record, index) => ({ tenancy: record.tenancyId, lease: record.leaseId,
       household: record.householdId, receivable: record.receivableAccountId, schedule: record.chargeScheduleId,
@@ -468,6 +553,7 @@ test("three households use one unit in order while former residents retain their
       handovers: trace.handovers, handbacks: trace.handbacks, overlappingEpisodes: trace.overlaps, unbalancedJournals: trace.unbalanced,
       availabilityHTTP: listingStates, deniedOccupancyPublication: deniedListing, inclusiveHandbackDenials: deniedActivation,
       recoveredCommittedActivation: { exactBodyAndKey: true, tenancies: 1, leases: 1, schedules: 1, leaseAudits: 1 },
+      recoveredCommittedHandover,
       republishedFutureDates: fixture.futureDates, formerResidentReceipts: 2,
       formerResidentBalancesMinor: fixture.episodes.filter(({ returned }) => returned).map(({ rent, paid }) => rent - paid),
       exactResidentDownloads: 3,

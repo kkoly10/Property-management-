@@ -1,0 +1,77 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { initialActionState } from "@/lib/actions/state";
+import { confirmMoveInHandoverAction, recordMoveInAction } from "./move-in-action";
+
+const mocks = vi.hoisted(() => ({ activeOrg: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: mocks.activeOrg }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser }, rpc: mocks.rpc }) }));
+
+const tenancyId = "10000000-0000-4000-8000-000000000001";
+const organizationId = "20000000-0000-4000-8000-000000000002";
+const actorId = "30000000-0000-4000-8000-000000000003";
+const operationId = "40000000-0000-4000-8000-000000000004";
+const receipt = { tenancyId, state: "handed_over", version: 2 };
+
+function attempt() {
+  const form = new FormData();
+  const values = { organizationId, expectedActorId: actorId, tenancyId, operationId, expectedVersion: "1", action: "handover",
+    eventOn: "2026-12-10", keys: "02", condition: "  Operator checklist 42  ", keepDates: "on" };
+  for (const [name, value] of Object.entries(values)) form.set(name, value);
+  return form;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.activeOrg.mockResolvedValue(organizationId);
+  mocks.getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
+});
+
+it("validates the exact committed receipt and repeats the same normalized command", async () => {
+  mocks.rpc.mockResolvedValue({ data: receipt, error: null });
+  const form = attempt();
+  expect(await confirmMoveInHandoverAction(form)).toEqual({ status: "success", receipt });
+  expect(await confirmMoveInHandoverAction(form)).toEqual({ status: "success", receipt });
+  expect(mocks.rpc.mock.calls).toEqual(Array(2).fill(["record_tenancy_move_in", {
+    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_expected_version: 1, p_operation_id: operationId,
+    p_action: "handover", p_event_on: "2026-12-10", p_keys_transferred: 2, p_condition_reference: "Operator checklist 42", p_keep_financial_dates: true,
+  }]));
+  expect(mocks.revalidatePath).toHaveBeenCalledWith(`/app/tenancies/${tenancyId}/move-in`);
+});
+
+it("requires date acknowledgment and the same live workspace and verified actor before sending the command", async () => {
+  const unsigned = attempt();
+  unsigned.delete("keepDates");
+  expect(await confirmMoveInHandoverAction(unsigned)).toMatchObject({ status: "error", message: expect.stringContaining("confirm the lease and rent dates") });
+  mocks.activeOrg.mockResolvedValueOnce(null);
+  expect(await confirmMoveInHandoverAction(attempt())).toMatchObject({ status: "error", message: expect.stringContaining("workspace changed") });
+  expect(mocks.getUser).not.toHaveBeenCalled();
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: tenancyId } }, error: null });
+  expect(await confirmMoveInHandoverAction(attempt())).toMatchObject({ status: "error", message: expect.stringContaining("signed-in account") });
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it("keeps known refusals actionable and no success for transport failure or mismatched receipt", async () => {
+  const form = attempt();
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "MOVE_IN_POSSESSION_UNAVAILABLE" } })
+    .mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST000", message: "Connection lost" } })
+    .mockResolvedValueOnce({ data: { ...receipt, tenancyId: organizationId }, error: null })
+    .mockResolvedValueOnce({ data: { ...receipt, version: 3 }, error: null })
+    .mockResolvedValueOnce({ data: { ...receipt, state: "planned" }, error: null });
+  expect(await confirmMoveInHandoverAction(form)).toMatchObject({ status: "error", message: expect.stringContaining("still has possession") });
+  for (let index = 0; index < 5; index++) expect(await confirmMoveInHandoverAction(form)).toEqual({ status: "uncertain" });
+  expect(mocks.revalidatePath).not.toHaveBeenCalled();
+});
+
+it.each(["plan", "no_show"])("keeps the original %s action and its non-handover fields", async (action) => {
+  mocks.rpc.mockResolvedValue({ data: {}, error: null });
+  const form = attempt();
+  form.set("action", action);
+  expect(await recordMoveInAction(initialActionState, form)).toEqual({ status: "success", message: "Move-in record saved." });
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_tenancy_move_in", {
+    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_expected_version: 1, p_operation_id: operationId,
+    p_action: action, p_event_on: "2026-12-10", p_keys_transferred: null, p_condition_reference: null, p_keep_financial_dates: false,
+  });
+  expect(mocks.getUser).not.toHaveBeenCalled();
+});

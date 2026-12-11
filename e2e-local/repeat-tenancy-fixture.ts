@@ -205,7 +205,29 @@ export async function prepareRepeatTenancy() {
         and route='ActivateExistingLease' and idempotency_key=${quote(operationKey)} and state='completed'));`);
   }
 
+  function handoverEvidence(tenancyId: string) {
+    return sql<{ terms: unknown; handover: unknown; event: unknown; events: number; audits: number; outbox: number }>(
+      `begin read only; select jsonb_build_object(
+        'terms',jsonb_build_object('tenancyStatus',t.status,'possessionStart',t.possession_start,'possessionEnd',t.possession_end,
+          'lease',l.id,'leaseStart',l.start_date,'leaseEnd',l.end_date,'signedVersion',l.signed_document_version_id,'rentMinor',l.rent_amount_minor,
+          'schedule',s.id,'scheduleStart',s.starts_on,'scheduleEnd',s.ends_on,'nextRun',s.next_run_on,'scheduleState',s.status),
+        'handover',case when m.tenancy_id is not null then jsonb_build_object('state',m.state,'version',m.version,'date',m.handed_over_on,
+          'keys',m.keys_transferred,'condition',m.condition_reference) end,
+        'event',(select jsonb_build_object('operationId',e.operation_id,'actorId',e.actor_user_id,'action',e.action,
+          'date',e.event_on,'digest',e.request_digest,'receipt',e.receipt) from private.tenancy_move_in_events e
+          where e.tenancy_id=t.id and e.action='handover'),
+        'events',(select count(*) from private.tenancy_move_in_events e where e.tenancy_id=t.id and e.action='handover'),
+        'audits',(select count(*) from audit.audit_events a where a.organization_id=t.organization_id and a.resource_id=t.id
+          and a.action_code='tenancy.move_in_handover'),
+        'outbox',(select count(*) from private.outbox_events e where e.organization_id=t.organization_id and e.aggregate_id=t.id
+          and e.event_type='tenancy.move_in_handover')
+      ) from public.tenancies t join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+      join public.charge_schedules s on s.organization_id=t.organization_id and s.tenancy_id=t.id and s.charge_type='rent'
+      left join private.tenancy_move_in m on m.organization_id=t.organization_id and m.tenancy_id=t.id
+      where t.organization_id=${org} and t.unit_id=${unit} and t.id=${quote(tenancyId)}; commit;`);
+  }
+
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
     publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
-    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence };
+    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence, handoverEvidence };
 }

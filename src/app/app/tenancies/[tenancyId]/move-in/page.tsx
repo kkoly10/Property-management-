@@ -10,6 +10,7 @@ import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { moveInState, reservationReleaseState } from "@/lib/tenancies/move-in-state";
 import { HandoverActivityList, handoverHistoryHref } from "./handover-activity-list";
+import { MoveInHandoverForm } from "./handover-form";
 import { FileImportedAgreementForm } from "./imported-agreement-form";
 import { MoveInForm } from "./move-in-form";
 import { ReservationReleaseForm } from "./reservation-release-form";
@@ -87,14 +88,18 @@ export default async function MoveInPage({ params, searchParams }: {
   const reservation = parsedRelease.success ? parsedRelease.data : null;
   const financialBlockers = reservation?.financialBlockers ?? [];
   const canRelease = reservation?.canRelease && !financialBlockers.length;
-  const assurance = canRelease ? await supabase.auth.mfa.getAuthenticatorAssuranceLevel() : null;
+  const [assurance, handoverAuth] = await Promise.all([
+    canRelease ? supabase.auth.mfa.getAuthenticatorAssuranceLevel() : null,
+    canHandover ? supabase.auth.getUser() : null,
+  ]);
+  const handoverActorId = handoverAuth?.error ? null : handoverAuth?.data.user?.id;
   const mfaLink = `/settings/security/mfa?returnTo=${encodeURIComponent(`/app/tenancies/${tenancyId.data}/move-in`)}`;
 
   return <div className="mx-auto max-w-3xl space-y-5">
     {backButton}
     {title}
     <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
-    <section className="space-y-2 rounded-xl border p-4">
+    <section id="physical-handover" className="space-y-2 rounded-xl border p-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-muted-foreground">Tenancy record</dt><dd>{tenancyLabels[moveIn.status]}</dd></div>
         <div><dt className="text-muted-foreground">Recorded tenancy start date</dt><dd>{moveIn.startOn}</dd></div>
@@ -144,7 +149,9 @@ export default async function MoveInPage({ params, searchParams }: {
     </section> : null}
     {planned ? <MoveInForm key={"plan-" + moveIn.version} mode="plan" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
     {noShow ? <MoveInForm key={"no-show-" + moveIn.version} mode="no_show" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
-    {canHandover ? <MoveInForm key={"handover-" + moveIn.version} mode="handover" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
+    {canHandover ? handoverActorId ? <MoveInHandoverForm key={`${organizationId}/${handoverActorId}/${tenancyId.data}/${moveIn.version}`}
+      moveIn={moveIn} organizationId={organizationId} actorId={handoverActorId} operationId={crypto.randomUUID()} />
+      : <p role="alert">The signed-in account could not be verified. Reopen this handover to continue.</p> : null}
     {reservation?.releasedAt ? <section className="space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Reservation released</h2>
       <p className="break-words text-sm">Cancellation record {reservation.evidenceReference}</p>

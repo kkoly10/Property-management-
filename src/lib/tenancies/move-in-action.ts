@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { readMoveInHandoverReceipt } from "@/lib/tenancies/move-in-state";
 
 const request = z.object({
   organizationId: z.uuid(),
@@ -12,10 +13,12 @@ const request = z.object({
   operationId: z.uuid(),
   expectedVersion: z.string().regex(/^\d{1,9}$/).transform(Number),
   eventOn: z.iso.date(),
-  action: z.enum(["plan", "no_show", "handover"]),
+  action: z.enum(["plan", "no_show"]),
 });
 
-const handover = z.object({
+const handoverRequest = request.extend({
+  expectedActorId: z.uuid(),
+  action: z.literal("handover"),
   keys: z.string().regex(/^(?:[0-9]{1,2}|100)$/).transform(Number),
   condition: z.string().trim().min(1).max(240),
   keepDates: z.literal("on"),
@@ -41,21 +44,52 @@ export async function recordMoveInAction(_state: ActionState, form: FormData): P
   });
   if (!input.success) return { status: "error", message: "Check the date and reopen the move-in record if necessary." };
   const data = input.data;
-  const detail = data.action === "handover"
-    ? handover.safeParse({ keys: form.get("keys"), condition: form.get("condition"), keepDates: form.get("keepDates") })
-    : null;
-  if (detail && !detail.success) return { status: "error", message: "Enter the key count and condition reference, and confirm the existing lease and rent dates." };
   const organizationId = await getActiveOrganizationId();
   if (organizationId !== data.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
   const supabase = await createClient();
   const { error } = await supabase.rpc("record_tenancy_move_in", {
     p_organization_id: organizationId, p_tenancy_id: data.tenancyId, p_expected_version: data.expectedVersion,
     p_operation_id: data.operationId, p_action: data.action, p_event_on: data.eventOn,
-    p_keys_transferred: detail?.data.keys ?? null, p_condition_reference: detail?.data.condition ?? null, p_keep_financial_dates: Boolean(detail?.success),
+    p_keys_transferred: null, p_condition_reference: null, p_keep_financial_dates: false,
   });
   if (error) return { status: "error", message: errorMessages[error.message] ?? "The move-in action could not be saved. Check access and try again." };
   revalidatePath("/app/tenancies/" + data.tenancyId + "/move-in");
   return { status: "success", message: "Move-in record saved." };
+}
+
+const handoverRejectionCodes = new Set(["22023", "23505", "23514", "28000", "40001", "42501", "P0002"]);
+
+export type MoveInHandoverResult = { status: "success"; receipt: NonNullable<ReturnType<typeof readMoveInHandoverReceipt>> }
+  | { status: "error"; message: string }
+  | { status: "uncertain" };
+
+export async function confirmMoveInHandoverAction(form: FormData): Promise<MoveInHandoverResult> {
+  const parsed = handoverRequest.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { status: "error", message: "Check the handover date, key count and condition reference, and confirm the lease and rent dates." };
+  const input = parsed.data;
+  const organizationId = await getActiveOrganizationId();
+  if (organizationId !== input.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
+  const supabase = await createClient();
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError || auth.user?.id !== input.expectedActorId) {
+    return { status: "error", message: "The signed-in account could not be verified. Reopen the move-in record with the intended account." };
+  }
+  try {
+    const { data, error } = await supabase.rpc("record_tenancy_move_in", {
+      p_organization_id: organizationId, p_tenancy_id: input.tenancyId, p_expected_version: input.expectedVersion,
+      p_operation_id: input.operationId, p_action: input.action, p_event_on: input.eventOn,
+      p_keys_transferred: input.keys, p_condition_reference: input.condition, p_keep_financial_dates: true,
+    });
+    if (error) return handoverRejectionCodes.has(error.code)
+      ? { status: "error", message: errorMessages[error.message] ?? "The handover could not be saved. Check access and try again." }
+      : { status: "uncertain" };
+    const receipt = readMoveInHandoverReceipt(data, input);
+    if (!receipt) return { status: "uncertain" };
+    revalidatePath(`/app/tenancies/${input.tenancyId}/move-in`);
+    return { status: "success", receipt };
+  } catch {
+    return { status: "uncertain" };
+  }
 }
 
 const releaseRequest = request.pick({ organizationId: true, tenancyId: true, operationId: true, expectedVersion: true }).extend({

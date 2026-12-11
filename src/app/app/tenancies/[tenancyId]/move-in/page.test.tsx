@@ -2,15 +2,17 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MoveInPage from "./page";
 
-const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), assurance: vi.fn(),
+const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), assurance: vi.fn(), getUser: vi.fn(),
   from: vi.fn(), select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ rpc: mocks.rpc, from: mocks.from, auth: { mfa: { getAuthenticatorAssuranceLevel: mocks.assurance } } }),
+  createClient: async () => ({ rpc: mocks.rpc, from: mocks.from,
+    auth: { getUser: mocks.getUser, mfa: { getAuthenticatorAssuranceLevel: mocks.assurance } } }),
 }));
 vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
 vi.mock("./move-in-form", () => ({ MoveInForm: () => null }));
+vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Confirm keys and condition</button> }));
 vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: () => <button>Release reservation</button> }));
 
 const tenancyId = "10000000-0000-4000-8000-000000000001";
@@ -37,12 +39,28 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { organizationId } });
   mocks.assurance.mockResolvedValue({ data: { currentLevel: "aal2" } });
+  mocks.getUser.mockResolvedValue({ data: { user: { id: documentId } }, error: null });
   const query = { select: mocks.select, eq: mocks.eq, maybeSingle: mocks.maybeSingle };
   mocks.from.mockReturnValue(query);
   mocks.select.mockReturnValue(query);
   mocks.eq.mockReturnValue(query);
 });
 afterEach(cleanup);
+
+it("binds a permitted handover form to the verified actor and exact readback section", async () => {
+  await showPage(noRelease, null, { ...moveIn, status: "active", startOn: moveIn.localToday });
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Confirm keys and condition" })).toHaveAttribute("data-actor", documentId);
+  expect(screen.getByRole("heading", { name: "Physical handover" }).closest("section")).toHaveAttribute("id", "physical-handover");
+});
+
+it("keeps the record visible without exposing a handover form when actor verification fails", async () => {
+  mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: "Session unavailable" } });
+  await showPage(noRelease, null, { ...moveIn, status: "active", startOn: moveIn.localToday });
+  expect(screen.getByText("No handover recorded", { exact: true })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("The signed-in account could not be verified.");
+  expect(screen.queryByRole("button", { name: "Confirm keys and condition" })).toBeNull();
+});
 
 it("shows only the exact financial blocker categories and scoped review links", async () => {
   await showPage({
