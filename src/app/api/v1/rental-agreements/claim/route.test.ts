@@ -32,8 +32,8 @@ function secondLink() {
   return new URLSearchParams(url.hash.slice(1)).get("sign_in")!;
 }
 
-function post(body: object, host = "crecyliving.com") {
-  return POST(new Request(`https://${host}/api/v1/rental-agreements/claim?surface=participant`, {
+function post(body: object, host = "crecyliving.com", query = "") {
+  return POST(new Request(`https://${host}/api/v1/rental-agreements/claim?surface=participant${query}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }));
 }
@@ -59,6 +59,19 @@ describe("first-time agreement claim", () => {
     });
     expect(dependencies.prepareAccount).toHaveBeenCalledWith(expect.anything(), email);
     expect(dependencies.sendSignIn).toHaveBeenCalledWith({ email, tokenHash, agreementId: id, invitationHash });
+    expect(dependencies.verifyOtp).not.toHaveBeenCalled();
+    expect(dependencies.caller).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["&lang=es-MX", { locale: "es-MX" }],
+    ["&lang=es-MX&lang=en-US", {}],
+    ["&lang=fr-CA", {}],
+  ] as const)("applies only an explicit supported presentation choice to the exact recipient (%s)", async (query, presentation) => {
+    const response = await post({ token }, "crecyliving.com", query);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ emailRequested: true });
+    expect(dependencies.sendSignIn).toHaveBeenCalledExactlyOnceWith({ email, tokenHash, agreementId: id, invitationHash, ...presentation });
     expect(dependencies.verifyOtp).not.toHaveBeenCalled();
     expect(dependencies.caller).not.toHaveBeenCalled();
   });

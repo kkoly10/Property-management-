@@ -40,13 +40,15 @@ export async function sendAgreementSignInLink(input: {
   tokenHash: string;
   invitationHash: string;
   agreementId: string;
+  locale?: AuthEntryLocale;
 }) {
   const origin = originForAudience("resident");
   if (!origin) return false;
   const url = createAgreementSignInLink(origin, {
     agreementId: input.agreementId, invitationHash: input.invitationHash, tokenHash: input.tokenHash,
   });
-  return deliverAuthLink(input.email, "magiclink", "resident", url);
+  if (input.locale === "es-MX") url.searchParams.set("lang", input.locale);
+  return deliverAuthLink(input.email, "magiclink", "resident", url, input.locale);
 }
 
 async function deliverAuthLink(

@@ -13,11 +13,13 @@ import type {
   AgreementSummary, AgreementSurface, ApplicationSigningSetup, getRentalApplicationAgreementSources,
 } from "@/lib/data/rental-agreements";
 import type { EsignConsentSummary } from "@/lib/data/signatures";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
+import { PARTICIPANT_AGREEMENT_COPY, SPANISH_SIGNATURE_FEEDBACK } from "./participant-agreement-copy";
 
-export function ActionMessage({ state }: { state: ActionState }) {
+export function ActionMessage({ state, lang }: { state: ActionState; lang?: AuthEntryLocale }) {
   if (!state.message) return null;
-  return <p role={state.status === "error" ? "alert" : "status"} className={state.status === "error" ? "text-sm text-destructive" : "text-sm"}>{state.message}</p>;
+  return <p lang={lang} role={state.status === "error" ? "alert" : "status"} className={state.status === "error" ? "text-sm text-destructive" : "text-sm"}>{state.message}</p>;
 }
 
 export function AgreementInvitationResendForm({ agreementId, organizationId, operationId, signer }: {
@@ -146,42 +148,49 @@ export function AgreementIssueForm({ options, organizationId, actorId, agreement
   </form>;
 }
 
-export function AgreementSignatureForm({ agreement, consent, surface, organizationId }: {
+export function AgreementSignatureForm({ agreement, consent, surface, organizationId, locale = "en-US" }: {
   agreement: AgreementSummary;
   consent: EsignConsentSummary;
   surface: AgreementSurface;
   organizationId: string | null;
+  locale?: AuthEntryLocale;
 }) {
   const [state, action, pending] = useActionState(signAgreementAction, initialActionState);
-  return <form action={action} className="grid gap-4">
+  const spanish = surface === "participant" && locale === "es-MX";
+  const copy = PARTICIPANT_AGREEMENT_COPY[spanish ? "es-MX" : "en-US"];
+  const feedback = spanish && state.message ? SPANISH_SIGNATURE_FEEDBACK.get(state.message) : undefined;
+  return <form lang={spanish ? "es-MX" : undefined} action={action} className="grid gap-4">
     <input type="hidden" name="surface" value={surface} />
     <input type="hidden" name="organizationId" value={organizationId ?? ""} />
     <input type="hidden" name="agreementId" value={agreement.agreementId} />
     <input type="hidden" name="versionId" value={agreement.sourceVersionId} />
     <input type="hidden" name="sha256" value={agreement.sourceSha256} />
     <input type="hidden" name="consentVersion" value={consent.version} />
-    <div className="rounded-lg border bg-muted/30 p-4">
+    {spanish ? <p className="text-sm text-muted-foreground">
+      El aviso de firma electrónica y las tres confirmaciones se muestran en inglés.
+    </p> : null}
+    <div lang="en-US" className="rounded-lg border bg-muted/30 p-4">
       <h3 className="font-medium">{consent.title}</h3>
       <p className="mt-2 whitespace-pre-line text-sm leading-6">{consent.body}</p>
     </div>
     <div className="grid gap-2">
-      <Label htmlFor="agreement-signer-name">Full legal name</Label>
+      <Label htmlFor="agreement-signer-name">{copy.name}</Label>
       <Input name="signerName" id="agreement-signer-name" autoComplete="name" minLength={2} maxLength={160} required />
     </div>
-    <label className="flex items-start gap-2 text-sm">
+    <label lang="en-US" className="flex items-start gap-2 text-sm">
       <input className="mt-1 h-4 w-4 shrink-0 accent-primary" name="reviewed" type="checkbox" required />
       <span>I have read this version of the agreement PDF.</span>
     </label>
-    <label className="flex items-start gap-2 text-sm">
+    <label lang="en-US" className="flex items-start gap-2 text-sm">
       <input className="mt-1 h-4 w-4 shrink-0 accent-primary" name="consented" type="checkbox" required />
       <span>I consent to the use of electronic records and signatures under the disclosure above.</span>
     </label>
-    <label className="flex items-start gap-2 text-sm">
+    <label lang="en-US" className="flex items-start gap-2 text-sm">
       <input className="mt-1 h-4 w-4 shrink-0 accent-primary" name="intent" type="checkbox" required />
       <span>I have read and agree to this document, and I intend my electronic signature to bind me to it.</span>
     </label>
-    <ActionMessage state={state} />
-    <Button className="w-fit" type="submit" disabled={pending}>{pending ? "Saving signature…" : "Sign agreement"}</Button>
+    <ActionMessage state={feedback ? { ...state, message: feedback } : state} lang={feedback ? "es-MX" : "en-US"} />
+    <Button className="w-fit" type="submit" disabled={pending}>{pending ? copy.saving : copy.sign}</Button>
   </form>;
 }
 

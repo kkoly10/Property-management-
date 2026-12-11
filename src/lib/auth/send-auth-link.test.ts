@@ -68,3 +68,17 @@ it("keeps the agreement sign-in email in English with its resident audience and 
     tags: [{ name: "auth_action", value: "magiclink" }, { name: "audience", value: "resident" }],
   }));
 });
+
+it("reuses Spanish sign-in copy and adds only a presentation query before the existing agreement proof", async () => {
+  const agreementId = "10000000-0000-4000-8000-000000000001";
+  const invitationHash = "a".repeat(64);
+  const url = new URL(`https://crecyliving.com/documents/agreements/${agreementId}/claim#sign_in=synthetic.local`);
+  agreementLink.mockReturnValue(url);
+  expect(await sendAgreementSignInLink({ email, tokenHash, invitationHash, agreementId, locale: "es-MX" })).toBe(true);
+  expect(agreementLink).toHaveBeenCalledExactlyOnceWith("https://crecyliving.com", { agreementId, invitationHash, tokenHash });
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    to: email, subject: "Tu enlace de acceso a Crecy",
+    text: expect.stringContaining(`/documents/agreements/${agreementId}/claim?lang=es-MX#sign_in=synthetic.local`),
+    html: expect.stringContaining('<html lang="es">'),
+  }));
+});

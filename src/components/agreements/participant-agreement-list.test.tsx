@@ -33,6 +33,16 @@ it("gives an invalid cursor a first-page recovery path without loading any agree
   expect(list).not.toHaveBeenCalled();
 });
 
+it("keeps Spanish and the exact record on participant list and paging links", async () => {
+  list.mockResolvedValue({ mode: "ready", organizationId: null, agreements: [agreement], page: { nextId: agreementId } });
+  render(await AgreementList({ surface: "participant", afterId, invalidCursor: false, locale: "es-MX" }));
+  expect(list).toHaveBeenCalledExactlyOnceWith(afterId);
+  expect(screen.getByRole("link", { name: /Older signed lease.*Todas las partes firmaron/ }))
+    .toHaveAttribute("href", `${path}/${agreementId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Primera página" })).toHaveAttribute("href", `${path}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Página siguiente" })).toHaveAttribute("href", `${path}?after=${agreementId}&lang=es-MX`);
+});
+
 it("labels the rolling fallback as recent without offering pagination", async () => {
   list.mockResolvedValue({ mode: "ready", organizationId: null, agreements: [agreement], page: null });
   render(await AgreementList({ surface: "participant", afterId: null, invalidCursor: false }));
