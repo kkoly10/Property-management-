@@ -58,6 +58,24 @@ it("renders a posted bank return alongside earlier refund history with a truthfu
   expect(adjustments.getByText("$8.00")).toBeVisible();
 });
 
+it.each([
+  ["returned", "manual_payment_return", "Recorded external return"],
+  ["reversed", "manual_payment_reversal", "Manual payment reversed"],
+])("keeps the original manual receipt and shows its booked %s amount and date", async (status, kind, label) => {
+  const adjustment = { kind, amountMinor: 1000, currencyCode: receipt.currencyCode, effectiveOn: "2026-12-05" };
+  rpc.mockResolvedValue({ data: { ...receipt, source: "check", status, allocations: [], postedAdjustments: [adjustment] }, error: null });
+  await open();
+
+  expect(screen.getByText("PAY-FORMER")).toBeVisible();
+  expect(screen.getByText(status)).toHaveClass("text-warning");
+  expect(screen.getAllByText("$10.00")).toHaveLength(2);
+  expect(screen.queryByText("December rent")).not.toBeInTheDocument();
+  const adjustments = within(screen.getByRole("region", { name: "Posted payment adjustments" }));
+  expect(adjustments.getByText(label)).toBeVisible();
+  expect(adjustments.getByText("$10.00")).toBeVisible();
+  expect(adjustments.getByText("Dec 5, 2026")).toHaveAttribute("datetime", adjustment.effectiveOn);
+});
+
 it("projects only approved adjustment fields and preserves a recorded recovery", async () => {
   const recovery = { ...bankReturn, kind: "bank_return_recovery", effectiveOn: "2026-12-05" };
   rpc.mockResolvedValue({ data: { ...receipt, postedAdjustments: [

@@ -52,7 +52,7 @@ export type PaymentAttemptItem = {
   initiatedAt: string; expiresAt: string | null; confirmedAt: string | null; isCurrent: boolean;
 };
 const postedReceiptAdjustment = z.object({
-  kind: z.enum(["refund", "bank_return", "bank_return_recovery"]),
+  kind: z.enum(["refund", "bank_return", "bank_return_recovery", "manual_payment_return", "manual_payment_reversal"]),
   amountMinor: z.int().positive(),
   currencyCode: z.enum(["USD", "CAD", "MXN"]),
   effectiveOn: z.iso.date(),

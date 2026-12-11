@@ -8,7 +8,13 @@ import { getPaymentReceipt } from "@/lib/data/finance";
 export const dynamic = "force-dynamic";
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 const effectiveDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
-const adjustmentLabel = { refund: "Refund", bank_return: "Bank return", bank_return_recovery: "Bank return recovered" } as const;
+const adjustmentLabel = {
+  refund: "Refund",
+  bank_return: "Bank return",
+  bank_return_recovery: "Bank return recovered",
+  manual_payment_return: "Recorded external return",
+  manual_payment_reversal: "Manual payment reversed",
+} as const;
 
 export default async function ReceiptPage({ params, searchParams }: {
   params: Promise<{ documentId: string }>;
