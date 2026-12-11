@@ -1,5 +1,33 @@
 # Connected browser verification
 
+## Qualified bilingual Cloud preview on December 11, 2026
+
+Exact `fd795750408a8f1d271f2ec9b41834c55cc4e20c` passed all 1,696 unit tests in
+240 files, lint, TypeScript, scheduler and migration checks. The static seal
+has SHA-256 `77e55699ea88de6c1ad2264359dda978d4d49380cf4fcbd4eafd42d1f93de222`. The migration and PostgreSQL
+fixture source trees match the qualified 260-migration finance build that
+passed the populated restore and 15 native PostgreSQL cases.
+
+Both configured Mexican Spanish Auth cases passed on the exact product
+revision. The resident activated the invited account and retrieved the exact
+signed file. The landlord reopened the Canadian rental setup in Spanish while
+keeping CAD, with no new tenancies, charges, invitations or listings. The
+focused seal has SHA-256 `62d072baf1ce92c93157be91d0aa87697f20279588fff34d80ea167dae08b1f2`.
+
+The strict managed suite passed all 25 cases across 15 files, four database
+readbacks and the messaging singleton. The repeated September write-off still
+had one completed receipt and one balanced journal. All five provider counters
+stayed at zero and the local stacks stopped. The managed seal has SHA-256
+`42427c579da61620fdaae19c5251f7cf45e635caa5c0f876dafbc8678cd8e9a4` and the required seal has SHA-256
+`1dbc5ef948906acba3d9f73ba6c7bbac232bf45691690bb7a8f88cf602f324f9`.
+
+All 370 standalone browser cases passed without retries or skips. The
+standalone seal has SHA-256 `83d492dd086c5378a61bb7327cd522839a0e40c101d8eb847c5a561d6748b226`. The active Cloud
+preview passed 25 route and content checks and 61 additional GET checks. The
+latest probes verified Spanish invitation display, English fallback and exact
+Spanish rental setup in the preview. The live seal has SHA-256
+`2f97c1bca8e067d705922c4e8bb3c5274bee96a41d7f4512a1e227445b93f72b`.
+
 ## Focused Mexican Spanish qualification on December 11, 2026
 
 Branch revision `fd795750408a8f1d271f2ec9b41834c55cc4e20c` passed both configured
@@ -22,8 +50,7 @@ language remained separate. [Landlord first-use browser](../../e2e-local/landlor
 The disposable catalog and both private Storage settings matched the exact
 260 restore. Both case ports and the managed stack were stopped. The focused
 manifest has SHA-256 `62d072baf1ce92c93157be91d0aa87697f20279588fff34d80ea167dae08b1f2`.
-The active Cloud preview remains on qualified finance revision `812f0a5`.
-Full preview qualification for the bilingual follow-on remains open.
+That focused build was followed by the full qualification recorded above.
 
 ## Integrated 260-migration qualification on December 11, 2026
 
@@ -74,7 +101,7 @@ Its manifest has SHA-256 `81b402f6a8c8facf87dfb855620916b603889df8105b02f9e5e281
 [Settlement history browser](../../e2e-local/settlement-resolution-history.spec.ts)
 
 All 370 standalone browser cases passed without retries or skips. The standalone
-manifest has SHA-256 `5042c07e64c99fb73a7a363b6f31d78e63c7bb8868666606806f596affdd727a`. The active Cloud preview
+manifest has SHA-256 `5042c07e64c99fb73a7a363b6f31d78e63c7bb8868666606806f596affdd727a`. The Cloud preview at that checkpoint
 passed 25 route and content checks and 58 additional GET checks, including the
 bounded write-off view and a stale settlement exception cursor. The live
 manifest has SHA-256 `24dc46d9c82043c2aebab64cf66f347fb06e03a794d3c035356e413157c38cbf`.
