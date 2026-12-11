@@ -179,6 +179,31 @@ export async function prepareReservationRelease() {
       array[${quote(recorded.chargeScheduleId)}]::uuid[],${key()})`);
   }
 
+  function recordExternalDeposit(recorded: ScheduledReservation, amountMinor: number) {
+    const deposit = (version: number, entry: object) => setup(`record_tenancy_deposit_entry(${org},${quote(recorded.tenancyId)},
+      ${version},${key()},${json({ ...entry, amountMinor, effectiveOn: beforeDay })})`);
+    deposit(0, { kind: "obligation" });
+    deposit(1, { kind: "receipt", custodian: "Synthetic external deposit custodian", reference: "Synthetic deposit receipt", confirmed: true });
+  }
+
+  function fundedSnapshot(recorded: ScheduledReservation) {
+    const tenancy = quote(recorded.tenancyId);
+    const accounting = sql<{ receivableMinor: number; journals: object[]; providerCounters: Record<string, number> }>(`select jsonb_build_object(
+      'receivableMinor',(select coalesce(sum(e.debit_minor-e.credit_minor),0) from public.journal_entries e
+        join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
+        where e.organization_id=${org} and e.tenancy_id=${tenancy} and a.account_code='1100'),
+      'journals',(select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb) from public.journal_entries e
+        where e.organization_id=${org} and e.tenancy_id=${tenancy}),
+      'providerCounters',jsonb_build_object('connections',(select count(*) from public.provider_connections c where c.organization_id=${org}),
+        'paymentWebhooks',(select count(*) from private.provider_webhook_events e where e.organization_id=${org}),
+        'settlements',(select count(*) from public.settlement_batches b where b.organization_id=${org}),
+        'deliveries',(select count(*) from private.notification_deliveries d join private.notification_jobs j on j.id=d.notification_job_id
+          where j.organization_id=${org})));`);
+    return { reservation: snapshot(recorded), accounting,
+      deposit: setup<{ heldMinor: string; obligationMinor: string }>(`get_tenancy_deposit(${org},${tenancy})`) };
+  }
+
   return { postgres, organizationId, propertyId, unitId, owner, renter, start, availableAfter,
-    pdf, agreement, listing: { ...listing, title: listingTitle }, advancePropertyDay, snapshot, generateAfterRelease };
+    pdf, agreement, listing: { ...listing, title: listingTitle }, advancePropertyDay, snapshot, generateAfterRelease,
+    recordExternalDeposit, fundedSnapshot };
 }

@@ -208,3 +208,77 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
     await Promise.all(contexts.map((context) => context.close()));
   }
 });
+
+test("a funded reservation requires review after a no-show and retains its booked records", async ({ page }, testInfo) => {
+  const fixture = await prepareReservationRelease();
+  const receivableMinor = 11500;
+  const depositMinor = 25000;
+  await signIn(page, fixture.owner.email, fixture.owner.password, recordLease);
+  const activation = await page.request.post(activationPath, {
+    headers: { "idempotency-key": randomUUID() },
+    data: { organizationId: fixture.organizationId, propertyId: fixture.propertyId, unitId: fixture.unitId,
+      openingBalanceMinor: receivableMinor, firstChargeDueDate: fixture.start,
+      household: { displayName: "Synthetic funded reservation", members: [{ firstName: "Synthetic", lastName: "Renter",
+        email: fixture.renter.email, primaryContact: true, financiallyResponsible: true }] },
+      lease: { source: "operator_supplied", startDate: fixture.start, rentAmountMinor: 120000, currencyCode: "USD", rentFrequency: "monthly",
+        signedDocumentId: fixture.pdf.documentId, signedDocumentVersionId: fixture.pdf.versionId },
+    },
+  });
+  expect(activation.status(), await activation.text()).toBe(201);
+  const recorded = await activation.json() as ScheduledReservation;
+  expect(recorded).toMatchObject({ possessionStatus: "scheduled", signedDocumentVersionId: fixture.pdf.versionId });
+  fixture.recordExternalDeposit(recorded, depositMinor);
+
+  const tenancy = `/app/tenancies/${recorded.tenancyId}`;
+  const pdf = `/api/v1/documents/${fixture.pdf.documentId}/download?versionId=${fixture.pdf.versionId}`;
+  async function signedPdfDigest() {
+    const file = await page.request.get(pdf);
+    expect(file.status()).toBe(200);
+    return digest(await file.body());
+  }
+  const originalPdf = await signedPdfDigest();
+  expect(originalPdf).toBe(fixture.pdf.digest);
+  await page.goto(`${tenancy}/move-in`);
+  await page.getByLabel("Appointment date").fill(fixture.start);
+  await page.getByRole("button", { name: "Plan or reschedule handover", exact: true }).click();
+  await expect(page.getByText("Handover planned", { exact: true })).toBeVisible();
+  fixture.advancePropertyDay();
+  await page.reload();
+  await page.getByRole("button", { name: "Record a no-show", exact: true }).click();
+  await expect(page.getByText("No-show recorded", { exact: true })).toBeVisible();
+  const blockers = page.getByRole("region", { name: "Financial review required" });
+  await expect(blockers.getByText("Ledger entries", { exact: true })).toBeVisible();
+  await expect(blockers.getByText("External deposit records", { exact: true })).toBeVisible();
+  await expect(blockers.getByRole("link", { name: "Review tenancy accounting" })).toHaveAttribute("href", `${tenancy}/closeout#tenancy-accounting`);
+  await expect(blockers.getByRole("link", { name: "Review security deposit" })).toHaveAttribute("href", `${tenancy}/closeout#tenancy-deposit`);
+  await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
+  const before = fixture.fundedSnapshot(recorded);
+  expect(before).toMatchObject({ reservation: { tenancyStatus: "scheduled", signedVersion: fixture.pdf.versionId,
+    moveIn: { state: "no_show", version: 2, handedOverOn: null },
+    financial: { charges: 0, attempts: 0, payments: 0, journals: 2, deposits: 2 },
+    schedule: { status: "active", firstDue: fixture.start, nextRun: fixture.start },
+    closeoutRows: 0, receipt: null, auditRows: 0, eventRows: 0 },
+  accounting: { receivableMinor, providerCounters: { connections: 0, paymentWebhooks: 0, settlements: 0, deliveries: 0 } },
+  deposit: { heldMinor: String(depositMinor), obligationMinor: String(depositMinor) } });
+
+  const owner = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+  expect((await owner.auth.signInWithPassword({ email: fixture.owner.email, password: fixture.owner.password })).error).toBeNull();
+  const factor = await owner.auth.mfa.enroll({ factorType: "totp" });
+  if (factor.error || !factor.data) throw new Error("A disposable owner authenticator could not be enrolled.");
+  const remaining = 30_000 - Date.now() % 30_000;
+  if (remaining < 1_500) await sleep(remaining + 150);
+  const verified = await owner.auth.mfa.challengeAndVerify({ factorId: factor.data.id, code: authenticatorCode(factor.data.totp.secret) });
+  expect(verified.error).toBeNull();
+  expect((await owner.auth.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel).toBe("aal2");
+  const denied = await owner.rpc("release_unstarted_tenancy_reservation", { p_organization_id: fixture.organizationId,
+    p_tenancy_id: recorded.tenancyId, p_expected_move_in_version: 2, p_operation_id: randomUUID(),
+    p_evidence_reference: "Synthetic funded cancellation decision", p_confirmed: true });
+  expect(denied.error?.message).toBe("RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED");
+  expect(fixture.fundedSnapshot(recorded)).toEqual(before);
+  expect(await signedPdfDigest()).toBe(originalPdf);
+  await testInfo.attach("funded-reservation-release-evidence.json", { contentType: "application/json", body: JSON.stringify({
+    postgres: fixture.postgres, realOwnerMfa: true, scheduledNoShowRetained: true, ledgerAndDepositBlockersVisible: true,
+    signedPdfSha256: originalPdf, receivableMinor, externalDepositHeldMinor: depositMinor, unchangedReadback: true,
+    releaseAuditEvents: 0, releaseOutboxEvents: 0, providerCounters: before.accounting.providerCounters,
+  }) });
+});
