@@ -23,15 +23,16 @@ async function openSyntheticLink(page: Page, url: URL) {
 }
 
 async function acceptInvitation(page: Page, status: 200 | 403) {
-  await expect(page.getByRole("button", { name: "Accept invitation", exact: true })).toBeEnabled();
+  const accept = page.getByRole("button", { name: "Aceptar invitación", exact: true });
+  await expect(accept).toBeEnabled();
   const captured = capturePost(page, `${invitePath}/accept`);
-  await page.getByRole("button", { name: "Accept invitation", exact: true }).click();
+  await accept.click();
   const response = await captured;
   expect(response.status()).toBe(status);
   return response.json();
 }
 
-test("a first-time resident accepts the exact direct lease portal invitation", async ({ browser, baseURL }, testInfo) => {
+test("a first-time resident accepts the exact direct lease portal invitation in Mexican Spanish", async ({ browser, baseURL }, testInfo) => {
   const fixture = await prepareDirectResidentInvitation();
   const { organizationId, owner, renter, otherAccount, propertyId, unitId, pdf } = fixture;
   const origin = new URL(baseURL!).origin;
@@ -84,13 +85,17 @@ test("a first-time resident accepts the exact direct lease portal invitation", a
       await operator.getByRole("link", { name: "View residents", exact: true }).click();
       await expect(operator).toHaveURL("/app/residents");
       await expect(operator.getByText(renter.email, { exact: true })).toBeVisible();
+      const residentRow = operator.getByRole("listitem").filter({ hasText: renter.email });
+      await residentRow.getByLabel("Invitation language", { exact: true }).selectOption("es-MX");
       const submission = capturePost(operator, invitePath);
-      await operator.getByRole("button", { name: "Invite to portal", exact: true }).click();
+      await residentRow.getByRole("button", { name: "Invite to portal", exact: true }).click();
       const response = await submission;
       expect(response.status()).toBe(201);
       expect(response.request().postDataJSON()).toMatchObject({ organizationId, relationshipId: before.personId,
-        relationshipType: "resident_person", email: renter.email, redirectSurface: "crecy_living" });
-      const { invitationId, deliveryState } = await response.json() as { invitationId: string; deliveryState: string };
+        relationshipType: "resident_person", email: renter.email, locale: "es-MX", redirectSurface: "crecy_living" });
+      const { invitationId, deliveryState, activationUrl } = await response.json() as {
+        invitationId: string; deliveryState: string; activationUrl: string;
+      };
       expect(deliveryState).toBe("queued");
       await expect(operator.getByText("Invitation queued", { exact: true })).toBeVisible();
       const pending = fixture.readScope(activated.tenancyId);
@@ -103,7 +108,7 @@ test("a first-time resident accepts the exact direct lease portal invitation", a
       const job = jobs[0];
       const { id: jobId, templateCode, locale, status, channel, recipientUserId, recipientAddress } = job;
       expect({ templateCode, locale, status, channel, recipientUserId, recipientAddress }).toEqual({
-        templateCode: "resident_invitation", locale: "en-US", status: "queued", channel: "email",
+        templateCode: "resident_invitation", locale: "es-MX", status: "queued", channel: "email",
         recipientUserId: pending.authAccounts[0].id, recipientAddress: renter.email,
       });
       expect(job.payload.authTokenRequired === true).toBe(true);
@@ -114,14 +119,19 @@ test("a first-time resident accepts the exact direct lease portal invitation", a
       expect(link.origin).toBe(origin);
       expect(link.pathname).toBe("/auth/confirm");
       expect(link.searchParams.get("type")).toBe("magiclink");
+      expect(link.searchParams.get("lang")).toBe("es-MX");
       expect(link.searchParams.get("token_hash") === job.payload.authTokenHash).toBe(true);
       const acceptance = new URL(link.searchParams.get("next") ?? "/", origin);
       expect(acceptance.origin).toBe(origin);
       expect(acceptance.pathname).toBe(acceptPath);
+      expect(acceptance.searchParams.get("lang")).toBe("es-MX");
+      const directActivation = new URL(activationUrl);
+      expect(directActivation.pathname).toBe(acceptance.pathname);
+      expect(directActivation.search === acceptance.search).toBe(true);
       expect(sha256(acceptance.searchParams.get("token") ?? "")).toBe(job.tokenSha256);
       expect(rendered.body.includes(link.href)).toBe(true);
       const syntheticReceipt = { rendering: "queued_template_local_capture", transport: "none", invitationId, jobId,
-        templateCode, channel, status, recipientUserId, renderedContentSha256: sha256(rendered.body),
+        templateCode, locale, channel, status, recipientUserId, renderedContentSha256: sha256(rendered.body),
         credentialPath: link.pathname, acceptancePath: acceptance.pathname };
       return { link, acceptance, pending, syntheticReceipt };
     });
@@ -130,20 +140,28 @@ test("a first-time resident accepts the exact direct lease portal invitation", a
       await signIn(unrelated, otherAccount.email, otherAccount.password, acceptPath);
       await openSyntheticLink(unrelated, portal.acceptance);
       expect(await acceptInvitation(unrelated, 403)).toMatchObject({ code: "INVITATION_RECIPIENT_MISMATCH" });
-      await expect(unrelated.getByText("Sign in with the email address that received this invitation.", { exact: true })).toBeVisible();
+      await expect(unrelated.getByText("Inicia sesión con el correo electrónico que recibió esta invitación.", { exact: true })).toBeVisible();
       expect(fixture.readScope(activated.tenancyId)).toEqual(portal.pending);
     });
 
     const access = await test.step("verify the invited identity, accept explicitly, and download the pinned private PDF", async () => {
+      await openSyntheticLink(resident, portal.acceptance);
+      await expect(resident.getByRole("main")).toHaveAttribute("lang", "es-MX");
+      const signIn = await resident.getByRole("link", { name: "Iniciar sesión para continuar", exact: true }).getAttribute("href");
+      const signInUrl = new URL(signIn ?? "/", origin);
+      expect(signInUrl.pathname).toBe("/login");
+      expect(signInUrl.searchParams.get("lang")).toBe("es-MX");
+      expect(signInUrl.searchParams.get("next") === `${portal.acceptance.pathname}${portal.acceptance.search}`).toBe(true);
       await openSyntheticLink(resident, portal.link);
+      await expect(resident.getByRole("main")).toHaveAttribute("lang", "es-MX");
       const verified = fixture.readScope(activated.tenancyId);
       const recipientId = portal.syntheticReceipt.recipientUserId;
       expect(verified).toEqual({ ...portal.pending, authAccounts: [{ id: recipientId, confirmed: true }] });
       const receipt = { organizationId, relationshipId: before.personId, relationshipType: "resident_person",
         redirectSurface: "crecy_living", status: "active" };
       expect(await acceptInvitation(resident, 200)).toMatchObject(receipt);
-      await expect(resident.getByText("Your resident portal is now active.", { exact: true })).toBeVisible();
-      await resident.getByRole("link", { name: "Open your home", exact: true }).click();
+      await expect(resident.getByText("Tu portal de residente ya está activo.", { exact: true })).toBeVisible();
+      await resident.getByRole("link", { name: "Ir al inicio de tu portal", exact: true }).click();
       await expect(resident).toHaveURL("/home");
       await expect(resident.getByText(fixture.propertyName, { exact: true }).first()).toBeVisible();
 

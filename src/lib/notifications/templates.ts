@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
 import { originForAudience, rentalsOrigin, type LinkAudience } from "@/lib/runtime/host";
 import { EMAIL_CHROME } from "@/lib/notifications/email-brand";
 import { isRentalInquiryTopic, rentalInquiryTopicLabels } from "@/lib/rental-inquiry-topics";
@@ -246,8 +248,7 @@ function documentPortalUrl(audience: LinkAudience | null | undefined): string | 
  *
  * Opening it lands on Crecy's `/auth/confirm`, which redeems the hash server-side with
  * `verifyOtp({ type: "magiclink", token_hash })`, writes the session to cookies, and then redirects to
- * `next` — the invitation acceptance path with the Crecy token. One click signs the person in AND
- * accepts, and there is no second competing email.
+ * `next`, the invitation acceptance path with the Crecy token. The recipient then accepts explicitly.
  *
  * `next` stays relative on purpose. `/auth/confirm` re-validates it with `safeRedirectPath` and builds
  * the final redirect from its own origin, so nothing here can steer a just-signed-in user off-site.
@@ -258,12 +259,12 @@ function documentPortalUrl(audience: LinkAudience | null | undefined): string | 
  * `authTokenRequired` is refused by the worker rather than rendered this way, because this template's
  * own copy says opening the link signs the recipient in, and without the credential that is false.
  */
-function invitationCta(p: Record<string, unknown>, path: string, audience: LinkAudience): string {
-  const token = typeof p.invitationToken === "string" ? p.invitationToken.trim() : "";
+function invitationCta(p: Record<string, unknown>, path: string, audience: LinkAudience, locale: AuthEntryLocale = "en-US"): string {
+  const candidate = typeof p.invitationToken === "string" ? p.invitationToken.trim() : "";
   // base64url only — the shape the invitation route mints. Anything else is not appended.
-  const acceptPath = token && /^[A-Za-z0-9_-]+$/.test(token)
-    ? `${path}?token=${encodeURIComponent(token)}`
-    : path;
+  const token = /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : null;
+  const acceptPath = path === "/invitations/accept" ? relationshipInvitationPath(token, locale)
+    : token ? `${path}?token=${encodeURIComponent(token)}` : path;
 
   const hash = typeof p.authTokenHash === "string" ? p.authTokenHash.trim() : "";
   const origin = originForAudience(audience);
@@ -273,6 +274,7 @@ function invitationCta(p: Record<string, unknown>, path: string, audience: LinkA
   url.searchParams.set("token_hash", hash);
   url.searchParams.set("type", "magiclink");
   url.searchParams.set("next", acceptPath);
+  if (locale === "es-MX") url.searchParams.set("lang", locale);
   return url.toString();
 }
 
@@ -628,7 +630,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         ],
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de residente",
-        ctaUrl: invitationCta(p, "/invitations/accept", "resident"),
+        ctaUrl: invitationCta(p, "/invitations/accept", "resident", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },

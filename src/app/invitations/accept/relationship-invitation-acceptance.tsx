@@ -6,11 +6,17 @@ import { CheckCircle2, LoaderCircle, LogIn, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
+import { invitationAcceptError, invitationCopy } from "./invitation-copy";
 
 type Result = { redirectSurface?: "crecy_living" | "crecy_owner" };
 
-export function RelationshipInvitationAcceptance({ token, signedIn }: { token: string | null; signedIn: boolean }) {
+export function RelationshipInvitationAcceptance({ token, signedIn, locale }: {
+  token: string | null; signedIn: boolean; locale: AuthEntryLocale;
+}) {
   const router = useRouter();
+  const copy = invitationCopy[locale];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<Result | null>(null);
@@ -26,23 +32,26 @@ export function RelationshipInvitationAcceptance({ token, signedIn }: { token: s
         body: JSON.stringify({ token }),
       });
       const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.error ?? "The invitation could not be accepted.");
-      setResult(body as Result);
-      router.refresh();
+      if (!response.ok) {
+        setError(invitationAcceptError(locale, body));
+      } else {
+        setResult(body as Result);
+        router.refresh();
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The invitation could not be accepted.");
+      setError(locale === "en-US" && cause instanceof Error ? cause.message : copy.error);
     } finally {
       setBusy(false);
     }
   }
 
-  if (!token) return <Alert variant="destructive"><AlertDescription>The invitation link is incomplete.</AlertDescription></Alert>;
+  if (!token) return <Alert variant="destructive"><AlertDescription>{copy.incomplete}</AlertDescription></Alert>;
   if (!signedIn) {
-    const next = `/invitations/accept?token=${encodeURIComponent(token)}`;
+    const next = relationshipInvitationPath(token, locale);
     return (
       <div className="space-y-4">
-        <Alert variant="info"><LogIn className="h-5 w-5" /><AlertDescription>Sign in with the email address that received this invitation. The invitation stays bound to that account.</AlertDescription></Alert>
-        <Button asChild><Link href={`/login?next=${encodeURIComponent(next)}`}>Sign in to continue</Link></Button>
+        <Alert variant="info"><LogIn className="h-5 w-5" /><AlertDescription>{copy.signInDetail}</AlertDescription></Alert>
+        <Button asChild><Link href={authEntryPath("/login", locale, { next })}>{copy.signIn}</Link></Button>
       </div>
     );
   }
@@ -50,18 +59,18 @@ export function RelationshipInvitationAcceptance({ token, signedIn }: { token: s
     const owner = result.redirectSurface === "crecy_owner";
     return (
       <div className="space-y-4">
-        <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>Your {owner ? "owner" : "resident"} portal is now active.</AlertDescription></Alert>
-        <Button asChild><Link href={owner ? "/owner" : "/home"}>Open your {owner ? "owner portal" : "home"}</Link></Button>
+        <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>{owner ? copy.ownerActive : copy.residentActive}</AlertDescription></Alert>
+        <Button asChild><Link href={owner ? "/owner" : "/home"}>{owner ? copy.openOwnerPortal : copy.openHome}</Link></Button>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm leading-6 text-muted-foreground">Accepting links this account to the resident or owner record your property team invited. They can revoke access later.</p>
+      <p className="text-sm leading-6 text-muted-foreground">{copy.acceptDetail}</p>
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
       <Button type="button" disabled={busy} onClick={accept}>
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
-        {busy ? "Activating…" : "Accept invitation"}
+        {busy ? copy.accepting : copy.accept}
       </Button>
     </div>
   );

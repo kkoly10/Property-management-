@@ -39,6 +39,29 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe("the token-hash confirmation route", () => {
+  it("redeems a rendered Spanish resident invitation and keeps only the original acceptance token in the destination", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.crecyos.com");
+    vi.stubEnv("NEXT_PUBLIC_LIVING_ROOT_DOMAIN", "crecyliving.com");
+    const invitationToken = "abc-DEF_123";
+    const rendered = renderNotification({ templateCode: "resident_invitation", locale: "es-MX", payload: {
+      invitationToken, authTokenHash: GOOD_HASH,
+    } });
+    expect(rendered?.ctaLabel).toBe("Abrir mi portal de residente");
+    const link = new URL(rendered!.ctaUrl!);
+    expect(link.origin).toBe("https://crecyliving.com");
+    expect(link.pathname).toBe("/auth/confirm");
+    expect(link.searchParams.get("lang")).toBe("es-MX");
+
+    const response = await GET(confirmRequest(link.search, link.origin));
+    expect(verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "magiclink", token_hash: GOOD_HASH });
+    expect(response.headers.get("location")).toBe(`${link.origin}/invitations/accept?token=${invitationToken}&lang=es-MX`);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+
+    verifyOtp.mockResolvedValueOnce({ error: { message: "Expired credential." } });
+    const expired = await GET(confirmRequest(link.search, link.origin));
+    expect(expired.headers.get("location")).toBe(`${link.origin}/login?auth_error=1&lang=es-MX`);
+  });
+
   it("carries Spanish and an exact signup continuation after redeeming the same OTP", async () => {
     const intent = "20000000-0000-4000-8000-000000000001";
     const next = `/onboarding/continue?intent=${intent}&path=property_manager&unrecognized=1`;

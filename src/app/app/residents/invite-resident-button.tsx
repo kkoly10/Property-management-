@@ -1,10 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle, Mail, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { INVITATION_DELIVERY_COPY } from "@/lib/notifications/delivery-copy";
 import type { InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 
@@ -24,7 +27,10 @@ export function InviteResidentButton({ personId, organizationId, email, invitati
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [alreadyActive, setAlreadyActive] = useState(false);
+  const [locale, setLocale] = useState<AuthEntryLocale>("en-US");
+  const [retrying, setRetrying] = useState(false);
   const idempotencyKey = useRef<string | null>(null);
+  const localeId = useId();
 
   if (invitationState === "active" || alreadyActive) return <Badge variant="info">Portal active</Badge>;
 
@@ -37,7 +43,7 @@ export function InviteResidentButton({ personId, organizationId, email, invitati
       const response = await fetch("/api/v1/invitations", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": idempotencyKey.current },
-        body: JSON.stringify({ organizationId, relationshipType: "resident_person", relationshipId: personId, email, locale: "en-US", redirectSurface: "crecy_living" }),
+        body: JSON.stringify({ organizationId, relationshipType: "resident_person", relationshipId: personId, email, locale, redirectSurface: "crecy_living" }),
       });
       const body = await response.json() as { error?: string; code?: string };
       if (!response.ok) {
@@ -50,6 +56,7 @@ export function InviteResidentButton({ personId, organizationId, email, invitati
       setSent(true);
       router.refresh();
     } catch (caught) {
+      setRetrying(idempotencyKey.current !== null);
       setError(caught instanceof Error ? caught.message : "The invitation could not be created.");
     } finally {
       setPending(false);
@@ -69,11 +76,21 @@ export function InviteResidentButton({ personId, organizationId, email, invitati
 
   return <div className="flex flex-col items-end gap-1">
     {delivery && <Badge variant={delivery.variant} title={delivery.hint}>{delivery.label}</Badge>}
-    <Button size="sm" variant={invitationState === "invited" ? "outline" : "default"} disabled={disabled || pending || !email} onClick={invite}>
+    {email ? <div className="space-y-1">
+      <Label htmlFor={localeId}>Invitation language</Label>
+      <NativeSelect id={localeId} value={locale} disabled={disabled || pending || retrying}
+        onChange={(event) => setLocale(authEntryLocale(event.currentTarget.value))}>
+        <option value="en-US">English (United States)</option>
+        <option value="es-MX" lang="es-MX">Español (México)</option>
+      </NativeSelect>
+    </div> : null}
+    <Button type="button" size="sm" variant={invitationState === "invited" ? "outline" : "default"} disabled={disabled || pending || !email} onClick={invite}>
       {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : invitationState === "invited" ? <Mail className="h-4 w-4" /> : <Send className="h-4 w-4" />}
       {invitationState === "invited" ? "Resend invite" : "Invite to portal"}
     </Button>
     {!email ? <span className="text-xs text-muted-foreground">Add an email to invite</span> : null}
-    {error ? <span className="max-w-[220px] text-right text-xs text-destructive">{error}</span> : null}
+    {error ? <span role="alert" className="max-w-[220px] text-right text-xs text-destructive">
+      {error}{retrying ? " Retry to confirm the same invitation and language." : null}
+    </span> : null}
   </div>;
 }

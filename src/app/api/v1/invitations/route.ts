@@ -2,6 +2,8 @@ import { createHash, createHmac } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { generateInvitationAuthToken } from "@/lib/auth/invitation-link";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
 import { invitationDatabaseError, invitationErrorResponse } from "@/lib/api/invitations";
 import { inviteRelationshipSchema } from "@/lib/validation/invitations";
 
@@ -31,7 +33,8 @@ export async function POST(request: Request) {
     .digest("base64url");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
   const tokenPrefix = tokenHash.slice(0, 10);
-  const activationPath = `/invitations/accept?token=${encodeURIComponent(rawToken)}`;
+  const locale = input.redirectSurface === "crecy_living" ? authEntryLocale(input.locale) : "en-US";
+  const activationPath = relationshipInvitationPath(rawToken, locale);
   let admin;
   try {
     admin = createAdminClient();
