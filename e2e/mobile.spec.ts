@@ -37,6 +37,7 @@ const ROUTE_FIXTURES: Record<string, { id: string; search?: Record<string, strin
     propertyId: previewStatementProperty, bookId: "d2000000-0000-4000-8000-000000000001",
   } },
   "/app/owner-statements/[ownerEntityId]/remittances": { id: previewStatementOwner, search: { propertyId: previewStatementProperty } },
+  "/app/payments/settlements/[settlementId]/history": { id: "90000000-0000-4000-8000-000000000009" },
 };
 const SEGMENT_FIXTURES: Record<string, string> = {
   "[unitId]": "80000000-0000-4000-8000-000000000008",
@@ -144,6 +145,11 @@ test.describe("every page fits a phone", () => {
       // Restricted application evidence is intentionally disabled in the ordinary demo build.
       if (route === "/applications/evidence" || /^\/app\/rentals\/[^/]+\/applications\/[^/]+\/evidence$/.test(route)) {
         expect(response?.status(), `${route} must fail closed while evidence collection is disabled`).toBe(404);
+        return;
+      }
+      if (route === "/app/payments/settlements/90000000-0000-4000-8000-000000000009/history") {
+        expect(response?.status(), "Private settlement history requires an authorized workspace").toBe(404);
+        await expect(page.getByText("SET-3F7A91C224BE", { exact: true })).toHaveCount(0);
         return;
       }
       if (isApplicantStatus) {
