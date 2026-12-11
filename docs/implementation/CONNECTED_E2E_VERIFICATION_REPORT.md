@@ -1,5 +1,59 @@
 # Connected browser verification
 
+## Integrated 260-migration qualification on December 11, 2026
+
+Exact build `812f0a593cdd8c1569c838b620210933e12313cd` passed all 1,679 unit tests across
+237 files, lint, TypeScript, the scheduler guard and migration validation. The
+static manifest has SHA-256 `7f1ecfcdde45594cfee98b54399c21e4b767a88782b41d2d7e48439f17d7089f`. All 19 enabled
+ledger tests passed, including native alias and catalog-drift detection on the
+260-expand phase. That manifest has SHA-256 `47c7a93e4b35d072f68a8a1a69c307817016f83716f780c066751c42b8bfa765`.
+
+PostgreSQL 17.12 replayed the 260 expand and seven contract migrations. The
+populated 258-migration snapshot upgraded and restored to the clean scoped catalog.
+The only catalog additions were the two authenticated finance readers and two
+supporting reconciliation indexes. The prior routine owners and grants, 30
+selected record sets, balanced journals, both private bucket settings and both
+file checksums were retained. The restore manifest has SHA-256
+`ae5d6751f7f3471ea91573f22eb10012b328f7ae1d0edb0dbd9e6af99814473b`.
+
+All seven native concurrency cases and eight supplements passed. The write-off
+fixture paged both 26 eligible tenancies and 26 tied historical charges as 25
+plus one. Scoped actors recovered the exact older charge using a minimal read
+projection without calling the document-evidence read. The ordinary write-off
+command then posted $1,100 with a balanced entry and returned the same journal
+on retry. The settlement fixture reached complete totals of 29 batches, 28 open
+exceptions and 27 allocation conflicts. A stale exception cursor left other
+pages available. Closing the last exception on a batch preserved its unreconciled
+status. Both paged reads preserved existing financial records. The native
+manifest has SHA-256 `c09e26b8110c841174e6ae856c54916c12c3a06b121d97f579832b9e54d17295`.
+[Write-off fixture](../../scripts/validate-operator-write-off-options-postgres.mjs) · [Settlement fixture](../../scripts/validate-operator-settlement-reconciliation-postgres.mjs)
+
+The managed suite passed all 25 strict browser cases across 15 files, four
+database readbacks and the message singleton check. Chromium used the normal
+write-off picker for the exact September charge, allowed the posting to commit and
+lost the first successful response. Retrying used the original request body and
+key and returned the same balanced $1,500 journal. The database recorded one
+receipt, one write-off transaction, one audit and one outbox event. The repeat-tenancy focus recovered the exact
+former balance, kept payment and balance filters independent, and preserved
+its connected financial readbacks. The required stage held all five provider
+counters at zero. The managed manifest has SHA-256 `287d6b57b3299646e8ff75df898d52d44a48f9e9a6e9fa8ad6995c74fd115ef0`
+and the required manifest has SHA-256 `84e2203d420486ee9b72d115f0f937c1c6cfb070aa615bcaa4dd8a82bd8902a0`.
+[Write-off browser case](../../e2e-connected/financial-reversals.spec.ts) · [Repeat tenancy](../../e2e-local/repeat-tenancy.spec.ts)
+
+A separate settlement browser fixture ran after the required evidence was
+sealed. Its local synthetic connector and two payout batches allowed the
+authorized operator to recover 26 historical dispositions across pages of 20
+and six. The scope and cursor denials passed, and the unreconciled payout and
+journal evidence were preserved. The local supplement made zero provider calls.
+Its manifest has SHA-256 `81b402f6a8c8facf87dfb855620916b603889df8105b02f9e5e281c2780194f6`.
+[Settlement history browser](../../e2e-local/settlement-resolution-history.spec.ts)
+
+All 370 standalone browser cases passed without retries or skips. The standalone
+manifest has SHA-256 `5042c07e64c99fb73a7a363b6f31d78e63c7bb8868666606806f596affdd727a`. The active Cloud preview
+passed 25 route and content checks and 58 additional GET checks, including the
+bounded write-off view and a stale settlement exception cursor. The live
+manifest has SHA-256 `24dc46d9c82043c2aebab64cf66f347fb06e03a794d3c035356e413157c38cbf`.
+
 ## Integrated 258-migration qualification on December 11, 2026
 
 Exact build `71e9137b58708bf1648352c0cc8725f5f25a418d` passed all 1,657 unit tests
@@ -37,7 +91,7 @@ counters stayed at zero. The final managed manifest has SHA-256
 [Repeat-tenancy browser](../../e2e-local/repeat-tenancy.spec.ts)
 
 The standalone suite passed all 370 browser cases without retries or skips. Its
-manifest has SHA-256 `3660787a5a7202f4d12800d80a46a021fb6e08e4f8f590890b51add9df072613`. The active Cloud preview
+manifest has SHA-256 `3660787a5a7202f4d12800d80a46a021fb6e08e4f8f590890b51add9df072613`. The Cloud preview at that checkpoint
 passed 25 route and content checks and 55 additional GET checks, including exact
 balance focus, independent payment search and an invalid balance cursor. The
 live manifest has SHA-256 `24ae53533ba29aa21261316522c033bad36ba861620379f8f69d973fc553f4af`.
