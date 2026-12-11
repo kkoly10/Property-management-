@@ -211,7 +211,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
           select ${org},${payment},1,'USD','Synthetic paginated refund',statement_timestamp()-interval '1 day'
           from generate_series(1,26);
         set constraints all immediate;
-        set local role authenticated; set local request.jwt.claims=${claims};
+        set local role authenticated;
+        set local request.jwt.claim.sub=${quote(admin.id)}; set local request.jwt.claim.aal='aal2';
+        set local request.jwt.claims=${claims};
         with first as materialized (select public.${refundPage()} as data)
         select jsonb_build_array(first.data,public.get_workspace_closure_pending_refund_blockers(
           ${org},(first.data->>'nextId')::uuid,25)) from first;
