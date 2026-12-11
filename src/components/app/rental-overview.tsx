@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { ArrowRight, Plus, House } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
 
-export function RentalOverview({ workspace }: { workspace: RentalWorkspace }) {
+export function RentalOverview({ workspace, locale = "en-US" }: { workspace: RentalWorkspace; locale?: AuthEntryLocale }) {
+  const spanish = locale === "es-MX";
   const properties = new Map(workspace.properties.map((property) => [property.id, property]));
   const occupied = new Set(workspace.tenancies.filter((tenancy) => tenancy.status !== "scheduled").map((tenancy) => tenancy.unit_id));
   const scheduled = new Set(workspace.tenancies.filter((tenancy) => tenancy.status === "scheduled").map((tenancy) => tenancy.unit_id));
@@ -13,7 +15,9 @@ export function RentalOverview({ workspace }: { workspace: RentalWorkspace }) {
         <p className="mt-3 max-w-xl text-muted-foreground">Start with your space. Add the renter and agreement you already have, then manage the rental here.</p></div>
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline"><Link href="/app/agreements">Rental agreements</Link></Button>
-        <Button asChild><Link href="/app/rentals/new"><Plus className="h-4 w-4" />Add a rental</Link></Button>
+        <Button asChild><Link lang={locale} href={spanish ? "/app/rentals/new?lang=es-MX" : "/app/rentals/new"}>
+          <Plus aria-hidden="true" className="h-4 w-4" />{spanish ? "Agrega una renta" : "Add a rental"}
+        </Link></Button>
       </div>
     </header>
     {workspace.mode === "error" ? <p role="alert" className="rounded-lg border border-destructive/40 p-5">Your rentals could not be loaded. Refresh before creating anything else.</p>

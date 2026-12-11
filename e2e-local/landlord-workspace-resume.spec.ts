@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import type { AuthEntryLocale } from "../src/lib/auth/entry-locale";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
 import { signupResumePath } from "../src/lib/marketing/acquisition";
 
@@ -74,29 +75,34 @@ test("a returning landlord verifies the same continuation, explicitly selects th
   const addressA = "18 Synthetic Avenue";
   const addressB = "29 Synthetic Crescent";
 
-  async function verifyContinuation(page: Page) {
+  async function verifyContinuation(page: Page, locale: AuthEntryLocale = "en-US") {
     // Mint a one-time credential in local Auth. The test never sends the generated email.
     const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
     const hash = data.properties?.hashed_token;
     if (error || !hash || data.user.id !== actor) throw new Error("Could not issue the local verification fixture.");
-    await page.goto(`/auth/confirm?${new URLSearchParams({ token_hash: hash, type: "magiclink", next })}`);
-    await expect(page).toHaveURL(`${baseURL}${next}`);
+    const spanish = locale === "es-MX";
+    const confirmation = new URLSearchParams({ token_hash: hash, type: "magiclink", next });
+    if (spanish) confirmation.set("lang", locale);
+    await page.goto(`/auth/confirm?${confirmation}`);
+    await expect(page).toHaveURL(`${baseURL}${next}${spanish ? "&lang=es-MX" : ""}`);
     expect(new URL(page.url()).searchParams.has("token_hash")).toBe(false);
-    await expect(page.getByText(/Plan preference Free · Canada · monthly/)).toBeVisible();
-    await page.getByRole("link", { name: "Open workspaces" }).click();
+    await expect(page.getByText(spanish ? /Plan preferido Free · Canadá · mensual/ : /Plan preference Free · Canada · monthly/)).toBeVisible();
+    await page.getByRole("link", { name: spanish ? "Abre tus espacios de trabajo" : "Open workspaces" }).click();
   }
 
-  async function chooseFromLandlordEntry(page: Page, context: BrowserContext, workspace: typeof a) {
-    await expect(page).toHaveURL(/\/onboarding\/landlord$/);
-    await expect(page.getByRole("heading", { name: "Your rental workspaces" })).toBeVisible();
-    const choices = page.getByRole("button").filter({ hasText: "Self-managing rental workspace" });
+  async function chooseFromLandlordEntry(page: Page, context: BrowserContext, workspace: typeof a, locale: AuthEntryLocale = "en-US") {
+    const spanish = locale === "es-MX";
+    const query = spanish ? "?lang=es-MX" : "";
+    await expect(page).toHaveURL(`${baseURL}/onboarding/landlord${query}`);
+    await expect(page.getByRole("heading", { name: spanish ? "Tus espacios de trabajo de rentas" : "Your rental workspaces" })).toBeVisible();
+    const choices = page.getByRole("button").filter({ hasText: spanish ? "Espacio de trabajo para rentas propias" : "Self-managing rental workspace" });
     await expect(choices).toHaveCount(2);
     await expect(choices.filter({ hasText: professional.name })).toHaveCount(0);
     expect(await activeWorkspace(context)).toBeNull();
     const choice = choices.filter({ hasText: workspace.name });
     await expect(choice).toHaveAttribute("value", workspace.id);
     await choice.click();
-    await expect(page).toHaveURL(/\/app\/rentals$/);
+    await expect(page).toHaveURL(`${baseURL}/app/rentals${query}`);
     await expect.poll(() => activeWorkspace(context)).toBe(workspace.id);
   }
 
@@ -128,12 +134,19 @@ test("a returning landlord verifies the same continuation, explicitly selects th
       await expect(first.locator("#first-action")).toHaveValue("find_renter");
     });
 
-    await test.step("verify the same landlord continuation on a fresh phone and resume only B after choosing it", async () => {
-      await verifyContinuation(second);
-      await chooseFromLandlordEntry(second, secondDevice, b);
-      await second.goto("/app/rentals/new");
-      await expect(second.getByLabel("Street address")).toHaveValue(addressB);
+    await test.step("verify in Spanish on a fresh phone and reopen only B's saved draft through its rental workspace", async () => {
+      await verifyContinuation(second, "es-MX");
+      await chooseFromLandlordEntry(second, secondDevice, b, "es-MX");
+      const setupLink = second.getByRole("link", { name: "Agrega una renta", exact: true });
+      await setupLink.click();
+      await expect(second).toHaveURL(`${baseURL}/app/rentals/new?lang=es-MX`);
+      await expect(second.getByLabel("Calle y número")).toHaveValue(addressB);
       await expect(second.locator("#first-action")).toHaveValue("find_renter");
+      await second.getByRole("link", { name: "Volver a mis rentas", exact: true }).click();
+      await expect(second).toHaveURL(`${baseURL}/app/rentals?lang=es-MX`);
+      await setupLink.click();
+      await expect(second.getByLabel("Calle y número")).toHaveValue(addressB);
+      expect(await activeWorkspace(secondDevice)).toBe(b.id);
       await expect.poll(() => second.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
         .toBeLessThanOrEqual(1);
       await second.screenshot({ path: testInfo.outputPath("390px-resumed-workspace-b.png"), fullPage: true });
@@ -167,7 +180,7 @@ test("a returning landlord verifies the same continuation, explicitly selects th
       expect((await creation).status()).toBe(409);
       await expect(stale.getByRole("alert").filter({ hasText: "Your selected workspace changed" })).toBeVisible();
       await second.reload();
-      await expect(second.getByLabel("Street address")).toHaveValue(addressB);
+      await expect(second.getByLabel("Calle y número")).toHaveValue(addressB);
       await expect(second.locator("#first-action")).toHaveValue("find_renter");
     });
 

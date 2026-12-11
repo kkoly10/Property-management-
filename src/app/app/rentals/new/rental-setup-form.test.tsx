@@ -98,6 +98,7 @@ describe("guided homeowner setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retoma la configuración pendiente" }));
     expect(screen.getByText(nextLabel)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Falta confirmar el resultado de un envío anterior.");
+    expect(screen.getByRole("link", { name: "Consulta mis rentas" })).toHaveAttribute("href", "/app/rentals?lang=es-MX");
     fireEvent.click(screen.getByRole("button", { name: "Reintenta la misma solicitud" }));
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(`/app/rentals/${key}${route}`));
     const request = fetcher.mock.calls[0][1];

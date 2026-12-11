@@ -23,7 +23,7 @@ export default async function LandlordEntryPage({ searchParams }: { searchParams
 
   if (context.state === "none") redirect(createPath);
   if (context.state === "active" && context.active.customerPath === "self_managing") {
-    redirect("/app/rentals");
+    redirect(locale === "es-MX" ? "/app/rentals?lang=es-MX" : "/app/rentals");
   }
 
   const selfManaged = context.organizations.filter((organization) => organization.customerPath === "self_managing");

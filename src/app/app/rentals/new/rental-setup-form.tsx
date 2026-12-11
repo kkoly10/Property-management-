@@ -321,7 +321,7 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
       <div className="flex flex-wrap gap-3">
         <Button type="button" onClick={submit} disabled={pending || disabled}>{pending ? copy.saving : locked ? copy.retry : copy.create}</Button>
         <Button type="button" variant="outline" disabled={locked || pending} onClick={() => { setReview(null); setError(null); }}>{copy.edit}</Button>
-        <Button asChild variant="ghost"><Link href="/app/rentals">{copy.checkRentals}</Link></Button>
+        <Button asChild variant="ghost"><Link href={spanish ? "/app/rentals?lang=es-MX" : "/app/rentals"}>{copy.checkRentals}</Link></Button>
       </div>
     </section>}
     {error && <p id="rental-setup-error" ref={errorRef} tabIndex={-1} role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm">{error}</p>}

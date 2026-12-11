@@ -46,6 +46,15 @@ describe("private rental setup loads the scoped draft", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review rental setup" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Save rental draft" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Back to my rentals" })).toHaveAttribute("href", "/app/rentals");
+  });
+
+  it("keeps Mexican Spanish on the return to the existing rental workspace", async () => {
+    vi.mocked(getInventorySetupDraft).mockResolvedValue({ revision: 0, fields: {}, operationKey: null });
+
+    render(await RentalSetupPage({ searchParams: Promise.resolve({ lang: "es-MX" }) }));
+
+    expect(screen.getByRole("link", { name: "Volver a mis rentas" })).toHaveAttribute("href", "/app/rentals?lang=es-MX");
   });
 
   it("continues to show an inactive preview without reading a draft", async () => {
