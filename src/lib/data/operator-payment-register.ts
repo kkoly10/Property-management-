@@ -7,11 +7,28 @@ export const paymentReferenceLimit = 160;
 export type PaymentRegisterQuery = { paymentReference?: string; paymentAfter?: string };
 export type PaymentRegisterPage = ReturnType<typeof paymentRegisterPage>;
 
+function receivedMilliseconds(value: string) {
+  if (value === "infinity") return Infinity;
+  if (value === "-infinity") return -Infinity;
+  return Date.parse(value);
+}
+
+function receivedMicroseconds(value: string) {
+  const fraction = /\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1] ?? "";
+  return Number(fraction.padEnd(6, "0"));
+}
+
 function byReceived(left: PaymentSummaryItem, right: PaymentSummaryItem) {
-  // Retain the register's existing priority for entries without a received date.
-  const leftTime = left.receivedAt === null ? Infinity : Date.parse(left.receivedAt);
-  const rightTime = right.receivedAt === null ? Infinity : Date.parse(right.receivedAt);
-  return rightTime - leftTime || right.paymentId.localeCompare(left.paymentId);
+  const byId = () => right.paymentId.localeCompare(left.paymentId);
+  if (left.receivedAt === right.receivedAt) return byId();
+  if (left.receivedAt === null) return -1;
+  if (right.receivedAt === null) return 1;
+
+  // Postgres retains six fractional digits. Compare normalized instants first,
+  // then recover precision within the same millisecond before breaking UUID ties.
+  return receivedMilliseconds(right.receivedAt) - receivedMilliseconds(left.receivedAt)
+    || receivedMicroseconds(right.receivedAt) - receivedMicroseconds(left.receivedAt)
+    || byId();
 }
 
 function cursorDate(payment: PaymentSummaryItem) {
