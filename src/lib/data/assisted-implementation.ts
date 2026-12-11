@@ -108,22 +108,34 @@ export async function getAssistedCutoverReview(organizationId: string) {
   }
 }
 
-const possessionStages = z.array(z.object({
+const possessionStageSchema = z.object({
   propertyId: z.uuid(), propertyName: z.string(), tenancies: cutoverCount, scheduled: cutoverCount,
   cleanAgreements: cutoverCount, version: cutoverCount, state: z.enum(["held", "released"]).nullable(),
   recordedAt: z.iso.datetime({ offset: true }).nullable(),
-}));
+});
+const possessionPageSchema = z.object({
+  organizationId: z.uuid(), importJobId: z.uuid(), validationReceiptId: z.uuid(),
+  items: z.array(possessionStageSchema).max(25), selected: possessionStageSchema.nullable(),
+  nextId: z.uuid().nullable(), invalidCursor: z.boolean(),
+});
 
-export async function getAssistedPossessionStages(organizationId: string, importJobId: string) {
+export async function getAssistedPossessionPropertyPage(organizationId: string, importJobId: string, validationReceiptId: string,
+  afterId?: string, selectedId?: string) {
   try {
-    const { data, error } = await (await createClient()).rpc("get_assisted_possession_stages", {
-      p_organization_id: organizationId, p_import_job_id: importJobId,
+    const { data, error } = await (await createClient()).rpc("get_assisted_possession_property_page", {
+      p_organization_id: organizationId, p_import_job_id: importJobId, p_validation_receipt_id: validationReceiptId,
+      p_after_property_id: afterId ?? null, p_selected_property_id: selectedId ?? null, p_limit: 25,
     });
-    const result = possessionStages.safeParse(data);
-    return !error && result.success ? result.data : null;
+    const result = possessionPageSchema.safeParse(data);
+    if (!error && result.success && result.data.organizationId === organizationId
+      && result.data.importJobId === importJobId && result.data.validationReceiptId === validationReceiptId
+      && (!result.data.selected || result.data.selected.propertyId === selectedId)) {
+      return result.data.invalidCursor ? { mode: "invalid_cursor" } as const : { mode: "ready", ...result.data } as const;
+    }
   } catch {
-    return null;
+    return { mode: "unavailable" } as const;
   }
+  return { mode: "unavailable" } as const;
 }
 
 const possessionDetailSchema = z.object({

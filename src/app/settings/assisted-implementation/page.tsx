@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionStages, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionPropertyPage, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
-import { assistedImplementationPath as path, possessionRecoveryHref } from "./possession-navigation";
+import { assistedImplementationPath as path, possessionPropertiesHref, possessionRecoveryHref } from "./possession-navigation";
 import { PossessionRecovery } from "./possession-recovery";
 
 const queryUuid = z.uuid().transform((id) => id.toLowerCase());
@@ -21,7 +21,7 @@ type QueryValue = string | string[];
 
 export default async function AssistedImplementationPage({
   searchParams,
-}: { searchParams: Promise<{ importJob?: QueryValue; possessionProperty?: QueryValue; possessionAfter?: QueryValue }> }) {
+}: { searchParams: Promise<{ importJob?: QueryValue; possessionProperty?: QueryValue; possessionAfter?: QueryValue; possessionPropertyAfter?: QueryValue }> }) {
   const context = await getOrganizationContext();
   if (context.state !== "active") redirect("/app");
   const workspace = context.active;
@@ -29,21 +29,27 @@ export default async function AssistedImplementationPage({
   const importJob = queryUuid.safeParse(query.importJob).data;
   const propertyId = queryUuid.safeParse(query.possessionProperty).data;
   const after = queryUuid.safeParse(query.possessionAfter).data;
-  const requestsPossession = query.possessionProperty !== undefined || query.possessionAfter !== undefined;
+  const propertyAfter = queryUuid.safeParse(query.possessionPropertyAfter).data;
+  const requestsTenancies = query.possessionProperty !== undefined || query.possessionAfter !== undefined;
+  const requestsPropertyPage = query.possessionPropertyAfter !== undefined;
+  const requestsPossession = requestsTenancies || requestsPropertyPage;
   // Keep invalid scope invalid through MFA, without echoing its supplied value.
-  const recoveryHref = requestsPossession
-    ? possessionRecoveryHref(propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
+  const recoveryHref = requestsTenancies
+    ? possessionRecoveryHref(requestsPropertyPage ? "" : propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
       query.possessionAfter === undefined ? undefined : after ?? "")
-    : path + (importJob ? `?importJob=${importJob}` : "");
+    : requestsPropertyPage ? possessionPropertiesHref(importJob ?? "", propertyAfter ?? "")
+      : path + (importJob ? `?importJob=${importJob}` : "");
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
   const latestValidation = item?.latestValidation;
   const currentJobId = latestValidation?.importJobId;
-  const currentPossessionHref = currentJobId ? `${path}?importJob=${currentJobId}#scheduled-possession` : path;
+  const currentPossessionHref = currentJobId ? possessionPropertiesHref(currentJobId) : path;
   const header = <PageHeader title="Assisted implementation" description={workspace.displayName}
     actions={<Button asChild variant="outline"><Link href="/app/imports">Import center</Link></Button>} />;
 
-  if (item && requestsPossession && (!currentJobId || !propertyId || (query.importJob !== undefined && importJob !== currentJobId))) {
+  const mismatchedJob = (query.importJob !== undefined || requestsPropertyPage) && importJob !== currentJobId;
+  const invalidPossessionScope = !currentJobId || mismatchedJob || (requestsTenancies && (!propertyId || requestsPropertyPage));
+  if (item && requestsPossession && invalidPossessionScope) {
     const next = currentJobId && propertyId ? possessionRecoveryHref(propertyId, currentJobId) : currentPossessionHref;
     return <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
       {header}
@@ -57,16 +63,22 @@ export default async function AssistedImplementationPage({
   }
 
   const invalidAfter = query.possessionAfter !== undefined && !after;
+  const invalidPropertyAfter = requestsPropertyPage && !propertyAfter;
   const requestedValidationJob = requestsPossession ? undefined : importJob;
   const stageJobId = importJob ?? currentJobId;
-  const [cutover, stages, selectedImport, importStage, possessionDetail, actorId] = await Promise.all([
+  const [cutover, stagePage, selectedImport, importStage, possessionDetail, actorId] = await Promise.all([
     currentJobId ? getAssistedCutoverReview(workspace.organizationId) : null,
-    currentJobId ? getAssistedPossessionStages(workspace.organizationId, currentJobId) : null,
+    currentJobId && !invalidPropertyAfter
+      ? getAssistedPossessionPropertyPage(workspace.organizationId, currentJobId, latestValidation.receiptId, propertyAfter, propertyId) : null,
     item?.acceptingValidation && requestedValidationJob ? getImportJobDetail(workspace.organizationId, requestedValidationJob) : null,
     item && stageJobId ? getAssistedImportStage(workspace.organizationId, stageJobId) : null,
     currentJobId && propertyId && !invalidAfter ? getAssistedPossessionPropertyDetail(workspace.organizationId, currentJobId, propertyId, after) : null,
     item && stageJobId ? getAssistedStageActorId() : null,
   ]);
+  const currentPage = stagePage?.mode === "ready" ? stagePage : null;
+  const stages = currentPage?.selected && !currentPage.items.some((stage) => stage.propertyId === currentPage.selected?.propertyId)
+    ? [currentPage.selected, ...currentPage.items] : currentPage?.items ?? [];
+  const propertyCursorUnavailable = invalidPropertyAfter || stagePage?.mode === "invalid_cursor";
   const readProof = cutover?.proof;
   const proof = readProof && readProof.importJobId === currentJobId && readProof.validationReceiptId === latestValidation?.receiptId
     ? readProof : null;
@@ -185,13 +197,19 @@ export default async function AssistedImplementationPage({
           </> : null}
         </CardContent></Card>
       ) : null}
-      {currentJobId && (stages?.length || propertyId) ? <Card id="scheduled-possession"><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
+      {currentJobId && (stages.length || propertyId || requestsPropertyPage || stagePage?.mode === "unavailable") ? <Card id="scheduled-possession"><CardHeader><CardTitle>Scheduled possession</CardTitle></CardHeader><CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">Hold a property’s imported tenancies while all are scheduled. Before releasing a hold, file each signed agreement and record a current cutover review.</p>
-        {propertyId && !stages?.some((stage) => stage.propertyId === propertyId) ? <p role="status" className="text-sm">
+        {propertyCursorUnavailable ? <p role="status" className="text-sm">
+          This page of properties is no longer available. {" "}<Link className="underline" href={currentPossessionHref}>Return to first properties</Link>
+        </p> : null}
+        {stagePage?.mode === "unavailable" ? <p role="status" className="text-sm">
+          Scheduled possession properties are unavailable. {" "}<Link className="underline" href={currentPossessionHref}>Reload current properties</Link>
+        </p> : null}
+        {propertyId && currentPage && !currentPage.selected ? <p role="status" className="text-sm">
           This property is unavailable in the current import. {" "}<Link className="underline" href={currentPossessionHref}>View current imported properties</Link>
         </p> : null}
         <ul className="divide-y">
-          {stages?.map(stage => {
+          {stages.map(stage => {
             const allScheduled = stage.scheduled === stage.tenancies && stage.tenancies <= 100;
             const ready = allScheduled && (stage.state !== "held" || stage.cleanAgreements === stage.tenancies);
             const detail = stage.propertyId === propertyId
@@ -217,6 +235,10 @@ export default async function AssistedImplementationPage({
             </li>;
           })}
         </ul>
+        {currentPage && (currentPage.nextId || propertyAfter) ? <nav aria-label="Scheduled possession property pages" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {propertyAfter ? <Link className="underline" href={currentPossessionHref}>First properties</Link> : null}
+          {currentPage.nextId ? <Link className="underline" rel="next" href={possessionPropertiesHref(currentJobId, currentPage.nextId)}>Next properties</Link> : null}
+        </nav> : null}
       </CardContent></Card> : null}
     </main>
   );

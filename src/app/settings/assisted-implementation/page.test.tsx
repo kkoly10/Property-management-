@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  getAssistedWorkspaceCase: vi.fn(), getAssistedCutoverReview: vi.fn(), getAssistedPossessionStages: vi.fn(),
+  getAssistedWorkspaceCase: vi.fn(), getAssistedCutoverReview: vi.fn(), getAssistedPossessionPropertyPage: vi.fn(),
   getAssistedImportStage: vi.fn(), getAssistedPossessionPropertyDetail: vi.fn(),
   getAssistedStageActorId: vi.fn(),
 }));
@@ -31,7 +31,13 @@ const proof = {
 };
 const latestReview = { reviewId: review, current: true, recordedAt: cutoff, proofHash };
 const historicalReview = { ...latestReview, current: false, proofHash: historicalHash };
-const heldStage = { propertyId: property, propertyName: "Held property", tenancies: 1, scheduled: 1, cleanAgreements: 0, state: "held", version: 1 };
+const heldStage: { propertyId: string; propertyName: string; tenancies: number; scheduled: number; cleanAgreements: number; state: string | null; version: number } = { propertyId: property, propertyName: "Held property", tenancies: 1, scheduled: 1, cleanAgreements: 0, state: "held", version: 1 };
+function stagePage(items: (typeof heldStage)[], options: { nextId?: string; selected?: typeof heldStage } = {}) {
+  return async (_org: string, _job: string, _receipt: string, _after?: string, selectedId?: string) => ({
+    mode: "ready", items, selected: options.selected ?? items.find((stage) => stage.propertyId === selectedId) ?? null,
+    nextId: options.nextId ?? null,
+  });
+}
 const recoveryPath = (importJob: string) => `${path}?possessionProperty=${property}&importJob=${importJob}#scheduled-possession`;
 const readPage = async (href: string) => {
   const url = new URL(href, "https://crecy.invalid");
@@ -46,10 +52,10 @@ beforeEach(() => {
     assessmentId: assessment, acceptingValidation: true, latestValidation: { importJobId: job, receiptId: receipt, current: true },
   } });
   api.getAssistedCutoverReview.mockResolvedValue({ latestReview, proof });
-  api.getAssistedPossessionStages.mockResolvedValue([
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([
     heldStage,
     { propertyId: alternateProperty, propertyName: "Ordinary property", tenancies: 1, scheduled: 0, cleanAgreements: 1, state: null, version: 0 },
-  ]);
+  ]));
 });
 afterEach(cleanup);
 
@@ -78,7 +84,7 @@ it("shows the exact proof and only reads recovery details for the current valida
 
 it("keeps the exact property recovery link available when the current proof or cursor has changed", async () => {
   api.getAssistedCutoverReview.mockResolvedValue({ proof: null, latestReview: historicalReview });
-  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([{ ...heldStage, cleanAgreements: 1 }]));
   api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "invalid_cursor" });
   render(await AssistedImplementationPage({ searchParams: Promise.resolve({ possessionProperty: property, possessionAfter: tenancy }) }));
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, tenancy);
@@ -95,7 +101,7 @@ it("keeps the exact property recovery link available when the current proof or c
 
 it("keeps a historical review receipt distinct from the current proof and release gate", async () => {
   api.getAssistedCutoverReview.mockResolvedValue({ proof, latestReview: historicalReview });
-  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([{ ...heldStage, cleanAgreements: 1 }]));
   await readPage(recoveryPath(job));
 
   const recorded = within(screen.getByText("Recorded cutover receipt").closest("details")!);
@@ -110,10 +116,10 @@ it("keeps a historical review receipt distinct from the current proof and releas
 });
 
 it("carries a valid recovery cursor only on the selected property's form", async () => {
-  api.getAssistedPossessionStages.mockResolvedValue([
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([
     { ...heldStage, cleanAgreements: 1 },
     { ...heldStage, propertyId: alternateProperty, propertyName: "Ordinary property", state: null, version: 0 },
-  ]);
+  ]));
   api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "ready", nextId: null, items: [] });
   render(await AssistedImplementationPage({ searchParams: Promise.resolve({
     importJob: job, possessionProperty: property, possessionAfter: tenancy,
@@ -127,7 +133,7 @@ it("carries a valid recovery cursor only on the selected property's form", async
 
 it("keeps the exact review readable and withholds stage actions when the session actor cannot be verified", async () => {
   api.getAssistedStageActorId.mockResolvedValueOnce(null);
-  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([{ ...heldStage, cleanAgreements: 1 }]));
   await readPage(recoveryPath(job));
   expect(screen.getByText("Sign in again to record import or possession stages.")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Held property" })).toBeVisible();
@@ -143,8 +149,8 @@ it("keeps a stale link from switching to a later import that reused the same pro
   api.getAssistedCutoverReview.mockResolvedValueOnce({ latestReview,
     proof: { ...proof, importJobId: alternateJob, validationReceiptId: earlierReceipt },
   });
-  api.getAssistedPossessionStages.mockResolvedValueOnce([{ ...heldStage, state: "released", cleanAgreements: 1 }])
-    .mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyPage.mockImplementationOnce(stagePage([{ ...heldStage, state: "released", cleanAgreements: 1 }]))
+    .mockImplementation(stagePage([{ ...heldStage, cleanAgreements: 1 }]));
   api.getAssistedPossessionPropertyDetail.mockImplementation(async (_organizationId, requestedJob) => {
     const earlier = requestedJob === alternateJob;
     return { mode: "ready", nextId: null, items: [{ tenancyId: earlier ? earlierTenancy : tenancy,
@@ -159,7 +165,7 @@ it("keeps a stale link from switching to a later import that reused the same pro
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, alternateJob, property, undefined);
   cleanup();
   api.getAssistedPossessionPropertyDetail.mockClear();
-  api.getAssistedPossessionStages.mockClear();
+  api.getAssistedPossessionPropertyPage.mockClear();
   api.getAssistedCutoverReview.mockClear();
   api.getAssistedImportStage.mockClear();
 
@@ -169,7 +175,7 @@ it("keeps a stale link from switching to a later import that reused the same pro
   expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Download exact source file" })).not.toBeInTheDocument();
   expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
-  expect(api.getAssistedPossessionStages).not.toHaveBeenCalled();
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
   expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
   expect(api.getAssistedImportStage).not.toHaveBeenCalled();
   const currentHref = screen.getByRole("link", { name: "Review the current import" }).getAttribute("href");
@@ -189,7 +195,7 @@ it.each([
   { importJobId: alternateJob, validationReceiptId: earlierReceipt },
   { importJobId: job, validationReceiptId: earlierReceipt },
 ])("withholds possession actions when proof and the case snapshot differ ($importJobId)", async (otherProof) => {
-  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([{ ...heldStage, cleanAgreements: 1 }]));
   api.getAssistedCutoverReview.mockResolvedValue({ latestReview, proof: { ...proof, ...otherProof } });
   await readPage(recoveryPath(job));
   expect(screen.getByRole("heading", { name: "Held property" })).toBeVisible();
@@ -226,5 +232,73 @@ it("keeps an explicit invalid import invalid after MFA", async () => {
   await readPage(returnTo);
   expect(screen.getByText("This scheduled possession link is unavailable")).toBeVisible();
   expect(screen.getByRole("link", { name: "Review the current import" })).toHaveAttribute("href", recoveryPath(job));
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+});
+
+it("opens an off-page property with the current receipt and preserves the exact property's release form", async () => {
+  const firstPage = Array.from({ length: 25 }, (_, index) => ({
+    ...heldStage, propertyId: `cd000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    propertyName: `Twin property ${index + 1}`, scheduled: 0, state: null, version: 0,
+  }));
+  const last = firstPage.at(-1)!;
+  const offPage = { ...heldStage, cleanAgreements: 1 };
+  api.getAssistedPossessionPropertyPage.mockImplementationOnce(stagePage(firstPage, { nextId: last.propertyId }))
+    .mockImplementationOnce(stagePage([offPage]))
+    .mockImplementationOnce(stagePage(firstPage, { nextId: last.propertyId, selected: offPage }));
+  api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "ready", nextId: null, items: [{
+    tenancyId: tenancy, unitCode: "12B", status: "scheduled", startsOn: "2026-12-20", stage: "held", cleanAgreement: true, handover: "planned",
+  }] });
+
+  await readPage(path);
+  const next = screen.getByRole("link", { name: "Next properties" }).getAttribute("href")!;
+  expect(next).toBe(`${path}?importJob=${job}&possessionPropertyAfter=${last.propertyId}#scheduled-possession`);
+  expect(screen.getAllByRole("heading", { name: /^Twin property/ })).toHaveLength(25);
+  expect(screen.queryByRole("heading", { name: offPage.propertyName })).not.toBeInTheDocument();
+  cleanup();
+
+  await readPage(next);
+  expect(api.getAssistedPossessionPropertyPage).toHaveBeenLastCalledWith(org, job, receipt, last.propertyId, undefined);
+  const selectedHref = screen.getByRole("link", { name: "Review imported tenancies" }).getAttribute("href")!;
+  expect(selectedHref).toBe(recoveryPath(job));
+  expect(screen.getByRole("link", { name: "First properties" })).toHaveAttribute("href", `${path}?importJob=${job}#scheduled-possession`);
+  cleanup();
+
+  await readPage(selectedHref);
+  expect(api.getAssistedPossessionPropertyPage).toHaveBeenLastCalledWith(org, job, receipt, undefined, property);
+  expect(screen.getByRole("heading", { name: "Unit 12B" })).toBeVisible();
+  const release = screen.getByRole("button", { name: "Release possession hold" }).closest("form")!;
+  expect(release.querySelector('input[name="propertyId"]')).toHaveValue(property);
+  expect(release.querySelector('input[name="importJobId"]')).toHaveValue(job);
+  expect(release.querySelector('input[name="reviewId"]')).toHaveValue(review);
+});
+
+it("keeps a stale or malformed property page unavailable without falling back to its first page", async () => {
+  api.getAssistedPossessionPropertyPage.mockResolvedValueOnce({ mode: "invalid_cursor" });
+  await readPage(`${path}?importJob=${job}&possessionPropertyAfter=${property}`);
+  expect(screen.getByRole("link", { name: "Return to first properties" })).toHaveAttribute("href", `${path}?importJob=${job}#scheduled-possession`);
+  expect(screen.queryByRole("heading", { name: "Held property" })).not.toBeInTheDocument();
+  expect(api.getAssistedPossessionPropertyPage).toHaveBeenCalledExactlyOnceWith(org, job, receipt, property, undefined);
+  cleanup();
+  api.getAssistedPossessionPropertyPage.mockClear();
+
+  await readPage(`${path}?importJob=${job}&possessionPropertyAfter=malformed`);
+  expect(screen.getByRole("link", { name: "Return to first properties" })).toBeVisible();
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
+});
+
+it("carries the property-page job and cursor through MFA without reading any stage rows", async () => {
+  api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "mfa" });
+  const href = `${path}?importJob=${job}&possessionPropertyAfter=${property}#scheduled-possession`;
+  await readPage(href);
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Continue to security check" })).toHaveAttribute("href", `/settings/security/mfa?returnTo=${encodeURIComponent(href)}`);
+});
+
+it("requires deliberate recovery when a property-page link points to a previous import", async () => {
+  await readPage(`${path}?importJob=${alternateJob}&possessionPropertyAfter=${alternateProperty}#scheduled-possession`);
+  expect(screen.getByText("This scheduled possession link is unavailable")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Review the current import" })).toHaveAttribute("href", `${path}?importJob=${job}#scheduled-possession`);
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
   expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
 });

@@ -60,9 +60,13 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const sample = { Property: "Held property", Type: "multifamily", Address: "590 Fixture Avenue", City: "Richmond", State: "VA",
     Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "1A", First: "Fixture", Last: "Resident",
     Start: start, Rent: "135000", Freq: "monthly", Currency: "USD", Opening: "90000" };
+  const laterStart = run("select (current_date+90)::text;");
+  const additional = Array.from({ length: 26 }, (_, index) => ({
+    ...sample, Property: "Additional property", Address: `${610 + index} Fixture Avenue`, Start: laterStart, Opening: "0",
+  }));
   const rows = [sample, { ...sample, Unit: "2A", First: "Second", Opening: "0" },
     { ...sample, Property: "Ordinary property", Address: "591 Fixture Avenue", Opening: "0" },
-    { ...sample, Property: "Second held property", Address: "592 Fixture Avenue", Opening: "0" }];
+    { ...sample, Property: "Second held property", Address: "592 Fixture Avenue", Opening: "0" }, ...additional];
   const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
     postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", primaryFirstName: "First",
     primaryLastName: "Last", leaseStartDate: "Start", rentAmountMinor: "Rent", rentFrequency: "Freq", currencyCode: "Currency",
@@ -108,6 +112,28 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const held = quote(stages.find((stage) => stage.propertyName === "Held property").propertyId);
   const ordinary = quote(stages.find((stage) => stage.propertyName === "Ordinary property").propertyId);
   const sibling = quote(stages.find((stage) => stage.propertyName === "Second held property").propertyId);
+  const stagedPropertyPage = (after = "null", selected = "null", importJob = job, validationReceipt = quote(receipt.receiptId)) =>
+    `get_assisted_possession_property_page(${org},${importJob},${validationReceipt},${after},${selected},25)`;
+  const firstProperties = asOwner(stagedPropertyPage("null", held));
+  assert.deepEqual(firstProperties, {
+    organizationId: org.slice(1, -1), importJobId: job.slice(1, -1),
+    validationReceiptId: receipt.receiptId, invalidCursor: false, items: stages.slice(0, 25),
+    selected: stages.find(({ propertyId }) => quote(propertyId) === held), nextId: stages[24].propertyId,
+  });
+  assert.equal(firstProperties.items.some(({ propertyId }) => quote(propertyId) === held), false);
+  const remaining = asOwner(stagedPropertyPage(quote(firstProperties.nextId)));
+  assert.deepEqual(remaining.items, stages.slice(25));
+  assert.deepEqual([firstProperties.items[24].propertyName, remaining.items[0].propertyName], ["Additional property", "Additional property"]);
+  assert.deepEqual([remaining.nextId, remaining.selected], [null, null]);
+  const invalid = asOwner(stagedPropertyPage(key(), held));
+  assert.deepEqual([invalid.invalidCursor, invalid.items, invalid.selected, invalid.nextId], [true, [], null, null]);
+  assert.equal(asOwner(stagedPropertyPage("null", key())).selected, null);
+  assert.equal(asOwner(stagedPropertyPage("null", held, key())), null);
+  assert.equal(asOwner(stagedPropertyPage("null", held, job, key())), null);
+  assert.throws(() => asOwner(stagedPropertyPage(), "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => run(auth(stranger) + `select public.${stagedPropertyPage()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => run(auth(owner) + `set crecy.active_organization_id=${key()}; select public.${stagedPropertyPage()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => run(`set role anon; select public.${stagedPropertyPage()};`), /permission denied/);
   const detail = (property = held, after = "null", limit = 25, importJob = job) =>
     `get_assisted_possession_property_detail(${org},${importJob},${property},${after},${limit})`;
   const firstPage = asOwner(detail(held, "null", 1));
@@ -136,7 +162,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const callStage = (property, saved, version, state, operation = key(), confirmed = true) =>
     `record_assisted_possession_stage(${org},${job},${property},${saved.id},${saved.hash},${version},${quote(state)},${confirmed},${operation})`;
   const first = review();
-  assert.equal(stages.length, 3);
+  assert.equal(stages.length, 3 + additional.length);
   assert.equal(stages.find((stage) => stage.propertyName === "Held property").scheduled, 2);
   assert.throws(() => asOwner(callStage(held, first, 0, "held"), "aal1"), /MFA_REQUIRED/);
   assert.throws(() => run(auth(stranger) + `select public.get_assisted_possession_stages(${org},${job});`), /ORGANIZATION_SCOPE_DENIED/);
@@ -162,6 +188,9 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(plannedHandover.split("\n").at(-1), "planned");
   assert.equal(asOwner(detail()).items[0].handover, "unplanned");
   assert.deepEqual(asOwner(hold), firstHold);
+  const heldExact = asOwner(stagedPropertyPage("null", held)).selected;
+  assert.deepEqual(heldExact, readStages().find(({ propertyId }) => quote(propertyId) === held));
+  assert.equal(heldExact.state, "held");
   assert.throws(() => asOwner(callStage(ordinary, first, 0, "held", operation)), /IDEMPOTENCY_CONFLICT/);
   assert.throws(() => asOwner(callStage(held, first, 0, "held")), /ASSISTED_POSSESSION_VERSION_CONFLICT/);
   assert.throws(() => asOwner(callStage(held, first, 1, "released")), /ASSISTED_POSSESSION_CLEAN_AGREEMENTS_REQUIRED/);
@@ -351,7 +380,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(externalEffects, { paymentAttempts: 0, providerConnections: 0, providerEvents: 0,
     providerSettlements: 0, notificationJobs: 0, notificationDeliveries: 0, listings: 0 });
   console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true,
-    scopedRecoveryPages: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
+    scopedRecoveryPages: true, propertyPageSizes: [firstProperties.items.length, remaining.items.length],
+    exactOffPageProperty: true, stalePropertyCursorRejected: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
     uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
     occupiedUnitLockRetried: true, exactReplay: true, heldSiblingCharges: 0,
     firstCycle: { releasedTenancies: heldTenancies.length, generatedCharges: rent.generatedCount, recordedCheckMinor: rentMinor,

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getAssistedCutoverReview } from "./assisted-implementation";
+import { getAssistedCutoverReview, getAssistedPossessionPropertyPage } from "./assisted-implementation";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
@@ -24,5 +24,38 @@ it("does not return a saved receipt with an invalid digest", async () => {
 it("does not expose historical review metadata when the scoped read is denied", async () => {
   rpc.mockResolvedValue({ data: { proof: null, latestReview: receipt }, error: { code: "42501", message: "MFA_REQUIRED" } });
   await expect(getAssistedCutoverReview(organizationId)).resolves.toBeNull();
+  expect(rpc).toHaveBeenCalledOnce();
+});
+
+const jobId = "10000000-0000-4000-8000-000000000003";
+const propertyId = "10000000-0000-4000-8000-000000000004";
+const otherId = "10000000-0000-4000-8000-000000000005";
+const selected = { propertyId, propertyName: "Synthetic property", tenancies: 1, scheduled: 1, cleanAgreements: 0,
+  version: 1, state: "held", recordedAt: receipt.recordedAt };
+const propertyPage = { organizationId, importJobId: jobId, validationReceiptId: receipt.reviewId,
+  items: [], selected, nextId: null, invalidCursor: false };
+
+it("binds the page and exact selection to the requested organization, job and validation receipt", async () => {
+  rpc.mockResolvedValueOnce({ data: propertyPage });
+  await expect(getAssistedPossessionPropertyPage(organizationId, jobId, receipt.reviewId, otherId, propertyId))
+    .resolves.toEqual({ mode: "ready", ...propertyPage });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_assisted_possession_property_page", {
+    p_organization_id: organizationId, p_import_job_id: jobId, p_validation_receipt_id: receipt.reviewId,
+    p_after_property_id: otherId, p_selected_property_id: propertyId, p_limit: 25,
+  });
+});
+
+it.each([
+  { importJobId: otherId }, { validationReceiptId: otherId },
+  { selected: { ...selected, propertyId: otherId } },
+  { items: Array.from({ length: 26 }, () => selected) },
+])("withholds a response that no longer matches its exact case, selected property or bound", async (different) => {
+  rpc.mockResolvedValueOnce({ data: { ...propertyPage, ...different } });
+  await expect(getAssistedPossessionPropertyPage(organizationId, jobId, receipt.reviewId, undefined, propertyId)).resolves.toEqual({ mode: "unavailable" });
+});
+
+it("preserves a stale cursor error and never retries as the first property page", async () => {
+  rpc.mockResolvedValueOnce({ data: { ...propertyPage, selected: null, invalidCursor: true } });
+  await expect(getAssistedPossessionPropertyPage(organizationId, jobId, receipt.reviewId, otherId)).resolves.toEqual({ mode: "invalid_cursor" });
   expect(rpc).toHaveBeenCalledOnce();
 });

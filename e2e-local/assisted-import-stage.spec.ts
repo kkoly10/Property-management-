@@ -423,8 +423,12 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   const row = { Property: "Held recovery property", Type: "multifamily", Address: "590 Synthetic Avenue", City: "Richmond", State: "VA",
     Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "1A", First: "Synthetic", Last: "Resident",
     Start: start, Rent: "135000", Freq: "monthly", Currency: "USD", Opening: "90000" };
+  const additional = Array.from({ length: 24 }, (_, index) => ({
+    ...row, Property: "Extra recovery property", Address: `${620 + index} Synthetic Avenue`,
+    Unit: `Z${String(index + 1).padStart(2, "0")}`, Opening: "0",
+  }));
   const rows = [row, { ...row, Unit: "2B", First: "Second", Opening: "0" },
-    { ...row, Property: "Separate recovery property", Address: "591 Synthetic Avenue", Unit: "9C", Opening: "0" }];
+    { ...row, Property: "Early separate recovery property", Address: "591 Synthetic Avenue", Unit: "9C", Opening: "0" }, ...additional];
   const csv = Buffer.from([Object.keys(row).join(","), ...rows.map((record) => Object.values(record).join(",")), ""].join("\n"));
   const sourceSha256 = createHash("sha256").update(csv).digest("hex");
   const mapping = { propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
@@ -523,9 +527,9 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     const retried = await submit();
     expect(retried.ok()).toBe(true);
     const committed = await retried.json();
-    expect(committed).toMatchObject({ status: "completed", committed: { properties: 2, tenancies: 3, openingBalances: 1 } });
+    expect(committed).toMatchObject({ status: "completed", committed: { properties: 2 + additional.length, tenancies: rows.length, openingBalances: 1 } });
     await expect(page.getByText("Importación completada", { exact: true })).toBeVisible();
-    expect(commitCounts()).toEqual([2, 3, 1, 1]);
+    expect(commitCounts()).toEqual([2 + additional.length, rows.length, 1, 1]);
     await testInfo.attach("retained assisted approval across plan denial", {
       body: JSON.stringify({ importJobId, approved, blockedStatus: 402, exactRetry: committed }, null, 2),
       contentType: "application/json",
@@ -622,6 +626,19 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     const original = await page.request.get((await download.getAttribute("href"))!);
     expect(original.ok()).toBe(true);
     expect(await original.body()).toEqual(csv);
+  });
+
+  await test.step("open the exact property from the second property page", async () => {
+    await page.goto(`${assistedPath}?importJob=${importJobId}#scheduled-possession`);
+    await expect(page.getByRole("heading", { name: "Extra recovery property", exact: true })).toHaveCount(additional.length);
+    await expect(held).toHaveCount(0);
+    await page.getByRole("link", { name: "Next properties", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("importJob") === importJobId && url.searchParams.has("possessionPropertyAfter"));
+    await expect(page.getByRole("heading", { name: "Extra recovery property", exact: true })).toHaveCount(0);
+    await expect(held.getByRole("link", { name: "Review imported tenancies", exact: true })).toHaveAttribute("href", exactRecoveryPath);
+    await held.getByRole("link", { name: "Review imported tenancies", exact: true }).click();
+    await expect(page).toHaveURL((url) => exactPage(url, exactRecoveryPath));
+    await expect(held.getByRole("heading", { name: "Unit 1A", exact: true })).toBeVisible();
   });
 
   await test.step("review the exact held property, existing move-in page and linked opening balance", async () => {
@@ -740,7 +757,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(held.getByText(/Hold released.*2 of 2 scheduled/)).toBeVisible();
     await expect(held.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
     await expect(held.getByRole("heading", { name: "Unit 2B" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Separate recovery property" }).locator("..").getByText(/No hold recorded.*1 of 1 scheduled/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Early separate recovery property" }).locator("..").getByText(/No hold recorded.*1 of 1 scheduled/)).toBeVisible();
     await page.getByText("Exact import evidence", { exact: true }).click();
     await expect(page.getByText(refreshed.reviews[1].proofHash, { exact: true })).toBeVisible();
     const originalSource = await page.request.get(`/api/v1/documents/${documentId}/download?versionId=${versionId}`);
@@ -764,11 +781,14 @@ test("an owner verifies the exact source and opening posting while reviewing a h
       { id: first.tenancyId, stage: "released", status: "scheduled", signedVersionId: signedVersions[0] },
       { id: second.tenancyId, stage: "released", status: "scheduled", signedVersionId: signedVersions[1] },
       { id: separate.tenancyId, stage: null, status: "scheduled", signedVersionId: null },
+      ...heldEvidence.tenancies.slice(3),
     ]);
+    expect(heldEvidence.tenancies.slice(3)).toHaveLength(additional.length);
     expect(readSideEffects()).toEqual(before);
     expect(readLedger()).toEqual(originalLedger);
     await testInfo.attach("native tranche release and unchanged opening entries", {
       body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
+        exactOffPagePropertyRecovered: true, propertyPageSizes: [25, 1],
         shownHistoricalReceipt: { reviewId: historical.id, proofHash: historical.proofHash },
         samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true }, null, 2),
       contentType: "application/json",
