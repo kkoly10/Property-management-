@@ -82,8 +82,9 @@ it("localizes a recipient mismatch and carries Spanish to the resident home afte
 
 it.each([
   { lang: undefined, surface: "crecy_living", acceptLabel: "Accept invitation", link: "Open your home", href: "/home" },
-  { lang: "es-MX", surface: "crecy_owner", acceptLabel: "Aceptar invitación", link: "Abrir tu portal de propietario", href: "/owner" },
-])("keeps the existing $surface success destination for $lang", async ({ lang, surface, acceptLabel, link, href }) => {
+  { lang: undefined, surface: "crecy_owner", acceptLabel: "Accept invitation", link: "Open your owner portal", href: "/owner" },
+  { lang: "es-MX", surface: "crecy_owner", acceptLabel: "Aceptar invitación", link: "Abrir tu portal de propietario", href: "/owner?lang=es-MX" },
+])("opens the correct $surface success destination for $lang", async ({ lang, surface, acceptLabel, link, href }) => {
   getUser.mockResolvedValue({ data: { user: { id: "synthetic-recipient" } } });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ redirectSurface: surface })));
   await open({ token, lang });

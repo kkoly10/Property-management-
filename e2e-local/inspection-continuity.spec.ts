@@ -10,6 +10,12 @@ const comments = {
   acknowledged: "I received this exact move-out inspection.",
   disagreed: "The hall closet latch was loose before move-out.",
 };
+const moveInObservations = {
+  item: "The latch catches when the closet door is lifted.",
+  report: "The move-in walkthrough included the hall closet.",
+  disagreement: "The closet did not latch even when the door was lifted at move-in.",
+};
+const comparisonLabel = "Compare with the previous finalized inspection";
 const evidenceTitle = "Synthetic private latch photograph";
 const notice = "The external deposit register records a $25 deduction for the latch.";
 const repairTitle = "Adjust hall closet latch";
@@ -41,7 +47,11 @@ test("scanned inspection evidence supports distinct resident responses, a repair
   const closeoutPath = `/app/tenancies/${tenancyId}/closeout`;
   const depositPath = `/api/v1/tenancies/${tenancyId}/deposit`;
   const residentPath = "/home/inspections";
-  const localDate = read<string>(`select to_json((now() at time zone 'America/New_York')::date);`);
+  const { moveInOn, localDate } = read<{ moveInOn: string; localDate: string }>(`select jsonb_build_object(
+    'moveInOn',t.possession_start,'localDate',(now() at time zone p.time_zone)::date)
+    from public.tenancies t join public.properties p on p.organization_id=t.organization_id and p.id=t.property_id
+    where t.organization_id=${org} and t.id=${tenancy};`);
+  expect(moveInOn < localDate).toBe(true);
   const journalCount = () => read<number>(`select to_json(count(*)) from public.journal_transactions where organization_id=${org};`);
   const deliveriesAccepted = () => read<number>(`select to_json(count(*)) from private.notification_deliveries d
     join private.notification_jobs j on j.id=d.notification_job_id where j.organization_id=${org} and d.status in ('accepted','delivered');`);
@@ -55,6 +65,35 @@ test("scanned inspection evidence supports distinct resident responses, a repair
   const [operator, primary, secondary] = await Promise.all(contexts.map((context) => context.newPage()));
   const post = (page: Page, path: string) => page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === path);
+
+  async function createDraft(purpose: "move_in" | "move_out", observedOn: string, condition: "worn" | "needs_attention") {
+    await operator.getByRole("link", { name: "New inspection" }).click();
+    await operator.getByLabel("Purpose", { exact: true }).selectOption(purpose);
+    await operator.getByLabel("Observed date").fill(observedOn);
+    await operator.getByLabel("Room or item").fill(finding);
+    await operator.getByLabel("Condition", { exact: true }).selectOption(condition);
+    if (purpose === "move_in") {
+      await operator.getByLabel("Item notes", { exact: true }).fill(moveInObservations.item);
+      await operator.getByLabel("Inspection notes", { exact: true }).fill(moveInObservations.report);
+    }
+    await operator.getByRole("button", { name: "Save draft", exact: true }).click();
+    await operator.waitForURL((url) => url.pathname === inspectionPath && url.searchParams.has("inspection"));
+    const url = new URL(operator.url());
+    const inspectionId = url.searchParams.get("inspection")!;
+    expect(inspectionId).toMatch(/^[0-9a-f-]{36}$/);
+    return { inspectionId, reportPath: `${inspectionPath}${url.search}` };
+  }
+
+  function readMoveInInspection(id: string) {
+    return read<{ report: Record<string, unknown>; deliveries: { id: string; recipient_user_id: string }[]; responses: Record<string, unknown>[] }>(`
+      select jsonb_build_object('report',to_jsonb(i),
+        'deliveries',(select coalesce(jsonb_agg(to_jsonb(d) order by d.id),'[]'::jsonb)
+          from private.condition_inspection_deliveries d where d.inspection_id=i.id),
+        'responses',(select coalesce(jsonb_agg(to_jsonb(r) order by r.delivery_id),'[]'::jsonb)
+          from private.condition_inspection_responses r join private.condition_inspection_deliveries d on d.id=r.delivery_id
+          where d.inspection_id=i.id))
+      from private.tenancy_condition_inspections i where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${quote(id)};`);
+  }
 
   async function saveDeposit(version: number) {
     const response = post(operator, depositPath);
@@ -70,16 +109,52 @@ test("scanned inspection evidence supports distinct resident responses, a repair
 
   try {
     await signIn(operator, admin.email, password, inspectionPath);
-    await operator.getByRole("link", { name: "New inspection" }).click();
-    await operator.getByLabel("Purpose", { exact: true }).selectOption("move_out");
-    await operator.getByLabel("Observed date").fill(localDate);
-    await operator.getByLabel("Room or item").fill(finding);
-    await operator.getByLabel("Condition", { exact: true }).selectOption("needs_attention");
-    await operator.getByRole("button", { name: "Save draft", exact: true }).click();
-    await operator.waitForURL((url) => url.pathname === inspectionPath && url.searchParams.has("inspection"));
-    const reportPath = `${inspectionPath}${new URL(operator.url()).search}`;
-    const inspectionId = new URL(operator.url()).searchParams.get("inspection")!;
-    expect(inspectionId).toMatch(/^[0-9a-f-]{36}$/);
+    const moveIn = await test.step("finalize and share the move-in report, then record one resident’s disagreement", async () => {
+      const earlier = await createDraft("move_in", moveInOn, "worn");
+      const finalize = operator.getByRole("button", { name: "Finalize inspection", exact: true });
+      await finalize.click();
+      await expect(finalize).toHaveCount(0);
+      await expect(operator.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
+      await operator.getByLabel("Recipient", { exact: true }).selectOption({ label: "Fixture Resident" });
+      await operator.getByRole("button", { name: "Share report", exact: true }).click();
+      await expect(operator.getByText("Awaiting response", { exact: true })).toBeVisible();
+
+      const shared = readMoveInInspection(earlier.inspectionId);
+      expect(shared.report).toMatchObject({ id: earlier.inspectionId, tenancy_id: tenancyId, purpose: "move_in", observed_on: moveInOn,
+        finalized_by: admin.id, finalized_at: expect.any(String), version: 2, notes: moveInObservations.report,
+        checklist: [{ label: finding, condition: "worn", notes: moveInObservations.item }] });
+      expect(shared.deliveries).toEqual([expect.objectContaining({ recipient_user_id: resident.id, created_by: admin.id,
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/) })]);
+      expect(shared.responses).toEqual([]);
+      const deliveryId = shared.deliveries[0].id;
+      const deliveredPath = `${residentPath}?inspection=${deliveryId}`;
+      await Promise.all([signIn(primary, resident.email, password, residentPath), signIn(secondary, coResident.email, password, residentPath)]);
+      const earlierLink = { name: `Move-in · ${moveInOn}`, exact: true };
+      const primaryLink = primary.getByRole("link", earlierLink);
+      await expect(primaryLink).toHaveAttribute("href", deliveredPath);
+      await expect(secondary.getByRole("link", earlierLink)).toHaveCount(0);
+      await Promise.all([primaryLink.click(), secondary.goto(deliveredPath)]);
+      await expect(primary.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
+      await expect(primary.getByText(moveInObservations.item, { exact: true })).toBeVisible();
+      await expect(primary.getByText(moveInObservations.report, { exact: true })).toBeVisible();
+      await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+      await expect(secondary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
+      await expect(secondary.getByText(moveInObservations.report, { exact: true })).toHaveCount(0);
+
+      await primary.getByLabel("Comment", { exact: true }).fill(moveInObservations.disagreement);
+      await primary.getByRole("button", { name: "Record disagreement", exact: true }).click();
+      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      const original = readMoveInInspection(earlier.inspectionId);
+      expect(original).toEqual({ ...shared, responses: [expect.objectContaining({ delivery_id: deliveryId, decision: "disagreed",
+        comment: moveInObservations.disagreement, recorded_at: expect.any(String), operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) })] });
+      await operator.reload();
+      await expect(operator.getByText(moveInObservations.disagreement, { exact: true })).toBeVisible();
+      return { ...earlier, deliveryId, deliveredPath, original };
+    });
+
+    const { inspectionId, reportPath } = await createDraft("move_out", localDate, "needs_attention");
+    expect(inspectionId).not.toBe(moveIn.inspectionId);
+    await expect(operator.getByText(comparisonLabel, { exact: true })).toHaveCount(0);
     const inspection = quote(inspectionId);
 
     const evidence = await test.step("upload actual private bytes, enforce quarantine, and link the exact scanned version", async () => {
@@ -186,6 +261,40 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await operator.setViewportSize({ width: 1024, height: 900 });
     });
 
+    await test.step("compare the finalized move-out to the preserved move-in notes and recipient response", async () => {
+      const current = operator.getByRole("heading", { name: "Move-out inspection", exact: true }).locator("..");
+      await expect(current.getByText(finding, { exact: true })).toBeVisible();
+      await expect(current.getByText("Needs attention", { exact: true })).toBeVisible();
+      const comparison = operator.locator("details").filter({ has: operator.getByText(comparisonLabel, { exact: true }) });
+      await comparison.locator("summary").click();
+      for (const text of [finding, "Worn", moveInObservations.item, moveInObservations.report]) {
+        await expect(comparison.getByText(text, { exact: true })).toBeVisible();
+      }
+      const earlier = comparison.getByRole("link", { name: `Move-in · ${moveInOn}`, exact: true });
+      await expect(earlier).toHaveAttribute("href", moveIn.reportPath);
+      await earlier.click();
+      await expect(operator).toHaveURL(moveIn.reportPath);
+      await expect(operator.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
+      await expect(operator.getByText(moveInObservations.disagreement, { exact: true })).toBeVisible();
+      await expect(operator.getByRole("button", { name: "Finalize inspection", exact: true })).toHaveCount(0);
+      expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
+
+      await Promise.all([primary.goto(moveIn.deliveredPath), secondary.goto(moveIn.deliveredPath)]);
+      for (const text of [moveInObservations.item, moveInObservations.report, moveInObservations.disagreement]) {
+        await expect(primary.getByText(text, { exact: true })).toBeVisible();
+        await expect(secondary.getByText(text, { exact: true })).toHaveCount(0);
+      }
+      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await expect(primary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
+      await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+      await operator.goto(reportPath);
+      await testInfo.attach("move-in-disagreement-comparison", { contentType: "application/json", body: JSON.stringify({
+        tenancyId, moveInInspectionId: moveIn.inspectionId, moveInOn, moveInDeliveryId: moveIn.deliveryId, moveOutInspectionId: inspectionId,
+        originalRecordsSha256: createHash("sha256").update(JSON.stringify(moveIn.original)).digest("hex"),
+        reportAndResponseUnchanged: true, otherResidentDenied: true,
+      }) });
+    });
+
     const deliveries = await test.step("share one finalized report with two named residents and record separate responses", async () => {
       for (const [label, expectedCount] of [["Fixture Resident", 1], ["Avery Resident", 2]] as const) {
         await operator.getByLabel("Recipient", { exact: true }).selectOption({ label });
@@ -198,7 +307,6 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       expect(rows[resident.id]).not.toBe(rows[coResident.id]);
       const primaryReport = `${residentPath}?inspection=${rows[resident.id]}`;
       const secondaryReport = `${residentPath}?inspection=${rows[coResident.id]}`;
-      await Promise.all([signIn(primary, resident.email, password, residentPath), signIn(secondary, coResident.email, password, residentPath)]);
       await secondary.goto(primaryReport);
       await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
       await expect(secondary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
@@ -382,6 +490,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
 
     expect(journalCount()).toBe(originalJournalCount);
     expect(deliveriesAccepted()).toBe(originalDeliveriesAccepted);
+    expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

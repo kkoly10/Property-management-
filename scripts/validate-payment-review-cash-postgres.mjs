@@ -7,7 +7,9 @@ import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-applic
 const database = "crecy_payment_review_cash";
 const reviewMigration = "20261210200402";
 const receiptAdjustmentsMigration = "20261210202001";
-const verifyReceiptAdjustments = process.argv.includes("--receipt-adjustments");
+const closureDisputeMigration = "20261211100200";
+const verifyClosureDisputes = process.argv.includes("--closure-disputes");
+const verifyReceiptAdjustments = verifyClosureDisputes || process.argv.includes("--receipt-adjustments");
 const key = () => quote(randomUUID());
 
 await withLocalPostgres(async ({ psql, postgres }) => {
@@ -17,7 +19,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const target = selected.findIndex(({ version }) => version === reviewMigration);
   assert.ok(target > 0, "The review cash projection migration is missing.");
   const baseline = replayCurrentSchema(psql, database, { phase: { expandThrough: selected[target - 1].version } });
-  const { sql, command, admin, predecessor, successor, resident, owners, org, book, property, today, episode } =
+  const { sql, actor, command, admin, predecessor, successor, resident, owners, org, book, property, today, episode } =
     prepareMaintenancePostgresFixture(psql, database);
   const service = (call) => JSON.parse(sql(`set role service_role; select public.${call};`));
   const charge = service(`generate_recurring_charges(${quote(today)},array[${quote(episode.chargeScheduleId)}]::uuid[],${key()})`);
@@ -153,6 +155,32 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     service(`complete_provider_refund(${quote(pending.refundId)},null,'failed','fixture_failed',null,now())`);
     assert.deepEqual(getReceipt().postedAdjustments, [postedRefund]);
 
+    const closurePlan = verifyClosureDisputes ? schemaMigrationPlan() : null;
+    const readiness = (who = admin) => command(who, `get_organization_closure_readiness(${org})`);
+    const disputePage = (after = null, limit = 25) =>
+      `get_workspace_closure_dispute_blockers(${org},${after ? quote(after) : "null"},${limit})`;
+    const financialTrace = () => sql(`select jsonb_build_object(
+      'journal',(select count(*) from public.journal_transactions where organization_id=${org}),
+      'audit',(select count(*) from audit.audit_events where organization_id=${org}),
+      'outbox',(select count(*) from private.outbox_events where organization_id=${org}));`);
+    if (closurePlan) {
+      const readinessIdentity = () => sql(`select jsonb_build_array(p.oid,p.proowner,p.proacl,p.prosecdef,p.provolatile,p.proconfig)
+        from pg_catalog.pg_proc p where p.oid='public.get_organization_closure_readiness(uuid)'::regprocedure;`);
+      let testedMigration = false;
+      for (const migration of closurePlan.selected.filter(({ directory, version }) => directory === "migrations" && version > receiptAdjustmentsMigration)) {
+        if (migration.version !== closureDisputeMigration) {
+          sql(migration.sql);
+          continue;
+        }
+        const originalReadinessIdentity = readinessIdentity();
+        sql(migration.sql);
+        assert.equal(readinessIdentity(), originalReadinessIdentity);
+        testedMigration = true;
+      }
+      assert.equal(testedMigration, true);
+      assert.equal(readiness().counts.openDisputes, 0);
+    }
+
     const returnEvent = (eventId, kind, status) => service(`process_stripe_dispute_webhook(${quote(eventId)},${bankAccount},
       ${quote("d".repeat(64))},${quote(kind)},clock_timestamp(),false,${quote(JSON.stringify({
         providerDisputeId: "du_PaymentReviewReturn", paymentIntentId: "pi_PaymentReviewFixture", chargeId: "ch_PaymentReviewFixture",
@@ -163,10 +191,62 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const postedReturn = adjustment("bank_return", 800, returned.reversalJournalTransactionId);
     assert.deepEqual(getReceipt(), { ...beforeHistory, status: "returned", allocations: [], reconciliationStatus: "exception",
       postedAdjustments: [postedRefund, postedReturn] });
+    if (closurePlan) {
+      const single = command(admin, disputePage());
+      assert.deepEqual(single, { organizationId: org.slice(1, -1), total: 1, nextId: null, items: [{
+        disputeId: returned.disputeId, paymentId, paymentReference: "PAY-REVIEWFIXTURE", status: "needs_response",
+        openedAt: JSON.parse(sql(`select to_json(opened_at) from public.payment_disputes where id=${quote(returned.disputeId)};`)),
+      }] });
+      assert.equal(readiness().counts.openDisputes, 1);
+      const adminOnly = { id: randomUUID(), email: "closure-aggregate@example.invalid" };
+      sql(`insert into auth.users(id,email,email_confirmed_at) values(${quote(adminOnly.id)},${quote(adminOnly.email)},now());
+        insert into public.organization_memberships(organization_id,user_id,role_code,status)
+          values(${org},${quote(adminOnly.id)},'org_admin','active');`);
+      assert.equal(readiness(adminOnly).counts.openDisputes, 1);
+      assert.throws(() => command(adminOnly, disputePage()), /WORKSPACE_OWNER_REQUIRED/);
+      assert.throws(() => command(admin, disputePage(), "aal1"), /MFA_REQUIRED/);
+      assert.throws(() => actor(admin, `set crecy.active_organization_id=${key()}; select public.${disputePage()};`), /ORGANIZATION_SCOPE_DENIED/);
+      assert.throws(() => sql(`set role anon; select public.${disputePage()};`), /permission denied/);
+      assert.throws(() => command(admin, disputePage(null, 0)), /INVALID_CLOSURE_DISPUTE_PAGE/);
+      assert.throws(() => command(admin, disputePage(randomUUID())), /CLOSURE_DISPUTE_CURSOR_UNAVAILABLE/);
+
+      const priorWarnings = JSON.parse(sql(`with seeded as (
+        insert into public.payment_disputes(organization_id,payment_id,payment_attempt_id,provider_connection_id,
+          provider_dispute_id,dispute_kind,amount_minor,currency_code,reason_code,provider_status,opened_at,last_provider_event_created_at)
+        select a.organization_id,a.payment_id,a.id,a.provider_connection_id,'du_ClosurePage'||i,
+          'dispute',100,'USD','synthetic_warning',case when i%2=0 then 'warning_needs_response' else 'warning_under_review' end,
+          statement_timestamp()-interval '1 day',statement_timestamp()-interval '1 day'
+        from public.payment_attempts a cross join generate_series(1,26) i
+        where a.organization_id=${org} and a.payment_id=${payment}
+        returning id,opened_at)
+        select jsonb_agg(id order by opened_at desc,id desc) from seeded;`));
+      const beforeRead = financialTrace();
+      const first = command(admin, disputePage());
+      const second = command(admin, disputePage(first.nextId));
+      assert.deepEqual([first.items.length, second.items.length], [25, 2]);
+      assert.deepEqual([first.total, second.total, second.nextId], [27, 27, null]);
+      assert.equal(first.items.at(-1).openedAt, second.items[0].openedAt);
+      assert.deepEqual([...first.items, ...second.items].map(({ disputeId }) => disputeId), [returned.disputeId, ...priorWarnings]);
+      assert.equal(readiness().counts.openDisputes, 27);
+      assert.equal(command(admin, `get_payment_detail(${org},${payment})`).paymentId, paymentId);
+      assert.equal(financialTrace(), beforeRead);
+    }
     const recovery = returnEvent("evt_PaymentReviewRecovery", "charge.dispute.closed", "won");
     const postedRecovery = adjustment("bank_return_recovery", 800, recovery.recoveryJournalTransactionId);
     const restored = getReceipt();
     assert.equal(restored.status, "partially_refunded");
+    if (closurePlan) {
+      const first = command(admin, disputePage());
+      assert.equal(first.total, 26);
+      assert.equal(readiness().counts.openDisputes, 26);
+      assert.equal(first.items.some(({ disputeId }) => disputeId === returned.disputeId), false);
+      assert.throws(() => command(admin, disputePage(returned.disputeId)), /CLOSURE_DISPUTE_CURSOR_UNAVAILABLE/);
+      const history = command(admin, `get_payment_dispute_history(${org},${payment})`);
+      assert.ok(history.disputes.some(({ disputeId, status }) => disputeId === returned.disputeId && status === "won"));
+      console.log(JSON.stringify({ closureDisputeBlockers: { counts: closurePlan.counts, sha256: closurePlan.sha256,
+        pageSizes: [25, 2], openTotal: 27, resolvedTotal: 26, exactPaymentHistoryRetained: true,
+        staleCursorDenied: true, aggregateOnlyAdmin: true, readTraceUnchanged: true } }));
+    }
     assert.equal(restored.amountMinor, 1000);
     assert.deepEqual(restored.allocations, beforeHistory.allocations);
     assert.deepEqual(restored.postedAdjustments, [postedRefund, postedReturn, postedRecovery]);

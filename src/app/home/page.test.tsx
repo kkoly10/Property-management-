@@ -100,6 +100,28 @@ it("localizes the ready home while rendering the current unit, exact currency, a
   expect(getBalance).toHaveBeenCalledExactlyOnceWith();
 });
 
+it.each([
+  { lang: "en-US", awaiting: "Awaiting provider confirmation", failed: "Failed", retry: "Try again", receipt: "Receipt" },
+  { lang: "es-MX", awaiting: "En espera de confirmación del proveedor", failed: "Fallido", retry: "Intentar de nuevo", receipt: "Recibo" },
+])("separates a terminal failed payment from unsettled attempts in $lang", async ({ lang, awaiting, failed, retry, receipt }) => {
+  const receivedAt = "2026-12-08T15:00:00Z";
+  const posted: PaymentSummaryItem = { ...failedPayment, paymentId: "posted-payment", publicReference: "PAY-POSTED",
+    status: "succeeded", receivedAt, receiptDocumentId: "posted-receipt" };
+  const pending: PaymentSummaryItem = { ...failedPayment, paymentId: "pending-payment", publicReference: "PAY-PENDING", status: "pending" };
+  const created: PaymentSummaryItem = { ...failedPayment, paymentId: "created-payment", publicReference: "PAY-CREATED", status: "created" };
+  getBalance.mockResolvedValue({ mode: "ready", items: [current], payments: [failedPayment, pending, created, posted] });
+  await open(lang);
+
+  expect(screen.getByText(failedPayment.publicReference, { exact: true })).toBeVisible();
+  expect(screen.getByText(failed, { exact: true })).toBeVisible();
+  for (const attempt of [pending, created]) {
+    expect(screen.getByText(attempt.publicReference, { exact: false })).toHaveTextContent(awaiting);
+  }
+  expect(screen.getByText(posted.publicReference, { exact: false })).toHaveTextContent(new Date(receivedAt).toLocaleDateString(lang));
+  expect(screen.getByRole("link", { name: retry })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}`);
+  expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}`);
+});
+
 it("shows the Spanish empty state without inventing a current tenancy", async () => {
   await open("es-MX");
 

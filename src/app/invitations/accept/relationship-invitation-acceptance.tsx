@@ -57,11 +57,12 @@ export function RelationshipInvitationAcceptance({ token, signedIn, locale }: {
   }
   if (result) {
     const owner = result.redirectSurface === "crecy_owner";
-    const home = locale === "es-MX" ? "/home?lang=es-MX" : "/home";
+    const destination = owner ? "/owner" : "/home";
+    const href = locale === "es-MX" ? `${destination}?lang=es-MX` : destination;
     return (
       <div className="space-y-4">
         <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>{owner ? copy.ownerActive : copy.residentActive}</AlertDescription></Alert>
-        <Button asChild><Link href={owner ? "/owner" : home}>{owner ? copy.openOwnerPortal : copy.openHome}</Link></Button>
+        <Button asChild><Link href={href}>{owner ? copy.openOwnerPortal : copy.openHome}</Link></Button>
       </div>
     );
   }

@@ -114,15 +114,22 @@ test("a first-time owner activates the exact portal invitation in Mexican Spanis
       status: "active", redirectSurface: "crecy_owner" });
     await expect(recipient.getByText("Tu portal de propietario ya está activo.", { exact: true })).toBeVisible();
     await recipient.getByRole("link", { name: "Abrir tu portal de propietario" }).click();
-    await expect(recipient).toHaveURL("/owner");
-    await expect(recipient.getByRole("heading", { name: "Owner overview", exact: true })).toBeVisible();
+    await expect(recipient).toHaveURL("/owner?lang=es-MX");
+    const overview = recipient.getByRole("main").locator('[lang="es-MX"]');
+    const heading = overview.getByRole("heading", { name: "Resumen del propietario", exact: true });
+    await expect(heading).toBeVisible();
+    await expect(overview.getByText("Todavía no hay un estado de cuenta finalizado.", { exact: true })).toBeVisible();
+    await expect(overview.getByRole("link", { name: "Ver historial de estados de cuenta", exact: true }))
+      .toHaveAttribute("href", "/owner/statements");
+    await recipient.reload();
+    await expect(heading).toBeVisible();
     const { recipientUserId, status, invitationStatus, relationshipStatus } = readInvite(receipt.invitationId);
     expect({ recipientUserId, status, invitationStatus, relationshipStatus }).toEqual({ recipientUserId: queued.recipientUserId,
       status: "queued", invitationStatus: "accepted", relationshipStatus: "active" });
 
     await testInfo.attach("owner invitation readback", { contentType: "application/json", body: JSON.stringify({
       invitationId: receipt.invitationId, ownerEntityId, locale: queued.locale, queued: true,
-      unrelatedOwnerDenied: true, exactInvitedIdentityActivated: true, ownerLanding: true,
+      unrelatedOwnerDenied: true, exactInvitedIdentityActivated: true, ownerLanding: true, ownerLandingInSpanishAfterReload: true,
     }) });
   } finally {
     await Promise.all([invited.close(), unrelated.close()]);

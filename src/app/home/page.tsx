@@ -278,8 +278,12 @@ export default async function ResidentHomePage({ searchParams }: {
                     <div className="min-w-0">
                       <p data-financial-value className="font-semibold">{money(payment.amountMinor, payment.currencyCode, locale)}</p>
                       <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString(locale) : copy.awaitingConfirmation}
-                        <span aria-hidden="true"> · </span>
+                        {payment.receivedAt || payment.status === "pending" || payment.status === "created" ? (
+                          <>
+                            {payment.receivedAt ? new Date(payment.receivedAt).toLocaleDateString(locale) : copy.awaitingConfirmation}
+                            <span aria-hidden="true"> · </span>
+                          </>
+                        ) : null}
                         {payment.publicReference}
                       </p>
                     </div>

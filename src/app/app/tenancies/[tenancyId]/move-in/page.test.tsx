@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
-vi.mock("./move-in-form", () => ({ MoveInForm: () => null }));
+vi.mock("./move-in-form", () => ({ MoveInForm: ({ mode }: { mode: string }) => <button>{mode === "plan" ? "Plan handover" : "Record a no-show"}</button> }));
 vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Confirm keys and condition</button> }));
 vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Release reservation</button> }));
 
@@ -27,6 +27,10 @@ const moveIn = {
   tenancyId, status: "scheduled", localToday: "2026-12-04", startOn: "2026-12-05", endOn: null,
   canManage: true, version: 0, state: "unplanned", plannedOn: null, handedOverOn: null,
   keysTransferred: null, conditionReference: null, events: [],
+};
+const recordedHandover = {
+  ...moveIn, startOn: "2026-12-01", version: 2, state: "handed_over", handedOverOn: "2026-12-02",
+  keysTransferred: 2, conditionReference: "Recorded checklist 42", events: [{ action: "handover", date: "2026-12-02", version: 2 }],
 };
 const showPage = async (release: object, imported: object | null = null, record: object = moveIn) => {
   mocks.rpc.mockImplementation(async (name: string) => ({
@@ -60,6 +64,43 @@ it("keeps the record visible without exposing a handover form when actor verific
   expect(screen.getByText("No handover recorded", { exact: true })).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent("The signed-in account could not be verified.");
   expect(screen.queryByRole("button", { name: "Confirm keys and condition" })).toBeNull();
+});
+
+it("shows an ended scheduling window alongside the exact recorded handover and history", async () => {
+  mocks.maybeSingle.mockResolvedValue({ data: { document_id: documentId } });
+  await showPage(noRelease, filedAgreement, { ...recordedHandover, endOn: "2026-12-03" });
+  const status = within(screen.getByRole("heading", { name: "Physical handover" }).closest("section")!);
+  expect(status.getByText("Scheduled start window ended", { exact: true })).toBeVisible();
+  expect(status.getByText(/The recorded end date was 2026-12-03/)).toBeVisible();
+  expect(status.getByText("Handover confirmed", { exact: true })).toBeVisible();
+  expect(status.getByText("Actual handover 2026-12-02", { exact: true })).toBeVisible();
+  expect(status.getByText("Recorded checklist 42", { exact: true })).toBeVisible();
+  expect(status.queryByText(/can start this tenancy|next scheduler run/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Older handover activity" }))
+    .toHaveAttribute("href", `/app/tenancies/${tenancyId}/move-in/history?before=${tenancyId}.2`);
+  expect(screen.getByRole("link", { name: "Download filed signed PDF" }))
+    .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
+  expect(screen.queryByRole("button", { name: "Release reservation" })).toBeNull();
+});
+
+it("keeps an expired unhanded reservation's authorized records and release path", async () => {
+  await showPage({ ...noRelease, canRelease: true }, { ...filedAgreement, versionId: null }, {
+    ...moveIn, state: "planned", startOn: "2026-12-01", endOn: "2026-12-03", plannedOn: "2026-12-02",
+  });
+  expect(screen.getByText("Scheduled start window ended", { exact: true })).toBeVisible();
+  expect(screen.getByText("File the signed lease for the recorded household.", { exact: true })).toBeVisible();
+  expect(screen.queryByText(/before this tenancy can start/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Plan handover" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Record a no-show" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Confirm keys and condition" })).toHaveAttribute("data-actor", documentId);
+  expect(screen.getByRole("button", { name: "Release reservation" })).toHaveAttribute("data-actor", documentId);
+});
+
+it.each([moveIn.localToday, null])("preserves the scheduling state through the property-local end date %s", async (endOn) => {
+  await showPage(noRelease, null, { ...recordedHandover, endOn });
+  expect(screen.getByText("Scheduled", { exact: true })).toBeVisible();
+  expect(screen.getByText(/The scheduler can start this tenancy while it is eligible/)).toBeVisible();
+  expect(screen.queryByText("Scheduled start window ended", { exact: true })).toBeNull();
 });
 
 it("shows only the exact financial blocker categories and scoped review links", async () => {
