@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { assistedImplementationPath as path } from "./possession-navigation";
+import { assistedImplementationPath as path, possessionPropertiesHref, possessionRecoveryHref } from "./possession-navigation";
 
 const actionUuid = z.uuid().toLowerCase();
 const actionScope = { organizationId: actionUuid, operationKey: actionUuid, assessmentId: actionUuid };
@@ -16,7 +16,9 @@ const actionInput = z.discriminatedUnion("action", [
     importJobId: actionUuid, validationHash: z.string().regex(/^[0-9a-f]{64}$/) }),
   z.object({ action: z.literal("cutover-review"), ...actionScope,
     validationReceiptId: actionUuid, proofHash: z.string().regex(/^[0-9a-f]{64}$/),
-    confirmed: z.literal("on") }),
+    confirmed: z.literal("on"),
+    returnImportJobId: actionUuid.optional(), returnPropertyId: actionUuid.optional(),
+    returnTenancyAfter: actionUuid.optional(), returnPropertyAfter: actionUuid.optional() }),
 ]);
 type AssistedAction = z.infer<typeof actionInput>;
 type AssistedActionState = { error: string; retry?: AssistedAction };
@@ -92,6 +94,14 @@ export async function saveAssistedImplementation(_state: AssistedActionState, fo
     return unconfirmed;
   }
   revalidatePath(path);
+  if (value.action === "cutover-review" && value.returnImportJobId) {
+    if (value.returnPropertyId && !value.returnPropertyAfter) {
+      redirect(possessionRecoveryHref(value.returnPropertyId, value.returnImportJobId, value.returnTenancyAfter));
+    }
+    if (value.returnPropertyAfter && !value.returnPropertyId && !value.returnTenancyAfter) {
+      redirect(possessionPropertiesHref(value.returnImportJobId, value.returnPropertyAfter));
+    }
+  }
   const importJob = value.action === "claim" ? value.requestedImport : value.action === "validation" ? value.importJobId : undefined;
   redirect(importJob ? `${path}?importJob=${importJob}` : path);
 }

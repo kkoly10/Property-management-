@@ -70,6 +70,33 @@ it.each([
 });
 
 it.each([
+  [{ returnPropertyId: propertyId, returnTenancyAfter: cursor },
+    `${settings}?possessionProperty=${propertyId}&importJob=${importJobId}&possessionAfter=${cursor}#scheduled-possession`],
+  [{ returnPropertyAfter: cursor },
+    `${settings}?importJob=${importJobId}&possessionPropertyAfter=${cursor}#scheduled-possession`],
+] as const)("keeps the exact cutover review navigation separate from the mutation (%j)", async (navigation, target) => {
+  const form = implementationInput("cutover-review");
+  form.set("returnImportJobId", importJobId.toUpperCase());
+  for (const [field, value] of Object.entries(navigation)) form.set(field, value);
+  mocks.rpc.mockResolvedValue({ data: { reviewId, recordedAt: timestamp }, error: null, status: 200 });
+
+  await expect(saveAssistedImplementation({ error: "" }, form)).rejects.toThrow("Next.js redirect");
+  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(target);
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_assisted_cutover_review", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
+    p_validation_receipt_id: validationReceiptId, p_expected_proof_hash: proofHash, p_review_confirmed: true,
+  });
+});
+
+it("rejects non-UUID cutover navigation without reaching the review command", async () => {
+  const form = implementationInput("cutover-review");
+  form.set("returnImportJobId", "https://example.invalid");
+  await expect(saveAssistedImplementation({ error: "" }, form)).resolves.toMatchObject({ error: expect.any(String) });
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each([
   ["claim", { assessmentId: propertyId, claimedAt: timestamp }],
   ["claim", { assessmentId, claimedAt: "not a timestamp" }],
   ["validation", { receiptId: validationReceiptId, revision: 3, recordedAt: timestamp }],

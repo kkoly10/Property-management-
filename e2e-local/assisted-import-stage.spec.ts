@@ -644,6 +644,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
   await test.step("review the exact held property, existing move-in page and linked opening balance", async () => {
     await recordCutoverReview();
     await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
+    await expect(page).toHaveURL((url) => exactPage(url, exactRecoveryPath));
     await held.getByRole("checkbox").check();
     await held.getByRole("button", { name: "Hold scheduled possession" }).click();
     await expect(page).toHaveURL((url) => exactPage(url, exactRecoveryPath));
@@ -732,6 +733,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await expect(releaseButton).toHaveCount(0);
     await recordCutoverReview();
     await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
+    await expect(page).toHaveURL((url) => exactPage(url, exactRecoveryPath));
     await expect(historicalReceipt).toHaveCount(0);
     const refreshed = readStageEvidence();
     expect(refreshed.reviews).toHaveLength(2);
@@ -788,7 +790,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(readLedger()).toEqual(originalLedger);
     await testInfo.attach("native tranche release and unchanged opening entries", {
       body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
-        exactOffPagePropertyRecovered: true, propertyPageSizes: [25, 1],
+        exactOffPagePropertyRecovered: true, cutoverReviewRetainedProperty: true, propertyPageSizes: [25, 1],
         shownHistoricalReceipt: { reviewId: historical.id, proofHash: historical.proofHash },
         samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true }, null, 2),
       contentType: "application/json",

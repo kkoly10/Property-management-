@@ -91,14 +91,22 @@ it("replays the exact validation revision, hash and operation", async () => {
   });
 });
 
-it("retains the exact cutover confirmation rather than a reset checkbox", async () => {
+it("retains the exact cutover confirmation and selected property through a refreshed form", async () => {
   const props = { organizationId, assessmentId, validationReceiptId, proofHash };
-  const view = render(<CutoverReviewForm {...props} operationKey={operationKey} />);
+  const continuation = { returnImportJobId: importJobId, returnPropertyId: propertyId, returnTenancyAfter: possessionCursor };
+  const view = render(<CutoverReviewForm {...props} operationKey={operationKey} continuation={continuation} />);
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Record cutover review" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  view.rerender(<CutoverReviewForm {...props} operationKey={refreshedKey} />);
+  view.rerender(<CutoverReviewForm {...props} operationKey={refreshedKey}
+    continuation={{ returnImportJobId: importJobId, returnPropertyAfter: possessionCursor }} />);
+  const retryButton = screen.getByRole<HTMLButtonElement>("button", { name: "Record cutover review again" });
+  const payload = new FormData(retryButton.form!);
+  expect(payload.get("returnImportJobId")).toBe(importJobId);
+  expect(payload.get("returnPropertyId")).toBe(propertyId);
+  expect(payload.get("returnTenancyAfter")).toBe(possessionCursor);
+  expect(payload.has("returnPropertyAfter")).toBe(false);
   await retry("Record cutover review again");
   expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_cutover_review", {
     p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,

@@ -302,3 +302,15 @@ it("requires deliberate recovery when a property-page link points to a previous 
   expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
   expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
 });
+
+it("passes the recovered off-page property and its valid tenancy cursor to the cutover review", async () => {
+  api.getAssistedCutoverReview.mockResolvedValueOnce({ proof, latestReview: historicalReview });
+  api.getAssistedPossessionPropertyPage.mockImplementationOnce(stagePage([], { selected: heldStage }));
+  api.getAssistedPossessionPropertyDetail.mockResolvedValueOnce({ mode: "ready", nextId: null, items: [] });
+  await readPage(`${path}?possessionProperty=${property}&importJob=${job}&possessionAfter=${tenancy}#scheduled-possession`);
+  const reviewButton = screen.getByRole<HTMLButtonElement>("button", { name: "Record cutover review" });
+  expect(Object.fromEntries(new FormData(reviewButton.form!))).toMatchObject({
+    returnPropertyId: property, returnImportJobId: job, returnTenancyAfter: tenancy,
+    validationReceiptId: receipt, proofHash,
+  });
+});

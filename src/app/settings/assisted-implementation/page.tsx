@@ -84,6 +84,11 @@ export default async function AssistedImplementationPage({
     ? readProof : null;
   const latestReview = readProof && !proof ? null : cutover?.latestReview;
   const currentReview = proof && latestReview?.current ? latestReview : null;
+  const selectedProperty = currentPage?.selected;
+  const cutoverContinuation = proof && selectedProperty ? {
+    returnImportJobId: proof.importJobId, returnPropertyId: selectedProperty.propertyId,
+    returnTenancyAfter: possessionDetail?.mode === "ready" ? after : undefined,
+  } : proof && currentPage && propertyAfter ? { returnImportJobId: proof.importJobId, returnPropertyAfter: propertyAfter } : undefined;
   const readyImport = selectedImport?.mode === "ready" && selectedImport.job?.status === "ready"
     && selectedImport.job.validationHash ? { ...selectedImport.job, validationHash: selectedImport.job.validationHash } : null;
   return (
@@ -192,7 +197,7 @@ export default async function AssistedImplementationPage({
             {currentReview ? null : (
               <CutoverReviewForm key={`${workspace.organizationId}-${item.assessmentId}-${proof.validationReceiptId}-${proof.proofHash}`}
                 organizationId={workspace.organizationId} assessmentId={item.assessmentId}
-                validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} />
+                validationReceiptId={proof.validationReceiptId} proofHash={proof.proofHash} operationKey={randomUUID()} continuation={cutoverContinuation} />
             )}
           </> : null}
         </CardContent></Card>
