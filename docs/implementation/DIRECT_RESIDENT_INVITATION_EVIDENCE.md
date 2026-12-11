@@ -1,5 +1,24 @@
 # First portal access after direct lease activation
 
+## Spanish resident home on December 11, 2026
+
+The exact `469a79ed24026b100fc47f4d5eec256e5051024f` build passed the connected
+invitation case on the 262 expand migrations and seven staged contracts. The
+invited resident accepted in Mexican Spanish and opened `/home?lang=es-MX`.
+The home screen showed Spanish labels for the exact rental and retained the
+recorded USD currency. From that screen the resident opened the document
+register and downloaded the pinned lease PDF with the original SHA-256. An
+unrelated account received 403 when accepting the invitation and 404 when
+requesting the PDF.
+
+PostgreSQL recorded one relationship activation audit and one outbox event.
+The Spanish invitation job stayed queued and all five provider counters
+stayed at zero. The disposable stack stopped. The evidence seal has SHA-256
+`7fecee3d014204ce87414f1cf4283b765abb57aef8ccd88dbdcc83fd44d59cca`.
+[Connected fixture](../../e2e-local/direct-resident-invitation.spec.ts)
+
+## Initial connected qualification
+
 On December 10, 2026, one connected Chromium test passed against application revision
 `d8691facf9b6d964bc6f33d55c1d22adbc725026`, native PostgreSQL 17.12, and 212 expand
 migrations plus seven contracts. The migration manifest SHA-256 was

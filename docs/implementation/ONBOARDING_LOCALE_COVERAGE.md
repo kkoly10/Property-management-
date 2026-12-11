@@ -117,3 +117,11 @@ and signed the exact PDF, and the Spanish screen labeled the existing published
 English disclosure and consent controls. The initial invitation language,
 broader portal translation and actual mail delivery remain separate.
 [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-262-migration-cloud-preview-on-december-11-2026)
+
+At `469a79e` the direct resident invitation kept Mexican Spanish when the
+verified renter continued into the Living home. The connected browser
+verified the exact rental, localized home labels, USD and the original lease
+PDF download. Focused tests verified the Spanish empty and unavailable states
+and English fallback for ambiguous language parameters. Shared portal
+navigation and the remaining destination pages retain their published labels.
+[Direct resident invitation evidence](./DIRECT_RESIDENT_INVITATION_EVIDENCE.md#spanish-resident-home-on-december-11-2026)
