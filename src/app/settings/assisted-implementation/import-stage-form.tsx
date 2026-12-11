@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveAssistedImportStage } from "./actions";
+import { assistedImplementationPath } from "./possession-navigation";
+import { StageActionFeedback, useStageAction } from "./stage-action-recovery";
 
 const copy = {
   held: { label: "Hold for owner review", retryLabel: "Retry the same hold", confirm: "Hold this exact validation and source before committing." },
@@ -10,32 +11,31 @@ const copy = {
   canceled: { label: "Cancel staged import", retryLabel: "Retry the same cancellation", confirm: "Cancel this uncommitted job and keep its validation and review history." },
 } as const;
 
-export function ImportStageForm({ organizationId, assessmentId, importJobId, operationKey, proofHash, version, nextState }: {
-  organizationId: string; assessmentId: string; importJobId: string; operationKey: string;
+export function ImportStageForm({ organizationId, actorId, assessmentId, importJobId, operationKey, proofHash, version, nextState }: {
+  organizationId: string; actorId: string; assessmentId: string; importJobId: string; operationKey: string;
   proofHash: string; version: number; nextState: keyof typeof copy;
 }) {
-  const [state, action, pending] = useActionState(saveAssistedImportStage, { error: "" });
-  const saved = state.retry;
-  const retry = saved?.organizationId === organizationId && saved.assessmentId === assessmentId
-    && saved.importJobId === importJobId && saved.state === nextState ? saved : undefined;
+  const scope = `${organizationId}/${actorId}/${assessmentId}/${importJobId}/${nextState}/${version}/${proofHash}`;
+  const stage = useStageAction(scope, `${assistedImplementationPath}?importJob=${importJobId}`, saveAssistedImportStage);
   const { label, retryLabel, confirm } = copy[nextState];
   return (
-    <form action={action} className="space-y-3">
+    <form method="post" onSubmit={stage.onSubmit} className="space-y-3">
       <input type="hidden" name="organizationId" value={organizationId} />
+      <input type="hidden" name="expectedActorId" value={actorId} />
       <input type="hidden" name="assessmentId" value={assessmentId} />
       <input type="hidden" name="importJobId" value={importJobId} />
-      <input type="hidden" name="operationKey" value={retry?.operationKey ?? operationKey} />
-      <input type="hidden" name="proofHash" value={retry?.proofHash ?? proofHash} />
-      <input type="hidden" name="version" value={retry?.version ?? version} />
+      <input type="hidden" name="operationKey" value={operationKey} />
+      <input type="hidden" name="proofHash" value={proofHash} />
+      <input type="hidden" name="version" value={version} />
       <input type="hidden" name="state" value={nextState} />
-      {retry ? <input type="hidden" name="confirmed" value={retry.confirmed} /> : <label className="flex min-h-10 items-center gap-3 text-sm">
-        <input required type="checkbox" name="confirmed" className="size-4 shrink-0 accent-primary" />
+      <label className="flex min-h-10 items-center gap-3 text-sm">
+        <input key={scope} required type="checkbox" name="confirmed" disabled={stage.locked} className="size-4 shrink-0 accent-primary" />
         {confirm}
-      </label>}
-      {state.error && (!saved || retry) ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending} variant={nextState === "canceled" ? "outline" : "default"}>
-        {pending ? "Recording…" : retry ? retryLabel : label}
+      </label>
+      <Button type="submit" disabled={stage.locked} variant={nextState === "canceled" ? "outline" : "default"}>
+        {stage.pending && stage.feedback?.status !== "uncertain" ? "Recording…" : label}
       </Button>
+      <StageActionFeedback {...stage} uncertainMessage="We couldn’t confirm the import stage." retryLabel={retryLabel} />
     </form>
   );
 }

@@ -4,14 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { getAssistedImportStage } from "@/lib/data/assisted-implementation";
 import { ImportStageForm } from "./import-stage-form";
 
-export function ImportStageCard({ organizationId, assessmentId, importJobId, stage }: {
-  organizationId: string; assessmentId: string; importJobId: string;
+export function ImportStageCard({ organizationId, actorId, assessmentId, importJobId, stage }: {
+  organizationId: string; actorId: string | null; assessmentId: string; importJobId: string;
   stage: NonNullable<Awaited<ReturnType<typeof getAssistedImportStage>>>;
 }) {
   const { proof, latest, importStatus } = stage;
   const version = latest?.version ?? 0;
-  const form = { organizationId, assessmentId, importJobId, version };
-  const scope = `${organizationId}-${assessmentId}-${importJobId}-${version}`;
+  const form = actorId ? { organizationId, actorId, assessmentId, importJobId, version } : null;
+  const scope = `${organizationId}-${actorId}-${assessmentId}-${importJobId}-${version}`;
   const terminal = importStatus === "completed" || importStatus === "canceled";
 
   return (
@@ -31,11 +31,11 @@ export function ImportStageCard({ organizationId, assessmentId, importJobId, sta
           <div><dt>Source checksum</dt><dd className="break-all font-mono text-xs">{proof.sourceSha256}</dd></div>
         </dl>
       ) : null}
-      {proof && !latest?.current ? <ImportStageForm key={`hold-${scope}-${proof.proofHash}`} {...form}
+      {form && proof && !latest?.current ? <ImportStageForm key={`hold-${scope}-${proof.proofHash}`} {...form}
         operationKey={randomUUID()} nextState="held" proofHash={proof.proofHash} /> : null}
-      {proof && latest?.current && latest.state === "held" ? <ImportStageForm key={`approve-${scope}-${proof.proofHash}`} {...form}
+      {form && proof && latest?.current && latest.state === "held" ? <ImportStageForm key={`approve-${scope}-${proof.proofHash}`} {...form}
         operationKey={randomUUID()} nextState="approved" proofHash={proof.proofHash} /> : null}
-      {latest && !terminal && importStatus !== "committing" ? <ImportStageForm key={`cancel-${scope}-${latest.proofHash}`} {...form}
+      {form && latest && !terminal && importStatus !== "committing" ? <ImportStageForm key={`cancel-${scope}-${latest.proofHash}`} {...form}
         operationKey={randomUUID()} nextState="canceled" proofHash={latest.proofHash} /> : null}
     </CardContent></Card>
   );

@@ -4,17 +4,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   getAssistedWorkspaceCase: vi.fn(), getAssistedCutoverReview: vi.fn(), getAssistedPossessionStages: vi.fn(),
   getAssistedImportStage: vi.fn(), getAssistedPossessionPropertyDetail: vi.fn(),
+  getAssistedStageActorId: vi.fn(),
 }));
 const context = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/data/assisted-implementation", () => api);
 vi.mock("@/lib/data/imports", () => ({ getImportJobDetail: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: context }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("./actions", () => ({ saveAssistedPossessionStage: vi.fn(), saveAssistedImplementation: vi.fn(), saveAssistedImportStage: vi.fn() }));
 
 import AssistedImplementationPage from "./page";
 
 const [org, job, alternateJob, property, alternateProperty, tenancy, assessment, source, version, report,
-  receipt, review, earlierReceipt, earlierTenancy] = Array.from({ length: 14 },
+  receipt, review, earlierReceipt, earlierTenancy, actorId] = Array.from({ length: 15 },
   (_, i) => `ab000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
 const path = "/settings/assisted-implementation";
 const cutoff = "2026-12-10T08:00:00+00:00";
@@ -37,6 +39,7 @@ const readPage = async (href: string) => {
 beforeEach(() => {
   vi.resetAllMocks();
   context.mockResolvedValue({ state: "active", active: { organizationId: org, displayName: "Recovery fixture" } });
+  api.getAssistedStageActorId.mockResolvedValue(actorId);
   api.getAssistedWorkspaceCase.mockResolvedValue({ mode: "ready", workspaceCase: {
     assessmentId: assessment, acceptingValidation: true, latestValidation: { importJobId: job, receiptId: receipt, current: true },
   } });
@@ -91,7 +94,18 @@ it("carries a valid recovery cursor only on the selected property's form", async
   const release = screen.getByRole("button", { name: "Release possession hold" }).closest("form");
   const hold = screen.getByRole("button", { name: "Hold scheduled possession" }).closest("form");
   expect(release?.querySelector('input[name="possessionAfter"]')).toHaveValue(tenancy);
+  expect(release?.querySelector('input[name="expectedActorId"]')).toHaveValue(actorId);
   expect(hold?.querySelector('input[name="possessionAfter"]')).toBeNull();
+});
+
+it("keeps the exact review readable and withholds stage actions when the session actor cannot be verified", async () => {
+  api.getAssistedStageActorId.mockResolvedValueOnce(null);
+  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  await readPage(recoveryPath(job));
+  expect(screen.getByText("Sign in again to record import or possession stages.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Held property" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Download exact source file" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
 });
 
 it("keeps a stale link from switching to a later import that reused the same property", async () => {

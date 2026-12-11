@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { assistedImplementationPath as path, possessionRecoveryHref } from "./possession-navigation";
+import { assistedImplementationPath as path } from "./possession-navigation";
 
 const actionUuid = z.uuid().toLowerCase();
 const actionScope = { organizationId: actionUuid, operationKey: actionUuid, assessmentId: actionUuid };
@@ -97,12 +97,24 @@ export async function saveAssistedImplementation(_state: AssistedActionState, fo
 }
 
 const importStageInput = z.object({
-  ...actionScope, importJobId: actionUuid,
+  ...actionScope, importJobId: actionUuid, expectedActorId: actionUuid,
   proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
   state: z.enum(["held", "approved", "canceled"]), confirmed: z.literal("on"),
 });
-type ImportStageAction = z.infer<typeof importStageInput>;
-type ImportStageActionState = { error: string; retry?: ImportStageAction };
+export type AssistedStageResult = { status: "rejected"; error: string } | { status: "uncertain" }
+  | { status: "confirmed"; operationKey: string };
+
+function rejectStage(error: string): AssistedStageResult {
+  return { status: "rejected", error };
+}
+
+async function getStageClient(expectedActorId: string) {
+  const client = await createClient();
+  const { data, error } = await client.auth.getUser();
+  return !error && data.user?.id === expectedActorId ? client : null;
+}
+
+const actorChanged = "The signed-in account changed. Reopen implementation settings to review this action.";
 const importStageReceipt = z.object({
   actionId: actionUuid, version: z.int().positive(), state: importStageInput.shape.state, recordedAt: actionTime,
 });
@@ -114,47 +126,47 @@ const importStageErrors: Record<string, string> = {
   WORKSPACE_NEW_WORK_UNAVAILABLE: "This workspace has stopped accepting new import stages.",
 };
 
-export async function saveAssistedImportStage(_state: ImportStageActionState, form: FormData): Promise<ImportStageActionState> {
+export async function saveAssistedImportStage(form: FormData): Promise<AssistedStageResult> {
   const input = importStageInput.safeParse(Object.fromEntries(form));
-  if (!input.success) return { error: "Confirm the import stage action and try again." };
+  if (!input.success) return rejectStage("Confirm the import stage action and try again.");
   const value = input.data;
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.roleCode !== "org_owner" || context.active.organizationId !== value.organizationId) {
-    return { error: "The selected workspace changed. Reopen its implementation settings." };
+    return rejectStage("The selected workspace changed. Reopen its implementation settings.");
   }
 
-  const unconfirmed = { error: "We couldn’t confirm the import stage. Retry the same action.", retry: value };
   try {
-    const { data, error, status } = await (await createClient()).rpc("record_assisted_import_stage", {
+    const client = await getStageClient(value.expectedActorId);
+    if (!client) return rejectStage(actorChanged);
+    const { data, error, status } = await client.rpc("record_assisted_import_stage", {
       p_organization_id: value.organizationId, p_assessment_id: value.assessmentId, p_import_job_id: value.importJobId,
       p_expected_version: value.version, p_expected_proof_hash: value.proofHash, p_state: value.state,
       p_confirmed: true, p_operation_key: value.operationKey,
     });
-    if (error?.code === "55P03") return { error: "Another import update is in progress. Try again after it finishes." };
+    if (error?.code === "55P03") return rejectStage("Another import update is in progress. Try again after it finishes.");
     if (error) {
-      if (Object.hasOwn(importStageErrors, error.message)) return { error: importStageErrors[error.message] };
-      return isUnconfirmedAction(error.code, status) ? unconfirmed : { error: "The import stage could not be recorded." };
+      if (Object.hasOwn(importStageErrors, error.message)) return rejectStage(importStageErrors[error.message]);
+      return isUnconfirmedAction(error.code, status) ? { status: "uncertain" } : rejectStage("The import stage could not be recorded.");
     }
     const receipt = importStageReceipt.safeParse(data);
     if (!receipt.success || receipt.data.version !== value.version + 1 || receipt.data.state !== value.state) {
-      return unconfirmed;
+      return { status: "uncertain" };
     }
   } catch {
-    return unconfirmed;
+    return { status: "uncertain" };
   }
   revalidatePath(path);
   revalidatePath(`/app/imports/${value.importJobId}`);
-  redirect(`${path}?importJob=${value.importJobId}`);
+  return { status: "confirmed", operationKey: value.operationKey };
 }
 
 const possessionInput = z.object({
   organizationId: actionUuid, importJobId: actionUuid, propertyId: actionUuid, reviewId: actionUuid, operationKey: actionUuid,
+  expectedActorId: actionUuid,
   possessionAfter: actionUuid.optional(),
   proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
   state: z.enum(["held", "released"]), confirmed: z.literal("on"),
 });
-type PossessionAction = z.infer<typeof possessionInput>;
-type PossessionActionState = { error: string; retry?: PossessionAction };
 const possessionReceipt = z.object({
   stageActionId: actionUuid, version: z.int().positive(), state: possessionInput.shape.state, recordedAt: actionTime,
 });
@@ -167,34 +179,35 @@ const possessionErrors: Record<string, string> = {
   ASSISTED_POSSESSION_UNAVAILABLE: "The workspace or assessment can no longer accept this action.",
 };
 
-export async function saveAssistedPossessionStage(_state: PossessionActionState, form: FormData): Promise<PossessionActionState> {
+export async function saveAssistedPossessionStage(form: FormData): Promise<AssistedStageResult> {
   const input = possessionInput.safeParse(Object.fromEntries(form));
-  if (!input.success) return { error: "Confirm the scheduled possession action and try again." };
+  if (!input.success) return rejectStage("Confirm the scheduled possession action and try again.");
   const value = input.data;
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.roleCode !== "org_owner"
     || context.active.organizationId !== value.organizationId) {
-    return { error: "The selected workspace changed. Reopen its implementation settings." };
+    return rejectStage("The selected workspace changed. Reopen its implementation settings.");
   }
-  const unconfirmed = { error: "We couldn’t confirm the property stage. Retry the same action.", retry: value };
   try {
-    const { data, error, status } = await (await createClient()).rpc("record_assisted_possession_stage", {
+    const client = await getStageClient(value.expectedActorId);
+    if (!client) return rejectStage(actorChanged);
+    const { data, error, status } = await client.rpc("record_assisted_possession_stage", {
       p_organization_id: value.organizationId, p_import_job_id: value.importJobId, p_property_id: value.propertyId,
       p_review_id: value.reviewId, p_proof_hash: value.proofHash, p_expected_version: value.version,
       p_state: value.state, p_confirmed: true, p_operation_key: value.operationKey,
     });
-    if (error?.code === "55P03") return { error: "A tenancy is being updated for this property. Retry after it finishes." };
+    if (error?.code === "55P03") return rejectStage("A tenancy is being updated for this property. Retry after it finishes.");
     if (error) {
-      if (Object.hasOwn(possessionErrors, error.message)) return { error: possessionErrors[error.message] };
-      return isUnconfirmedAction(error.code, status) ? unconfirmed : { error: "The scheduled possession action could not be recorded." };
+      if (Object.hasOwn(possessionErrors, error.message)) return rejectStage(possessionErrors[error.message]);
+      return isUnconfirmedAction(error.code, status) ? { status: "uncertain" } : rejectStage("The scheduled possession action could not be recorded.");
     }
     const receipt = possessionReceipt.safeParse(data);
     if (!receipt.success || receipt.data.state !== value.state || receipt.data.version !== value.version + 1) {
-      return unconfirmed;
+      return { status: "uncertain" };
     }
   } catch {
-    return unconfirmed;
+    return { status: "uncertain" };
   }
   revalidatePath(path);
-  redirect(possessionRecoveryHref(value.propertyId, value.importJobId, value.possessionAfter));
+  return { status: "confirmed", operationKey: value.operationKey };
 }

@@ -1,13 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  context: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(),
+  context: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(),
   redirect: vi.fn(() => { throw new Error("Next.js redirect"); }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser }, rpc: mocks.rpc }) }));
 
 import { saveAssistedImplementation, saveAssistedImportStage, saveAssistedPossessionStage } from "./actions";
 
@@ -15,9 +15,9 @@ const [organizationId, importJobId, propertyId, reviewId, operationKey, cursor, 
   Array.from({ length: 7 }, (_, index) => `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
 const proofHash = "a".repeat(64);
 const settings = "/settings/assisted-implementation";
-const recovery = `${settings}?possessionProperty=${propertyId}&importJob=${importJobId}`;
 const assessmentId = "ab000000-0000-4000-8000-000000000001";
 const validationReceiptId = "ab000000-0000-4000-8000-000000000002";
+const expectedActorId = "ab000000-0000-4000-8000-000000000003";
 const timestamp = "2026-12-10T20:00:00+00:00";
 
 function implementationInput(action: "claim" | "validation" | "cutover-review") {
@@ -34,14 +34,14 @@ function implementationInput(action: "claim" | "validation" | "cutover-review") 
 function input(state: "held" | "released", possessionAfter?: string) {
   const form = new FormData();
   for (const [name, value] of Object.entries({
-    organizationId, importJobId, propertyId, reviewId, operationKey, proofHash, state, version: "1", confirmed: "on",
+    organizationId, expectedActorId, importJobId, propertyId, reviewId, operationKey, proofHash, state, version: "1", confirmed: "on",
   })) form.set(name, value);
   if (possessionAfter !== undefined) form.set("possessionAfter", possessionAfter);
   return form;
 }
 
 function importStageInput(state: "held" | "approved" | "canceled" = "canceled") {
-  const fields = { organizationId, assessmentId, importJobId, operationKey, proofHash, state, version: "1", confirmed: "on" };
+  const fields = { organizationId, expectedActorId, assessmentId, importJobId, operationKey, proofHash, state, version: "1", confirmed: "on" };
   const form = new FormData();
   for (const [name, value] of Object.entries(fields)) form.set(name, value);
   return form;
@@ -50,6 +50,7 @@ function importStageInput(state: "held" | "approved" | "canceled" = "canceled") 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { roleCode: "org_owner", organizationId } });
+  mocks.getUser.mockResolvedValue({ data: { user: { id: expectedActorId } }, error: null });
 });
 
 it.each([
@@ -108,15 +109,15 @@ it("checks the current workspace again before replaying an uncertain claim", asy
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
-it.each(["held", "approved", "canceled"] as const)("reopens the exact job after a confirmed %s import receipt", async (state) => {
+it.each(["held", "approved", "canceled"] as const)("returns confirmation and revalidates the exact job after a %s receipt", async (state) => {
   mocks.rpc.mockResolvedValue({ data: { actionId: stageActionId, state, version: 2, recordedAt: timestamp }, error: null, status: 200 });
-  await expect(saveAssistedImportStage({ error: "" }, importStageInput(state))).rejects.toThrow("Next.js redirect");
+  await expect(saveAssistedImportStage(importStageInput(state))).resolves.toEqual({ status: "confirmed", operationKey });
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_assisted_import_stage", {
     p_organization_id: organizationId, p_assessment_id: assessmentId, p_import_job_id: importJobId,
     p_operation_key: operationKey, p_expected_version: 1, p_expected_proof_hash: proofHash, p_state: state, p_confirmed: true,
   });
   expect(mocks.revalidate.mock.calls).toEqual([[settings], [`/app/imports/${importJobId}`]]);
-  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(`${settings}?importJob=${importJobId}`);
+  expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -125,12 +126,9 @@ it.each([
   { data: { actionId: stageActionId, state: "canceled", version: 2 }, error: null, status: 200 },
   { data: { actionId: stageActionId, state: "canceled", version: 3, recordedAt: timestamp }, error: null, status: 200 },
   { data: { actionId: stageActionId, state: "approved", version: 2, recordedAt: timestamp }, error: null, status: 200 },
-])("retains the original cancellation when no exact receipt is confirmed (%j)", async (response) => {
+])("returns uncertainty when no exact cancellation receipt is confirmed (%j)", async (response) => {
   mocks.rpc.mockResolvedValue(response);
-  const result = await saveAssistedImportStage({ error: "" }, importStageInput());
-  expect(result).toMatchObject({ retry: {
-    organizationId, assessmentId, importJobId, operationKey, proofHash, version: 1, state: "canceled", confirmed: "on",
-  } });
+  await expect(saveAssistedImportStage(importStageInput())).resolves.toEqual({ status: "uncertain" });
   expect(mocks.revalidate).not.toHaveBeenCalled();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
@@ -144,17 +142,16 @@ it.each([
   [{ code: "55P03", message: "ASSISTED_IMPORT_STAGE_BUSY" }, 500, "Another import update is in progress. Try again after it finishes."],
 ] as const)("keeps a definitive import stage rejection distinct from an uncertain receipt (%j)", async (error, status, message) => {
   mocks.rpc.mockResolvedValue({ data: null, error, status });
-  await expect(saveAssistedImportStage({ error: "" }, importStageInput())).resolves.toEqual({ error: message });
+  await expect(saveAssistedImportStage(importStageInput())).resolves.toEqual({ status: "rejected", error: message });
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
 it("rechecks the current workspace before retrying a cancellation", async () => {
   mocks.rpc.mockRejectedValueOnce(new Error("Response unavailable"));
   const form = importStageInput();
-  const state = await saveAssistedImportStage({ error: "" }, form);
-  expect(state).toMatchObject({ retry: { operationKey, proofHash } });
+  await expect(saveAssistedImportStage(form)).resolves.toEqual({ status: "uncertain" });
   mocks.context.mockResolvedValueOnce({ state: "active", active: { roleCode: "org_owner", organizationId: propertyId } });
-  await expect(saveAssistedImportStage(state, form)).resolves.toEqual({ error: "The selected workspace changed. Reopen its implementation settings." });
+  await expect(saveAssistedImportStage(form)).resolves.toEqual({ status: "rejected", error: "The selected workspace changed. Reopen its implementation settings." });
   expect(mocks.rpc).toHaveBeenCalledOnce();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
@@ -162,18 +159,16 @@ it("rechecks the current workspace before retrying a cancellation", async () => 
 it.each([
   ["held", undefined],
   ["released", cursor],
-] as const)("returns to the exact property after a confirmed %s receipt", async (state, after) => {
+] as const)("revalidates settings and returns a confirmed %s possession receipt", async (state, after) => {
   mocks.rpc.mockResolvedValue({ data: { stageActionId, state, version: 2, recordedAt: timestamp }, error: null, status: 200 });
-  await expect(saveAssistedPossessionStage({ error: "" }, input(state, after))).rejects.toThrow("Next.js redirect");
+  await expect(saveAssistedPossessionStage(input(state, after))).resolves.toEqual({ status: "confirmed", operationKey });
   expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_assisted_possession_stage", {
     p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId,
     p_review_id: reviewId, p_proof_hash: proofHash, p_expected_version: 1,
     p_state: state, p_confirmed: true, p_operation_key: operationKey,
   });
   expect(mocks.revalidate).toHaveBeenCalledExactlyOnceWith(settings);
-  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(
-    `${recovery}${after ? `&possessionAfter=${after}` : ""}#scheduled-possession`,
-  );
+  expect(mocks.redirect).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -185,10 +180,7 @@ it.each([
   { data: { stageActionId, state: "held", version: 2, recordedAt: timestamp }, error: null, status: 200 },
 ])("keeps the exact release when PostgREST does not confirm its receipt (%j)", async (response) => {
   mocks.rpc.mockResolvedValue(response);
-  await expect(saveAssistedPossessionStage({ error: "" }, input("released", cursor))).resolves.toMatchObject({ retry: {
-    organizationId, importJobId, propertyId, reviewId, operationKey, proofHash, version: 1, state: "released",
-    possessionAfter: cursor, confirmed: "on",
-  } });
+  await expect(saveAssistedPossessionStage(input("released", cursor))).resolves.toEqual({ status: "uncertain" });
   expect(mocks.revalidate).not.toHaveBeenCalled();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
@@ -203,7 +195,7 @@ it.each([
   [{ code: "55P03", message: "ASSISTED_POSSESSION_BUSY" }, 500, "A tenancy is being updated for this property. Retry after it finishes."],
 ] as const)("keeps the definitive possession error distinct from a lost receipt (%j)", async (error, status, message) => {
   mocks.rpc.mockResolvedValue({ data: null, error, status });
-  await expect(saveAssistedPossessionStage({ error: "" }, input("released", cursor))).resolves.toEqual({ error: message });
+  await expect(saveAssistedPossessionStage(input("released", cursor))).resolves.toEqual({ status: "rejected", error: message });
   expect(mocks.revalidate).not.toHaveBeenCalled();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
@@ -211,13 +203,24 @@ it.each([
 it("rechecks workspace authority before retrying a lost possession receipt", async () => {
   mocks.rpc.mockRejectedValueOnce(new Error("Response unavailable"));
   const form = input("held");
-  const pending = await saveAssistedPossessionStage({ error: "" }, form);
-  expect(pending).toMatchObject({ retry: { operationKey, propertyId, reviewId, state: "held" } });
+  await expect(saveAssistedPossessionStage(form)).resolves.toEqual({ status: "uncertain" });
   mocks.context.mockResolvedValueOnce({ state: "active", active: { roleCode: "org_admin", organizationId } });
-  await expect(saveAssistedPossessionStage(pending, form)).resolves.toEqual({
-    error: "The selected workspace changed. Reopen its implementation settings.",
+  await expect(saveAssistedPossessionStage(form)).resolves.toEqual({
+    status: "rejected", error: "The selected workspace changed. Reopen its implementation settings.",
   });
   expect(mocks.rpc).toHaveBeenCalledOnce();
   expect(mocks.revalidate).not.toHaveBeenCalled();
   expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each([
+  [saveAssistedImportStage, () => importStageInput()],
+  [saveAssistedPossessionStage, () => input("released", cursor)],
+] as const)("rejects the captured form after switching accounts inside the same workspace", async (action, form) => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: propertyId } }, error: null });
+  await expect(action(form())).resolves.toEqual({
+    status: "rejected", error: "The signed-in account changed. Reopen implementation settings to review this action.",
+  });
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(mocks.revalidate).not.toHaveBeenCalled();
 });

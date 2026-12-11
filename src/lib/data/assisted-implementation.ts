@@ -38,6 +38,15 @@ export async function getAssistedWorkspaceCase(organizationId: string) {
   }
 }
 
+export async function getAssistedStageActorId() {
+  try {
+    const { data, error } = await (await createClient()).auth.getUser();
+    return error ? null : data.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getAssistedWorkspaceProgress(assessmentId: string) {
   try {
     const { data, error } = await (await createClient()).rpc("get_assessment_workspace_progress", { p_assessment_id: assessmentId });

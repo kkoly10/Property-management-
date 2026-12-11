@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(), redirect: vi.fn() }));
+const mocks = vi.hoisted(() => ({ context: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(), redirect: vi.fn(), push: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
-vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect, useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser }, rpc: mocks.rpc }) }));
 
+import * as actions from "./actions";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImplementationForm } from "./implementation-form";
 import { ImportStageForm } from "./import-stage-form";
@@ -19,13 +20,17 @@ const transportFailure = { data: null, error: { code: "", message: "Unconfirmed"
 const propertyId = "a0000000-0000-4000-8000-000000000007";
 const reviewId = "a0000000-0000-4000-8000-000000000008";
 const possessionCursor = "a0000000-0000-4000-8000-000000000009";
+const actorId = "a0000000-0000-4000-8000-000000000010";
+const path = "/settings/assisted-implementation";
+const recordedAt = "2026-12-11T05:00:00+00:00";
 
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { organizationId, roleCode: "org_owner" } });
+  mocks.getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
   mocks.rpc.mockResolvedValue(transportFailure);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function retry(label: string) {
   fireEvent.click(screen.getByRole("button", { name: label }));
@@ -47,6 +52,30 @@ it("holds the typed claim reference and original operation across an unconfirmed
   expect(mocks.rpc).toHaveBeenLastCalledWith("claim_assisted_workspace", {
     p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
   });
+});
+
+it("navigates after the first confirmed hold without issuing a retry or catching a redirect", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { actionId: validationReceiptId, state: "held", version: 1, recordedAt }, error: null, status: 200 });
+  render(<ImportStageForm organizationId={organizationId} actorId={actorId} assessmentId={assessmentId} importJobId={importJobId}
+    proofHash={proofHash} version={0} nextState="held" operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Hold for owner review" }));
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(`${path}?importJob=${importJobId}`));
+  expect(mocks.rpc).toHaveBeenCalledOnce();
+  expect(mocks.revalidate.mock.calls).toEqual([[path], [`/app/imports/${importJobId}`]]);
+  expect(mocks.redirect).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not navigate on a confirmation for a different operation key", async () => {
+  vi.spyOn(actions, "saveAssistedImportStage").mockResolvedValueOnce({ status: "confirmed", operationKey: refreshedKey });
+  render(<ImportStageForm organizationId={organizationId} actorId={actorId} assessmentId={assessmentId} importJobId={importJobId}
+    proofHash={proofHash} version={0} nextState="held" operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Hold for owner review" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  expect(mocks.push).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Retry the same hold" })).toBeEnabled();
 });
 
 it("replays the exact validation revision, hash and operation", async () => {
@@ -77,40 +106,57 @@ it("retains the exact cutover confirmation rather than a reset checkbox", async 
   });
 });
 
-it("retries the already-confirmed cancellation with its original operation and proof", async () => {
-  const props = { organizationId, assessmentId, importJobId, proofHash, version: 3, nextState: "canceled" } as const;
+it("retains a captured cancellation after the browser loses the Server Action response", async () => {
+  const action = vi.spyOn(actions, "saveAssistedImportStage").mockRejectedValueOnce(new TypeError("Transport closed"));
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "MFA_REQUIRED" }, status: 403 })
+    .mockResolvedValueOnce({ data: { actionId: validationReceiptId, state: "canceled", version: 4, recordedAt }, error: null, status: 200 });
+  const props = { organizationId, actorId, assessmentId, importJobId, proofHash, version: 3, nextState: "canceled" } as const;
   const view = render(<ImportStageForm {...props} operationKey={operationKey} />);
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Cancel staged import" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Retry the same cancellation" })).toHaveFocus();
   view.rerender(<ImportStageForm {...props} operationKey={refreshedKey} />);
-  await retry("Retry the same cancellation");
+  fireEvent.click(screen.getByRole("button", { name: "Retry the same cancellation" }));
+  expect(await screen.findByText(/The latest retry was rejected/)).toHaveTextContent("Verify with your authenticator and try again.");
+  expect(mocks.push).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry the same cancellation" }));
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(`${path}?importJob=${importJobId}`));
+  expect(action).toHaveBeenCalledTimes(3);
+  for (const [form] of action.mock.calls) {
+    expect(Object.fromEntries(form)).toEqual({ organizationId, expectedActorId: actorId, assessmentId, importJobId,
+      proofHash, operationKey, version: "3", state: "canceled", confirmed: "on" });
+  }
   expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_import_stage", {
     p_organization_id: organizationId, p_assessment_id: assessmentId, p_import_job_id: importJobId,
     p_operation_key: operationKey, p_expected_version: 3, p_expected_proof_hash: proofHash, p_state: "canceled", p_confirmed: true,
   });
 
-  view.rerender(<ImportStageForm {...props} importJobId={validationReceiptId} operationKey={refreshedKey} />);
-  expect(screen.queryByRole("button", { name: "Retry the same cancellation" })).not.toBeInTheDocument();
-  expect(screen.getByRole("checkbox")).not.toBeChecked();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it.each([
   ["held", undefined, possessionCursor, "Hold scheduled possession", "Retry the same hold"],
   ["released", possessionCursor, undefined, "Release possession hold", "Retry the same release"],
 ] as const)("retains the original %s payload and return cursor through a refreshed form", async (state, cursor, refreshedCursor, label, retryLabel) => {
-  const props = { organizationId, importJobId, propertyId, reviewId, proofHash, version: 3, state };
+  const action = vi.spyOn(actions, "saveAssistedPossessionStage").mockRejectedValueOnce(new TypeError("Transport closed"));
+  mocks.rpc.mockResolvedValueOnce({ data: { stageActionId: reviewId, state, version: 4, recordedAt }, error: null, status: 200 });
+  const props = { organizationId, actorId, importJobId, propertyId, reviewId, proofHash, version: 3, state };
   const view = render(<PossessionStageForm {...props} operationKey={operationKey} possessionAfter={cursor} />);
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: label }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
   view.rerender(<PossessionStageForm {...props} operationKey={refreshedKey} possessionAfter={refreshedCursor} />);
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  const retryForm = screen.getByRole("button", { name: retryLabel }).closest("form");
-  expect(new FormData(retryForm!).get("possessionAfter")).toBe(cursor ?? null);
-  await retry(retryLabel);
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: retryLabel }));
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+    `${path}?possessionProperty=${propertyId}&importJob=${importJobId}${cursor ? `&possessionAfter=${cursor}` : ""}#scheduled-possession`,
+  ));
+  expect(action).toHaveBeenCalledTimes(2);
+  for (const [form] of action.mock.calls) {
+    expect(Object.fromEntries(form)).toEqual({ organizationId, expectedActorId: actorId, importJobId, propertyId, reviewId,
+      proofHash, operationKey, version: "3", state, confirmed: "on", ...(cursor ? { possessionAfter: cursor } : {}) });
+  }
   expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_possession_stage", {
     p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId, p_review_id: reviewId,
     p_proof_hash: proofHash, p_expected_version: 3, p_state: state, p_confirmed: true, p_operation_key: operationKey,
@@ -118,13 +164,13 @@ it.each([
 });
 
 it("does not carry a lost possession receipt to a different property, import, review or action", async () => {
-  const props = { organizationId, importJobId, propertyId, reviewId, proofHash, version: 3, state: "released" } as const;
+  const props = { organizationId, actorId, importJobId, propertyId, reviewId, proofHash, version: 3, state: "released" } as const;
   const view = render(<PossessionStageForm {...props} operationKey={operationKey} possessionAfter={possessionCursor} />);
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Release possession hold" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
 
-  const mismatches = [{ propertyId: assessmentId }, { importJobId: assessmentId }, { organizationId: assessmentId },
+  const mismatches = [{ propertyId: assessmentId }, { importJobId: assessmentId }, { organizationId: assessmentId }, { actorId: assessmentId },
     { reviewId: assessmentId }, { proofHash: "b".repeat(64) }, { version: 4 }, { state: "held" as const }];
   for (const changes of mismatches) {
     view.rerender(<PossessionStageForm {...props} {...changes} operationKey={refreshedKey} />);

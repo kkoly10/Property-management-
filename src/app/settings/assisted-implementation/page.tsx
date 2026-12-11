@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionStages, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionStages, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
@@ -59,12 +59,13 @@ export default async function AssistedImplementationPage({
   const invalidAfter = query.possessionAfter !== undefined && !after;
   const requestedValidationJob = requestsPossession ? undefined : importJob;
   const stageJobId = importJob ?? currentJobId;
-  const [cutover, stages, selectedImport, importStage, possessionDetail] = await Promise.all([
+  const [cutover, stages, selectedImport, importStage, possessionDetail, actorId] = await Promise.all([
     currentJobId ? getAssistedCutoverReview(workspace.organizationId) : null,
     currentJobId ? getAssistedPossessionStages(workspace.organizationId, currentJobId) : null,
     item?.acceptingValidation && requestedValidationJob ? getImportJobDetail(workspace.organizationId, requestedValidationJob) : null,
     item && stageJobId ? getAssistedImportStage(workspace.organizationId, stageJobId) : null,
     currentJobId && propertyId && !invalidAfter ? getAssistedPossessionPropertyDetail(workspace.organizationId, currentJobId, propertyId, after) : null,
+    item && stageJobId ? getAssistedStageActorId() : null,
   ]);
   const readProof = cutover?.proof;
   const proof = readProof && readProof.importJobId === currentJobId && readProof.validationReceiptId === latestValidation?.receiptId
@@ -87,6 +88,9 @@ export default async function AssistedImplementationPage({
       ) : null}
       {state.mode === "forbidden" ? <Alert variant="destructive"><AlertTitle>Workspace ownership required</AlertTitle></Alert> : null}
       {state.mode === "error" ? <Alert variant="destructive"><AlertTitle>Implementation settings unavailable</AlertTitle></Alert> : null}
+      {item && stageJobId && !actorId ? <Alert variant="info"><AlertDescription>
+        Sign in again to record import or possession stages.
+      </AlertDescription></Alert> : null}
       {state.mode === "ready" && !item ? (
         <Card><CardHeader><CardTitle>Link the accepted assessment</CardTitle></CardHeader><CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
@@ -129,7 +133,8 @@ export default async function AssistedImplementationPage({
         </CardContent></Card>
       ) : null}
       {item && stageJobId && importStage && (importStage.proof || importStage.latest) ? (
-        <ImportStageCard organizationId={workspace.organizationId} assessmentId={item.assessmentId} importJobId={stageJobId} stage={importStage} />
+        <ImportStageCard organizationId={workspace.organizationId} actorId={actorId} assessmentId={item.assessmentId}
+          importJobId={stageJobId} stage={importStage} />
       ) : null}
       {item && (proof || latestReview) ? (
         <Card><CardHeader><CardTitle>Completed import review</CardTitle></CardHeader><CardContent className="space-y-4">
@@ -194,9 +199,9 @@ export default async function AssistedImplementationPage({
               {detail ? (
                 <PossessionRecovery detail={detail} propertyId={stage.propertyId} importJobId={currentJobId} after={after} />
               ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, currentJobId)}>Review imported tenancies</Link>}
-              {ready && proof && currentReview ? <PossessionStageForm
-                key={`${workspace.organizationId}-${currentJobId}-${stage.propertyId}-${stage.version}-${currentReview.reviewId}-${proof.proofHash}`}
-                organizationId={workspace.organizationId} importJobId={currentJobId} propertyId={stage.propertyId}
+              {actorId && ready && proof && currentReview ? <PossessionStageForm
+                key={`${workspace.organizationId}-${actorId}-${currentJobId}-${stage.propertyId}-${stage.version}-${currentReview.reviewId}-${proof.proofHash}`}
+                organizationId={workspace.organizationId} actorId={actorId} importJobId={currentJobId} propertyId={stage.propertyId}
                 possessionAfter={detail?.mode === "ready" ? after : undefined}
                 reviewId={currentReview.reviewId} proofHash={proof.proofHash} version={stage.version}
                 state={stage.state === "held" ? "released" : "held"} operationKey={randomUUID()} /> : null}
