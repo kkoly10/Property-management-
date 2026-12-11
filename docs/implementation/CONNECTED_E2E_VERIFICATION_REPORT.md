@@ -1,6 +1,6 @@
 # Connected browser verification
 
-## Follow-on 254-migration candidate on December 11, 2026
+## Follow-on 254-migration qualification on December 11, 2026
 
 Exact candidate `2db8247cc0edec467ebd5a7f3965b1607de6a59b` keeps the same
 254 expand and seven contract migrations as the verified restore. All 1,623 unit
@@ -20,6 +20,33 @@ Standalone signing confirmation follows the verified-account renter roster and r
 when that roster changes. The assisted hold and release forms retain the original
 submission in memory when the browser loses a response. Each retry rechecks the
 original owner's current signed-in identity and ordinary command authority.
+
+All 370 standalone browser cases passed with zero retries or skips. The seal has
+SHA-256 `ad07f11477b3a20f53edfcaae53d7f611dc50047466b0797968ee8e9f273cf02`.
+The same source passed all 25 strict connected cases across 15 files, four
+independent database readbacks and the messaging singleton. The assisted import
+browser case let the first authorized hold commit and dropped its response.
+Retry submitted the same form values and operation key. PostgreSQL retained
+one hold, one audit and one outbox event before the normal approval and commit.
+[Assisted hold recovery case](../../e2e-local/assisted-import-stage.spec.ts)
+
+The other focused cases passed for selected-property release, exact verified-account
+signing recovery and signed rent renewal. The funded no-show case verified a
+$115 receivable and a $250 external deposit, the visible financial review
+blockers and an actual refusal after local owner MFA. The first run's final PDF
+download returned HTTP 401 at authentication after a separate session enrolled
+MFA. Test-only revision `9aeef1d` signed the same confirmed owner into a fresh
+browser session. The funded case passed on the original binary and a new synthetic
+cohort, with matching PDF hashes and unchanged financial records. All five
+provider counters stayed zero. The required managed manifest has SHA-256
+`0ea0ee05737e8fd409d1cc1f9f4428d68c8b9b2b4e3452e1becabc4afd60f0f1`.
+[Funded reservation case](../../e2e-local/reservation-release.spec.ts) · [Signed renewal case](../../e2e-local/signed-rent-renewal.spec.ts) · [Standalone signing recovery](../../e2e-local/standalone-agreement-picker.spec.ts)
+
+The final managed manifest has SHA-256
+`54363f27a008113c5f0ba6cddb34567fc165f980c32b743879d50ab483a309b6`.
+The active Cloud preview serves the exact qualified build. Its proxy passed
+25 route and content checks and 48 additional GET checks. The live manifest
+has SHA-256 `005f35cac507ff54a9b5f7e8df960a0c6afbecfd9de9f870ec35765191f72799`.
 
 ## Integrated 254-migration check on December 11, 2026
 
@@ -66,7 +93,7 @@ zero provider calls. The managed manifest has SHA-256
 [Settlement history browser case](../../e2e-local/settlement-resolution-history.spec.ts)
 
 All 370 standalone browser cases passed with zero retries, skips or failures.
-The active Cloud preview serves that build and passed 25 route and content checks
+The Cloud preview served that build and passed 25 route and content checks
 and 48 GET checks, including the Spanish rental links and private settlement denial.
 The standalone and live manifests have SHA-256 values
 `9a999135efceec15784ba49e7bc7c40b945827a5934e7d29e45b1d24f6e3be31` and
