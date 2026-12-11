@@ -1,5 +1,26 @@
 # Connected browser verification
 
+## Follow-on 254-migration candidate on December 11, 2026
+
+Exact candidate `2db8247cc0edec467ebd5a7f3965b1607de6a59b` keeps the same
+254 expand and seven contract migrations as the verified restore. All 1,623 unit
+tests, 20 ledger and release CLI tests, lint, TypeScript, migration and scheduler
+checks passed. The static manifest has SHA-256
+`6d66b379254f4021bfd491327d1b4fdfa35c8056b3ed9f224607b96db1afea45`.
+
+All seven exact native concurrency cases and the work-order supplement passed.
+The first activation-versus-close attempt reached PostgreSQL's Unix socket path
+limit. The same case passed using a shorter private path, and the other passing
+results were preserved. The native manifest has SHA-256
+`e3bb09acf0949b318d44e8d4accc03652564718964da7bb86a7b50016667f6a2`.
+[Lifecycle and concurrency fixture](../../scripts/validate-rental-application-full-lifecycle-postgres.mjs) · [Verified restore](./RESTORE_RUNBOOK.md)
+
+Renewal confirmation now follows the exact selected PDF, terms and review revision.
+Standalone signing confirmation follows the verified-account renter roster and resets
+when that roster changes. The assisted hold and release forms retain the original
+submission in memory when the browser loses a response. Each retry rechecks the
+original owner's current signed-in identity and ordinary command authority.
+
 ## Integrated 254-migration check on December 11, 2026
 
 Product revision `5f2c825` passed all 1,611 unit tests in 229 files, all 20 native
