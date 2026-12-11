@@ -23,12 +23,14 @@ const cutoff = "2026-12-10T08:00:00+00:00";
 const validationHash = "a".repeat(64);
 const sourceSha256 = "b".repeat(64);
 const proofHash = "c".repeat(64);
+const historicalHash = "d".repeat(64);
 const proof = {
   importJobId: job, validationReceiptId: receipt, committedAt: cutoff, properties: 2, units: 2, tenancies: 2,
   scheduledTenancies: 2, cleanAgreements: 1, openingBalances: 1, reversedOpeningBalances: 0,
   sourceDocumentId: source, sourceVersionId: version, reportDocumentId: report, validationHash, sourceSha256, proofHash,
 };
-const latestReview = { reviewId: review, current: true, recordedAt: cutoff };
+const latestReview = { reviewId: review, current: true, recordedAt: cutoff, proofHash };
+const historicalReview = { ...latestReview, current: false, proofHash: historicalHash };
 const heldStage = { propertyId: property, propertyName: "Held property", tenancies: 1, scheduled: 1, cleanAgreements: 0, state: "held", version: 1 };
 const recoveryPath = (importJob: string) => `${path}?possessionProperty=${property}&importJob=${importJob}#scheduled-possession`;
 const readPage = async (href: string) => {
@@ -60,6 +62,7 @@ it("shows the exact proof and only reads recovery details for the current valida
   expect(screen.getByText(validationHash)).toBeInTheDocument();
   expect(screen.getByText(sourceSha256)).toBeInTheDocument();
   expect(screen.getByText(proofHash)).toBeInTheDocument();
+  expect(screen.queryByText("Recorded cutover receipt")).not.toBeInTheDocument();
   expect(screen.getByText("1 original postings verified · 0 later reversed")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download exact source file" })).toHaveAttribute("href", `/api/v1/documents/${source}/download?versionId=${version}`);
   const held = within(screen.getByRole("heading", { name: "Held property" }).closest("li")!);
@@ -74,12 +77,36 @@ it("shows the exact proof and only reads recovery details for the current valida
 });
 
 it("keeps the exact property recovery link available when the current proof or cursor has changed", async () => {
-  api.getAssistedCutoverReview.mockResolvedValue({ proof: null, latestReview: { current: false, recordedAt: cutoff } });
+  api.getAssistedCutoverReview.mockResolvedValue({ proof: null, latestReview: historicalReview });
+  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
   api.getAssistedPossessionPropertyDetail.mockResolvedValue({ mode: "invalid_cursor" });
   render(await AssistedImplementationPage({ searchParams: Promise.resolve({ possessionProperty: property, possessionAfter: tenancy }) }));
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, tenancy);
   expect(screen.getByText(/Historical cutover review/)).toBeVisible();
+  const recorded = within(screen.getByText("Recorded cutover receipt").closest("details")!);
+  expect(recorded.getByText(review, { exact: true })).toBeInTheDocument();
+  expect(recorded.getByText(historicalHash, { exact: true })).toBeInTheDocument();
+  expect(screen.queryByText("Exact import evidence")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Download exact source file" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record cutover review" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Return to first tenancies" })).toHaveAttribute("href", recoveryPath(job));
+});
+
+it("keeps a historical review receipt distinct from the current proof and release gate", async () => {
+  api.getAssistedCutoverReview.mockResolvedValue({ proof, latestReview: historicalReview });
+  api.getAssistedPossessionStages.mockResolvedValue([{ ...heldStage, cleanAgreements: 1 }]);
+  await readPage(recoveryPath(job));
+
+  const recorded = within(screen.getByText("Recorded cutover receipt").closest("details")!);
+  const current = within(screen.getByText("Exact import evidence").closest("details")!);
+  expect(recorded.getByText(review, { exact: true })).toBeInTheDocument();
+  expect(recorded.getByText(historicalHash, { exact: true })).toBeInTheDocument();
+  expect(recorded.queryByText(proofHash, { exact: true })).not.toBeInTheDocument();
+  expect(current.getByText(proofHash, { exact: true })).toBeInTheDocument();
+  expect(current.queryByText(historicalHash, { exact: true })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Record cutover review" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
 });
 
 it("carries a valid recovery cursor only on the selected property's form", async () => {

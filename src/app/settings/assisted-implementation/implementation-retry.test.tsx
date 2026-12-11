@@ -116,7 +116,7 @@ it("retains a captured cancellation after the browser loses the Server Action re
   fireEvent.click(screen.getByRole("button", { name: "Cancel staged import" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
   expect(screen.getByRole("checkbox")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Retry the same cancellation" })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Retry the same cancellation" })).toHaveFocus());
   view.rerender(<ImportStageForm {...props} operationKey={refreshedKey} />);
   fireEvent.click(screen.getByRole("button", { name: "Retry the same cancellation" }));
   expect(await screen.findByText(/The latest retry was rejected/)).toHaveTextContent("Verify with your authenticator and try again.");

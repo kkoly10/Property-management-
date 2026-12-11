@@ -94,7 +94,7 @@ const cutoverReviewSchema = z.object({
     cleanAgreements: cutoverCount, openingBalances: cutoverCount, reversedOpeningBalances: cutoverCount,
   }).nullable(),
   latestReview: z.object({
-    reviewId: z.uuid(), recordedAt: z.iso.datetime({ offset: true }), current: z.boolean(),
+    reviewId: z.uuid(), recordedAt: z.iso.datetime({ offset: true }), proofHash: cutoverDigest, current: z.boolean(),
   }).nullable(),
 });
 

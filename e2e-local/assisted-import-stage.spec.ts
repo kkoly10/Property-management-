@@ -696,14 +696,30 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     await page.goto(`${recoveryPath}#scheduled-possession`);
     await expect(held.getByText(/Hold recorded.*2 of 2 scheduled.*2 signed agreements filed/)).toBeVisible();
     await expect(page.getByText(/Historical cutover review/)).toBeVisible();
+    const historical = heldEvidence.reviews[0];
+    const currentProof = nativeSql<{ proofHash: string }>(`begin read only;
+      select private.assisted_cutover_proof(${org},${assessmentId}); commit;`);
+    expect(currentProof.proofHash).not.toBe(historical.proofHash);
+    const historicalReceipt = page.getByText("Recorded cutover receipt", { exact: true });
+    const recorded = page.locator("details").filter({ has: historicalReceipt });
+    await historicalReceipt.click();
+    await expect(recorded.getByText(historical.id, { exact: true })).toBeVisible();
+    await expect(recorded.getByText(historical.proofHash, { exact: true })).toBeVisible();
+    await expect(recorded.getByText(currentProof.proofHash, { exact: true })).toHaveCount(0);
+    const currentEvidence = page.getByText("Exact import evidence", { exact: true });
+    const current = page.locator("details").filter({ has: currentEvidence });
+    await currentEvidence.click();
+    await expect(current.getByText(currentProof.proofHash, { exact: true })).toBeVisible();
+    await expect(current.getByText(historical.proofHash, { exact: true })).toHaveCount(0);
     const releaseButton = held.getByRole("button", { name: "Release possession hold", exact: true });
     await expect(releaseButton).toHaveCount(0);
     await recordCutoverReview();
     await expect(page.getByText(/Current cutover review recorded/)).toBeVisible();
+    await expect(historicalReceipt).toHaveCount(0);
     const refreshed = readStageEvidence();
     expect(refreshed.reviews).toHaveLength(2);
     expect(refreshed.reviews[0]).toEqual(heldEvidence.reviews[0]);
-    expect(refreshed.reviews[1].proofHash).not.toBe(proof.proofHash);
+    expect(refreshed.reviews[1].proofHash).toBe(currentProof.proofHash);
     expect(refreshed.actions).toEqual(heldEvidence.actions);
 
     await page.goto(`${recoveryPath}&importJob=${randomUUID()}#scheduled-possession`);
@@ -753,6 +769,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(readLedger()).toEqual(originalLedger);
     await testInfo.attach("native tranche release and unchanged opening entries", {
       body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
+        shownHistoricalReceipt: { reviewId: historical.id, proofHash: historical.proofHash },
         samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true }, null, 2),
       contentType: "application/json",
     });

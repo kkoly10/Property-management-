@@ -144,6 +144,15 @@ export default async function AssistedImplementationPage({
               {" · "}<time dateTime={latestReview.recordedAt}>{new Date(latestReview.recordedAt).toLocaleDateString()}</time>
             </p>
           ) : null}
+          {latestReview && !latestReview.current ? (
+            <details className="space-y-2 rounded-md border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Recorded cutover receipt</summary>
+              <dl className="space-y-2">
+                <div><dt>Review receipt ID</dt><dd className="break-all font-mono text-xs">{latestReview.reviewId}</dd></div>
+                <div><dt>Reviewed proof SHA-256</dt><dd className="break-all font-mono text-xs">{latestReview.proofHash}</dd></div>
+              </dl>
+            </details>
+          ) : null}
           {proof ? <>
             <p className="text-sm text-muted-foreground">
               <Link className="underline" href={`/app/imports/${proof.importJobId}`}>Completed combined import</Link>
@@ -161,7 +170,7 @@ export default async function AssistedImplementationPage({
                 <div><dt>Validation SHA-256</dt><dd className="break-all font-mono text-xs">{proof.validationHash}</dd></div>
                 <div><dt>Source version</dt><dd className="break-all font-mono text-xs">{proof.sourceVersionId}</dd></div>
                 <div><dt>Source SHA-256</dt><dd className="break-all font-mono text-xs">{proof.sourceSha256}</dd></div>
-                <div><dt>Cutover proof SHA-256</dt><dd className="break-all font-mono text-xs">{proof.proofHash}</dd></div>
+                <div><dt>Current cutover proof SHA-256</dt><dd className="break-all font-mono text-xs">{proof.proofHash}</dd></div>
                 <div><dt>Import report reference</dt><dd className="break-all font-mono text-xs">{proof.reportDocumentId}</dd></div>
               </dl>
               {proof.sourceDocumentId ? <a className="underline" href={`/api/v1/documents/${proof.sourceDocumentId}/download?versionId=${proof.sourceVersionId}`}>
