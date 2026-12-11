@@ -94,13 +94,14 @@ test("two first-time named renters verify separate links and execute one exact a
 
     const links = seed.invitations.map((invitation, index) => {
       const text = captured().find((mail) => mail.recipient === invitation.email)?.text;
-      const link = text?.match(/http:\/\/localhost:\d+\/documents\/agreements\/[a-f0-9-]+\/claim(?:\?lang=es-MX)?#sign_in=[\w.-]+/)?.[0];
-      if (!link) throw new Error("The synthetic mailbox did not capture a scoped sign-in link.");
-      const target = new URL(link);
-      expect(target.origin).toBe(new URL(baseURL!).origin);
-      expect(target.pathname).toBe(path + "/claim");
-      expect(target.search).toBe(index === 0 ? "?lang=es-MX" : "");
-      return target.href;
+      const scoped = (text?.match(/http:\/\/\S+/g) ?? [])
+        .filter((candidate) => URL.canParse(candidate))
+        .map((candidate) => new URL(candidate))
+        .filter((url) => url.origin === baseURL && !url.username && !url.password
+          && url.pathname === path + "/claim" && url.search === (index === 0 ? "?lang=es-MX" : "")
+          && /^#sign_in=[A-Za-z0-9_-]{1,1024}\.[A-Za-z0-9_-]{43}$/.test(url.hash));
+      if (scoped.length !== 1) throw new Error("The synthetic mailbox requires exactly one signing link on the compiled local origin.");
+      return scoped[0].href;
     });
     expect(new Set(links).size).toBe(2);
 
