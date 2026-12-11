@@ -1,5 +1,56 @@
 # Connected browser verification
 
+## Integrated 254-migration check on December 11, 2026
+
+Product revision `5f2c825` passed all 1,611 unit tests in 229 files, all 20 native
+and offline ledger and release CLI tests, migration and scheduler checks,
+TypeScript and lint. The static manifest has SHA-256
+`30af09b8e013da3fa679e5ce282314b218b08425d80019a1f1ee8e595ab626f5`.
+The first standalone discovery could not find a dynamic settlement ID fixture.
+Test-only revision `5fa4905` added the new route and required its disconnected
+preview to deny access without showing a settlement reference.
+
+The exact 254-migration populated upgrade and restore retained all prior function
+grants, the 30 reviewed record sets, balanced journals and both private buckets.
+All seven real PostgreSQL concurrency cases, the work-order supplement and the
+new settlement disposition audit passed. A separate native fixture
+returned all 113 open and 23 closed prospect records in the authorized pages,
+recovering older exact threads and denying unverified records and foreign cursors.
+[Upgrade and restore](./RESTORE_RUNBOOK.md) · [Prospect fixture](../../scripts/validate-operator-prospect-inbox-postgres.mjs) · [Settlement history fixture](../../scripts/validate-settlement-resolution-history-postgres.mjs)
+
+Exact browser candidate `5fa4905` passed 25 strict connected cases across 15
+files, all four independent database readbacks and the messaging singleton check.
+The 390px returning-landlord case verified its original continuation in a second
+browser context. The landlord chose the intended workspace and followed the
+Spanish rental link to reopen its saved draft. Attempts from the stale workspace
+tab were refused. [Returning landlord case](../../e2e-local/landlord-workspace-resume.spec.ts)
+
+Three other required focused cases passed. The assisted owner completed
+pre-commit approval and selected-property release. The plan-denial case preserved
+its exact approval through HTTP 402 and committed after eligibility returned.
+The ordinary signing case issued to a verified renter who opened and signed the
+exact selected PDF. Test-only revision `38a4446` then committed a fresh standalone
+request and discarded its response before the browser received it. The owner
+retried the same submitted fields and operation, opening the original envelope.
+The database confirmed one envelope, one issue audit and one outbox event.
+[Assisted stage cases](../../e2e-local/assisted-import-stage.spec.ts) · [Standalone signing case](../../e2e-local/standalone-agreement-picker.spec.ts)
+
+Test-only revision `4e35e4b` used the same production binary to open the exact
+settlement history in two pages of 20 and six. It verified the recorded zero,
+the older amount, scope and cursor denials, and the unchanged unreconciled payout.
+The required suite held all five provider counters at zero. The isolated finance
+fixture added one synthetic connection and two settlement snapshots and made
+zero provider calls. The managed manifest has SHA-256
+`ef6b6705aab8e4e75b28b2df4ff48f164073d384d42eb2b1d57fe2a84e2d3d50`.
+[Settlement history browser case](../../e2e-local/settlement-resolution-history.spec.ts)
+
+All 370 standalone browser cases passed with zero retries, skips or failures.
+The active Cloud preview serves that build and passed 25 route and content checks
+and 48 GET checks, including the Spanish rental links and private settlement denial.
+The standalone and live manifests have SHA-256 values
+`9a999135efceec15784ba49e7bc7c40b945827a5934e7d29e45b1d24f6e3be31` and
+`629712d999d15ea0db46ec53f6f998b22fd2bbb37c8898df96849f97aabe473f`.
+
 ## Integrated 253-migration check on December 10, 2026
 
 Exact candidate `b5998577ffdf2331162cdad444c788f5bb728a6f` passed all 1,549 unit
@@ -47,7 +98,7 @@ unchanged. The managed seal has SHA-256
 After the executor restart, a fresh standalone build from the same commit passed
 all 369 cases with zero retries, skips or failures. Its manifest has SHA-256
 `fb6ed812b9e17560773b175abcd2a2e170f6b36770cd69ddb721f66e8c87eaa5`.
-The active preview served that artifact and passed 25 route and content checks and
+The Cloud preview served that artifact and passed 25 route and content checks and
 42 live GET checks, including disconnected plan review, signing setup and exact
 PDF refusal. The live seal has SHA-256
 `c54341cc9d81dbcef59356ec303ec6733a0138a486ef245042f7d66fba6342a8`.
