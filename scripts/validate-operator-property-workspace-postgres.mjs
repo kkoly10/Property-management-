@@ -27,6 +27,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const releasedUnit = unit("D Released");
   const returnedUnit = unit("E Returned early");
   const expiredUnit = unit("F Term ended");
+  const expiredWithSuccessorUnit = unit("G Scheduled window ended with successor");
+  const expiredAloneUnit = unit("H Scheduled window ended");
   const foreignUnit = command(admin, `create_unit(${org},${quote(separateProperty)},null,'Other','Apartment',1,1,750,${key()})`).unitId;
 
   function record(label, unitId, start, end, targetProperty = property) {
@@ -47,11 +49,29 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const current = record("Continuing household", pairedUnit, dates.originalStart, dates.currentEnd);
   const upcoming = record("Separate future household", pairedUnit, dates.successorStart, dates.successorEnd);
   const waiting = record("Keys already delivered", pendingPromotionUnit, dates.late, dates.successorEnd);
-  const noShow = record("Scheduled no-show", noShowUnit, dates.late, dates.successorEnd);
+  const noShow = record("Scheduled no-show", noShowUnit, dates.late, dates.late);
   const release = record("Released household", releasedUnit, dates.late, dates.successorEnd);
   const returned = record("Early returned household", returnedUnit, dates.originalStart, dates.currentEnd);
   const expired = record("Ended term without handback", expiredUnit, dates.originalStart, dates.early);
   const foreign = record("Private foreign household", foreignUnit, dates.originalStart, dates.currentEnd, quote(separateProperty));
+  function expiredReservation(label, unitId) {
+    const reservation = record(label, unitId, dates.late, dates.late);
+    assert.equal(reservation.possessionStatus, "scheduled");
+    // Age only this synthetic scheduled episode so the property read can use its real local clock.
+    const day = quote(dates.early);
+    sql(`begin;
+      update public.leases set start_date=${day},end_date=${day} where organization_id=${org} and id=${quote(reservation.leaseId)};
+      update public.charge_schedules set starts_on=${day},ends_on=${day},next_run_on=${day},due_day=extract(day from ${day}::date)
+        where organization_id=${org} and id=${quote(reservation.chargeScheduleId)};
+      update public.tenancies set possession_start=${day},possession_end=${day}
+        where organization_id=${org} and id=${quote(reservation.tenancyId)} and status='scheduled';
+      commit;`);
+    return reservation;
+  }
+  const expiredWithSuccessor = expiredReservation("Ended scheduled reservation with successor", expiredWithSuccessorUnit);
+  const expiredAlone = expiredReservation("Ended scheduled reservation", expiredAloneUnit);
+  const followingReservation = record("Future reservation after ended window", expiredWithSuccessorUnit, dates.successorStart, dates.successorEnd);
+  assert.equal(followingReservation.possessionStatus, "scheduled");
   assert.equal(current.possessionStatus, "active");
   assert.equal(upcoming.possessionStatus, "scheduled");
   assert.equal(waiting.possessionStatus, "scheduled");
@@ -101,15 +121,15 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     command(who, `get_operator_property_workspace(${organization},${quote(target)},${unitAfter ? quote(unitAfter) : "null"},
       ${quote(view)},${after ? quote(after) : "null"},${pageSize})`, "aal1");
   const first = workspace(admin);
-  const counts = { current: 3, scheduled: 3, history: historical + 2 };
+  const counts = { current: 3, scheduled: 6, history: historical + 2 };
   const possessions = { confirmed: 3, unconfirmed: 1, conflicts: 0 };
   assert.equal(first.property.id, primaryProperty);
   const controlPermissions = ({ property: item }) => ({ canManageProperty: item.canManageProperty, canManageLeases: item.canManageLeases });
   const propertyManagerControls = { canManageProperty: true, canManageLeases: true };
   assert.deepEqual(controlPermissions(first), propertyManagerControls);
   assert.deepEqual(controlPermissions(workspace(predecessor)), propertyManagerControls);
-  assert.equal(first.property.unitCount, 1031);
-  assert.equal(first.units.total, historical + 7);
+  assert.equal(first.property.unitCount, 1033);
+  assert.equal(first.units.total, historical + 9);
   assert.equal(first.units.items.length, 50);
   assert.deepEqual(first.tenancies.counts, counts);
   assert.equal(first.tenancies.localToday, dates.late);
@@ -122,6 +142,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.deepEqual(unitState(noShowUnit), { state: "none", householdName: null, handedOverOn: null, scheduledStart: dates.late });
   assert.deepEqual(unitState(returnedUnit), { state: "none", householdName: null, handedOverOn: null, scheduledStart: null });
   assert.equal(unitState(expiredUnit).state, "confirmed");
+  assert.deepEqual(unitState(expiredWithSuccessorUnit), { state: "none", householdName: null, handedOverOn: null, scheduledStart: dates.successorStart });
+  assert.deepEqual(unitState(expiredAloneUnit), { state: "none", householdName: null, handedOverOn: null, scheduledStart: null });
   const prior = first.tenancies.items.find(({ id }) => id === older.tenancyId);
   assert.equal(prior.handoverState, "unplanned");
   assert.equal(prior.handedOverOn, null);
@@ -130,11 +152,20 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.ok(!JSON.stringify(first).includes("keys_transferred"));
 
   const scheduled = workspace(admin, { view: "scheduled" }).tenancies.items;
-  assert.deepEqual(scheduled.map(({ id }) => id).sort(), [upcoming.tenancyId, waiting.tenancyId, noShow.tenancyId].sort());
+  assert.deepEqual(scheduled.map(({ id }) => id).sort(), [upcoming, waiting, noShow, expiredWithSuccessor, expiredAlone, followingReservation]
+    .map(({ tenancyId }) => tenancyId).sort());
   assert.equal(scheduled.find(({ id }) => id === upcoming.tenancyId).termPosition, "upcoming");
   assert.equal(scheduled.find(({ id }) => id === waiting.tenancyId).handoverState, "handed_over");
   assert.equal(scheduled.find(({ id }) => id === waiting.tenancyId).termPosition, "current");
   assert.equal(scheduled.find(({ id }) => id === noShow.tenancyId).handoverState, "no_show");
+  assert.equal(scheduled.find(({ id }) => id === noShow.tenancyId).possessionEnd, dates.late);
+  for (const reservation of [expiredWithSuccessor, expiredAlone]) {
+    const row = scheduled.find(({ id }) => id === reservation.tenancyId);
+    assert.equal(row.status, "scheduled");
+    assert.equal(row.possessionStart, dates.early);
+    assert.equal(row.possessionEnd, dates.early);
+    assert.equal(row.handoverState, "unplanned");
+  }
 
   const expectedUnits = JSON.parse(sql(`select jsonb_agg(id order by unit_code,id) from public.units where property_id=${property};`));
   const expectedHistory = JSON.parse(sql(`select jsonb_agg(id order by updated_at desc,id) from public.tenancies
@@ -217,6 +248,6 @@ await withLocalPostgres(async ({ psql, postgres }) => {
 
   console.log(JSON.stringify({ postgres, migrations, units: seenUnits.length, historicalTenancies: seenTenancies.length,
     counts, possessions, exactScopedCursors: true, legacyWithoutHandover: true, scheduledWithHandover: true,
-    survivingPossessionAfterTerm: true, handbackAndReleaseSeparate: true,
+    survivingPossessionAfterTerm: true, handbackAndReleaseSeparate: true, endedScheduledWindowsRetained: 2, inclusiveSchedulingEndRetained: true,
     scopedControlPermissions: true, separateLeasePermission: true, inventoryReaderWriteCommandsDenied: true }));
 });

@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { getOperatorLivingCommunityProfile } from "@/lib/data/living-community";
 import { getPropertyWorkspace, propertyTenancyViews, type PropertyWorkspaceTenancy, type PropertyWorkspaceUnit } from "@/lib/data/property-workspace";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
+import { ScheduledReservationStart } from "./scheduled-reservation-start";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ const tenancyLabels = { active: "Started tenancy", scheduled: "Scheduled tenancy
   notice_given: "Notice given", move_out_in_progress: "Move-out in progress" };
 const termLabels = { current: "Includes today", upcoming: "Future term", ended: "Recorded term ended" };
 
-function UnitPossession({ possession }: { possession: PropertyWorkspaceUnit["possession"] }) {
+function UnitPossession({ possession, localToday }: { possession: PropertyWorkspaceUnit["possession"]; localToday?: string }) {
   const label = !possession ? "Tenancy records restricted" : {
     confirmed: "Handover confirmed", unconfirmed: "Handover not recorded",
     conflict: "Conflicting possession records", none: "No current tenancy recorded",
@@ -43,7 +44,9 @@ function UnitPossession({ possession }: { possession: PropertyWorkspaceUnit["pos
     <div>
       <p className="text-sm font-medium">{possession?.householdName ?? label}</p>
       {possession?.householdName && <p className="text-xs text-muted-foreground">{label}{possession.handedOverOn ? ` · ${possession.handedOverOn}` : ""}</p>}
-      {possession?.scheduledStart && <p className="mt-1 text-xs text-muted-foreground">Next recorded start {possession.scheduledStart}</p>}
+      {possession?.scheduledStart && <p className="mt-1 text-xs text-muted-foreground">
+        {localToday && possession.scheduledStart > localToday ? "Next recorded start" : "Recorded reservation start"} {possession.scheduledStart}
+      </p>}
     </div>
   );
 }
@@ -296,7 +299,7 @@ export default async function PropertyWorkspacePage({
                             </Badge>
                           </div>
                           <div className="mt-3 rounded-lg bg-[var(--surface-subtle)] px-3 py-2.5">
-                            <UnitPossession possession={unit.possession} />
+                            <UnitPossession possession={unit.possession} localToday={tenancies?.localToday} />
                           </div>
                           {unitLeasingLink(unit)}
                         </article>
@@ -330,7 +333,7 @@ export default async function PropertyWorkspacePage({
                               <p className="mt-1 text-xs font-normal text-muted-foreground @xl:hidden">{details}</p>
                             </td>
                             <td className="hidden px-4 py-4 text-muted-foreground @xl:table-cell">{details}</td>
-                            <td className="hidden px-4 py-4 @xl:table-cell"><UnitPossession possession={unit.possession} /></td>
+                            <td className="hidden px-4 py-4 @xl:table-cell"><UnitPossession possession={unit.possession} localToday={tenancies?.localToday} /></td>
                             <td className="px-4 py-4">
                               <Badge variant={unit.status === "active" ? "success" : "neutral"}>
                                 {unit.status.replaceAll("_", " ")}
@@ -383,9 +386,8 @@ export default async function PropertyWorkspacePage({
                       <div className="space-y-1 text-sm">
                         <p>Recorded term {tenancy.termStart} to {tenancy.termEnd ?? "open-ended"}</p>
                         {tenancy.status !== "closed" && <p className="text-xs text-muted-foreground">{termLabels[tenancy.termPosition]}</p>}
-                        {tenancy.status === "scheduled" && <p className="text-xs text-muted-foreground">
-                          {tenancy.possessionStart <= tenancies.localToday ? "Recorded start due" : "Scheduled start"} {tenancy.possessionStart}
-                        </p>}
+                        {tenancy.status === "scheduled" && <ScheduledReservationStart startOn={tenancy.possessionStart}
+                          endOn={tenancy.possessionEnd} localToday={tenancies.localToday} />}
                         <p>{handoverLabel(tenancy)}</p>
                         {tenancy.status === "closed" && !tenancy.reservationReleased && <p>
                           {tenancy.returnedOn ? `Handback recorded ${tenancy.returnedOn}` : "Handback date unrecorded"}

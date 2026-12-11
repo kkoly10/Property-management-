@@ -38,7 +38,7 @@ const propertyWorkspace = z.object({
       id: z.uuid(), unitCode: z.string(), householdName: z.string(),
       status: z.enum(["scheduled", "active", "notice_given", "move_out_in_progress", "closed"]),
       termStart: date, termEnd: date.nullable(), termPosition: z.enum(["upcoming", "current", "ended"]),
-      rentAmountMinor: z.int(), currencyCode: z.string(), possessionStart: date,
+      rentAmountMinor: z.int(), currencyCode: z.string(), possessionStart: date, possessionEnd: date.nullable().optional(),
       handoverState: z.enum(["unplanned", "planned", "no_show", "handed_over"]),
       plannedOn: date.nullable(), handedOverOn: date.nullable(), returnedOn: date.nullable(), reservationReleased: z.boolean(),
     })),
@@ -74,7 +74,7 @@ function preview(propertyId: string, input: WorkspaceInput): PropertyWorkspace {
       possessionCounts: { confirmed: 0, unconfirmed: 1, conflicts: 0 }, nextId: null, invalidCursor: input.tenancyAfterId !== null,
       items: input.tenancyView !== "current" || input.tenancyAfterId ? [] : [{ id: "62000000-0000-4000-8000-000000000001",
         unitCode: "101", householdName: "Rivera household", status: "active", termStart: "2026-01-01", termEnd: "2026-12-31",
-        termPosition: "current", rentAmountMinor: 185000, currencyCode: "USD", possessionStart: "2026-01-01",
+        termPosition: "current", rentAmountMinor: 185000, currencyCode: "USD", possessionStart: "2026-01-01", possessionEnd: "2026-12-31",
         handoverState: "unplanned", plannedOn: null, handedOverOn: null, returnedOn: null, reservationReleased: false }],
     },
   };
