@@ -1,0 +1,117 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { OwnerStatementSummary } from "@/lib/data/owner-statements";
+import OwnerHomePage from "./page";
+
+const { getStatements, getApprovals } = vi.hoisted(() => ({
+  getStatements: vi.fn(),
+  getApprovals: vi.fn(),
+}));
+
+vi.mock("@/lib/data/owner-statements", () => ({ getOwnerStatementWorkspace: getStatements }));
+vi.mock("@/lib/data/owner-approvals", () => ({ getOwnerApprovalWorkspace: getApprovals }));
+vi.mock("@/lib/data/announcements", () => ({
+  getRecipientAnnouncementWorkspace: async () => ({ mode: "ready", items: [] }),
+}));
+vi.mock("@/components/owner/owner-shell", () => ({
+  OwnerShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+}));
+
+const statement: OwnerStatementSummary = {
+  statementSnapshotId: "70000000-0000-4000-8000-000000000001",
+  statementSeriesId: "70000000-0000-4000-8000-000000000002",
+  versionNumber: 2,
+  ownerEntityId: "70000000-0000-4000-8000-000000000003",
+  ownerName: "Camila Rivera",
+  propertyId: "70000000-0000-4000-8000-000000000004",
+  propertyName: "North Court",
+  periodStart: "2026-11-01",
+  periodEnd: "2026-11-30",
+  currencyCode: "CAD",
+  incomeMinor: 120035,
+  expenseMinor: 65010,
+  managementFeeMinor: 5000,
+  netOwnerPositionMinor: 55025,
+  remittedMinor: 20000,
+  ownerPayableMinor: 35025,
+  finalizedAt: "2026-12-01T09:00:00Z",
+  sha256Hex: "1".repeat(64),
+};
+
+async function open(lang?: string | string[]) {
+  render(await OwnerHomePage({ searchParams: Promise.resolve({ lang }) }));
+}
+
+beforeEach(() => {
+  getStatements.mockReset().mockResolvedValue({ mode: "ready", items: [], remittances: [] });
+  getApprovals.mockReset().mockResolvedValue({ mode: "ready", summary: { pending: 0 }, items: [] });
+});
+
+afterEach(cleanup);
+
+it("shows Spanish labels around the same named owner, finalized statement, exact amounts, currency, and link", async () => {
+  getStatements.mockResolvedValue({ mode: "ready", items: [statement], remittances: [] });
+  await open("es-MX");
+
+  const heading = screen.getByRole("heading", { name: "Resumen del propietario" });
+  expect(heading.closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByText(statement.ownerName, { exact: true })).toBeVisible();
+  const financialSummary = screen.getByRole("region", { name: "Resumen financiero del propietario" });
+  expect(financialSummary).toHaveTextContent("· CAD");
+  expect(within(financialSummary).getByText("Saldo actual a pagar al propietario")).toBeVisible();
+  expect(Array.from(financialSummary.querySelectorAll("[data-financial-value]"), (value) => value.textContent)).toEqual(
+    [550.25, 1200.35, 650.1, 350.25].map((amount) =>
+      new Intl.NumberFormat("es-MX", { style: "currency", currency: "CAD" }).format(amount),
+    ),
+  );
+  const recent = screen.getByRole("region", { name: "Estados de cuenta recientes" });
+  expect(within(recent).getByLabelText("Abrir estado de cuenta de North Court")).toHaveAttribute(
+    "href", `/owner/statements/${statement.statementSnapshotId}`,
+  );
+  expect(getStatements).toHaveBeenCalledExactlyOnceWith();
+  expect(getApprovals).toHaveBeenCalledExactlyOnceWith("pending", null, 5);
+});
+
+it("shows the localized empty state for a connected owner with no finalized records", async () => {
+  await open("es-MX");
+
+  expect(screen.getByText("Todavía no hay un estado de cuenta finalizado.")).toBeVisible();
+  expect(screen.getByText("No hay distribuciones registradas")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Ver historial de estados de cuenta" })).toHaveAttribute("href", "/owner/statements");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("labels unavailable statements and distributions without asserting the records are empty", async () => {
+  getStatements.mockResolvedValue({ mode: "error", items: [], remittances: [], requestId: "statement-001" });
+  await open("es-MX");
+
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("El resumen del propietario no está disponible");
+  expect(alert).toHaveTextContent("statement-001");
+  expect(screen.getByText("Los estados de cuenta finalizados no están disponibles por el momento.")).toBeVisible();
+  expect(screen.getByText("Las distribuciones registradas no están disponibles por el momento.")).toBeVisible();
+  expect(screen.queryByText("No hay estados de cuenta finalizados")).not.toBeInTheDocument();
+  expect(screen.queryByText("No hay distribuciones registradas")).not.toBeInTheDocument();
+  expect(screen.getByText("No hay solicitudes por aprobar")).toBeVisible();
+});
+
+it("keeps the disconnected sample labeled as a read-only preview", async () => {
+  getStatements.mockResolvedValue({ mode: "setup", items: [statement], remittances: [] });
+  await open("es-MX");
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Vista previa del portal de propietarios");
+  expect(screen.getByRole("alert")).toHaveTextContent("solo lectura");
+});
+
+it.each([
+  { lang: undefined },
+  { lang: "es" },
+  { lang: ["es-MX", "en-US"] },
+])("uses English for locale value $lang", async ({ lang }) => {
+  await open(lang);
+
+  const heading = screen.getByRole("heading", { name: "Owner overview" });
+  expect(heading.closest("[lang]")).toHaveAttribute("lang", "en-US");
+  expect(screen.getByText("No finalized financial statement yet.")).toBeVisible();
+});
