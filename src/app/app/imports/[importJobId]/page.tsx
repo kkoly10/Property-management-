@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCancellation, getImportJobDetail } from "@/lib/data/imports";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { importTypes } from "@/lib/validation/imports";
 import { IMPORT_COPY, SPANISH_IMPORT_HEADINGS, SPANISH_IMPORT_STATUS, SPANISH_ROW_ACTION } from "../import-copy";
 
@@ -110,7 +111,11 @@ export default async function ImportDetailPage({ params, searchParams }: {
       ) : null}
       {job.status === "completed" ? <Alert variant="info">
         <ShieldCheck aria-hidden="true" className="h-5 w-5" /><AlertTitle>{copy.completed}</AlertTitle>
-        <AlertDescription>{summarizeCommitted(committed, locale)} {copy.reportRetained}</AlertDescription>
+        <AlertDescription>
+          <p>{summarizeCommitted(committed, locale)} {copy.reportRetained}</p>
+          {state.mode === "ready" && job.importType === "portfolio" && context.active?.customerPath === "property_manager" ?
+            <Link href={workspaceHomePath(locale)} className="mt-2 inline-block font-semibold underline underline-offset-4">{copy.openCommandCenter}</Link> : null}
+        </AlertDescription>
       </Alert> : null}
       {job.status === "canceled" ? <Alert variant="info"><AlertTitle>{copy.canceled}</AlertTitle>
         {cancellationReview?.canceledAt ? <AlertDescription>{copy.canceledAt} <time dateTime={cancellationReview.canceledAt}>

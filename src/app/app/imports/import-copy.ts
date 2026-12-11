@@ -50,6 +50,7 @@ const english = {
   verifyCancel: "Verify to cancel import",
   cancel: "Cancel import",
   completed: "Import completed",
+  openCommandCenter: "Open command center",
   reportRetained: "The report document is retained with this job.",
   committedSummary: (parts: string) => parts ? `${parts} were committed.` : "The batch committed with no new records.",
   committedLabels: {
@@ -142,6 +143,7 @@ export const IMPORT_COPY = {
     verifyCancel: "Verifica tu identidad para cancelar la importación",
     cancel: "Cancela la importación",
     completed: "Importación completada",
+    openCommandCenter: "Abre el centro de operaciones",
     reportRetained: "El informe queda guardado junto con esta importación.",
     committedSummary: (parts: string) => parts ? `El lote registró ${parts}.` : "El lote se completó sin crear registros nuevos.",
     committedLabels: {

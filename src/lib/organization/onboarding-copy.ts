@@ -4,6 +4,10 @@ import { GROWTH_TRIAL_DAYS, growthTrialLabel } from "@/lib/billing/trial";
 import type { PricingIntent } from "@/lib/marketing/acquisition";
 import { PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
+export function workspaceHomePath(locale: AuthEntryLocale) {
+  return locale === "es-MX" ? "/app?lang=es-MX" : "/app";
+}
+
 export function setupPricingLabel(locale: AuthEntryLocale, pricing: PricingIntent) {
   const country = AUTH_SIGNUP_COPY[locale].priceBook(PRICE_BOOKS[pricing.country]);
   const period = locale === "es-MX" ? (pricing.period === "annual" ? "anual" : "mensual") : pricing.period;

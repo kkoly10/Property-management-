@@ -146,3 +146,10 @@ it("returns to book creation in Spanish when there is no book without reading im
   expect(getAssistedCase).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "Configura una entidad y un libro" })).toHaveAttribute("href", "/onboarding/entity?lang=es-MX");
 });
+
+it("returns to the professional workspace in Spanish when the book list cannot load", async () => {
+  getOptions.mockResolvedValueOnce({ mode: "error", books: [] });
+  render(await PropertyOnboardingPage(spanish));
+  expect(screen.getByRole("alert")).toHaveTextContent("Los libros contables no están disponibles");
+  expect(screen.getByRole("link", { name: "Abre tus espacios de trabajo" })).toHaveAttribute("href", "/app?lang=es-MX");
+});

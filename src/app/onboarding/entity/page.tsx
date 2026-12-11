@@ -2,7 +2,8 @@ import { EntityBookForm } from "@/app/onboarding/entity/entity-book-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSetupOrganization, getWorkspaceBookDraft, getWorkspaceSetup } from "@/lib/organization/setup";
 import { Button } from "@/components/ui/button";
-import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { authEntryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import Link from "next/link";
 import { ENTITY_SETUP_COPY } from "./entity-setup-copy";
 
@@ -34,9 +35,12 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
           <EntityBookForm key={active?.organizationId} organizationId={active?.organizationId} presentationLocale={locale}
             country={active?.headquartersCountryCode} draft={draft ?? undefined} idempotencyKey={crypto.randomUUID()} />
         ) : active ? (
-          <p role="alert" className="text-sm">{copy.draftUnavailable}</p>
+          <div className="space-y-3">
+            <p role="alert" className="text-sm">{copy.draftUnavailable}</p>
+            <Button variant="outline" asChild><Link href={onboardingEntryPath("/onboarding/entity", locale) ?? "/onboarding/entity"}>{copy.retryDraft}</Link></Button>
+          </div>
         ) : (
-          <p className="text-sm">{copy.selectWorkspace} <Link href="/app" className="font-semibold text-primary underline">{copy.openWorkspaces}</Link></p>
+          <p className="text-sm">{copy.selectWorkspace} <Link href={workspaceHomePath(locale)} className="font-semibold text-primary underline">{copy.openWorkspaces}</Link></p>
         )}
       </CardContent>
     </Card>

@@ -6,6 +6,7 @@ import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getPropertySetupOptions } from "@/lib/data/portfolio";
 import { getInventorySetupDraft, getSetupOrganization } from "@/lib/organization/setup";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { PORTFOLIO_SETUP_COPY } from "./portfolio-setup-copy";
@@ -67,7 +68,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" asChild><Link href={`#${manualSetupAnchor}`}>{copy.manual}</Link></Button>
                   <Button variant="outline" asChild><Link href={locale === "es-MX" ? "/app/imports/new?lang=es-MX" : "/app/imports/new"}>{copy.import}</Link></Button>
-                  {active ? <Button variant="ghost" asChild><Link href={locale === "es-MX" ? "/app?lang=es-MX" : "/app"}>{copy.continueLater}</Link></Button> : null}
+                  {active ? <Button variant="ghost" asChild><Link href={workspaceHomePath(locale)}>{copy.continueLater}</Link></Button> : null}
                 </div>
                 {active ? <p className="text-sm text-muted-foreground">{copy.laterDescription}</p> : null}
               </div>
@@ -98,7 +99,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
             <AlertCircle aria-hidden="true" className="h-5 w-5" />
             <AlertTitle>{setup.mode === "error" ? copy.bookUnavailable : copy.bookRequired}</AlertTitle>
             <AlertDescription>{setup.mode === "error" ? (
-              <><Link href="/app" className="font-semibold underline">{copy.workspace}</Link> {copy.checkWorkspace}</>
+              <><Link href={professional ? workspaceHomePath(locale) : "/app"} className="font-semibold underline">{copy.workspace}</Link> {copy.checkWorkspace}</>
             ) : (
               <><Link href={locale === "es-MX" ? "/onboarding/entity?lang=es-MX" : "/onboarding/entity"} className="font-semibold underline">{copy.setUpBook}</Link> {copy.bookPurpose}</>
             )}</AlertDescription>

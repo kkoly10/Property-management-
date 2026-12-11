@@ -129,21 +129,36 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await second.getByRole("button", { name: "Save draft" }).click();
       await expect(second.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
 
-      await first.goto("/app");
-      await expect(first.getByText("Continue workspace setup", { exact: true })).toBeVisible();
-      await first.getByRole("link", { name: "Set up accounting book" }).click();
-      await expect(first.getByLabel("Legal name")).toHaveValue(company);
-      await expect(first.getByLabel("Functional currency")).toHaveValue("CAD");
-      await first.getByLabel("Display name").fill("Synthetic Operations");
-      await first.getByLabel("Accounting book name").fill("Canada operating book");
-      await first.getByRole("button", { name: "Create entity and book" }).click();
-      await expect(first).toHaveURL(/\/onboarding\/property$/);
+      await first.goto("/app?lang=es-MX");
+      await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+      await first.getByRole("link", { name: "Configura el libro contable", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/onboarding/entity?lang=es-MX`);
+      await expect(first.getByLabel("Nombre legal")).toHaveValue(company);
+      await expect(first.getByLabel("Moneda funcional")).toHaveValue("CAD");
+      await first.getByLabel("Nombre para mostrar").fill("Synthetic Operations");
+      await first.getByLabel("Nombre del libro contable").fill("Canada operating book");
+      await first.getByRole("button", { name: "Crea la entidad y el libro", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/onboarding/property?lang=es-MX`);
       expect(propertyCount()).toBe(0);
       await first.screenshot({ path: testInfo.outputPath("390px-professional-import-first.png"), fullPage: true });
     });
 
+    await test.step("defer setup and resume it from the localized command center without creating inventory", async () => {
+      await first.getByRole("link", { name: "Continúa después", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+      await expect(first.getByRole("heading", { name: "Pagos y conciliación", exact: true })).toBeVisible();
+      await first.getByRole("button", { name: "Aplica los filtros", exact: true }).click();
+      await expect(first).toHaveURL((url) => url.pathname === "/app" && url.searchParams.get("lang") === "es-MX" && url.searchParams.has("from"));
+      await first.getByRole("link", { name: "Restablece los filtros", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await first.getByRole("link", { name: "Configura tu portafolio", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/onboarding/property?lang=es-MX`);
+      expect(propertyCount()).toBe(0);
+      await expectNarrow(first);
+    });
+
     await test.step("use the import-first route to upload a private source and verify quarantine admission", async () => {
-      await first.goto("/onboarding/property?lang=es-MX");
       await first.getByRole("link", { name: "Importa el portafolio" }).click();
       await expect(first).toHaveURL(`${baseURL}/app/imports/new?lang=es-MX`);
       await expect(first.getByText("Aún no hay una hoja de cálculo aprobada por el análisis de seguridad", { exact: true })).toBeVisible();
@@ -276,15 +291,17 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await second.screenshot({ path: testInfo.outputPath("768px-professional-import-ready.png"), fullPage: true });
       await second.getByRole("button", { name: "Guarda todo el lote", exact: true }).click();
       await expect(second.getByText("Se guardó el lote completo.", { exact: true })).toBeVisible();
-      await second.goto("/app");
+      await second.getByRole("link", { name: "Abre el centro de operaciones", exact: true }).click();
+      await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await expect(second.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
       await expect(second.getByRole("option", { name: `${propertyName} · CAD`, exact: true })).toHaveCount(1);
-      await expect(second.getByText("Continue workspace setup", { exact: true })).toHaveCount(0);
+      await expect(second.getByRole("link", { name: "Configura tu portafolio", exact: true })).toHaveCount(0);
     });
 
     await test.step("read back the actor-scoped Pro intent, Growth trial, exact source version and import receipt", async () => {
       const readback = nativeSql<Record<string, unknown>>(`
         select jsonb_build_object(
-          'workspacePath', o.customer_path, 'country', o.headquarters_country_code,
+          'workspacePath', o.customer_path, 'country', o.headquarters_country_code, 'workspaceLocale', o.default_locale,
           'currentPlan', s.plan_code, 'subscriptionStatus', s.status, 'priceBook', s.country_price_book,
           'pricingPreference', jsonb_build_object('plan', intent.intended_plan, 'period', intent.billing_period, 'country', intent.price_book),
           'bookCurrency', b.functional_currency_code, 'bookDraftConsumed', setup.draft='{}'::jsonb and setup.operation_receipt is not null,
@@ -310,7 +327,7 @@ test("a professional operator resumes setup and imports the first portfolio in S
         where o.slug=${literal(slug)};
       `);
       expect(readback).toMatchObject({
-        workspacePath: "property_manager", country: "CA", currentPlan: "growth", subscriptionStatus: "trialing", priceBook: "CA",
+        workspacePath: "property_manager", country: "CA", workspaceLocale: "en-CA", currentPlan: "growth", subscriptionStatus: "trialing", priceBook: "CA",
         pricingPreference: { plan: "pro", period: "annual", country: "CA" },
         bookCurrency: "CAD", bookDraftConsumed: true, importStatus: "completed", importKind: "portfolio",
         validated: true, committed: true, exactSourceVersion: true, sourceUploadStatus: "clean", sourceChecksumMatches: true,
