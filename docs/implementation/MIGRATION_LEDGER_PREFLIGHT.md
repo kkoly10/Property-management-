@@ -32,6 +32,12 @@ digest, confirmed the result contained no statement body, and rejected a changed
 The sealed test manifest has SHA-256
 `b6d54341a1d5579aaee4db11e345f7c3b37729e5b0c57ba5dff8e4b14597598a`.
 
+The current CLI regression verifies the same JSON result and nonzero drift exit
+when the checkout is opened through a symlink. The catalog, ledger and runtime
+heartbeat commands all passed this comparison. The earlier CLI could exit
+successfully from a linked checkout before running the comparison.
+[CLI regression](../../scripts/release-evidence-cli.test.mjs)
+
 ## Review exceptions
 
 Investigate unexpected historical entries with the release reviewer. Approval for a logical alias must cover the precise recorded row, the precise repository migration, and their equivalence at the staged catalog breakpoint. Record the approval and its evidence reference in the plan. The example hashes and identities below are synthetic.
