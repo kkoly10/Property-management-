@@ -1,14 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { ActionState } from "@/lib/actions/state";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { inspectionWrite } from "@/lib/tenancies/condition-inspection";
+import { inspectionWrite, readInspectionSaveReceipt } from "@/lib/tenancies/condition-inspection";
 
-const receipt = z.object({ id: z.uuid(), version: z.number().int().positive(), finalizedAt: z.string().nullable() });
+const write = inspectionWrite.extend({ expectedActorId: z.uuid() });
+const rejectedCodes = new Set(["22023", "23505", "23514", "28000", "40001", "42501", "P0002"]);
 const errorMessages: Record<string, string> = {
   INSPECTION_INPUT_INVALID: "Check the observed date, checklist and notes.",
   INSPECTION_FINALIZED: "This inspection is already finalized. Reload to see the saved record.",
@@ -17,11 +16,16 @@ const errorMessages: Record<string, string> = {
   INSPECTION_DRAFT_REQUIRED: "Save the draft before finalizing.",
 };
 
-export async function saveInspectionAction(_state: ActionState, form: FormData): Promise<ActionState> {
+export type InspectionSaveResult = { status: "success"; receipt: NonNullable<ReturnType<typeof readInspectionSaveReceipt>> }
+  | { status: "error"; message: string }
+  | { status: "uncertain" };
+
+export async function saveInspectionAction(form: FormData): Promise<InspectionSaveResult> {
   const conditions = form.getAll("itemCondition");
   const itemNotes = form.getAll("itemNotes");
-  const parsed = inspectionWrite.safeParse({
+  const parsed = write.safeParse({
     organizationId: form.get("organizationId"),
+    expectedActorId: form.get("expectedActorId"),
     tenancyId: form.get("tenancyId"),
     id: form.get("id"),
     operationId: form.get("operationId"),
@@ -37,25 +41,32 @@ export async function saveInspectionAction(_state: ActionState, form: FormData):
   const organizationId = await getActiveOrganizationId();
   if (organizationId !== input.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
   const client = await createClient();
-  const { data, error } = await client.rpc("save_tenancy_condition_inspection", {
-    p_organization_id: organizationId,
-    p_tenancy_id: input.tenancyId,
-    p_inspection_id: input.id,
-    p_expected_version: input.expectedVersion,
-    p_operation_id: input.operationId,
-    p_purpose: input.purpose,
-    p_observed_on: input.observedOn,
-    p_checklist: input.checklist,
-    p_notes: input.notes,
-    p_finalize: input.command === "finalize",
-  });
-  if (error) return { status: "error", message: errorMessages[error.message] ?? "The inspection could not be saved. Check access and retry." };
-  const saved = receipt.safeParse(data);
-  if (!saved.success || saved.data.id !== input.id || saved.data.version !== input.expectedVersion + 1
-    || (saved.data.finalizedAt !== null) !== (input.command === "finalize")) {
-    return { status: "error", message: "The save could not be confirmed. Retry the same form." };
+  const { data: auth, error: authError } = await client.auth.getUser();
+  if (authError || auth.user?.id !== input.expectedActorId) {
+    return { status: "error", message: "The signed-in account changed. Reopen the inspection with the intended account." };
   }
-  const path = `/app/tenancies/${input.tenancyId}/inspections`;
-  revalidatePath(path);
-  redirect(`${path}?inspection=${input.id}`);
+  const finalize = input.command === "finalize";
+  try {
+    const { data, error } = await client.rpc("save_tenancy_condition_inspection", {
+      p_organization_id: organizationId,
+      p_tenancy_id: input.tenancyId,
+      p_inspection_id: input.id,
+      p_expected_version: input.expectedVersion,
+      p_operation_id: input.operationId,
+      p_purpose: input.purpose,
+      p_observed_on: input.observedOn,
+      p_checklist: input.checklist,
+      p_notes: input.notes,
+      p_finalize: finalize,
+    });
+    if (error) return rejectedCodes.has(error.code)
+      ? { status: "error", message: errorMessages[error.message] ?? "The inspection could not be saved. Check access and retry." }
+      : { status: "uncertain" };
+    const receipt = readInspectionSaveReceipt(data, { id: input.id, expectedVersion: input.expectedVersion, finalize });
+    if (!receipt) return { status: "uncertain" };
+    revalidatePath(`/app/tenancies/${input.tenancyId}/inspections`);
+    return { status: "success", receipt };
+  } catch {
+    return { status: "uncertain" };
+  }
 }

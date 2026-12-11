@@ -57,10 +57,11 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const record = detail.success && detail.data.id === selectedId?.data ? detail.data : null;
   const { canManage, items, nextCursor } = workspace.data;
   const creating = canManage && query.new === "1" && !selectedId;
+  const editing = canManage && (creating || (record && !record.finalizedAt));
   const canManageTemplates = canManage && context.active.customerPath === "property_manager";
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.trim().slice(0, 80) : "";
   const requestedVersion = queueRecordId(query.evidenceVersion);
-  const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions] = await Promise.all([
+  const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions, auth] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
       : null,
@@ -73,7 +74,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     canManage && record?.finalizedAt && record.purpose === "move_out"
       ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: record.id }) : null,
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
+    editing ? client.auth.getUser() : null,
   ]);
+  const actorId = auth?.error ? null : auth?.data.user?.id;
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
   const evidence = inspectionEvidence.safeParse(linkedEvidence?.data);
   const alreadyLinked = evidence.success && evidence.data.attached.some((file) => file.versionId === requestedVersion);
@@ -113,8 +116,10 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
           : <p role="alert">The resident review could not be loaded.</p> : null}
       </> : <>
         <p className="text-sm text-muted-foreground">Record the observed condition here. File signed reports and photos through your document workflow.</p>
-        <InspectionForm key={record ? `${record.id}-${record.version}` : "new"} organizationId={organizationId} tenancyId={tenancyId.data}
+        {actorId ? <InspectionForm key={`${organizationId}/${actorId}/${tenancyId.data}/${record?.id ?? "new"}/${record?.version ?? 0}`}
+          organizationId={organizationId} actorId={actorId} tenancyId={tenancyId.data}
           id={record?.id ?? crypto.randomUUID()} operationId={crypto.randomUUID()} inspection={record} />
+          : <p role="alert">The signed-in account could not be verified. Reopen this inspection to continue.</p>}
       </>}
     </section> : selectedId ? <p role="alert">This inspection could not be loaded.</p> : null}
     {record && canManageTemplates ? <details className="rounded-xl border p-4 sm:p-5">

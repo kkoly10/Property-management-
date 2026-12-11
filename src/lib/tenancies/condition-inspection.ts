@@ -47,6 +47,17 @@ export const inspectionWrite = inspectionDetail.pick({ id: true, purpose: true, 
   command: z.enum(["draft", "finalize"]),
 });
 
+const inspectionSaveReceipt = z.object({
+  id: z.uuid(), version: z.number().int().positive(), finalizedAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+export function readInspectionSaveReceipt(value: unknown, expected: { id: string; expectedVersion: number; finalize: boolean }) {
+  const receipt = inspectionSaveReceipt.safeParse(value);
+  if (!receipt.success || receipt.data.id !== expected.id || receipt.data.version !== expected.expectedVersion + 1
+    || (receipt.data.finalizedAt !== null) !== expected.finalize) return null;
+  return receipt.data;
+}
+
 const inspectionResponse = z.object({
   decision: z.enum(["acknowledged", "disagreed"]).nullable(),
   comment: z.string().nullable(),

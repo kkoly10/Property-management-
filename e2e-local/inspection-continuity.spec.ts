@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
@@ -14,6 +14,22 @@ const evidenceTitle = "Synthetic private latch photograph";
 const notice = "The external deposit register records a $25 deduction for the latch.";
 const repairTitle = "Adjust hall closet latch";
 const repairInstructions = "Adjust the latch and confirm that the closet door closes securely.";
+
+async function inspectionSubmission(request: Request) {
+  const headers = request.headers();
+  const action = headers["next-action"];
+  const contentType = headers["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) {
+    throw new Error("The inspection action did not submit multipart form data.");
+  }
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("The inspection action unexpectedly contained a file.");
+    return [name, value];
+  });
+  return { action, fields };
+}
 
 test("scanned inspection evidence supports distinct resident responses, a repair, and a private deposit notice", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3129");
@@ -99,9 +115,75 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       const downloaded = await operator.request.get(downloadPath);
       expect(downloaded.status()).toBe(200);
       expect(createHash("sha256").update(await downloaded.body()).digest("hex")).toBe(checksum);
-      await operator.getByRole("button", { name: "Finalize inspection", exact: true }).click();
-      await expect(operator.getByRole("button", { name: "Finalize inspection", exact: true })).toHaveCount(0);
       return { ...version, downloadPath };
+    });
+
+    await test.step("recover the exact finalized inspection after a committed response is lost on mobile", async () => {
+      await operator.setViewportSize({ width: 320, height: 740 });
+      const finalize = operator.getByRole("button", { name: "Finalize inspection", exact: true });
+      const inspectionActionUrl = (url: URL) => url.origin === baseURL && url.pathname === inspectionPath;
+      const isInspectionAction = (request: Request) => request.method() === "POST" && request.headers()["next-action"]
+        && inspectionActionUrl(new URL(request.url()));
+      const readFinalization = () => read<{ inspection: { id: string; version: number; finalizedAt: string }; finalizedBy: string;
+        checklist: unknown; audits: number; events: number; receipts: number; evidence: unknown }>(
+        `begin read only; select jsonb_build_object(
+          'inspection',jsonb_build_object('id',i.id,'version',i.version,'finalizedAt',i.finalized_at),
+          'finalizedBy',i.finalized_by,'checklist',i.checklist,
+          'audits',(select count(*) from audit.audit_events a where a.organization_id=i.organization_id and a.resource_id=i.id
+            and a.action_code='tenancy.condition_inspection_finalized'),
+          'events',(select count(*) from private.outbox_events e where e.organization_id=i.organization_id and e.aggregate_id=i.id
+            and e.event_type='tenancy.condition_inspection_finalized'),
+          'receipts',(select count(*) from private.idempotency_records r where r.organization_id=i.organization_id and r.resource_id=i.id
+            and r.route='SaveTenancyConditionInspection' and r.state='completed' and r.response_body->>'version'=i.version::text),
+          'evidence',(select jsonb_agg(jsonb_build_object('versionId',d.evidence_version_id,'sha256',d.evidence_sha256)
+            order by d.evidence_version_id) from private.condition_inspection_evidence d where d.inspection_id=i.id)
+        ) from private.tenancy_condition_inspections i where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${inspection}; commit;`);
+      let intercepted = false;
+      let submitted: Awaited<ReturnType<typeof inspectionSubmission>> | undefined;
+      let committed: ReturnType<typeof readFinalization> | undefined;
+      const loseFirstResponse = async (route: Route) => {
+        if (intercepted || !isInspectionAction(route.request())) return route.fallback();
+        intercepted = true;
+        try {
+          submitted = await inspectionSubmission(route.request());
+          const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          expect(response.status()).toBe(200);
+          committed = readFinalization();
+          expect(committed).toMatchObject({ inspection: { id: inspectionId, version: 2, finalizedAt: expect.any(String) },
+            finalizedBy: admin.id, checklist: [{ label: finding, condition: "needs_attention", notes: "" }],
+            audits: 1, events: 1, receipts: 1, evidence: [{ versionId: evidence.versionId, sha256: checksum }] });
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      await operator.route(inspectionActionUrl, loseFirstResponse);
+      const retry = operator.getByRole("button", { name: "Retry same inspection save", exact: true });
+      try {
+        await finalize.click();
+        await expect(operator.getByRole("alert").filter({ hasText: "The inspection save could not be confirmed." })).toBeVisible();
+        await expect(retry).toBeFocused();
+        await expect(operator.getByRole("link", { name: "Check saved inspection", exact: true })).toHaveAttribute("href", reportPath);
+        await expect(operator.getByLabel("Room or item")).toHaveValue(finding);
+        await expect(operator.getByLabel("Room or item")).toBeDisabled();
+        await expect(finalize).toBeDisabled();
+      } finally {
+        await operator.unroute(inspectionActionUrl, loseFirstResponse);
+      }
+
+      if (!submitted || !committed) throw new Error("The inspection did not commit before its response was lost.");
+      const replayResponse = operator.waitForResponse((response) => Boolean(isInspectionAction(response.request())));
+      await retry.click();
+      const replay = await replayResponse;
+      expect(replay.status()).toBe(200);
+      expect(await inspectionSubmission(replay.request())).toEqual(submitted);
+      await expect(finalize).toHaveCount(0);
+      await expect(operator.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true })).toHaveAttribute("href", evidence.downloadPath);
+      expect(readFinalization()).toEqual(committed);
+      await testInfo.attach("inspection-finalization-recovery", { contentType: "application/json", body: JSON.stringify({
+        inspectionId, version: committed.inspection.version, evidenceVersionId: evidence.versionId, audits: committed.audits,
+        events: committed.events, receipts: committed.receipts, exactSubmissionReplay: true,
+      }) });
+      await operator.setViewportSize({ width: 1024, height: 900 });
     });
 
     const deliveries = await test.step("share one finalized report with two named residents and record separate responses", async () => {
