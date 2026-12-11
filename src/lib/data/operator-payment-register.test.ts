@@ -26,6 +26,7 @@ it("sends the exact scoped cursor and accepts the authoritative page and indepen
   });
   expect(rpc).toHaveBeenCalledWith("get_operator_payment_register", { p_organization_id: organizationId,
     p_reference: "PAY-EXACT", p_after_id: paymentId, p_after_date: receivedAt, p_limit: 25 });
+  expect(rpc.mock.calls.some(([name]) => name === "get_settlement_reconciliation_workspace")).toBe(false);
   expect(rpc.mock.calls.some(([name]) => name === "get_operator_payment_summary")).toBe(false);
   expect(rpc.mock.calls.some(([name]) => name === "get_manual_payment_options")).toBe(false);
   expect(workspace).toMatchObject({ mode: "ready", collected: 56, review: 8,

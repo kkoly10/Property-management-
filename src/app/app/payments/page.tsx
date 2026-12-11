@@ -19,6 +19,8 @@ import { getOperatorPaymentWorkspace, getOperatorReceivableRegister, getOperator
 import { getPaymentExportProperties } from "@/lib/data/payment-exports";
 import { paymentReferenceLimit, paymentRegisterHref, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
 import { receivableRegisterInput, receivableRegisterSearch, type ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
+import { getOperatorSettlementReconciliation, reconciliationHref, reconciliationSearch, type ReconciliationLane,
+  type ReconciliationPage, type SettlementReconciliationQuery } from "@/lib/data/operator-settlement-reconciliation";
 import { writeOffSearch, writeOffSelection, type WriteOffQuery } from "@/lib/data/operator-write-off-query";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { PaymentExportForm } from "./payment-export-form";
@@ -55,29 +57,61 @@ function ReceivedDate({ value }: { value: string | null }) {
   return date && Number.isFinite(date.getTime()) ? <time dateTime={value ?? undefined}>{date.toLocaleDateString()}</time> : "No received date";
 }
 
-export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery & WriteOffQuery> }) {
+const reconciliationPageNames = {
+  settlements: { single: "settlement", plural: "settlement batches" },
+  exceptions: { single: "exception", plural: "open exceptions" },
+  conflicts: { single: "allocation", plural: "allocation conflicts" },
+} as const;
+
+function ReconciliationPages({ lane, page, search }: {
+  lane: ReconciliationLane; page: ReconciliationPage<unknown>; search: URLSearchParams;
+}) {
+  const { single, plural } = reconciliationPageNames[lane];
+  if (page.total === null || (!page.total && !page.invalidCursor && !page.after)) return null;
+  return <div className="space-y-2 border-t px-5 py-4 text-sm sm:px-6">
+    {page.invalidCursor ? <p>This {single} page is unavailable.</p> :
+      <p className="text-muted-foreground">Showing {page.items.length} of {page.total} {plural}</p>}
+    {(page.invalidCursor || page.after || page.next) ? <nav aria-label={`${plural} pages`} className="flex flex-wrap gap-3">
+      {page.invalidCursor || page.after ? <Button asChild size="sm" variant="outline">
+        <Link href={reconciliationHref(search, lane, null)}>First {single} page</Link>
+      </Button> : null}
+      {page.next ? <Button asChild size="sm" variant="outline">
+        <Link rel="next" href={reconciliationHref(search, lane, page.next)}>Next {single} page</Link>
+      </Button> : null}
+    </nav> : null}
+  </div>;
+}
+
+export default async function PaymentsPage({ searchParams }: {
+  searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery & SettlementReconciliationQuery & WriteOffQuery>;
+}) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
   const writeOff = writeOffSelection(query);
-  const [workspace, receivables, exportProperties, writeOffPage] = await Promise.all([
+  const [workspace, receivables, exportProperties, reconciliation, writeOffPage] = await Promise.all([
     getOperatorPaymentWorkspace(organizationId, query),
     getOperatorReceivableRegister(organizationId, query),
     getPaymentExportProperties(organizationId),
+    getOperatorSettlementReconciliation(organizationId, query),
     getOperatorWriteOffOptions(organizationId, writeOff.invalid ? null : writeOff.tenancyId, writeOff.invalid ? null : writeOff.afterId),
   ]);
   const { register, collected, review } = workspace;
+  const { settlements, exceptions, conflicts } = reconciliation;
   const balanceInput = receivableRegisterInput(query);
   const balanceSearch = balanceInput.invalid || receivables.unavailable ? new URLSearchParams() : receivableRegisterSearch(balanceInput);
   const paymentSearch = new URLSearchParams();
   if (register.reference) paymentSearch.set("paymentReference", register.reference);
   if (register.after && !register.invalidPage && typeof query.paymentAfter === "string") paymentSearch.set("paymentAfter", query.paymentAfter);
   const writeOffParams = writeOff.invalid || writeOffPage.unavailable ? new URLSearchParams() : writeOffSearch(writeOff);
-  const retainedForPayments = new URLSearchParams([...balanceSearch, ...writeOffParams]);
+  const reconciliationState = reconciliationSearch(reconciliation);
+  const paymentPageState = new URLSearchParams([...balanceSearch, ...reconciliationState, ...writeOffParams]);
+  const balancePageState = new URLSearchParams([...paymentSearch, ...reconciliationState, ...writeOffParams]);
+  const reconciliationPageState = new URLSearchParams([...paymentSearch, ...balanceSearch, ...reconciliationState, ...writeOffParams]);
   const outstanding = receivables.totals.flatMap(({ currencyCode, outstandingMinor }): [string, number][] =>
     outstandingMinor > 0 ? [[currencyCode, outstandingMinor]] : []);
   const credits = receivables.totals.flatMap(({ currencyCode, creditMinor }): [string, number][] =>
     creditMinor > 0 ? [[currencyCode, creditMinor]] : []);
   const queueUnavailable = workspace.mode === "error";
-  const needsReconciliation = workspace.settlements.some((batch) => batch.reconciliationStatus !== "reconciled");
+  const needsReconciliation = (settlements.pendingTotal ?? 0) > 0;
 
   const outstandingValue = outstanding.length === 0
     ? "—"
@@ -108,9 +142,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     },
     {
       label: "Reconciliation exceptions",
-      value: queueUnavailable ? "—" : workspace.exceptions.length,
-      detail: queueUnavailable ? "Current count unavailable" : "Provider-settlement mismatches still open",
-      emphasis: workspace.exceptions.length ? "danger" : "default",
+      value: exceptions.total ?? "—",
+      detail: exceptions.total === null ? "Current count unavailable" : "Provider-settlement mismatches still open",
+      emphasis: exceptions.total ? "danger" : "default",
     },
   ];
 
@@ -157,14 +191,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       >
         <div id="recent-payments" className="space-y-3 border-b px-5 py-4 scroll-mt-24 sm:px-6">
           <form action="/app/payments#recent-payments" method="get" className="flex flex-wrap items-end gap-3">
-            {[...retainedForPayments].map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+            {[...paymentPageState].map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
             <div className="min-w-52 flex-1 space-y-2 sm:max-w-md">
               <Label htmlFor="payment-reference">Payment or external reference</Label>
               <Input id="payment-reference" name="paymentReference" type="search" key={register.reference}
                 defaultValue={register.reference} maxLength={paymentReferenceLimit} />
             </div>
             <Button type="submit" variant="outline">Find payment</Button>
-            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("", undefined, retainedForPayments)}>Clear reference</Link></Button> : null}
+            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("", undefined, paymentPageState)}>Clear reference</Link></Button> : null}
           </form>
           {register.items.length ? <p className="text-sm text-muted-foreground">
             Showing {register.start + 1}–{register.start + register.items.length} of {register.total} payments
@@ -175,7 +209,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </p> : queueUnavailable ? (
           <EmptyState icon={CircleAlert} title="Recent payments unavailable" description="Refresh to review recorded payments." />
         ) : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
-          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, retainedForPayments)} className="font-medium underline">Start from the first page</Link>
+          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, paymentPageState)} className="font-medium underline">Start from the first page</Link>
         </p> : register.items.length ? (
           /*
            * Six columns need 860px. On a 390px phone the register showed one — the resident — and
@@ -310,8 +344,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           />
         )}
         {!register.invalidPage && (register.after || register.next) ? <nav aria-label="Payment pages" className="flex flex-wrap gap-3 border-t px-5 py-4 sm:px-6">
-          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference, undefined, retainedForPayments)}>First page</Link></Button> : null}
-          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next, retainedForPayments)}>Next page</Link></Button> : null}
+          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference, undefined, paymentPageState)}>First page</Link></Button> : null}
+          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next, paymentPageState)}>Next page</Link></Button> : null}
         </nav> : null}
       </WorkspacePanel>
 
@@ -321,11 +355,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           description="Paid provider batches post only when imported items and gross, fee, and net totals reconcile."
           bodyClassName="p-0"
         >
-          {queueUnavailable ? (
-            <EmptyState icon={CircleAlert} title="Provider settlements unavailable" description="Refresh to review imported settlements." className="py-10" />
-          ) : workspace.settlements.length ? (
+          {settlements.total === null ? <EmptyState icon={CircleAlert} title="Provider settlements unavailable"
+            description="Current settlement batches could not be loaded." className="py-10" /> : settlements.items.length ? (
             <div className="divide-y">
-              {workspace.settlements.map((settlement) => (
+              {settlements.items.map((settlement) => (
                 <div key={settlement.settlementId} className="px-5 py-5 sm:px-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -369,27 +402,29 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 </div>
               ))}
             </div>
-          ) : (
+          ) : settlements.total === 0 && !settlements.invalidCursor ? (
             <EmptyState
               icon={CircleCheckBig}
               title="No settlements imported"
               description="Signed provider payout events will appear here."
               className="py-10"
             />
-          )}
+          ) : null}
+          <ReconciliationPages lane="settlements" page={settlements} search={reconciliationPageState} />
         </WorkspacePanel>
 
         <WorkspacePanel
           title="Exception queue"
           description="Mismatches remain open until an operator records an explicit resolution."
-          actions={queueUnavailable ? null : <Badge variant={workspace.exceptions.length ? "warning" : "neutral"}>{workspace.exceptions.length} open</Badge>}
+          actions={exceptions.total === null ? null : <Badge variant={exceptions.total ? "warning" : "neutral"}>{exceptions.total} open</Badge>}
           bodyClassName="p-0"
         >
-          {queueUnavailable ? (
+          <div id="open-reconciliation-exceptions" className="scroll-mt-24">
+          {exceptions.total === null ? (
             <EmptyState icon={CircleAlert} title="Exception queue unavailable" description="Refresh to review current exceptions." className="py-10" />
-          ) : workspace.exceptions.length ? (
+          ) : exceptions.items.length ? (
             <div className="divide-y">
-              {workspace.exceptions.map((exception) => (
+              {exceptions.items.map((exception) => (
                 <div key={exception.exceptionId} className="px-5 py-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-mono text-sm font-semibold">{exception.settlementReference}</p>
@@ -410,28 +445,31 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                 </div>
               ))}
             </div>
-          ) : (
+          ) : exceptions.total === 0 && !exceptions.invalidCursor ? (
             <EmptyState
               icon={needsReconciliation ? CircleAlert : CircleCheckBig}
               title="No open exceptions"
               description={needsReconciliation
                 ? "Some settlement batches still need reconciliation."
-                : workspace.settlements.length > 0 ? "All listed settlement batches are reconciled." : undefined}
+                : settlements.pendingTotal === 0 && (settlements.total ?? 0) > 0 ? "All listed settlement batches are reconciled." : undefined}
               className="py-10"
             />
-          )}
+          ) : null}
+          <ReconciliationPages lane="exceptions" page={exceptions} search={reconciliationPageState} />
+          </div>
         </WorkspacePanel>
       </section>
 
-      {workspace.paymentAllocationConflicts.length > 0 ? (
+      {conflicts.total !== 0 || conflicts.invalidCursor || conflicts.after ? (
         <div id="allocation-review" className="scroll-mt-24">
           <WorkspacePanel
             title="Confirmed payments awaiting allocation review"
             description="Review the received payments and their charges. Amounts marked unapplied are recorded in the ledger."
             bodyClassName="p-0"
           >
-            <ul className="divide-y">
-              {workspace.paymentAllocationConflicts.map((conflict) => (
+            {conflicts.total === null ? <EmptyState icon={CircleAlert} title="Allocation review unavailable"
+              description="Current allocation conflicts could not be loaded." className="py-10" /> : conflicts.items.length ? <ul className="divide-y">
+              {conflicts.items.map((conflict) => (
                 <li key={conflict.paymentId} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
                   <Link className="font-medium text-primary hover:underline" href={`/app/payments/${conflict.paymentId}`}>
                     {conflict.paymentReference}
@@ -439,15 +477,16 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   <span data-financial-value>{money(conflict.amountMinor, conflict.currencyCode)}{conflict.isBookedCash ? " unapplied" : " confirmed at Stripe"}</span>
                 </li>
               ))}
-            </ul>
+            </ul> : null}
+            <ReconciliationPages lane="conflicts" page={conflicts} search={reconciliationPageState} />
           </WorkspacePanel>
         </div>
       ) : null}
 
-      <ResidentBalancesPanel page={receivables} properties={exportProperties} paymentSearch={new URLSearchParams([...paymentSearch, ...writeOffParams])}
+      <ResidentBalancesPanel page={receivables} properties={exportProperties} paymentSearch={balancePageState}
         propertyId={balanceInput.propertyId} afterId={balanceInput.afterId} tenancyId={balanceInput.tenancyId} />
 
-      <WriteOffPanel page={writeOffPage} retained={new URLSearchParams([...paymentSearch, ...balanceSearch])}
+      <WriteOffPanel page={writeOffPage} retained={new URLSearchParams([...paymentSearch, ...balanceSearch, ...reconciliationState])}
         afterId={writeOff.afterId} invalid={writeOff.invalid} />
     </div>
   );

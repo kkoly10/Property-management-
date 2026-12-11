@@ -28,14 +28,6 @@ export type SettlementSummaryItem = {
   expectedArrivalDate: string | null; receivedAt: string | null; itemCount: number; matchedCount: number;
   canReadResolutionHistory?: boolean;
 };
-export type ReconciliationExceptionItem = {
-  exceptionId: string; organizationId: string; settlementId: string; settlementReference: string; paymentId: string | null;
-  paymentReference: string | null; exceptionType: string; status: string; expectedMinor: number | null;
-  actualMinor: number | null; currencyCode: CurrencyCode; detail: string; detectedAt: string;
-};
-type PaymentAllocationConflict = {
-  paymentId: string; paymentReference: string; amountMinor: number; currencyCode: CurrencyCode; isBookedCash: boolean;
-};
 export type ManualPaymentCharge = { chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedMinor: number; remainingMinor: number };
 export type ManualPaymentOption = {
   organizationId: string; tenancyId: string; propertyName: string; unitCode: string; householdName: string; currencyCode: CurrencyCode;
@@ -224,8 +216,8 @@ function normalizePaymentDetail(data: unknown): PaymentDetail | null {
   };
 }
 
-function normalizeSettlementWorkspace(data: unknown) {
-  const batches = objects(data, "batches").flatMap((raw) => {
+function normalizeSettlementBatches(data: unknown) {
+  return objects(data, "settlements").flatMap((raw) => {
     const item = raw as Record<string, unknown>;
     if (!isCurrency(item.currencyCode)) return [];
     return [{
@@ -236,27 +228,6 @@ function normalizeSettlementWorkspace(data: unknown) {
       canReadResolutionHistory: item.canReadResolutionHistory === true,
     } satisfies SettlementSummaryItem];
   });
-  const exceptions = objects(data, "exceptions").flatMap((raw) => {
-    const item = raw as Record<string, unknown>;
-    if (!isCurrency(item.currencyCode)) return [];
-    return [{
-      exceptionId: String(item.exceptionId), organizationId: String(item.organizationId), settlementId: String(item.settlementId), settlementReference: String(item.settlementReference),
-      paymentId: item.paymentId ? String(item.paymentId) : null, paymentReference: item.paymentReference ? String(item.paymentReference) : null,
-      exceptionType: String(item.exceptionType), status: String(item.status), expectedMinor: item.expectedMinor == null ? null : Number(item.expectedMinor),
-      actualMinor: item.actualMinor == null ? null : Number(item.actualMinor), currencyCode: item.currencyCode,
-      detail: String(item.detail), detectedAt: String(item.detectedAt),
-    } satisfies ReconciliationExceptionItem];
-  });
-  const paymentAllocationConflicts = objects(data, "paymentAllocationConflicts").flatMap((raw) => {
-    const item = raw as Record<string, unknown>;
-    if (!isCurrency(item.currencyCode)) return [];
-    return [{
-      paymentId: String(item.paymentId), paymentReference: String(item.paymentReference),
-      amountMinor: Number(item.amountMinor), currencyCode: item.currencyCode,
-      isBookedCash: item.isBookedCash === true,
-    } satisfies PaymentAllocationConflict];
-  });
-  return { batches, exceptions, paymentAllocationConflicts };
 }
 
 const previewReceivable: ReceivableSummaryItem = { tenancyId: "20000000-0000-4000-8000-000000000002", propertyName: "Maple Court", unitCode: "101", currencyCode: "USD", balanceMinor: 142500, nextDueDate: "2026-08-01", nextDueAmountMinor: 100000, nextDueStatus: "partially_paid" };
@@ -269,8 +240,6 @@ const previewPaymentDetail: PaymentDetail = { ...previewPayment, organizationId:
   eligibleCharges: [{ chargeId: previewOption.charges[0].chargeId, description: "Monthly rent", dueDate: "2026-08-01", amountMinor: 185000, availableMinor: 185000 }], refunds: [], disputes: [], settlements: [], attempts: [], corrections: [] };
 const previewFailedPaymentDetail: PaymentDetail = { ...previewFailedPayment, organizationId: previewOption.organizationId, version: 1, reason: null, journalTransactionId: null, canCorrect: false, canRefund: false, refundableMinor: 0, allocations: [], eligibleCharges: previewPaymentDetail.eligibleCharges, refunds: [], disputes: [], settlements: [], corrections: [], attempts: [{ attemptId: "52000000-0000-4000-8000-000000000016", method: "card", providerStatus: "expired", failureCode: "checkout_session_expired", initiatedAt: "2026-07-21T15:45:00Z", expiresAt: "2026-07-21T16:15:00Z", confirmedAt: null, isCurrent: true }] };
 const previewRetryContext: ResidentPaymentRetryContext = { paymentId: previewFailedPayment.paymentId, publicReference: previewFailedPayment.publicReference, tenancyId: previewOption.tenancyId, amountMinor: previewFailedPayment.amountMinor, currencyCode: previewFailedPayment.currencyCode, method: "card", failureCode: "checkout_session_expired", failedAt: "2026-07-21T16:15:00Z", allocations: [{ chargeId: previewOption.charges[0].chargeId, amountMinor: previewFailedPayment.amountMinor }] };
-const previewSettlement: SettlementSummaryItem = { settlementId: "90000000-0000-4000-8000-000000000009", publicReference: "SET-3F7A91C224BE", providerStatus: "paid", reconciliationStatus: "reconciled", grossMinor: 185000, feeMinor: 5665, netMinor: 179335, currencyCode: "USD", expectedArrivalDate: "2026-07-23", receivedAt: "2026-07-23T14:00:00Z", itemCount: 1, matchedCount: 1 };
-const previewException: ReconciliationExceptionItem = { exceptionId: "91000000-0000-4000-8000-000000000010", organizationId: "10000000-0000-4000-8000-000000000001", settlementId: "92000000-0000-4000-8000-000000000011", settlementReference: "SET-5DB42C991F10", paymentId: null, paymentReference: null, exceptionType: "amount_mismatch", status: "open", expectedMinor: 179335, actualMinor: 178835, currencyCode: "USD", detail: "The payout amount does not equal the net of its imported provider balance transactions.", detectedAt: "2026-07-24T14:00:00Z" };
 
 const operatorPaymentPageSchema = z.object({
   items: z.array(z.unknown()).max(paymentRegisterPageSize), total: z.int().nonnegative(), start: z.int().nonnegative(),
@@ -308,29 +277,18 @@ async function readOperatorPaymentRegister(
 
 export async function getOperatorPaymentWorkspace(organizationId: string | null, query: PaymentRegisterQuery = {}): Promise<{
   mode: DataMode; register: PaymentRegisterPage; collected: number; review: number;
-  settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[];
-  paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string;
+  requestId?: string;
 }> {
   if (!getPublicSupabaseConfig()) {
     const payments = [previewPayment, previewFailedPayment];
     return { mode: "setup", register: paymentRegisterPage(payments, query),
-      ...paymentRegisterCounts(payments), settlements: [previewSettlement],
-      exceptions: [previewException], paymentAllocationConflicts: [] };
+      ...paymentRegisterCounts(payments) };
   }
-  const unavailable = { mode: "error" as const, register: paymentRegisterPage([], query), collected: 0, review: 0,
-    settlements: [], exceptions: [], paymentAllocationConflicts: [] };
+  const unavailable = { mode: "error" as const, register: paymentRegisterPage([], query), collected: 0, review: 0 };
   if (!organizationId) return unavailable;
   try {
     const supabase = await createClient();
-    const scope = { p_organization_id: organizationId };
-    const [register, reconciliation] = await Promise.all([
-      readOperatorPaymentRegister(supabase, organizationId, query),
-      supabase.rpc("get_settlement_reconciliation_workspace", scope),
-    ]);
-    if (reconciliation.error) throw reconciliation.error;
-    const settlementWorkspace = normalizeSettlementWorkspace(reconciliation.data);
-    return { mode: "ready", ...register,
-      settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
+    return { mode: "ready", ...await readOperatorPaymentRegister(supabase, organizationId, query) };
   } catch { return { ...unavailable, requestId: crypto.randomUUID() }; }
 }
 
@@ -502,7 +460,7 @@ export async function getPaymentDetail(organizationId: string | null, paymentId:
           recoveryJournalTransactionId: value.recoveryJournalTransactionId ? String(value.recoveryJournalTransactionId) : null,
         }];
       });
-      payment.settlements = normalizeSettlementWorkspace({ batches: objects(settlementHistory.data, "settlements"), exceptions: [] }).batches;
+      payment.settlements = normalizeSettlementBatches(settlementHistory.data);
       payment.attempts = objects(attemptHistory.data, "attempts").map((raw) => { const value = raw as Record<string, unknown>; return {
         attemptId: String(value.attemptId), method: value.method === "card" || value.method === "bank" ? value.method : "unknown",
         providerStatus: String(value.providerStatus), failureCode: value.failureCode ? String(value.failureCode) : null,
