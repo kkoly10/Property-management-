@@ -63,3 +63,35 @@ In the same overloaded workload, the candidate kept every slot filled and all 12
 A zero-minute result means service in the same modeled tick. The safety checks also exercise overlapping claims on different jobs in one workspace, rollback of a claim and its turn, stale settlement after a retry, channel isolation, system notifications, preserved FIFO callers, recipient guards, and rejection of a mismatched scan workspace. These checks use real worker commands with synthetic receipts and scan verdicts.
 
 The comparison used PostgreSQL 17.12 with 184 expand and seven contract migrations and ordered migration digest `bd8a6a7e8a84c92751fb4ff9e6a85ba9db280695a21efae74664b471a9eb0ce9`. In paired relay workload runs on the shared Cloud host, database claim latency p50 / p95 went from 79.56 / 181.78 ms to 97.97 / 207.95 ms for email and from 7.11 / 27.66 ms to 42.43 / 181.08 ms for scans. The one-slot scan candidate measured 15.74 / 39.52 ms in its own run. These timings use the database clock around the claim RPC and exclude settlement and subprocess startup. The candidate recomputes the available workspace heads between slots. Characterize that cost on representative queue sizes before expanding activation.
+
+## Nine-workspace load on December 11, 2026
+
+The 253-expand and seven-contract replay used PostgreSQL 17.12 and ordered digest
+`2b0cb86a6f1cadbba3dadbd1a9b13d72facf66927e99237a82a8ac4ccc3ebd8a`.
+Each run started with 12 busy batches of backlog and measured 24 sustained ticks.
+Eight quieter workspaces each supplied one arrival every four ticks, with staggered
+offsets. The harness checked the order-independent one-rotation bound, filled every
+available claim slot and settled all jobs through the real command. Held-claim,
+rollback and stale-settlement checks also passed. [Local qualifier](../../scripts/validate-worker-fairness-postgres.mjs)
+
+| Queue and slots | Quiet claims during load, FIFO → candidate | Maximum quiet lag through drain, FIFO → candidate | Database claim p95, FIFO → candidate |
+|---|---:|---:|---:|
+| Email, six slots, relay run | 16 of 48 → 48 of 48 | 240 → 0 min | 25.56 → 66.60 ms |
+| Relay scan, three slots | 12 of 48 → 48 of 48 | 360 → 0 min | 7.39 → 10.45 ms |
+| Sandbox scan, one slot | 6 of 48 → 21 of 48 | 840 → 300 min | 5.35 → 7.84 ms |
+
+In the one-slot candidate all eight quieter workspaces received service during load.
+Two received no service during the equivalent FIFO observation. Both runs needed
+84 drain ticks under the same offered load. The higher-cardinality result describes
+the trade-off between claim cost and workspace wait under this workload. The
+scheduled routes continue to use FIFO. Hosted activation requires representative
+arrivals, provider timings, concurrency and approved turn-history retention.
+The evidence manifest has SHA-256
+`2cfd928d9f6108723b6bcbacb7c6cc3834c0cf298625b3409afb21ab8802b8be`.
+
+```sh
+node scripts/validate-worker-fairness-postgres.mjs --ticks 24 --backlog-ticks 12 --quiet-workspaces 8 --selection fifo
+node scripts/validate-worker-fairness-postgres.mjs --ticks 24 --backlog-ticks 12 --quiet-workspaces 8 --selection fair
+```
+
+Repeat both with `--scanner sandbox` to use the one-slot scan profile.

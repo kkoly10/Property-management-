@@ -22,3 +22,25 @@ node scripts/validate-professional-portfolio-postgres.mjs
 node scripts/validate-professional-portfolio-postgres.mjs --benchmark 500
 node scripts/validate-professional-portfolio-postgres.mjs --benchmark 1000
 ```
+
+## Current-migration check on December 11, 2026
+
+PostgreSQL 17.12 repeated all three synthetic portfolio sizes with 253 expand and
+seven contract migrations. Each case finalized five statements and matched its
+opening balances and first-month rent. All journals balanced. The 500- and 1,000-unit
+fixtures each completed a second rent cycle while preserving the exact scoped
+maintenance page and owner statement draft. The controlled lock windows lasted
+at least 1,098 ms and 1,789 ms. Both top-level RPC plans reported zero temporary writes.
+
+| Units | Read | p50 / p95 while rent was blocked | p50 / p95 after lock release |
+|---:|---|---:|---:|
+| 500 | Scoped repair page | 71.01 / 228.85 ms | 70.07 / 93.11 ms |
+| 500 | Owner statement draft | 12.09 / 20.70 ms | 14.60 / 22.94 ms |
+| 1,000 | Scoped repair page | 134.48 / 237.72 ms | 142.82 / 271.49 ms |
+| 1,000 | Owner statement draft | 42.63 / 66.16 ms | 40.94 / 79.46 ms |
+
+Each percentile uses 12 server-side samples per phase on the shared Cloud host.
+The published Pro limit remained in force for 150 units. The larger fixtures used
+local overrides. API timing, provider costs and representative sustained throughput
+still require measurement. The evidence manifest has SHA-256
+`f1aa65479c7fda9ce2718c8cc57e34476991d02e50bec079f90f9b2f545c35df`.

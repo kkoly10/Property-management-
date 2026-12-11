@@ -9,18 +9,27 @@ const { values } = parseArgs({ options: {
   ticks: { type: "string", default: "48" },
   "backlog-ticks": { type: "string", default: "48" },
   "busy-arrival-delta": { type: "string", default: "1" },
+  "quiet-workspaces": { type: "string", default: "1" },
   scanner: { type: "string", default: "relay" },
   selection: { type: "string", default: "fifo" },
 } });
 const ticks = Number(values.ticks);
 const backlogTicks = Number(values["backlog-ticks"]);
 const busyArrivalDelta = Number(values["busy-arrival-delta"]);
+const quietWorkspaceCount = Number(values["quiet-workspaces"]);
 assert.ok(Number.isInteger(ticks) && ticks >= 4 && ticks <= 200, "Enter 4–200 sustained ticks.");
 assert.ok(Number.isInteger(backlogTicks) && backlogTicks >= 0 && backlogTicks <= 200, "Enter 0–200 backlog ticks.");
 assert.ok(Number.isInteger(busyArrivalDelta) && busyArrivalDelta >= -1 && busyArrivalDelta <= 8, "Enter a busy arrival delta from -1 to 8.");
+assert.ok(Number.isInteger(quietWorkspaceCount) && quietWorkspaceCount >= 1 && quietWorkspaceCount <= 24, "Enter 1–24 quiet workspaces.");
 assert.ok(values.scanner === "relay" || values.scanner === "sandbox", "Choose relay or sandbox for the scan batch profile.");
 assert.ok(values.selection === "fifo" || values.selection === "fair", "Choose fifo or fair worker selection.");
 const fair = values.selection === "fair";
+const quietArrivalEveryTicks = 4;
+const quietWorkspaces = Array.from({ length: quietWorkspaceCount }, (_, index) => ({
+  label: index === 0 ? "quiet" : `quiet-${index + 1}`,
+  offset: index % quietArrivalEveryTicks,
+}));
+const workspaceLabels = ["busy", ...quietWorkspaces.map(({ label }) => label)];
 
 const database = "crecy_worker_fairness";
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
@@ -57,7 +66,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     set local crecy.worker_fairness_test='on';`;
   const fairWorker = (statement) => sql(`${fairContext} ${statement} commit;`);
   const claimWorker = fair ? fairWorker : worker;
-  const organizations = Object.fromEntries(["busy", "quiet"].map((label) => {
+  const organizations = Object.fromEntries(workspaceLabels.map((label) => {
     const actor = randomUUID();
     sql(`insert into auth.users(id,email,email_confirmed_at) values(${quote(actor)},${quote(`${label}@fairness.example.invalid`)},now());`);
     const { organizationId } = JSON.parse(worker(`select public.create_organization_as_actor(${quote(actor)},${quote(`${label} fairness fixture`)},
@@ -100,10 +109,10 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     const tickMs = minutes * 60 * 1000;
     const epoch = Date.now() - (ticks + backlogTicks + 2) * tickMs;
     const pending = new Map();
-    const served = { busy: [], quiet: [] };
-    const enqueued = { busy: 0, quiet: 0 };
-    const maxRunWithoutClaim = { busy: 0, quiet: 0 };
-    const runWithoutClaim = { busy: 0, quiet: 0 };
+    const served = Object.fromEntries(workspaceLabels.map((label) => [label, []]));
+    const enqueued = Object.fromEntries(workspaceLabels.map((label) => [label, 0]));
+    const maxRunWithoutClaim = { ...enqueued };
+    const runWithoutClaim = { ...enqueued };
     const initialBacklog = queue.limit * backlogTicks;
     const busyArrivalRate = queue.limit + busyArrivalDelta;
     const claimTimes = [];
@@ -118,7 +127,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       if (!input.length) return;
       const values = input.map((job) => {
         // A quiet arrival follows the busy arrival in the same tick. Keep that ordering deterministic.
-        const due = new Date(epoch + job.dueTick * tickMs + (job.label === "quiet" ? 1 : 0)).toISOString();
+        const due = new Date(epoch + job.dueTick * tickMs + (job.label === "busy" ? 0 : 1)).toISOString();
         return `(${quote(job.id)}::uuid,${quote(job.org)}::uuid,${quote(due)}::timestamptz)`;
       }).join(",");
       // Bulk seed otherwise canonical ready rows. Claims and settlements use the public guarded commands.
@@ -172,21 +181,29 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
 
     seed(Array.from({ length: backlogTicks }, (_, index) => jobs("busy", index - backlogTicks, queue.limit)).flat());
     while (tick < ticks) {
-      seed([...jobs("busy", tick, busyArrivalRate), ...jobs("quiet", tick, tick % 4 === 0 ? 1 : 0)]);
+      const arrivingQuietWorkspaces = quietWorkspaces.filter(({ offset }) => tick % quietArrivalEveryTicks === offset);
+      seed([...jobs("busy", tick, busyArrivalRate), ...arrivingQuietWorkspaces.flatMap(({ label }) => jobs(label, tick, 1))]);
       claimAndSettle("sustained");
     }
     const claimedDuringLoad = Object.fromEntries(Object.entries(served).map(([label, claims]) => [label, claims.length]));
     const remainingAtCutoff = Object.fromEntries(Object.entries(enqueued).map(([label, count]) => [label, count - claimedDuringLoad[label]]));
     const sustainedGap = { ...maxRunWithoutClaim };
-    if (fair) assert.ok(sustainedGap.quiet<=1, `${queue.name} did not rotate to the quiet workspace on the next tick.`);
+    if (fair) {
+      // With one worker, any continuously ready workspace should be reached within one rotation.
+      const maximumUnservedTicks = Math.ceil(workspaceLabels.length / queue.limit) - 1;
+      for (const { label } of quietWorkspaces) {
+        assert.ok(sustainedGap[label] <= maximumUnservedTicks, `${queue.name} exceeded one rotation for ${label}.`);
+      }
+    }
 
     const maximumDrainTicks = Math.ceil(pending.size / queue.limit);
     while (pending.size && tick < ticks + maximumDrainTicks) claimAndSettle("drain");
     assert.equal(pending.size, 0);
-    assert.equal(Number(sql(`select count(*) from private.${queue.table} where status=${quote(queue.status)};`)), enqueued.busy + enqueued.quiet);
+    const enqueuedTotal = Object.values(enqueued).reduce((sum, count) => sum + count, 0);
+    assert.equal(Number(sql(`select count(*) from private.${queue.table} where status=${quote(queue.status)};`)), enqueuedTotal);
     if (queue.name === "document-scans") {
       assert.equal(Number(sql(`select count(*) from public.document_versions where upload_status='clean'
-        and malware_scan_provider='synthetic_fixture';`)), enqueued.busy + enqueued.quiet);
+        and malware_scan_provider='synthetic_fixture';`)), enqueuedTotal);
     }
 
     const byWorkspace = Object.fromEntries(Object.entries(served).map(([label, claims]) => [label, {
@@ -197,7 +214,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       modeledLagMinutesThroughDrain: summarize(claims.map((item) => (item.tick - item.dueTick) * minutes)),
     }]));
     return { queue: queue.name, cadenceMinutes: minutes, batchLimit: queue.limit, initialBusyBacklog: initialBacklog,
-      busyArrivalsPerTick: busyArrivalRate, quietArrivalEveryTicks: 4, drainTicks: tick - ticks,
+      busyArrivalsPerTick: busyArrivalRate, quietArrivalEveryTicks, drainTicks: tick - ticks,
       claimDatabaseMsDuringLoad: summarize(databaseTimes), claimClientRoundTripMsDuringLoad: summarize(claimTimes), byWorkspace };
   }
 
@@ -380,7 +397,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
 
   const results = queues.map(qualify);
   const safety = fair ? await testFairClaimSafety() : undefined;
-  console.log(JSON.stringify({ postgres, migrations, sustainedTicks: ticks, scannerBatchProfile: values.scanner, selection: values.selection,
+  console.log(JSON.stringify({ postgres, migrations, sustainedTicks: ticks, quietWorkspaceCount, scannerBatchProfile: values.scanner, selection: values.selection,
     evidence: "Native guarded claim and fenced settlement. Lag uses modeled enqueue and cron ticks.",
     exclusions: ["real cron execution", "provider latency and cost", "overlapping workers during sustained load", "actual file bytes and scanning"],
     queues: results, safety }, null, 2));
