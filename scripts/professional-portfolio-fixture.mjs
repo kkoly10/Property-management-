@@ -82,12 +82,14 @@ export async function prepareProfessionalPortfolio({ execute, asUser, asService,
   } else {
     source = { documentId: randomUUID(), versionId: randomUUID() };
     const fixtureDigest = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+    const filename = "synthetic-portfolio.csv";
+    const storagePath = `organizations/${organizationId}/synthetic-imports/${source.versionId}/${filename}`;
     execute(`insert into public.documents(id,organization_id,document_type,title,created_by)
       values (${sql(source.documentId)},${org},'portfolio_import',${sql(`Synthetic ${unitCount}-unit portfolio`)},${sql(admin)});
       insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
         mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-      values (${sql(source.versionId)},${org},${sql(source.documentId)},1,'private-documents','synthetic-portfolio.csv','text/csv',512,
-        ${sql(fixtureDigest)},'synthetic-portfolio.csv',${sql(admin)},'clean');`);
+      values (${sql(source.versionId)},${org},${sql(source.documentId)},1,'private-documents',${sql(storagePath)},'text/csv',512,
+        ${sql(fixtureDigest)},${sql(filename)},${sql(admin)},'clean');`);
   }
   const start = performance.now();
   const jobId = JSON.parse(asUser(admin, `select public.create_import_job(${org},'combined',${sql(source.documentId)},${sql(source.versionId)},
