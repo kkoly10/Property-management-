@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
 import { getAgreementSession, getRentalAgreement, issuedAgreementSchema, signedAgreementReceiptSchema } from "@/lib/data/rental-agreements";
@@ -14,6 +13,7 @@ const surfaceSchema = z.enum(["operator", "participant"]);
 const checkbox = z.literal("on");
 const issueSchema = z.object({
   organizationId: z.uuid(),
+  expectedActorId: z.uuid(),
   agreementId: z.uuid(),
   unitId: z.uuid(),
   versionId: z.uuid(),
@@ -29,11 +29,11 @@ const applicationIssueSchema = issueSchema.omit({ unitId: true, emails: true }).
   termsConfirmed: checkbox,
 });
 
-function actionError(message: string): ActionState {
+function actionError(message: string): { status: "error"; message: string } {
   return { status: "error", message };
 }
 
-function agreementError(code: string | undefined): ActionState {
+function agreementError(code: string | undefined) {
   switch (code) {
     case "WORKSPACE_NEW_WORK_UNAVAILABLE": return actionError("This workspace has stopped accepting new signing requests.");
     case "MFA_REQUIRED": return actionError("Verify with your authenticator, then try again.");
@@ -68,20 +68,31 @@ function refreshAgreement(agreementId: string) {
   }
 }
 
-function finishIssue(data: unknown, expectedAgreementId: string, applicationLinked = false): ActionState {
+export type AgreementIssueResult = ReturnType<typeof actionError>
+  | { status: "uncertain" }
+  | { status: "success"; agreementId: string };
+
+const rejectedIssueCodes = new Set(["22023", "23505", "23514", "23P01", "28000", "40001", "42501", "55000", "P0002"]);
+
+function issueCommandError(error: { code: string; message: string }): AgreementIssueResult {
+  return rejectedIssueCodes.has(error.code) ? agreementError(error.message) : { status: "uncertain" };
+}
+
+function finishIssue(data: unknown, expectedAgreementId: string, applicationLinked = false): AgreementIssueResult {
   const issued = issuedAgreementSchema.safeParse(data);
   if (!issued.success || issued.data.agreementId !== expectedAgreementId) {
-    return actionError("The signing request could not be confirmed. Retry the same request.");
+    return { status: "uncertain" };
   }
   if (applicationLinked && issued.data.status === "open") scheduleCriticalRentalMail("agreement", expectedAgreementId);
   refreshAgreement(issued.data.agreementId);
-  redirect("/app/agreements/" + issued.data.agreementId);
+  return { status: "success", agreementId: issued.data.agreementId };
 }
 
-export async function issueAgreementAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+export async function issueAgreementAction(form: FormData): Promise<AgreementIssueResult> {
   const emails = form.get("emails");
   const input = issueSchema.safeParse({
     organizationId: form.get("organizationId"),
+    expectedActorId: form.get("expectedActorId"),
     agreementId: form.get("agreementId"),
     unitId: form.get("unitId"),
     versionId: form.get("versionId"),
@@ -96,25 +107,29 @@ export async function issueAgreementAction(_previous: ActionState, form: FormDat
 
   const request = input.data;
   const session = await getAgreementSession("operator");
-  if (session.mode !== "ready" || session.organizationId !== request.organizationId) {
-    return actionError("The active workspace changed. Reopen the form in the intended workspace.");
+  if (session.mode !== "ready" || session.organizationId !== request.organizationId || session.user.id !== request.expectedActorId) {
+    return actionError("The signed-in account or workspace changed. Reopen this form from the intended account and workspace.");
   }
-  const { data, error } = await session.supabase.rpc("issue_rental_agreement", {
-    p_organization_id: session.organizationId,
-    p_agreement_id: request.agreementId,
-    p_unit_id: request.unitId,
-    p_document_version_id: request.versionId,
-    p_lessee_emails: request.emails,
-    p_valid_days: request.validDays,
-    p_landlord_authority_confirmed: true,
-  });
-  if (error) return agreementError(error.message);
-  return finishIssue(data, request.agreementId);
+  try {
+    const { data, error } = await session.supabase.rpc("issue_rental_agreement", {
+      p_organization_id: session.organizationId,
+      p_agreement_id: request.agreementId,
+      p_unit_id: request.unitId,
+      p_document_version_id: request.versionId,
+      p_lessee_emails: request.emails,
+      p_valid_days: request.validDays,
+      p_landlord_authority_confirmed: true,
+    });
+    return error ? issueCommandError(error) : finishIssue(data, request.agreementId);
+  } catch {
+    return { status: "uncertain" };
+  }
 }
 
-export async function issueApplicationAgreementAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+export async function issueApplicationAgreementAction(form: FormData): Promise<AgreementIssueResult> {
   const input = applicationIssueSchema.safeParse({
     organizationId: form.get("organizationId"),
+    expectedActorId: form.get("expectedActorId"),
     agreementId: form.get("agreementId"),
     applicationId: form.get("applicationId"),
     setupId: form.get("setupId"),
@@ -130,22 +145,26 @@ export async function issueApplicationAgreementAction(_previous: ActionState, fo
 
   const request = input.data;
   const session = await getAgreementSession("operator");
-  if (session.mode !== "ready" || session.organizationId !== request.organizationId) {
-    return actionError("The active workspace changed. Reopen the form in the intended workspace.");
+  if (session.mode !== "ready" || session.organizationId !== request.organizationId || session.user.id !== request.expectedActorId) {
+    return actionError("The signed-in account or workspace changed. Reopen this form from the intended account and workspace.");
   }
-  const { data, error } = await session.supabase.rpc("send_rental_application_agreement", {
-    p_organization_id: session.organizationId,
-    p_agreement_id: request.agreementId,
-    p_application_id: request.applicationId,
-    p_setup_id: request.setupId,
-    p_expected_application_version: request.applicationVersion,
-    p_expected_setup_revision: request.setupRevision,
-    p_document_version_id: request.versionId,
-    p_valid_days: request.validDays,
-    p_landlord_authority_confirmed: true,
-    p_terms_confirmed: true,
-  });
-  return error ? agreementError(error.message) : finishIssue(data, request.agreementId, true);
+  try {
+    const { data, error } = await session.supabase.rpc("send_rental_application_agreement", {
+      p_organization_id: session.organizationId,
+      p_agreement_id: request.agreementId,
+      p_application_id: request.applicationId,
+      p_setup_id: request.setupId,
+      p_expected_application_version: request.applicationVersion,
+      p_expected_setup_revision: request.setupRevision,
+      p_document_version_id: request.versionId,
+      p_valid_days: request.validDays,
+      p_landlord_authority_confirmed: true,
+      p_terms_confirmed: true,
+    });
+    return error ? issueCommandError(error) : finishIssue(data, request.agreementId, true);
+  } catch {
+    return { status: "uncertain" };
+  }
 }
 
 const resendInvitationSchema = z.object({

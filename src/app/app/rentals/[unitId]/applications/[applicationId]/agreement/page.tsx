@@ -21,7 +21,7 @@ export default async function RentalApplicationAgreementPage({ params }: {
       : "Open the prepared application in its original workspace with the verified owner account."}</p>
   </main>;
 
-  const { setup, organizationId } = result;
+  const { setup, organizationId, actorId } = result;
   const options = setup.agreementId ? null : await getRentalApplicationAgreementSources(organizationId, applicationId, unitId);
 
   return <main className="mx-auto max-w-3xl space-y-5">
@@ -31,7 +31,8 @@ export default async function RentalApplicationAgreementPage({ params }: {
       {setup.agreementId ? (
         <Button asChild><Link href={`/app/agreements/${setup.agreementId}`}>Open signing request</Link></Button>
       ) : options ? (
-        <AgreementIssueForm options={options} organizationId={organizationId} agreementId={crypto.randomUUID()}
+        <AgreementIssueForm key={`${organizationId}/${actorId}/${applicationId}`} options={options}
+          organizationId={organizationId} actorId={actorId} agreementId={crypto.randomUUID()}
           application={setup} returnTo={`${applications}/${applicationId}/agreement`} />
       ) : <p role="alert">Agreement PDF options could not be loaded for this rental.</p>}
     </section>

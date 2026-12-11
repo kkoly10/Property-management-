@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { issueAgreementAction } from "@/lib/agreements/actions";
 import type { StandaloneAgreementOptionsPage } from "@/lib/validation/standalone-agreement-options";
 import { StandaloneAgreementIssueForm } from "./standalone-agreement-issue-form";
 import { resolveStandaloneAgreementSources, standaloneAgreementSourceRequest } from "./standalone-agreement-sources";
 
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 vi.mock("@/lib/agreements/actions", () => ({
   issueAgreementAction: vi.fn(), issueApplicationAgreementAction: vi.fn(),
   closeAgreementAction: vi.fn(), resendAgreementInvitationAction: vi.fn(), signAgreementAction: vi.fn(),
@@ -15,6 +18,7 @@ const otherProperty = { id: "d0000000-0000-4000-8000-00000000000d", name: "Secon
 const firstUnit = { id: "10000000-0000-4000-8000-000000000001", code: "101", propertyId: property.id, property: property.name };
 const otherUnit = { ...firstUnit, id: "80000000-0000-4000-8000-000000000008", code: "102" };
 const organizationId = "30000000-0000-4000-8000-000000000003";
+const actorId = "30000000-0000-4000-8000-000000000023";
 const agreementId = "60000000-0000-4000-8000-000000000006";
 const unitPdf = {
   id: "70000000-0000-4000-8000-000000000007", documentId: "90000000-0000-4000-8000-000000000009",
@@ -34,7 +38,7 @@ function jsonPage<T>(items: T[], selected: T | null = null, nextId: string | nul
 }
 
 function renderForm(initial?: Awaited<ReturnType<typeof resolveStandaloneAgreementSources>>) {
-  return render(<StandaloneAgreementIssueForm organizationId={organizationId} agreementId={agreementId} initial={initial ?? {
+  return render(<StandaloneAgreementIssueForm organizationId={organizationId} actorId={actorId} agreementId={agreementId} initial={initial ?? {
     pages: { properties: optionPage([property], null, property.id), units: optionPage([firstUnit, otherUnit]), documents: null },
     sources: { propertyId: property.id, unitId: "", versionId: "" }, issue: null,
   }} />);
@@ -42,8 +46,37 @@ function renderForm(initial?: Awaited<ReturnType<typeof resolveStandaloneAgreeme
 
 afterEach(() => {
   cleanup();
+  vi.resetAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/app/agreements");
+});
+
+it("retries the same standalone request after an unmatched receipt without accepting changed fields", async () => {
+  const action = vi.mocked(issueAgreementAction);
+  action.mockResolvedValueOnce({ status: "success", agreementId: propertyPdf.id })
+    .mockResolvedValueOnce({ status: "success", agreementId });
+  const { container } = renderForm({
+    pages: { properties: optionPage([property]), units: optionPage([firstUnit]), documents: optionPage([unitPdf, propertyPdf]) },
+    sources: { propertyId: property.id, unitId: firstUnit.id, versionId: unitPdf.id }, issue: null,
+  });
+  const emails = screen.getByLabelText("Renter email addresses");
+  fireEvent.change(emails, { target: { value: "first@example.test\nsecond@example.test" } });
+  fireEvent.change(screen.getByLabelText("Days to sign"), { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /I have authority to sign/ }));
+  fireEvent.submit(container.querySelector("form")!);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The signing request could not be confirmed.");
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(emails).toBeDisabled();
+  expect(screen.getByLabelText("Agreement PDF version")).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Check signing request" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
+  fireEvent.click(screen.getByRole("button", { name: "Retry same signing request" }));
+  expect(await screen.findByText("Signing request confirmed.")).toBeVisible();
+  expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/app/agreements/${agreementId}`);
+  for (const [request] of action.mock.calls) {
+    expect(Object.fromEntries(request)).toEqual({ organizationId, expectedActorId: actorId, agreementId, unitId: firstUnit.id,
+      versionId: unitPdf.id, emails: "first@example.test\nsecond@example.test", validDays: "8", authority: "on" });
+  }
 });
 
 it("submits the exact selected PDF and clears its authority confirmation when selecting different evidence", async () => {

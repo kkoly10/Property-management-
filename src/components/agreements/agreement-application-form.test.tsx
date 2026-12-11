@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ActionState } from "@/lib/actions/state";
-import { issueApplicationAgreementAction } from "@/lib/agreements/actions";
+import { issueApplicationAgreementAction, type AgreementIssueResult } from "@/lib/agreements/actions";
 import { AgreementIssueForm } from "./agreement-forms";
 
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 vi.mock("@/lib/agreements/actions", () => ({
   issueApplicationAgreementAction: vi.fn(),
   closeAgreementAction: vi.fn(), signAgreementAction: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@/lib/agreements/filing-actions", () => ({ fileAgreementAction: vi.fn()
 const unitId = "10000000-0000-4000-8000-000000000001";
 const propertyId = "20000000-0000-4000-8000-000000000002";
 const organizationId = "30000000-0000-4000-8000-000000000003";
+const actorId = "30000000-0000-4000-8000-000000000023";
 const applicationId = "40000000-0000-4000-8000-000000000004";
 const setupId = "50000000-0000-4000-8000-000000000005";
 const agreementId = "60000000-0000-4000-8000-000000000006";
@@ -33,7 +35,7 @@ const application = {
   terms: { startDate: "2027-02-01", endDate: "2028-01-31", rentAmount: "1500", rentFrequency: "monthly",
     firstChargeDueDate: "2027-02-01", openingBalance: "0", currency: "USD" as const },
 };
-const props = { organizationId, agreementId, options, application };
+const props = { organizationId, actorId, agreementId, options, application };
 const versionPicker = () => screen.getByLabelText("Agreement PDF version");
 const days = () => screen.getByLabelText("Days to sign");
 const authority = () => screen.getByRole("checkbox", { name: /I have authority to sign/ });
@@ -44,7 +46,7 @@ const approve = () => {
   fireEvent.click(terms());
 };
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it("pins the prepared rental and displays the applicant without editable signer fields", () => {
   const { container } = render(<AgreementIssueForm {...props} />);
@@ -58,6 +60,7 @@ it("pins the prepared rental and displays the applicant without editable signer 
   expect(form).not.toBeNull();
   const values = new FormData(form!);
   expect(values.get("applicationId")).toBe(applicationId);
+  expect(values.get("expectedActorId")).toBe(actorId);
   expect(values.get("applicationVersion")).toBe("3");
   expect(values.get("setupId")).toBe(setupId);
   expect(values.get("setupRevision")).toBe("9");
@@ -143,7 +146,7 @@ it("retains the signing window through an empty source result and does not resto
 });
 
 it("keeps the exact submitted fields immutable while the signing request is pending", async () => {
-  const receipt = Promise.withResolvers<ActionState>();
+  const receipt = Promise.withResolvers<AgreementIssueResult>();
   const action = vi.mocked(issueApplicationAgreementAction);
   action.mockImplementationOnce(() => receipt.promise);
   const { container } = render(<AgreementIssueForm {...props} />);
@@ -152,13 +155,45 @@ it("keeps the exact submitted fields immutable while the signing request is pend
   approve();
   fireEvent.submit(container.querySelector("form")!);
 
-  expect(action.mock.lastCall?.[1].get("versionId")).toBe(versionId);
-  expect(action.mock.lastCall?.[1].get("validDays")).toBe("9");
+  expect(action.mock.lastCall?.[0].get("versionId")).toBe(versionId);
+  expect(action.mock.lastCall?.[0].get("validDays")).toBe("9");
   for (const field of [versionPicker(), days(), authority(), terms(), screen.getByRole("button", { name: /Saving signing request/ })]) {
     expect(field).toBeDisabled();
   }
-  await act(async () => receipt.resolve({ status: "error", message: "The signing request could not be confirmed." }));
-  expect(screen.getByText("The signing request could not be confirmed.")).toBeInTheDocument();
+  await act(async () => receipt.resolve({ status: "error", message: "The agreement PDF is unavailable or changed." }));
+  expect(screen.getByRole("alert")).toHaveTextContent("The agreement PDF is unavailable or changed.");
   expect(versionPicker()).toBeEnabled();
   expect(days()).toHaveValue(9);
+});
+
+it("recovers the original captured application request after a lost response and a refused retry", async () => {
+  const action = vi.mocked(issueApplicationAgreementAction);
+  action.mockRejectedValueOnce(new TypeError("Transport closed"))
+    .mockResolvedValueOnce({ status: "error", message: "Verify with your authenticator, then try again." })
+    .mockResolvedValueOnce({ status: "success", agreementId });
+  const { container, rerender } = render(<AgreementIssueForm {...props} />);
+  fireEvent.change(days(), { target: { value: "9" } });
+  fireEvent.change(versionPicker(), { target: { value: versionId } });
+  approve();
+  fireEvent.submit(container.querySelector("form")!);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The signing request could not be confirmed.");
+  expect(screen.getByRole("link", { name: "Check signing request" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
+  expect(screen.getByRole("button", { name: "Retry same signing request" })).toHaveFocus();
+  expect(versionPicker()).toBeDisabled();
+
+  rerender(<AgreementIssueForm {...props} agreementId={replacedVersionId}
+    application={{ ...application, setupRevision: 10 }} options={{ ...options, documents: [] }} />);
+  fireEvent.submit(container.querySelector("form")!);
+  expect(action).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Retry same signing request" }));
+  expect(await screen.findByText(/latest retry was rejected/i)).toHaveTextContent("Verify with your authenticator");
+  expect(versionPicker()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry same signing request" }));
+  expect(await screen.findByText("Signing request confirmed.")).toBeVisible();
+  expect(navigation.push).toHaveBeenCalledExactlyOnceWith(`/app/agreements/${agreementId}`);
+  for (const [request] of action.mock.calls) {
+    expect(Object.fromEntries(request)).toEqual({ organizationId, expectedActorId: actorId, agreementId, applicationId, setupId,
+      applicationVersion: "3", setupRevision: "9", versionId, validDays: "9", authority: "on", termsConfirmed: "on" });
+  }
 });

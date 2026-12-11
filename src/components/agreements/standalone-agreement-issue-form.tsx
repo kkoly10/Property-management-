@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { ScopedOptionPicker, useScopedOptionPage } from "@/components/crecy/scoped-source-picker";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { initialActionState } from "@/lib/actions/state";
 import { issueAgreementAction } from "@/lib/agreements/actions";
 import {
   parseStandaloneAgreementOptionsPage, type StandaloneAgreementOptionKind, type StandaloneAgreementOptionsInput,
 } from "@/lib/validation/standalone-agreement-options";
-import { ActionMessage, AgreementIssueTerms } from "./agreement-forms";
+import { AgreementIssueTerms } from "./agreement-forms";
+import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
 import type { AgreementSourceIds, resolveStandaloneAgreementSources } from "./standalone-agreement-sources";
 
 function optionId(item: { id: string }) { return item.id; }
@@ -25,12 +25,13 @@ function updateSelectionUrl(selection: AgreementSourceIds) {
   window.history.replaceState(null, "", url);
 }
 
-export function StandaloneAgreementIssueForm({ initial, organizationId, agreementId }: {
+export function StandaloneAgreementIssueForm({ initial, organizationId, actorId, agreementId }: {
   initial: Awaited<ReturnType<typeof resolveStandaloneAgreementSources>>;
   organizationId: string;
+  actorId: string;
   agreementId: string;
 }) {
-  const [state, action, pending] = useActionState(issueAgreementAction, initialActionState);
+  const issuance = useAgreementIssue(agreementId, issueAgreementAction);
   const [selection, setSelection] = useState(initial.sources);
   const [issue, setIssue] = useState(initial.issue);
   const properties = useScopedOptionPage(initial.pages.properties, optionId);
@@ -76,9 +77,10 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, agreemen
     void documents.load({}, (signal) => read({ kind: "documents", propertyId: property.id, unitId }, signal));
   }
 
-  return <form action={action} className="grid gap-4">
-    <fieldset disabled={pending} className="grid min-w-0 gap-4">
+  return <form onSubmit={issuance.onSubmit} method="post" className="grid gap-4">
+    <fieldset disabled={issuance.locked} className="grid min-w-0 gap-4">
       <input type="hidden" name="organizationId" value={organizationId} />
+      <input type="hidden" name="expectedActorId" value={actorId} />
       <input type="hidden" name="agreementId" value={agreementId} />
       {unavailable ? <p role="status" className="rounded-lg border p-3 text-sm">{unavailable}</p> : null}
       {!properties.loading && !properties.failed && !properties.query && properties.page?.total === 0
@@ -119,10 +121,10 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, agreemen
         <p id="agreement-emails-help" className="text-sm text-muted-foreground">Enter up to eight verified Crecy account addresses, one per line.</p>
       </div>
       <AgreementIssueTerms authorityKey={`${unit?.id ?? ""}/${version?.id ?? ""}`} />
-      <ActionMessage state={state} />
       <Button className="w-fit" type="submit" disabled={loading || !version}>
-        {pending ? "Saving signing request…" : "Create signing request"}
+        {issuance.pending ? "Saving signing request…" : "Create signing request"}
       </Button>
     </fieldset>
+    <AgreementIssueFeedback {...issuance} />
   </form>;
 }

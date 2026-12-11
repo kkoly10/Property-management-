@@ -13,6 +13,7 @@ import type {
   AgreementSummary, AgreementSurface, ApplicationSigningSetup, getRentalApplicationAgreementSources,
 } from "@/lib/data/rental-agreements";
 import type { EsignConsentSummary } from "@/lib/data/signatures";
+import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
 
 export function ActionMessage({ state }: { state: ActionState }) {
   if (!state.message) return null;
@@ -64,10 +65,11 @@ export function AgreementIssueTerms({ application = false, authorityKey, signing
 
 type ApplicationIssueOptions = NonNullable<Awaited<ReturnType<typeof getRentalApplicationAgreementSources>>>;
 
-export function AgreementIssueForm({ options, organizationId, agreementId, application, returnTo = "/app/agreements" }: {
-  options: ApplicationIssueOptions; organizationId: string; agreementId: string; application: ApplicationSigningSetup; returnTo?: string;
+export function AgreementIssueForm({ options, organizationId, actorId, agreementId, application, returnTo = "/app/agreements" }: {
+  options: ApplicationIssueOptions; organizationId: string; actorId: string; agreementId: string;
+  application: ApplicationSigningSetup; returnTo?: string;
 }) {
-  const [state, action, pending] = useActionState(issueApplicationAgreementAction, initialActionState);
+  const issuance = useAgreementIssue(agreementId, issueApplicationAgreementAction);
   const [versionId, setVersionId] = useState("");
   const [validDays, setValidDays] = useState("14");
   const unit = options.units.find((candidate) => candidate.id === application.unitId);
@@ -77,17 +79,18 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
     application.setupRevision, selected?.id ?? ""].join("/");
   if (versionId && !selected) setVersionId("");
 
-  if (!options.units.length || !options.documents.length) {
+  if (!issuance.locked && (!options.units.length || !options.documents.length)) {
     return <p className="text-sm text-muted-foreground">Upload a{" "}
       <Link className="font-medium underline" href="/app/documents">rental agreement PDF</Link> for its property or unit. It will appear here once it passes the scan.</p>;
   }
 
-  if (!options.mfaVerified) {
+  if (!issuance.locked && !options.mfaVerified) {
     return <Button asChild variant="outline"><Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(returnTo)}`}>Verify with MFA to issue an agreement</Link></Button>;
   }
 
-  return <form action={action} className="grid gap-4">
+  return <form onSubmit={issuance.onSubmit} method="post" className="grid gap-4">
     <input type="hidden" name="organizationId" value={organizationId} />
+    <input type="hidden" name="expectedActorId" value={actorId} />
     <input type="hidden" name="agreementId" value={agreementId} />
     <input type="hidden" name="applicationId" value={application.applicationId} />
     <input type="hidden" name="setupId" value={application.setupId} />
@@ -112,9 +115,10 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
         <div><dt className="text-muted-foreground">First charge</dt><dd>{application.terms.firstChargeDueDate || "Choose a first charge date"}</dd></div>
         <div><dt className="text-muted-foreground">Opening balance</dt><dd>{application.terms.openingBalance || "Enter a balance"} {application.terms.currency}</dd></div>
       </dl>
-      <Link className="inline-block text-sm underline" href={`/app/rentals/${application.unitId}/setup?setupId=${application.setupId}`}>Edit lease terms</Link>
+      {!issuance.locked ? <Link className="inline-block text-sm underline"
+        href={`/app/rentals/${application.unitId}/setup?setupId=${application.setupId}`}>Edit lease terms</Link> : null}
     </div>
-    <fieldset className="grid min-w-0 gap-4" disabled={pending}>
+    <fieldset className="grid min-w-0 gap-4" disabled={issuance.locked}>
       <div className="grid gap-2">
         <Label htmlFor="agreement-version">Agreement PDF version</Label>
         <NativeSelect id="agreement-version" name="versionId" value={selected?.id ?? ""}
@@ -134,11 +138,11 @@ export function AgreementIssueForm({ options, organizationId, agreementId, appli
         <input className="mt-1 h-4 w-4 shrink-0 accent-primary" type="checkbox" name="termsConfirmed" required />
         <span>The lease terms above match this PDF. I approve sending it to the named renters for signature.</span>
       </label>
-      <ActionMessage state={state} />
       <Button className="w-fit" type="submit" disabled={!selected}>
-        {pending ? "Saving signing request…" : "Send agreement for signature"}
+        {issuance.pending ? "Saving signing request…" : "Send agreement for signature"}
       </Button>
     </fieldset>
+    <AgreementIssueFeedback {...issuance} />
   </form>;
 }
 

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getRentalApplicationAgreementSources, getStandaloneAgreementIssueOptionsPage, listOperatorRentalAgreements, listParticipantRentalAgreements } from "./rental-agreements";
+import { getRentalAgreement, getRentalApplicationAgreementSources, getStandaloneAgreementIssueOptionsPage,
+  listOperatorRentalAgreements, listParticipantRentalAgreements } from "./rental-agreements";
 
 const bindings = vi.hoisted(() => ({ activeOrganization: vi.fn(), getUser: vi.fn(), getAssurance: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: bindings.activeOrganization }));
@@ -28,7 +29,9 @@ beforeEach(() => {
 
 it("uses the selected operator workspace and retains both exact totals and the next key", async () => {
   bindings.rpc.mockResolvedValueOnce({ data: result, error: null });
-  expect(await listOperatorRentalAgreements(input)).toEqual({ mode: "ready", organizationId, agreements: [agreement], queue: result });
+  expect(await listOperatorRentalAgreements(input)).toEqual({
+    mode: "ready", organizationId, actorId: "verified-session", agreements: [agreement], queue: result,
+  });
   expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_operator_rental_agreement_page", {
     p_organization_id: organizationId, p_view: "open", p_after_agreement_id: afterId,
   });
@@ -37,7 +40,9 @@ it("uses the selected operator workspace and retains both exact totals and the n
 it("falls back only when the paged RPC is missing from the schema cache, with no exact totals", async () => {
   bindings.rpc.mockResolvedValueOnce({ error: { code: "PGRST202" } })
     .mockResolvedValueOnce({ data: [agreement], error: null });
-  expect(await listOperatorRentalAgreements(input)).toEqual({ mode: "ready", organizationId, agreements: [agreement], queue: null });
+  expect(await listOperatorRentalAgreements(input)).toEqual({
+    mode: "ready", organizationId, actorId: "verified-session", agreements: [agreement], queue: null,
+  });
   expect(bindings.rpc).toHaveBeenLastCalledWith("list_rental_agreements", { p_organization_id: organizationId });
 
   bindings.rpc.mockClear().mockResolvedValueOnce({ error: { code: "42501" } });
@@ -59,6 +64,18 @@ it("does not load an operator queue without a selected workspace", async () => {
   bindings.activeOrganization.mockResolvedValueOnce(null);
   expect(await listOperatorRentalAgreements(input)).toEqual({ mode: "noWorkspace" });
   expect(bindings.rpc).not.toHaveBeenCalled();
+});
+
+it("reads only the exact authorized signing request during operator recovery", async () => {
+  bindings.rpc.mockResolvedValueOnce({ data: agreement })
+    .mockResolvedValueOnce({ data: { ...agreement, agreementId: afterId } })
+    .mockResolvedValueOnce({ error: { code: "42501" } });
+  expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "ready", organizationId, agreement });
+  expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "error" });
+  expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "missing" });
+  expect(bindings.rpc.mock.calls).toEqual(Array(3).fill(["get_rental_agreement", {
+    p_agreement_id: agreementId, p_organization_id: organizationId,
+  }]));
 });
 
 const namedAgreement = { ...agreement, myCapacity: "lessee", status: "executed", iSigned: true, signedCount: 2 };

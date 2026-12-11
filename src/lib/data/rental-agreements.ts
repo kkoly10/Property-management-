@@ -107,20 +107,20 @@ async function readLegacyAgreementList(session: Extract<Awaited<ReturnType<typeo
 export async function listOperatorRentalAgreements(input: OperatorAgreementQueueInput) {
   const session = await getAgreementSession("operator");
   if (session.mode !== "ready") return session;
-  const { organizationId } = session;
+  const { organizationId, user } = session;
   const { data, error } = await session.supabase.rpc("get_operator_rental_agreement_page", {
     p_organization_id: organizationId, p_view: input.view, p_after_agreement_id: input.afterId,
   });
   if (error?.code === "PGRST202") {
     const recent = await readLegacyAgreementList(session);
-    return recent.mode === "ready" ? { ...recent, queue: null } : recent;
+    return recent.mode === "ready" ? { ...recent, actorId: user.id, queue: null } : recent;
   }
   if (error?.code === "P0002" && error.message === "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE") return { mode: "cursorUnavailable" } as const;
 
   const queue = operatorAgreementPage.safeParse(data);
   if (error || !queue.success || queue.data.organizationId !== organizationId || queue.data.view !== input.view
     || (queue.data.nextId && queue.data.nextId !== queue.data.items.at(-1)?.agreementId)) return { mode: "error" } as const;
-  return { mode: "ready", agreements: queue.data.items, organizationId, queue: queue.data } as const;
+  return { mode: "ready", agreements: queue.data.items, organizationId, actorId: user.id, queue: queue.data } as const;
 }
 
 export async function getRentalAgreement(surface: AgreementSurface, agreementId: string) {
@@ -132,7 +132,7 @@ export async function getRentalAgreement(surface: AgreementSurface, agreementId:
   });
   const agreement = summarySchema.safeParse(data);
   if (error?.code === "42501" || error?.code === "P0002") return { mode: "missing" } as const;
-  if (error || !agreement.success) return { mode: "error" } as const;
+  if (error || !agreement.success || agreement.data.agreementId !== agreementId) return { mode: "error" } as const;
   return { mode: "ready", agreement: agreement.data, organizationId: session.organizationId } as const;
 }
 
@@ -209,7 +209,7 @@ export async function getRentalApplicationSigningSetup(applicationId: string, un
   const setup = applicationSigningSetupSchema.safeParse(data);
   if (error || !setup.success) return { mode: "error" } as const;
   if (setup.data.unitId !== unitId) return { mode: "missing" } as const;
-  return { mode: "ready", setup: setup.data, organizationId: session.organizationId } as const;
+  return { mode: "ready", setup: setup.data, organizationId: session.organizationId, actorId: session.user.id } as const;
 }
 
 const applicationAgreementSourcesSchema = z.object({

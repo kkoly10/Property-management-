@@ -81,14 +81,14 @@ export async function AgreementList(props: { surface: "participant"; afterId: st
             <Link rel="next" href={{ pathname: path, query: { after: participantPage.nextId } }}>Next page</Link>
           </Button>}
         </nav> : null}
-        {props.surface === "operator" && result.organizationId ? <StandaloneAgreementSection
-          organizationId={result.organizationId} input={props.input} selection={props.selection} /> : null}
+        {props.surface === "operator" && result.organizationId && "actorId" in result ? <StandaloneAgreementSection
+          organizationId={result.organizationId} actorId={result.actorId} input={props.input} selection={props.selection} /> : null}
       </>}
   </div>;
 }
 
-async function StandaloneAgreementSection({ organizationId, input, selection }: {
-  organizationId: string; input: OperatorAgreementQueueInput; selection?: StandaloneAgreementSelection;
+async function StandaloneAgreementSection({ organizationId, actorId, input, selection }: {
+  organizationId: string; actorId: string; input: OperatorAgreementQueueInput; selection?: StandaloneAgreementSelection;
 }) {
   const requested = standaloneAgreementSourceRequest(selection);
   const result = await getStandaloneAgreementIssueOptionsPage(organizationId, { kind: "properties", selectedId: requested.propertyId ?? undefined });
@@ -104,8 +104,8 @@ async function StandaloneAgreementSection({ organizationId, input, selection }: 
 
   return <section className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6">
     <h2 className="text-xl font-semibold">Create a signing request</h2>
-    {initial ? <StandaloneAgreementIssueForm key={[organizationId, requested.propertyId, requested.unitId, requested.versionId].join("/")}
-      initial={initial} organizationId={organizationId} agreementId={crypto.randomUUID()} />
+    {initial ? <StandaloneAgreementIssueForm key={[organizationId, actorId, requested.propertyId, requested.unitId, requested.versionId].join("/")}
+      initial={initial} organizationId={organizationId} actorId={actorId} agreementId={crypto.randomUUID()} />
       : result.mode === "mfaRequired" ? <Button className="w-fit" asChild variant="outline">
         <Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(returnTo)}`}>Verify with MFA to issue an agreement</Link>
       </Button>
