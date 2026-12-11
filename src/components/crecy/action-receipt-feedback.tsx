@@ -1,25 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import type { AssistedStageResult } from "./actions";
+export type ActionReceiptResult = { status: "rejected"; error: string; recoveryHref?: string }
+  | { status: "uncertain" } | { status: "confirmed"; operationKey: string };
 
 type Attempt = { form: FormData; scope: string; href: string; location: string };
-type StageFeedback = { scope: string; status: "rejected"; error: string }
-  | { scope: string; status: "uncertain"; attempt: Attempt; rejection?: string }
+type ReceiptRejection = Extract<ActionReceiptResult, { status: "rejected" }>;
+type ReceiptFeedback = ({ scope: string } & ReceiptRejection)
+  | { scope: string; status: "uncertain"; attempt: Attempt; rejection?: ReceiptRejection }
   | { scope: string; status: "confirmed" };
 
 function browserLocation() {
   return window.location.pathname + window.location.search;
 }
 
-export function useStageAction(scope: string, href: string, record: (form: FormData) => Promise<AssistedStageResult>) {
+export function useActionReceipt(scope: string, href: string, record: (form: FormData) => Promise<ActionReceiptResult>,
+  { operationField = "operationKey", refreshCurrent = false }: { operationField?: string; refreshCurrent?: boolean } = {}) {
   const router = useRouter();
   const currentScope = useRef(scope);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<StageFeedback>();
+  const [result, setResult] = useState<ReceiptFeedback>();
   const feedback = result?.scope === scope ? result : undefined;
   const locked = pending || feedback?.status === "uncertain" || feedback?.status === "confirmed";
   useEffect(() => { currentScope.current = scope; }, [scope]);
@@ -30,22 +34,23 @@ export function useStageAction(scope: string, href: string, record: (form: FormD
     setPending(true);
     if (!retry) setResult(undefined);
 
-    let response: AssistedStageResult | undefined;
+    let response: ActionReceiptResult | undefined;
     try {
       response = await record(attempt.form);
     } catch {
-      // Losing the Server Action response does not tell us whether the stage was recorded.
+      // Losing the Server Action response does not tell us whether the action was recorded.
     } finally {
       inFlight.current = false;
       setPending(false);
     }
     if (currentScope.current !== attempt.scope || browserLocation() !== attempt.location) return;
-    if (response?.status === "confirmed" && response.operationKey === attempt.form.get("operationKey")) {
+    if (response?.status === "confirmed" && response.operationKey === attempt.form.get(operationField)) {
       setResult({ scope: attempt.scope, status: "confirmed" });
-      router.push(attempt.href);
+      if (refreshCurrent && attempt.location === attempt.href) router.refresh();
+      else router.push(attempt.href);
     } else if (response?.status === "rejected" && typeof response.error === "string") {
-      setResult(retry ? { scope: attempt.scope, status: "uncertain", attempt, rejection: response.error }
-        : { scope: attempt.scope, status: "rejected", error: response.error });
+      setResult(retry ? { scope: attempt.scope, status: "uncertain", attempt, rejection: response }
+        : { scope: attempt.scope, ...response });
     } else {
       setResult({ scope: attempt.scope, status: "uncertain", attempt });
     }
@@ -63,20 +68,25 @@ export function useStageAction(scope: string, href: string, record: (form: FormD
   return { feedback, pending, locked, onSubmit, retry };
 }
 
-export function StageActionFeedback({ feedback, pending, retry, uncertainMessage, retryLabel }:
-  Pick<ReturnType<typeof useStageAction>, "feedback" | "pending" | "retry"> & { uncertainMessage: string; retryLabel: string }) {
+export function ActionReceiptFeedback({ feedback, pending, retry, uncertainMessage, retryLabel, confirmedMessage = "Stage recorded." }:
+  Pick<ReturnType<typeof useActionReceipt>, "feedback" | "pending" | "retry"> & {
+    uncertainMessage: string; retryLabel: string; confirmedMessage?: string;
+  }) {
   const retryButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (feedback?.status === "uncertain" && !pending) retryButton.current?.focus();
   }, [feedback, pending]);
 
-  if (feedback?.status === "rejected") return <p role="alert" className="text-sm text-destructive">{feedback.error}</p>;
-  if (feedback?.status === "confirmed") return <p role="status" className="text-sm">Stage recorded.</p>;
+  const rejection = feedback?.status === "rejected" ? feedback : feedback?.status === "uncertain" ? feedback.rejection : undefined;
+  const recovery = rejection?.recoveryHref
+    ? <Link href={rejection.recoveryHref} className="underline">Continue to security check</Link> : null;
+  if (feedback?.status === "rejected") return <p role="alert" className="text-sm text-destructive">{feedback.error} {recovery}</p>;
+  if (feedback?.status === "confirmed") return <p role="status" className="text-sm">{confirmedMessage}</p>;
   if (feedback?.status !== "uncertain") return null;
   return <div className="space-y-2">
     <div role="alert" className="text-sm text-destructive">
       <p>{uncertainMessage} Retry the same action.</p>
-      {feedback.rejection ? <p>The latest retry was rejected. {feedback.rejection}</p> : null}
+      {rejection ? <p>The latest retry was rejected. {rejection.error} {recovery}</p> : null}
     </div>
     <Button type="button" ref={retryButton} variant="outline" onClick={retry} disabled={pending}>
       {pending ? "Recording…" : retryLabel}
