@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -43,6 +43,24 @@ async function expectPage(select: Locator, ids: string[]) {
 
 function sourcePath(propertyId: string, unitId: string, versionId: string) {
   return operatorPath + "?" + new URLSearchParams({ propertyId, unitId, versionId });
+}
+
+async function issueSubmission(request: Request) {
+  const headers = request.headers();
+  const action = headers["next-action"];
+  const contentType = headers["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType || !body) throw new Error("The signing action was missing its request body.");
+
+  if (!contentType.startsWith("multipart/form-data;")) return { action, contentType, bodySha256: hash(body) };
+  // Fetch chooses a new MIME boundary for each submission. Compare every
+  // decoded React FormData field, including its order and argument markers.
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("The signing action unexpectedly contained a file.");
+    return [name, value];
+  });
+  return { action, fields };
 }
 
 async function expectPrivatePdf(page: Page, path: string, digest: string) {
@@ -220,22 +238,93 @@ test("a verified owner pages standalone agreement sources and only a named verif
     });
 
     let agreementId = "";
-    await test.step("reject an unconfirmed recipient and issue to the named verified renter", async () => {
+    await test.step("reject an unconfirmed recipient and recover the named renter's committed signing request", async () => {
       const emails = page.getByLabel("Renter email addresses", { exact: true });
+      const days = page.getByLabel("Days to sign", { exact: true });
+      const authority = page.getByLabel("I have authority to sign for this rental, and this PDF is for the renters listed above.", { exact: true });
       await emails.fill(unconfirmed.email);
-      await page.getByLabel("Days to sign", { exact: true }).fill("7");
-      await page.getByLabel("I have authority to sign for this rental, and this PDF is for the renters listed above.", { exact: true }).check();
+      await days.fill("7");
+      await authority.check();
       await issue.click();
       await expect(page.getByText("Each renter needs a separate verified Crecy account. Check the addresses with the renters before trying again.")).toBeVisible();
       expect(envelopeCount()).toBe(0);
       expect(effects()).toEqual(before);
 
       await emails.fill(renter.email);
-      await page.getByLabel("Days to sign", { exact: true }).fill("7");
-      await page.getByLabel("I have authority to sign for this rental, and this PDF is for the renters listed above.", { exact: true }).check();
-      await issue.click();
-      await expect(page).toHaveURL(/\/app\/agreements\/[a-f0-9-]{36}$/);
-      agreementId = new URL(page.url()).pathname.split("/").at(-1)!;
+      await days.fill("7");
+      await authority.check();
+      agreementId = await page.locator('input[name="agreementId"]').inputValue();
+      expect(agreementId).toMatch(/^[a-f0-9-]{36}$/);
+      const agreementPath = `${operatorPath}/${agreementId}`;
+      await expect(page).toHaveURL(selectedUrl);
+      const selectedActionUrl = new URL(selectedUrl, baseURL).href;
+      const isIssue = (request: Request) => request.url() === selectedActionUrl
+        && request.method() === "POST" && Boolean(request.headers()["next-action"]);
+      const readEnvelopes = () => nativeSql<Array<{
+        envelope: Record<string, unknown>; signers: { user_id: string; capacity: string }[];
+        signatures: number; issueAudits: number; issueEvents: number;
+      }>>(`begin read only;
+        select coalesce(jsonb_agg(jsonb_build_object('envelope',to_jsonb(a),
+          'signers',(select jsonb_agg(to_jsonb(s) order by s.capacity,s.user_id)
+            from private.rental_agreement_signers s where s.agreement_id=a.id),
+          'signatures',(select count(*) from private.rental_agreement_signatures s where s.agreement_id=a.id),
+          'issueAudits',(select count(*) from audit.audit_events e where e.organization_id=${org}
+            and e.resource_id=a.id and e.action_code='rental_agreement.issued'),
+          'issueEvents',(select count(*) from private.outbox_events e where e.organization_id=${org}
+            and e.aggregate_id=a.id and e.event_type='rental_agreement.issued')
+        ) order by a.id),'[]'::jsonb) from private.rental_agreements a where a.organization_id=${org};
+        commit;`);
+      let intercepted = false;
+      let submitted: Awaited<ReturnType<typeof issueSubmission>> | undefined;
+      let committed: ReturnType<typeof readEnvelopes> | undefined;
+      const loseFirstResponse = async (route: Route) => {
+        if (intercepted || !isIssue(route.request())) return route.fallback();
+        intercepted = true;
+        try {
+          submitted = await issueSubmission(route.request());
+          const response = await route.fetch({ maxRedirects: 0 });
+          expect(response.status()).toBe(200);
+          committed = readEnvelopes();
+          expect(committed).toHaveLength(1);
+          expect(committed).toMatchObject([{
+            envelope: { id: agreementId, property_id: property.id, unit_id: rental.id, source_version_id: selected.versionId,
+              source_sha256: digest, created_by: owner.id, status: "open" },
+            signers: [{ user_id: owner.id, capacity: "landlord" }, { user_id: renter.id, capacity: "lessee" }],
+            signatures: 0, issueAudits: 1, issueEvents: 1,
+          }]);
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      await page.route(selectedActionUrl, loseFirstResponse);
+      try {
+        await issue.click();
+        await expect(page.getByRole("alert").filter({ hasText: "The signing request could not be confirmed." })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Check signing request", exact: true })).toHaveAttribute("href", agreementPath);
+        await expect(emails).toHaveValue(renter.email);
+        await expect(pdfSelect).toHaveValue(selected.versionId);
+        const controls = [page.getByLabel("Property", { exact: true }), page.getByLabel("Rental", { exact: true }),
+          emails, days, authority, pdfSelect, issue];
+        await Promise.all(controls.map((control) => expect(control).toBeDisabled()));
+      } finally {
+        await page.unroute(selectedActionUrl, loseFirstResponse);
+      }
+
+      if (!submitted || !committed) throw new Error("The initial signing request did not commit before its response was lost.");
+      const replayResponse = page.waitForResponse((response) => isIssue(response.request()));
+      await page.getByRole("button", { name: "Retry same signing request", exact: true }).click();
+      const replay = await replayResponse;
+      expect(replay.status()).toBe(200);
+      expect(await issueSubmission(replay.request())).toEqual(submitted);
+      await expect(page).toHaveURL(agreementPath);
+      expect(envelopeCount()).toBe(1);
+      expect(readEnvelopes()).toEqual(committed);
+      expect(effects()).toEqual(before);
+      await testInfo.attach("standalone-agreement-issue-recovery-readback", {
+        contentType: "application/json",
+        body: JSON.stringify({ organizationId, agreementId, issueAudits: 1, issueEvents: 1, envelopeCount: 1,
+          originalEnvelopeSha256: hash(Buffer.from(JSON.stringify(committed))), identicalActionSubmission: true }, null, 2),
+      });
       await expect(page.getByRole("heading", { name: "Link for renters" })).toBeVisible();
       await expect(page.getByText("0 of 2 signed", { exact: false })).toBeVisible();
     });
