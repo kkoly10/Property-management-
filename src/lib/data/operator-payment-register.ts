@@ -55,8 +55,8 @@ export function paymentRegisterCounts(payments: PaymentSummaryItem[]) {
   };
 }
 
-export function paymentRegisterHref(reference: string, cursor?: PaymentSummaryItem) {
-  const search = new URLSearchParams();
+export function paymentRegisterHref(reference: string, cursor?: PaymentSummaryItem, retained?: URLSearchParams) {
+  const search = new URLSearchParams(retained);
   if (reference) search.set("paymentReference", reference);
   if (cursor) search.set("paymentAfter", `payments.${cursor.paymentId}.${cursorDate(cursor)}`);
   return `/app/payments${search.size ? `?${search}` : ""}#recent-payments`;

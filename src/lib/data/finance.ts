@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { paymentRegisterCounts, paymentRegisterInput, paymentRegisterPage, paymentRegisterPageSize, type PaymentRegisterPage, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
+import { receivablePageSize, receivableRegisterInput, type ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,6 +11,11 @@ export type ReceivableSummaryItem = {
   tenancyId: string; propertyName: string; unitCode: string; currencyCode: CurrencyCode;
   tenancyStatus?: string;
   balanceMinor: number; nextDueDate: string | null; nextDueAmountMinor: number | null; nextDueStatus: string | null;
+};
+type ReceivableCurrencyTotal = { currencyCode: CurrencyCode; outstandingMinor: number; creditMinor: number };
+export type OperatorReceivablePage = {
+  mode: DataMode; items: ReceivableSummaryItem[]; totals: ReceivableCurrencyTotal[];
+  total: number; nextId: string | null; unavailable: boolean; requestId?: string;
 };
 export type PaymentSummaryItem = {
   paymentId: string; publicReference: string; propertyName: string; unitCode: string; householdName?: string;
@@ -301,36 +307,62 @@ async function readOperatorPaymentRegister(
 }
 
 export async function getOperatorPaymentWorkspace(organizationId: string | null, query: PaymentRegisterQuery = {}): Promise<{
-  mode: DataMode; items: ReceivableSummaryItem[]; register: PaymentRegisterPage; collected: number; review: number;
+  mode: DataMode; register: PaymentRegisterPage; collected: number; review: number;
   options: ManualPaymentOption[]; settlements: SettlementSummaryItem[]; exceptions: ReconciliationExceptionItem[];
   paymentAllocationConflicts: PaymentAllocationConflict[]; requestId?: string;
 }> {
   if (!getPublicSupabaseConfig()) {
     const payments = [previewPayment, previewFailedPayment];
-    return { mode: "setup", items: [previewReceivable], register: paymentRegisterPage(payments, query),
+    return { mode: "setup", register: paymentRegisterPage(payments, query),
       ...paymentRegisterCounts(payments), options: [previewOption], settlements: [previewSettlement],
       exceptions: [previewException], paymentAllocationConflicts: [] };
   }
-  const unavailable = { mode: "error" as const, items: [], register: paymentRegisterPage([], query), collected: 0, review: 0,
+  const unavailable = { mode: "error" as const, register: paymentRegisterPage([], query), collected: 0, review: 0,
     options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [] };
   if (!organizationId) return unavailable;
   try {
     const supabase = await createClient();
     const scope = { p_organization_id: organizationId };
-    const [balances, register, options, reconciliation] = await Promise.all([
-      supabase.rpc("get_operator_receivables_summary", scope), readOperatorPaymentRegister(supabase, organizationId, query),
+    const [register, options, reconciliation] = await Promise.all([
+      readOperatorPaymentRegister(supabase, organizationId, query),
       supabase.rpc("get_manual_payment_options", scope), supabase.rpc("get_settlement_reconciliation_workspace", scope),
     ]);
-    if (balances.error || options.error || reconciliation.error) throw balances.error ?? options.error ?? reconciliation.error;
+    if (options.error || reconciliation.error) throw options.error ?? reconciliation.error;
     const settlementWorkspace = normalizeSettlementWorkspace(reconciliation.data);
-    return { mode: "ready", items: normalizeReceivables(balances.data), ...register, options: normalizeOptions(options.data),
+    return { mode: "ready", ...register, options: normalizeOptions(options.data),
       settlements: settlementWorkspace.batches, exceptions: settlementWorkspace.exceptions, paymentAllocationConflicts: settlementWorkspace.paymentAllocationConflicts };
   } catch { return { ...unavailable, requestId: crypto.randomUUID() }; }
 }
 
-export async function getOperatorReceivables(organizationId: string | null) {
-  const workspace = await getOperatorPaymentWorkspace(organizationId);
-  return { mode: workspace.mode, items: workspace.items, requestId: workspace.requestId };
+const operatorReceivablePageSchema = z.object({
+  items: z.array(z.unknown()).max(receivablePageSize), total: z.int().nonnegative(), nextId: z.uuid().nullable(),
+  unavailable: z.boolean(), totals: z.array(z.object({ currencyCode: z.enum(["USD", "CAD", "MXN"]),
+    outstandingMinor: z.int().nonnegative(), creditMinor: z.int().nonnegative() })).max(3),
+});
+
+export async function getOperatorReceivableRegister(organizationId: string | null, query: ReceivableRegisterQuery): Promise<OperatorReceivablePage> {
+  const input = receivableRegisterInput(query);
+  if (!getPublicSupabaseConfig()) {
+    const unavailable = input.invalid || input.afterId !== null || input.propertyId !== null
+      || (input.tenancyId !== null && input.tenancyId !== previewReceivable.tenancyId);
+    return { mode: "setup", items: unavailable ? [] : [previewReceivable], total: unavailable ? 0 : 1, nextId: null, unavailable,
+      totals: [{ currencyCode: previewReceivable.currencyCode, outstandingMinor: previewReceivable.balanceMinor, creditMinor: 0 }] };
+  }
+  const unavailable = { mode: "error" as const, items: [], total: 0, totals: [], nextId: null, unavailable: false };
+  if (!organizationId) return unavailable;
+  try {
+    const supabase = await createClient();
+    // If the query is malformed, fetch totals without exposing rows for a different selection.
+    const { data, error } = await supabase.rpc("get_operator_receivable_page", {
+      p_organization_id: organizationId, p_property_id: input.invalid ? null : input.propertyId,
+      p_after_id: input.invalid ? null : input.afterId, p_tenancy_id: input.invalid ? null : input.tenancyId,
+      p_limit: input.invalid ? 1 : receivablePageSize,
+    });
+    if (error) throw error;
+    const page = operatorReceivablePageSchema.parse(data);
+    if (input.invalid || page.unavailable) return { ...page, mode: "ready", items: [], total: 0, nextId: null, unavailable: true };
+    return { ...page, mode: "ready", items: normalizeReceivables(page) };
+  } catch { return { ...unavailable, requestId: crypto.randomUUID() }; }
 }
 
 export async function getManualPaymentOptions(organizationId: string | null): Promise<{ mode: DataMode; options: ManualPaymentOption[]; requestId?: string }> {

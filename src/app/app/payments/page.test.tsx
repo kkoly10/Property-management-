@@ -1,24 +1,30 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem } from "@/lib/data/finance";
+import type { OperatorReceivablePage, PaymentSummaryItem, ReceivableSummaryItem, SettlementSummaryItem } from "@/lib/data/finance";
 import { paymentRegisterCounts, paymentRegisterPage, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
+import type { ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
 import PaymentsPage from "./page";
 
-const { workspace, activeOrganization } = vi.hoisted(() => ({ workspace: vi.fn(), activeOrganization: vi.fn() }));
+const { workspace, balancesPage, properties, activeOrganization } = vi.hoisted(() => ({
+  workspace: vi.fn(), balancesPage: vi.fn(), properties: vi.fn(), activeOrganization: vi.fn(),
+}));
 vi.mock("@/lib/data/finance", () => ({
   getOperatorPaymentWorkspace: async (id: string, query: PaymentRegisterQuery) => {
     const { payments, ...rest } = await workspace(id, query);
     return { ...rest, register: paymentRegisterPage(payments, query), ...paymentRegisterCounts(payments) };
-  },
+  }, getOperatorReceivableRegister: balancesPage,
 }));
-vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: async () => [] }));
+vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: properties }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const id = (number: number) => `99000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 const organizationId = id(90);
-const scoped = (payments: PaymentSummaryItem[], items: ReceivableSummaryItem[] = []) => ({
-  mode: "ready", payments, items, options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [],
+const scoped = (payments: PaymentSummaryItem[]) => ({
+  mode: "ready", payments, options: [], settlements: [], exceptions: [], paymentAllocationConflicts: [],
+});
+const readyBalances = (overrides: Partial<OperatorReceivablePage> = {}): OperatorReceivablePage => ({
+  mode: "ready", items: [], totals: [], total: 0, nextId: null, unavailable: false, ...overrides,
 });
 
 function receivable(number: number, balanceMinor: number, currencyCode: ReceivableSummaryItem["currencyCode"], tenancyStatus = "active"): ReceivableSummaryItem {
@@ -41,7 +47,7 @@ function payment(number: number, overrides: Partial<PaymentSummaryItem> = {}): P
   };
 }
 
-async function open(query: PaymentRegisterQuery = {}) {
+async function open(query: PaymentRegisterQuery & ReceivableRegisterQuery = {}) {
   return render(await PaymentsPage({ searchParams: Promise.resolve(query) }));
 }
 
@@ -52,6 +58,8 @@ function mobileRows() {
 beforeEach(() => {
   activeOrganization.mockReset().mockResolvedValue(organizationId);
   workspace.mockReset().mockResolvedValue(scoped([]));
+  balancesPage.mockReset().mockResolvedValue(readyBalances());
+  properties.mockReset().mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -164,10 +172,11 @@ test("keeps a funded payment visible for review when the older summary omits the
 });
 
 test("keeps outstanding receivables and former-tenancy credits separate in each currency", async () => {
-  workspace.mockResolvedValueOnce(scoped([], [
+  balancesPage.mockResolvedValueOnce(readyBalances({ items: [
     receivable(1, 50000, "USD"), receivable(2, -50000, "USD", "closed"),
     receivable(3, 12025, "CAD"), receivable(4, -7525, "CAD", "closed"), receivable(5, 0, "MXN"),
-  ]));
+  ], total: 5, totals: [{ currencyCode: "USD", outstandingMinor: 50000, creditMinor: 50000 },
+    { currencyCode: "CAD", outstandingMinor: 12025, creditMinor: 7525 }] }));
   await open();
   const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
   expect(metric.getByText("2 currencies")).toHaveClass("text-[var(--finance-accent)]");
@@ -181,11 +190,49 @@ test("keeps outstanding receivables and former-tenancy credits separate in each 
 });
 
 test("shows a credit-only currency without presenting it as outstanding", async () => {
-  workspace.mockResolvedValueOnce(scoped([], [receivable(2, -50000, "USD", "closed"), receivable(5, 0, "MXN")]));
+  balancesPage.mockResolvedValueOnce(readyBalances({ items: [receivable(2, -50000, "USD", "closed"), receivable(5, 0, "MXN")],
+    total: 2, totals: [{ currencyCode: "USD", outstandingMinor: 0, creditMinor: 50000 }] }));
   await open();
   const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
   expect(metric.getByText("No outstanding receivables")).toBeVisible();
   expect(metric.getByText("Resident credits").parentElement).toHaveTextContent("Resident credits · USD $500.00");
+});
+
+test("uses workspace balance totals outside the selected property or page and retains the payment search", async () => {
+  const selected = id(90);
+  const after = `balances.${selected}.${id(25)}`;
+  properties.mockResolvedValueOnce([{ id: selected, name: "Fixture Court", bookId: id(34), bookName: "Fixture book" }]);
+  balancesPage.mockResolvedValueOnce(readyBalances({ items: [receivable(26, -1250, "USD", "closed")], total: 26,
+    totals: [{ currencyCode: "USD", outstandingMinor: 53000, creditMinor: 1250 }] }));
+  await open({ paymentReference: "CHECK-1", balanceProperty: selected, balanceAfter: after });
+
+  expect(balancesPage).toHaveBeenCalledExactlyOnceWith(organizationId, {
+    paymentReference: "CHECK-1", balanceProperty: selected, balanceAfter: after,
+  });
+  expect(screen.getByRole("combobox", { name: "Balance property" })).toHaveValue(selected);
+  expect(screen.getByRole("link", { name: "First balance page" })).toHaveAttribute(
+    "href", `/app/payments?paymentReference=CHECK-1&balanceProperty=${selected}#resident-balances`,
+  );
+  expect(screen.getByRole("link", { name: "Balance fixture 26" })).toHaveAttribute(
+    "href", `/app/payments?paymentReference=CHECK-1&balanceProperty=${selected}&balanceTenancy=${id(26)}#resident-balances`,
+  );
+  expect(screen.getByRole("link", { name: "Clear reference" })).toHaveAttribute(
+    "href", `/app/payments?balanceProperty=${selected}&balanceAfter=${after}#recent-payments`,
+  );
+  const metric = within(screen.getByText("Outstanding", { exact: true }).parentElement!);
+  expect(metric.getByText("USD $530.00")).toBeVisible();
+  expect(metric.getByText("Resident credits").parentElement).toHaveTextContent("Resident credits · USD $12.50");
+  expect(screen.getByText("Showing 1 of 26 resident balances")).toBeVisible();
+});
+
+test("distinguishes an unavailable balance read from a genuine zero and keeps the payment register available", async () => {
+  workspace.mockResolvedValueOnce(scoped([payment(1)]));
+  balancesPage.mockResolvedValueOnce(readyBalances({ mode: "error" }));
+  await open();
+  expect(screen.getByText("Current balances unavailable")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Resident balances unavailable" })).toBeVisible();
+  expect(screen.queryByText("No outstanding receivables")).not.toBeInTheDocument();
+  expect(mobileRows()[0]).toHaveTextContent("PAY-001");
 });
 
 test("keeps a waived or resolved batch unreconciled after the last exception leaves the queue", async () => {

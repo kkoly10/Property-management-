@@ -15,13 +15,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getOperatorPaymentWorkspace, type ReceivableSummaryItem } from "@/lib/data/finance";
+import { getOperatorPaymentWorkspace, getOperatorReceivableRegister } from "@/lib/data/finance";
 import { getPaymentExportProperties } from "@/lib/data/payment-exports";
 import { paymentReferenceLimit, paymentRegisterHref, type PaymentRegisterQuery } from "@/lib/data/operator-payment-register";
+import { receivableRegisterInput, receivableRegisterSearch, type ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffChargesForm } from "./write-off-charges-form";
+import { ResidentBalancesPanel } from "./resident-balances-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -44,17 +46,6 @@ const reconciliationBadge = (status: string) => status === "reconciled"
     ? "warning" as const
     : "neutral" as const;
 
-function receivableTotals(items: ReceivableSummaryItem[]) {
-  const outstanding: Record<string, number> = {};
-  const credits: Record<string, number> = {};
-  for (const { balanceMinor, currencyCode } of items) {
-    if (balanceMinor === 0) continue;
-    const totals = balanceMinor > 0 ? outstanding : credits;
-    totals[currencyCode] = (totals[currencyCode] ?? 0) + Math.abs(balanceMinor);
-  }
-  return { outstanding: Object.entries(outstanding), credits: Object.entries(credits) };
-}
-
 const describeCurrencyTotals = (entries: [string, number][]) =>
   entries.map(([currency, amount]) => `${currency} ${money(amount, currency)}`).join(" · ");
 
@@ -63,14 +54,23 @@ function ReceivedDate({ value }: { value: string | null }) {
   return date && Number.isFinite(date.getTime()) ? <time dateTime={value ?? undefined}>{date.toLocaleDateString()}</time> : "No received date";
 }
 
-export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery> }) {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery> }) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
-  const [workspace, exportProperties] = await Promise.all([
+  const [workspace, receivables, exportProperties] = await Promise.all([
     getOperatorPaymentWorkspace(organizationId, query),
+    getOperatorReceivableRegister(organizationId, query),
     getPaymentExportProperties(organizationId),
   ]);
   const { register, collected, review } = workspace;
-  const { outstanding, credits } = receivableTotals(workspace.items);
+  const balanceInput = receivableRegisterInput(query);
+  const balanceSearch = balanceInput.invalid || receivables.unavailable ? new URLSearchParams() : receivableRegisterSearch(balanceInput);
+  const paymentSearch = new URLSearchParams();
+  if (register.reference) paymentSearch.set("paymentReference", register.reference);
+  if (register.after && !register.invalidPage && typeof query.paymentAfter === "string") paymentSearch.set("paymentAfter", query.paymentAfter);
+  const outstanding = receivables.totals.flatMap(({ currencyCode, outstandingMinor }): [string, number][] =>
+    outstandingMinor > 0 ? [[currencyCode, outstandingMinor]] : []);
+  const credits = receivables.totals.flatMap(({ currencyCode, creditMinor }): [string, number][] =>
+    creditMinor > 0 ? [[currencyCode, creditMinor]] : []);
   const queueUnavailable = workspace.mode === "error";
   const needsReconciliation = workspace.settlements.some((batch) => batch.reconciliationStatus !== "reconciled");
 
@@ -84,7 +84,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     {
       label: "Outstanding",
       value: outstandingValue,
-      detail: <>
+      detail: receivables.mode === "error" ? "Current balances unavailable" : <>
         <p>{describeCurrencyTotals(outstanding) || "No outstanding receivables"}</p>
         {credits.length ? <p className="mt-1"><span className="font-medium text-foreground">Resident credits</span>{" · "}{describeCurrencyTotals(credits)}</p> : null}
       </>,
@@ -152,13 +152,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       >
         <div id="recent-payments" className="space-y-3 border-b px-5 py-4 scroll-mt-24 sm:px-6">
           <form action="/app/payments#recent-payments" method="get" className="flex flex-wrap items-end gap-3">
+            {[...balanceSearch].map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
             <div className="min-w-52 flex-1 space-y-2 sm:max-w-md">
               <Label htmlFor="payment-reference">Payment or external reference</Label>
               <Input id="payment-reference" name="paymentReference" type="search" key={register.reference}
                 defaultValue={register.reference} maxLength={paymentReferenceLimit} />
             </div>
             <Button type="submit" variant="outline">Find payment</Button>
-            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("")}>Clear reference</Link></Button> : null}
+            {register.reference || !register.validReference ? <Button asChild variant="ghost"><Link href={paymentRegisterHref("", undefined, balanceSearch)}>Clear reference</Link></Button> : null}
           </form>
           {register.items.length ? <p className="text-sm text-muted-foreground">
             Showing {register.start + 1}–{register.start + register.items.length} of {register.total} payments
@@ -167,7 +168,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         {!register.validReference ? <p className="px-5 py-6 text-sm text-muted-foreground">
           Enter a payment or external reference with at most {paymentReferenceLimit} characters.
         </p> : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
-          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference)} className="font-medium underline">Start from the first page</Link>
+          This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, balanceSearch)} className="font-medium underline">Start from the first page</Link>
         </p> : register.items.length ? (
           /*
            * Six columns need 860px. On a 390px phone the register showed one — the resident — and
@@ -302,8 +303,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           />
         )}
         {!register.invalidPage && (register.after || register.next) ? <nav aria-label="Payment pages" className="flex flex-wrap gap-3 border-t px-5 py-4 sm:px-6">
-          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference)}>First page</Link></Button> : null}
-          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next)}>Next page</Link></Button> : null}
+          {register.after ? <Button asChild size="sm" variant="outline"><Link href={paymentRegisterHref(register.reference, undefined, balanceSearch)}>First page</Link></Button> : null}
+          {register.next ? <Button asChild size="sm" variant="outline"><Link rel="next" href={paymentRegisterHref(register.reference, register.next, balanceSearch)}>Next page</Link></Button> : null}
         </nav> : null}
       </WorkspacePanel>
 
@@ -434,33 +435,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </div>
       ) : null}
 
-      <WorkspacePanel
-        title="Resident balances"
-        description="Remaining amounts reflect allocations posted to accounts receivable."
-        bodyClassName="p-0"
-      >
-        {workspace.items.length ? (
-          <div className="divide-y">
-            {workspace.items.map((item) => (
-              <div key={item.tenancyId} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1.1fr)_minmax(150px,.7fr)_minmax(180px,.8fr)] sm:items-center sm:px-6">
-                <div>
-                  <p className="font-semibold tracking-[-0.01em]">{item.propertyName}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}{item.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
-                </div>
-                <p data-financial-value className="font-semibold">{money(item.balanceMinor, item.currencyCode)}</p>
-                <div className="sm:text-right">
-                  <p className="text-sm">{item.nextDueDate ?? "No upcoming charge"}</p>
-                  {item.nextDueAmountMinor != null ? (
-                    <p data-financial-value className="mt-1 text-xs text-muted-foreground">{money(item.nextDueAmountMinor, item.currencyCode)} remaining</p>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState title="No resident balances" description="Open receivables will appear here when charges are posted." className="py-10" />
-        )}
-      </WorkspacePanel>
+      <ResidentBalancesPanel page={receivables} properties={exportProperties} paymentSearch={paymentSearch}
+        propertyId={balanceInput.propertyId} afterId={balanceInput.afterId} tenancyId={balanceInput.tenancyId} />
 
       {workspace.options.some((option) => option.charges.length) ? (
         <WorkspacePanel
