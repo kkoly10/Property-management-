@@ -89,6 +89,13 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
   const db = fixtureAdapter(psql, database);
+  if (process.argv.includes("--expiry-reissue")) {
+    const signing = await validateFirstTimeAgreementSigning(db, {
+      assert, expectDatabaseError, professional: true, jointFirstTime: true, assertExpiredReissue: true,
+    });
+    console.log(JSON.stringify({ postgres, migrations, ...signing }));
+    return;
+  }
   const createOrganizationAsServer = async (_db, actorId, argsSql, { aal } = {}) => {
     await db.exec("reset role; set role service_role");
     const result = await db.query(

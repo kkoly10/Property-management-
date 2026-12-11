@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 export async function validateFirstTimeAgreementSigning(db, {
   assert, expectDatabaseError, assertNotifications = false, assertActivity = false, assertDelivery = false, assertRecovery = false,
   assertMoveIn = false, professional = false, namedCoLessee = false, delegatedPreparation = false, jointFirstTime = false,
-  assertTerminalRecovery = false, assertSourceReview = false, fixtureNamespace = "",
+  assertTerminalRecovery = false, assertSourceReview = false, assertExpiredReissue = false, fixtureNamespace = "",
   jointBrowserSourceSha256, applicationPdfReview,
 }) {
   await db.exec("reset role");
@@ -12,12 +12,15 @@ export async function validateFirstTimeAgreementSigning(db, {
   const outsider = randomUUID();
   const prefix = fixtureNamespace + (applicationPdfReview ? `application-pdf-${randomUUID().slice(0,8)}-`
     : jointBrowserSourceSha256 ? `joint-first-time-${randomUUID().slice(0,8)}-`
-    : assertTerminalRecovery ? "terminal-recovery-" : jointFirstTime ? "joint-first-time-"
+    : assertExpiredReissue ? "expired-reissue-" : assertTerminalRecovery ? "terminal-recovery-" : jointFirstTime ? "joint-first-time-"
       : delegatedPreparation ? "delegated-" : namedCoLessee ? "co-lessee-" : professional ? "professional-" : "");
   if (jointBrowserSourceSha256 && (!jointFirstTime || !/^[a-f0-9]{64}$/.test(jointBrowserSourceSha256))) {
     throw new Error("The joint browser seed requires a synthetic PDF digest and two first-time renters.");
   }
   if (applicationPdfReview && !professional) throw new Error("Application PDF review requires a prepared professional application.");
+  if (assertExpiredReissue && (!jointFirstTime || jointBrowserSourceSha256 || applicationPdfReview)) {
+    throw new Error("Expiry and reissue require two first-time renter slots and no browser setup.");
+  }
   const coLessee = namedCoLessee || jointFirstTime ? randomUUID() : null;
   const coLesseeEmail = `${prefix}additional-renter@example.test`;
   const email = `${prefix}first-time-renter@example.test`;
@@ -222,11 +225,12 @@ export async function validateFirstTimeAgreementSigning(db, {
   await expectDatabaseError(() => save(draft, { rentAmount: "1075.00" }), "APPLICATION_AGREEMENT_TERMS_LOCKED");
   await db.exec("reset role");
   await expectDatabaseError(() => addVersion(randomUUID(), 3), "APPLICATION_AGREEMENT_PDF_LOCKED");
-  const { rows: invites } = await db.query(`select j.id as job_id,j.payload->>'signingInvitationToken' as token,
+  const invitations = async (id = agreement) => (await db.query(`select j.id as job_id,j.payload->>'signingInvitationToken' as token,
     c.token_hash as digest,j.recipient_address as address,j.payload ? 'applicationReference' as references_application
     ${jointFirstTime ? ",c.id as slot_id" : ""}
     from private.rental_agreement_signer_claims c join private.notification_jobs j on j.id=c.notification_job_id
-    where c.agreement_id=$1 ${jointFirstTime ? "order by c.is_primary desc" : ""}`, [agreement]);
+    where c.agreement_id=$1 ${jointFirstTime ? "order by c.is_primary desc" : ""}`, [id])).rows;
+  const invites = await invitations();
   const [invite, coInvite] = invites;
   assert(invite.address===email && invite.digest===createHash("sha256").update(invite.token).digest("hex"),
     "Invitation delivery did not bind the exact scoped credential.");
@@ -246,6 +250,93 @@ export async function validateFirstTimeAgreementSigning(db, {
     rpc("get_rental_agreement_invitation_delivery($1,$2)", [org, id]);
   const resendCo = (slot = coInvite?.slot_id, operation = randomUUID()) =>
     rpc("resend_rental_agreement_signer_invitation($1,$2,$3,$4)", [organizationId,agreement,operation,slot]);
+  if (assertExpiredReissue) {
+    const readAgreement = (id = agreement) => rpc("get_rental_agreement($1,$2)", [id,organizationId]);
+    const readSetup = () => rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]);
+    const openInvitation = (digest) => rpc("begin_rental_application_signer_access($1,false)", [digest]);
+    const retained = async (id = agreement) => (await db.query(`select a.source_version_id,a.source_sha256,a.evidence_sha256,
+      l.approved_setup_revision,l.approved_terms_sha256,
+      (select coalesce(jsonb_agg(to_jsonb(s) order by s.user_id),'[]'::jsonb)
+        from private.rental_agreement_signatures s where s.agreement_id=a.id) signatures,
+      (select count(*)::int from private.rental_agreement_filings f where f.agreement_id=a.id) filings,
+      (select count(*)::int from audit.audit_events e where e.resource_id=a.id and e.action_code='rental_agreement.issued') issue_audits,
+      (select count(*)::int from private.outbox_events e where e.aggregate_id=a.id and e.event_type='rental_agreement.issued') issue_events
+      from private.rental_agreements a join private.rental_agreement_application_links l on l.agreement_id=a.id
+      where a.id=$1 and a.organization_id=$2 and l.setup_id=$3`, [id,organizationId,prepared.setupId])).rows[0];
+
+    await service();
+    const partial = await rpc("sign_rental_agreement($1,$2,$3,$4,'Fixture landlord','esign_consent@1.0.0#260463bcf84a7827',true,true)",
+      [owner,agreement,version,sha]);
+    assert(partial.status==="open" && partial.capacity==="landlord", "A partial signature must leave both renter slots outstanding.");
+    await db.exec("reset role");
+    const original = await retained();
+    assert(original.signatures.length===1 && original.filings===0 && original.evidence_sha256===null,
+      "The original envelope was already executed or filed.");
+
+    // Shorten only this disposable envelope and its pending claims, then let PostgreSQL's clock pass the new deadline.
+    const { rows: [deadline] } = await db.query(`update private.rental_agreements
+      set expires_at=clock_timestamp()+interval '250 milliseconds' where id=$1 returning expires_at`, [agreement]);
+    await db.query("update private.rental_agreement_signer_claims set expires_at=$2 where agreement_id=$1", [agreement,deadline.expires_at]);
+    await db.query("select pg_sleep(0.3)");
+    await service();
+    assert(invites.length===2 && await openInvitation(invite.digest)===null && await openInvitation(coInvite.digest)===null,
+      "An expired pending invitation still resolved the original claim.");
+    await operator();
+    const expired = await readAgreement();
+    const recovery = await readDelivery();
+    const setup = await readSetup();
+    assert(expired.status==="expired" && expired.signedCount===1 && expired.requiredCount===3
+      && recovery.reissue?.applicationId===application && recovery.reissue.unitId===unitId && !recovery.resendEligible
+      && setup.setupId===prepared.setupId && setup.setupRevision===draft.revision && setup.agreementId===null,
+    "The expired partial signature or its exact recoverable application draft disappeared.");
+    await expectDatabaseError(() => resendCo(), "AGREEMENT_INVITATION_NOT_OPEN");
+
+    const [replacement, replacementVersion] = [randomUUID(), randomUUID()];
+    const replacementSha = "e".repeat(64);
+    const reviewed = await save(draft, { rentAmount:"1075.00" });
+    await db.exec("reset role");
+    await addVersion(replacementVersion, 3, { digest:replacementSha });
+    await operator();
+    const current = await readSetup();
+    assert(current.setupRevision===reviewed.revision && current.terms.rentAmount==="1075.00" && current.agreementId===null,
+      "Recovery could not read the new signed terms at the exact reviewed draft revision.");
+    await expectDatabaseError(() => send(replacementVersion, draft.revision, replacement), "APPLICATION_SIGNING_SETUP_CHANGED");
+    await expectDatabaseError(() => send(version, reviewed.revision, replacement), "AGREEMENT_SOURCE_UNAVAILABLE");
+    const issue = () => send(replacementVersion, reviewed.revision, replacement);
+    const fresh = await issue();
+    const replay = await issue();
+    const opened = await readAgreement(replacement);
+    assert(fresh.agreementId===replacement && fresh.status==="open" && !fresh.replayed && replay.agreementId===replacement && replay.replayed
+      && (await readSetup()).agreementId===replacement && opened.sourceVersionId===replacementVersion
+      && opened.sourceSha256===replacementSha && opened.requiredCount===3 && opened.signedCount===0,
+    "The replacement failed to pin the new PDF, replay once, or reset each signature requirement.");
+
+    await db.exec("reset role");
+    const replacementInvites = await invitations(replacement);
+    assert(replacementInvites.length===2 && replacementInvites.every((next, index) => next.address===invites[index].address
+      && next.digest===createHash("sha256").update(next.token).digest("hex")
+      && invites.every((old) => old.slot_id!==next.slot_id && old.job_id!==next.job_id && old.digest!==next.digest)),
+    "The replacement did not create one independent invitation per required renter.");
+    const replacementEvidence = await retained(replacement);
+    assert(JSON.stringify(await retained())===JSON.stringify(original) && JSON.stringify(await invitations())===JSON.stringify(invites)
+      && replacementEvidence.approved_setup_revision===reviewed.revision
+      && replacementEvidence.approved_terms_sha256!==original.approved_terms_sha256
+      && replacementEvidence.signatures.length===0 && replacementEvidence.filings===0
+      && replacementEvidence.issue_audits===1 && replacementEvidence.issue_events===1,
+    "Reissue overwrote the original partial evidence or created duplicate replacement effects.");
+    await service();
+    for (const slot of replacementInvites) {
+      const pending = await openInvitation(slot.digest);
+      assert(pending.agreementId===replacement && pending.expectedEmail===slot.address,
+        "A replacement capability linked to the wrong agreement or named address.");
+    }
+    assert(await openInvitation(coInvite.digest)===null, "Issuing the replacement reactivated the expired credential.");
+    await db.exec("reset role");
+    return { expiredPartialSignatures: expired.signedCount, requiredParties: opened.requiredCount,
+      replacementSignatures: opened.signedCount, replacementInvitations: replacementInvites.length,
+      replacementIssueAudits: replacementEvidence.issue_audits, replacementIssueEvents: replacementEvidence.issue_events,
+      freshReviewedApplicationReissue: true, priorEvidenceUnchanged: true, expiredInvitationsDenied: true };
+  }
   if (jointFirstTime) {
     assert(invites.length===2 && coInvite.address===coLesseeEmail && coInvite.digest!==invite.digest
       && coInvite.digest===createHash("sha256").update(coInvite.token).digest("hex")
