@@ -18,6 +18,7 @@ import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMa
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
+import { createClient } from "@/lib/supabase/server";
 import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
 import { AssignVendorForm } from "./assign-vendor-form";
 import { CloseUnassignedMaintenanceForm } from "./close-unassigned-maintenance-form";
@@ -83,9 +84,14 @@ export default async function OperatorMaintenanceDetailPage({
   const visitBefore = typeof query.visitBefore === "string" && Number.isInteger(visitCursor)
     && visitCursor >= 2 && visitCursor <= 2147483647 ? visitCursor : null;
   const afterApprovalId = queueCursorId(query.after, "approvals");
-  const approvalWorkspace = workOrder
-    ? await getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId)
-    : undefined;
+  const showEstimate = workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
+  const showCost = workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
+  const [approvalWorkspace, reviewAuth] = await Promise.all([
+    workOrder ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
+    detail.mode === "ready" && (showEstimate || showCost)
+      ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
+  ]);
+  const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const assignment = workOrderAssignee(workOrder);
   const costAmount = workOrder?.cost?.amountMinor
     ?? workOrder?.actualCostMinor
@@ -263,11 +269,12 @@ export default async function OperatorMaintenanceDetailPage({
               {detail.mode === "ready" && organizationId && workOrder.cost ? (
                 <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />
               ) : null}
-              {workOrder.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status) ? (
+              {showEstimate ? (
                 <RecordCostForm
                   key={`${workOrder.workOrderId}:estimate:${workOrder.version}`}
                   workOrderId={workOrder.workOrderId}
                   organizationId={item.organizationId}
+                  actorId={reviewActorId}
                   version={workOrder.version}
                   mode="estimate"
                   defaultCurrencyCode={workOrder.currencyCode}
@@ -275,10 +282,11 @@ export default async function OperatorMaintenanceDetailPage({
                   disabled={detail.mode !== "ready"}
                 />
               ) : null}
-              {["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost ? (
+              {showCost ? (
                 <RecordCostForm
                   workOrderId={workOrder.workOrderId}
                   organizationId={item.organizationId}
+                  actorId={reviewActorId}
                   version={workOrder.version}
                   mode={workOrder.status === "awaiting_approval" ? "cost-approval" : "cost"}
                   defaultCurrencyCode={workOrder.currencyCode}

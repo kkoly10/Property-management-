@@ -125,6 +125,7 @@ export const ownerApprovalDecisionSchema = z.object({
 
 export const recordWorkOrderCostSchema = z.object({
   organizationId: z.uuid(),
+  expectedActorId: z.uuid().optional(),
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   currencyCode: z.enum(["USD", "CAD", "MXN"]),
   memo: z.string().trim().min(1).max(240).optional(),

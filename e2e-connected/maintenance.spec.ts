@@ -48,7 +48,7 @@ test("resident submits a maintenance request", async ({ page }) => {
   await page.waitForURL(/\/maintenance\/[0-9a-f-]{36}/, { timeout: 30_000 });
 });
 
-test("operator runs the work order to completion and posts cost to the ledger", async ({ page }) => {
+test("operator runs the work order to completion and posts cost to the ledger", async ({ page }, testInfo) => {
   await signIn(page, EMAIL!, PASSWORD!, "/app/maintenance");
   await page.waitForURL(/\/app\/maintenance/, { timeout: 30_000 });
   await page.getByRole("link").filter({ hasText: new RegExp(TITLE, "i") }).first().click();
@@ -86,9 +86,32 @@ test("operator runs the work order to completion and posts cost to the ledger", 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("#wo-cost-amount").fill("250.00");
   await page.locator("#wo-cost-currency").selectOption("USD");
+  const costPath = /\/api\/v1\/work-orders\/[0-9a-f-]{36}\/cost$/;
+  type CostReceipt = { workOrderId: string; journalTransactionId: string; amountMinor: number; currencyCode: string };
+  const posts: { body: string | null; key: string | undefined; status: number; receipt: CostReceipt }[] = [];
+  await page.route(costPath, async (route) => {
+    const request = route.request();
+    const posted = await route.fetch({ maxRetries: 0 });
+    posts.push({ body: request.postData(), key: request.headers()["idempotency-key"],
+      status: posted.status(), receipt: await posted.json() as CostReceipt });
+    if (posts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after commit" } });
+    else await route.fulfill({ response: posted });
+  });
   await page.getByRole("button", { name: /Post cost to ledger/i }).click();
-  // Precise success postcondition (not a label match): the command posted the DR 6200 /
-  // CR 2000 journal and returned the confirmation.
+  await expect(page.getByText("Ledger posting unconfirmed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Cost amount" })).toBeDisabled();
+  expect(posts).toHaveLength(1);
+  const first = posts[0];
+  expect(first.status).toBe(201);
+  expect(first.key).toMatch(/^[0-9a-f-]{36}$/);
+  expect(first.receipt).toMatchObject({ workOrderId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    journalTransactionId: expect.stringMatching(/^[0-9a-f-]{36}$/), amountMinor: 25000, currencyCode: "USD" });
+  await page.getByRole("button", { name: "Retry cost confirmation", exact: true }).click();
   await expect(page.getByText(/Cost posted to the ledger/i)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/recorded as a repairs expense/i)).toBeVisible();
+  expect(posts).toEqual([first, first]);
+  await page.unroute(costPath);
+  await testInfo.attach("operator-work-order-cost-replay", { contentType: "application/json", body: JSON.stringify({
+    ...first.receipt, idempotencyKey: first.key, confirmations: posts.length, identicalRequestAndReceipt: true,
+  }) });
 });

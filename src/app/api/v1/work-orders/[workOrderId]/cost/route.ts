@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { workOrderReviewContextMatches } from "@/lib/api/work-order-review-context";
 import { createClient } from "@/lib/supabase/server";
 import { recordWorkOrderCostSchema } from "@/lib/validation/maintenance";
 
@@ -14,6 +15,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
   if (authError || !auth.user) return errorResponse("Sign in to record this cost.", 401);
 
   const cost = parsed.data;
+  if (!await workOrderReviewContextMatches(cost, auth.user.id)) {
+    return errorResponse("The signed-in account or workspace changed. Reopen this work order before continuing.", 409);
+  }
   const { data, error } = await supabase.rpc("record_work_order_cost", {
     p_organization_id: cost.organizationId,
     p_work_order_id: workOrderId,
@@ -28,7 +32,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
     if (code.includes("WORK_ORDER_NOT_FOUND")) return errorResponse("That work order was not found.", 404);
     if (code.includes("WORK_ORDER_COST_ALREADY_POSTED")) return errorResponse("This work order's cost has already been posted.", 409);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original cost.", 409);
-    if (code.includes("COMMAND_IN_PROGRESS")) return errorResponse("This cost is already being posted. Try again in a moment.", 409);
+    if (code.includes("COMMAND_IN_PROGRESS")) return NextResponse.json({
+      code: "COMMAND_IN_PROGRESS",
+      error: "This cost is already being posted. Try again in a moment.",
+    }, { status: 409 });
     if (code.includes("WORK_ORDER_NOT_COMPLETED")) return errorResponse("Complete or close the work order before posting its cost.", 422);
     if (code.includes("WORK_ORDER_COST_CURRENCY_MISMATCH")) return errorResponse("The cost currency must match the property's accounting book.", 422);
     if (code.includes("WORK_ORDER_COST_APPROVAL_REQUIRED")) return NextResponse.json({
