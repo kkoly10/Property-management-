@@ -1,4 +1,6 @@
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrganizationForm } from "@/app/onboarding/organization/organization-form";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
@@ -23,7 +25,8 @@ export default async function OrganizationOnboardingPage({
   const intent = await getSignupPricingIntent(params.intent);
   const customerPath = intent?.customerPath ?? (params.path === "self_managing" ? "self_managing" : "property_manager");
   const selfManaging = customerPath === "self_managing";
-  const draft = intent?.organizationId ? null : await getOrganizationSetupDraft(customerPath, intent?.id);
+  const setup = intent?.organizationId ? null : await getOrganizationSetupDraft(customerPath, intent?.id);
+  const draft = setup?.mode === "ready" ? setup.draft : undefined;
 
   return (
     <Card lang={locale}>
@@ -42,13 +45,26 @@ export default async function OrganizationOnboardingPage({
         ) : params.intent ? (
           <p className="text-sm text-muted-foreground">{copy.expiredPreference}</p>
         ) : null}
-        {intent?.organizationId ? <ClaimedOrganizationForm intentId={intent.id} locale={locale} /> : <OrganizationForm
+        {intent?.organizationId ? <ClaimedOrganizationForm intentId={intent.id} locale={locale} /> : setup?.mode === "unavailable" ? (
+          <>
+            <Alert variant="warning">
+              <AlertTitle>{copy.draftUnavailable}</AlertTitle>
+              <AlertDescription id="workspace-draft-retry-help">{copy.draftRetryHelp}</AlertDescription>
+            </Alert>
+            <form method="get" action="/onboarding/organization">
+              <input type="hidden" name="path" value={customerPath} />
+              {intent ? <input type="hidden" name="intent" value={intent.id} /> : null}
+              {locale === "es-MX" ? <input type="hidden" name="lang" value={locale} /> : null}
+              <Button type="submit" variant="outline" aria-describedby="workspace-draft-retry-help">{copy.retryDraft}</Button>
+            </form>
+          </>
+        ) : <OrganizationForm
           presentationLocale={locale}
           initialCustomerPath={customerPath}
           initialCountry={intent?.pricing.country}
           signupIntentId={intent?.id}
           idempotencyKey={draft?.operationKey ?? intent?.id ?? crypto.randomUUID()}
-          savedDraft={draft ?? undefined}
+          savedDraft={draft}
           consentDocuments={consent.ok ? consent.binding.documents.map((document) => ({
             code: document.code,
             title: document.title,

@@ -58,18 +58,23 @@ export async function getWorkspaceBookDraft(organizationId: string) {
 }
 
 export async function getOrganizationSetupDraft(startPath: "property_manager" | "self_managing", intentId?: string) {
-  if (!getPublicSupabaseConfig()) return null;
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("get_organization_setup_draft", {
-    p_start_path: startPath,
-    p_signup_intent: intentId ?? null,
-  });
-  const parsed = z.object({
-    revision: z.number().int().nonnegative(),
-    fields: organizationDraftSchema,
-    operationKey: z.uuid().nullable(),
-  }).safeParse(data);
-  return !error && parsed.success ? parsed.data : null;
+  if (!getPublicSupabaseConfig()) return { mode: "setup" } as const;
+  const unavailable = { mode: "unavailable" } as const;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_organization_setup_draft", {
+      p_start_path: startPath,
+      p_signup_intent: intentId ?? null,
+    });
+    const parsed = z.object({
+      revision: z.number().int().nonnegative(),
+      fields: organizationDraftSchema,
+      operationKey: z.uuid().nullable(),
+    }).safeParse(data);
+    return !error && parsed.success ? { mode: "ready", draft: parsed.data } as const : unavailable;
+  } catch {
+    return unavailable;
+  }
 }
 
 export async function getInventorySetupDraft(organizationId: string, kind: "property" | "rental") {
