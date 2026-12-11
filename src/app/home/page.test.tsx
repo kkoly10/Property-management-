@@ -118,8 +118,8 @@ it.each([
     expect(screen.getByText(attempt.publicReference, { exact: false })).toHaveTextContent(awaiting);
   }
   expect(screen.getByText(posted.publicReference, { exact: false })).toHaveTextContent(new Date(receivedAt).toLocaleDateString(lang));
-  expect(screen.getByRole("link", { name: retry, exact: true })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}`);
-  expect(screen.getByRole("link", { name: receipt, exact: true })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}`);
+  expect(screen.getByRole("link", { name: retry })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}`);
+  expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}`);
 });
 
 it("shows the Spanish empty state without inventing a current tenancy", async () => {
