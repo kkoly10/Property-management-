@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatBalance } from "@/lib/tenancies/format-balance";
-import { closeoutReceipt, type CloseoutCommand, type TenancyCloseout } from "@/lib/validation/tenancy-closeout";
+import { closeoutReceipt, closeoutRejection, readCloseoutCommandReceipt, type CloseoutCommand, type TenancyCloseout } from "@/lib/validation/tenancy-closeout";
 
 const stateLabel = {
   open: "Open",
@@ -18,15 +18,19 @@ const stateLabel = {
 } as const;
 
 
-export function TenancyCloseoutView({ closeout, organizationId, reservationReleased = false }: {
+type CloseoutAttempt = { tenancyId: string; command: CloseoutCommand; body: string };
+
+export function TenancyCloseoutView({ closeout, organizationId, handbackActorId, reservationReleased = false }: {
   closeout: TenancyCloseout;
   organizationId: string;
+  handbackActorId: string | null;
   reservationReleased?: boolean;
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const [receipt, setReceipt] = useState(closeoutReceipt.parse(closeout));
-  const [pending, setPending] = useState<CloseoutCommand | null>(null);
+  const [pending, setPending] = useState<CloseoutAttempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [needsReload, setNeedsReload] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
@@ -37,35 +41,49 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
   const canChange = closeout.canManage && current.state !== "returned"
     && closeout.tenancyStatus !== "closed" && closeout.tenancyStatus !== "scheduled";
   const planMinimum = closeout.possessionStart > closeout.localToday ? closeout.possessionStart : closeout.localToday;
+  const pendingHandback = pending?.command.action === "record_return" ? pending : null;
 
-  async function send(command: CloseoutCommand) {
+  useEffect(() => {
+    if (pendingHandback && !busy) retryButton.current?.focus();
+  }, [pendingHandback, busy]);
+
+  async function send(attempt: CloseoutAttempt, retry = false) {
     if (inFlight.current) return;
+    const { command, tenancyId, body } = attempt;
+    const isHandback = command.action === "record_return";
+    const uncertain = isHandback ? "The handback could not be confirmed." : "The result could not be confirmed. Retry the same request.";
     inFlight.current = true;
     setBusy(true);
-    setPending(command);
+    setPending(attempt);
     setMessage(null);
     try {
-      const response = await fetch(`/api/v1/tenancies/${closeout.tenancyId}/closeout`, {
+      const response = await fetch(`/api/v1/tenancies/${tenancyId}/closeout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(command),
+        body,
       });
       const data = await response.json();
-      const result = closeoutReceipt.safeParse(data);
-      if (response.ok && result.success && result.data.tenancyId === closeout.tenancyId) {
-        setReceipt(result.data);
+      const result = response.ok ? readCloseoutCommandReceipt(data, tenancyId, command) : null;
+      const rejected = response.status >= 400 && response.status < 500 && (!isHandback || closeoutRejection.safeParse(data).success);
+      if (result) {
+        setReceipt(result);
         setPending(null);
-        setMessage({ error: false, text: stateLabel[result.data.state] + "." });
+        setMessage({ error: false, text: stateLabel[result.state] + "." });
         router.refresh();
-      } else if (response.status >= 400 && response.status < 500) {
-        setPending(null);
-        if ([401, 404, 409].includes(response.status)) setNeedsReload(true);
-        setMessage({ error: true, text: typeof data?.error === "string" ? data.error : "Check the requested closeout action." });
+      } else if (rejected) {
+        const text = typeof data?.error === "string" ? data.error : "Check the requested closeout action.";
+        if (isHandback && retry) {
+          setMessage({ error: true, text: `${uncertain} The latest retry was rejected. ${text}` });
+        } else {
+          setPending(null);
+          if ([401, 404, 409].includes(response.status)) setNeedsReload(true);
+          setMessage({ error: true, text });
+        }
       } else {
-        setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+        setMessage({ error: true, text: uncertain });
       }
     } catch {
-      setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+      setMessage({ error: true, text: uncertain });
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -73,13 +91,18 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
   }
 
   const commandScope = () => ({ organizationId, expectedVersion: current.version, idempotencyKey: crypto.randomUUID() });
+  function begin(command: CloseoutCommand) {
+    if (pending || needsReload) return;
+    void send({ tenancyId: closeout.tenancyId, command, body: JSON.stringify(command) });
+  }
   function plan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void send({ ...commandScope(), action: "plan", effectiveOn: planOn });
+    begin({ ...commandScope(), action: "plan", effectiveOn: planOn });
   }
   function recordReturn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (confirmed) void send({ ...commandScope(), action: "record_return", effectiveOn: returnOn, returnConfirmed: true });
+    if (confirmed && handbackActorId) begin({ ...commandScope(), action: "record_return", effectiveOn: returnOn,
+      returnConfirmed: true, expectedActorId: handbackActorId });
   }
 
   return <div className="max-w-3xl space-y-6">
@@ -91,7 +114,7 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
       <Button asChild variant="outline"><Link href={`/app/tenancies/${closeout.tenancyId}/renewal`}>Tenancy renewal</Link></Button>
     </header>
 
-    <Card>
+    <Card id="returned-possession">
       <CardHeader className="space-y-2">
         <CardTitle>Possession and lease dates</CardTitle>
         <div><Badge variant={current.state === "returned" ? "success" : "neutral"}>{reservationReleased ? "Reservation released" : stateLabel[current.state]}</Badge></div>
@@ -110,7 +133,21 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
     </Card>
 
     {message && <p role={message.error ? "alert" : "status"} className={message.error ? "text-sm text-destructive" : "text-sm"}>{message.text}</p>}
-    {pending && <Button variant="outline" disabled={busy} onClick={() => void send(pending)}>{busy ? "Saving…" : "Retry same request"}</Button>}
+    {pending && <div className="space-y-2">
+      {pendingHandback && !busy ? <p className="text-sm text-muted-foreground">
+        Check the recorded handback or retry the same submission. Keep this tab open to retain your submission.
+      </p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button ref={pendingHandback ? retryButton : undefined} variant="outline" disabled={busy} onClick={() => void send(pending, true)}>
+          {busy ? "Saving…" : pendingHandback ? "Retry same handback" : "Retry same request"}
+        </Button>
+        {pendingHandback && !busy ? <Button asChild variant="ghost">
+          <Link href={`/app/tenancies/${pendingHandback.tenancyId}/closeout#returned-possession`} prefetch={false} target="_blank" rel="noreferrer">
+            Check recorded handback
+          </Link>
+        </Button> : null}
+      </div>
+    </div>}
     {needsReload && <Button variant="outline" onClick={() => window.location.reload()}>Reload tenancy</Button>}
 
     {canChange && <Card>
@@ -126,7 +163,7 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
             <div className="flex flex-wrap gap-2">
               <Button type="submit">{current.state === "planned" ? "Update plan" : "Save plan"}</Button>
               {current.state === "planned" && <Button type="button" variant="outline"
-                onClick={() => void send({ ...commandScope(), action: "cancel" })}>Cancel plan</Button>}
+                onClick={() => begin({ ...commandScope(), action: "cancel" })}>Cancel plan</Button>}
             </div>
           </fieldset>
         </form>
@@ -142,8 +179,9 @@ export function TenancyCloseoutView({ closeout, organizationId, reservationRelea
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={recordReturn}>
-          <fieldset className="space-y-3" disabled={busy || !!pending || needsReload}>
+        {!handbackActorId ? <p role="alert" className="text-sm">The signed-in operator could not be verified. Reopen this closeout to record handback.</p> : null}
+        <form method="post" onSubmit={recordReturn}>
+          <fieldset className="space-y-3" disabled={busy || !!pending || needsReload || !handbackActorId}>
             <label htmlFor="actual-handback" className="block text-sm font-medium">Actual handback date</label>
             <Input id="actual-handback" type="date" min={closeout.possessionStart} max={closeout.localToday} value={returnOn}
               onChange={(event) => setReturnOn(event.target.value)} required />

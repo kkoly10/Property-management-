@@ -227,7 +227,32 @@ export async function prepareRepeatTenancy() {
       where t.organization_id=${org} and t.unit_id=${unit} and t.id=${quote(tenancyId)}; commit;`);
   }
 
+  function handbackEvidence(tenancyId: string) {
+    return sql<{ preserved: unknown; closeout: unknown; scheduleState: string; nextRun: string | null;
+      tenancyStatus: string; receipts: unknown[]; audits: number; outbox: number }>(`begin read only; select jsonb_build_object(
+      'preserved',jsonb_build_object('lease',jsonb_build_object('id',l.id,'start',l.start_date,'end',l.end_date,
+        'signedVersion',l.signed_document_version_id,'status',l.status,'rentMinor',l.rent_amount_minor),
+        'schedule',jsonb_build_object('id',s.id,'start',s.starts_on,'end',s.ends_on,'currency',s.currency_code,'cadence',s.cadence,'amount',s.amount_minor),
+        'charges',(select sha256(convert_to(coalesce(jsonb_agg(to_jsonb(c) order by c.id),'[]')::text,'UTF8'))::text
+          from public.charges c where c.organization_id=t.organization_id and c.tenancy_id=t.id),
+        'entries',(select sha256(convert_to(coalesce(jsonb_agg(to_jsonb(j) order by j.id),'[]')::text,'UTF8'))::text
+          from public.journal_entries j where j.organization_id=t.organization_id and j.tenancy_id=t.id)),
+      'closeout',case when c.tenancy_id is not null then jsonb_build_object('version',c.version,'date',c.returned_on,'actorId',c.updated_by,'state',c.state) end,
+      'tenancyStatus',t.status,'scheduleState',s.status,'nextRun',s.next_run_on,
+      'receipts',(select coalesce(jsonb_agg(jsonb_build_object('key',r.idempotency_key,'actorId',r.actor_user_id,'result',r.response_body)
+        order by r.idempotency_key),'[]') from private.idempotency_records r where r.organization_id=t.organization_id and r.resource_id=t.id
+        and r.route='TransitionTenancyCloseout' and r.state='completed'),
+      'audits',(select count(*) from audit.audit_events a where a.organization_id=t.organization_id and a.resource_id=t.id
+        and a.action_code='tenancy.possession_returned'),
+      'outbox',(select count(*) from private.outbox_events e where e.organization_id=t.organization_id and e.aggregate_id=t.id
+        and e.event_type='tenancy.possession_returned'))
+      from public.tenancies t join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+      join public.charge_schedules s on s.organization_id=t.organization_id and s.tenancy_id=t.id and s.charge_type='rent'
+      left join private.tenancy_closeouts c on c.organization_id=t.organization_id and c.tenancy_id=t.id
+      where t.organization_id=${org} and t.unit_id=${unit} and t.id=${quote(tenancyId)}; commit;`);
+  }
+
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
     publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
-    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence, handoverEvidence };
+    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence, handoverEvidence, handbackEvidence };
 }
