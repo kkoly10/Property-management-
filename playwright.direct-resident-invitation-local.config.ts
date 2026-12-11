@@ -10,7 +10,7 @@ process.env.NEXT_PUBLIC_SITE_URL = app.origin;
 
 export default defineConfig({
   ...local,
-  tsconfig: "./e2e-local/tsconfig.direct-resident-invitation.json",
+  tsconfig: "./e2e-local/tsconfig.invitation-tests.json",
   outputDir: process.env.CRECY_DIRECT_RESIDENT_E2E_OUTPUT ?? "test-results/direct-resident-local",
   use: { ...local.use, baseURL: app.origin, trace: "off", screenshot: "off", video: "off" },
   webServer: {

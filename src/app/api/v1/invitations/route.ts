@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     .digest("base64url");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
   const tokenPrefix = tokenHash.slice(0, 10);
-  const locale = input.redirectSurface === "crecy_living" ? authEntryLocale(input.locale) : "en-US";
+  const locale = authEntryLocale(input.locale);
   const activationPath = relationshipInvitationPath(rawToken, locale);
   let admin;
   try {

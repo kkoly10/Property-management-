@@ -6,5 +6,5 @@
       "server-only": ["../src/test/server-only-stub.ts"]
     }
   },
-  "include": ["direct-resident-invitation.spec.ts", "../playwright.direct-resident-invitation-local.config.ts"]
+  "include": ["*-invitation.spec.ts"]
 }

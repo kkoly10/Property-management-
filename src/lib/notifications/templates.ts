@@ -678,7 +678,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         ],
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de propietario",
-        ctaUrl: invitationCta(p, "/invitations/accept", "owner"),
+        ctaUrl: invitationCta(p, "/invitations/accept", "owner", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
