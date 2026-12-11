@@ -106,5 +106,5 @@ test("operator reverses the mistaken manual payment (reversal journal)", async (
   await expect(originalJournal).toHaveText(originalJournalId);
   await testInfo.attach("manual-correction-exact-retry", { contentType: "application/json", body: JSON.stringify({ paymentId: PAYMENT,
     originalJournalId, correctiveJournalId: first.receipt.correctiveJournalTransactionId, version: first.receipt.version,
-    exactRetry: true, correctionTimelineRows: 1 }) });
+    idempotencyKey: first.key, exactRetry: true, correctionTimelineRows: 1 }) });
 });
