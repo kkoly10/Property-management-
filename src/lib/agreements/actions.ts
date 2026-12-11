@@ -219,13 +219,19 @@ const signSchema = signDocumentSchema.omit({ organizationId: true }).extend({
   surface: surfaceSchema,
   agreementId: z.uuid(),
   organizationId: z.uuid().nullable(),
+  expectedActorId: z.uuid(),
 });
 
-export async function signAgreementAction(_previous: ActionState, form: FormData): Promise<ActionState> {
+export type AgreementSignatureResult = ReturnType<typeof actionError>
+  | { status: "uncertain" }
+  | { status: "success"; message: string; agreementId: string; sourceVersionId: string; actorId: string; replayed: boolean };
+
+export async function signAgreementAction(_previous: AgreementSignatureResult | null, form: FormData): Promise<AgreementSignatureResult> {
   const input = signSchema.safeParse({
     surface: form.get("surface"),
     agreementId: form.get("agreementId"),
     organizationId: form.get("organizationId") || null,
+    expectedActorId: form.get("expectedActorId"),
     signerName: form.get("signerName"),
     reviewedVersionId: form.get("versionId"),
     reviewedSha256: form.get("sha256"),
@@ -239,9 +245,12 @@ export async function signAgreementAction(_previous: ActionState, form: FormData
   const request = input.data;
   if (resolveEsignConsent()?.version !== request.esignConsentVersion) return agreementError("AGREEMENT_DISCLOSURE_CHANGED");
   const session = await getAgreementSession(request.surface);
-  if (session.mode !== "ready" || session.organizationId !== request.organizationId) return actionError("Reopen this agreement from your current session.");
+  if (session.mode !== "ready" || session.organizationId !== request.organizationId || session.user.id !== request.expectedActorId) {
+    return actionError("Reopen this agreement from your current session.");
+  }
   const agreement = await getRentalAgreement(request.surface, request.agreementId);
-  if (agreement.mode !== "ready" || agreement.organizationId !== session.organizationId || !agreement.agreement.myCapacity) {
+  if (agreement.mode !== "ready" || agreement.organizationId !== session.organizationId || agreement.actorId !== session.user.id
+    || !agreement.agreement.myCapacity) {
     return actionError("This verified account is not named as a signer on this agreement.");
   }
   if (agreement.agreement.myCapacity === "landlord") {
@@ -249,6 +258,7 @@ export async function signAgreementAction(_previous: ActionState, form: FormData
     if (assurance.error || assurance.data.currentLevel !== "aal2") return agreementError("MFA_REQUIRED");
   }
 
+  let confirmed;
   try {
     const { data, error } = await createAdminClient().rpc("sign_rental_agreement", {
       p_verified_actor_id: session.user.id,
@@ -260,19 +270,23 @@ export async function signAgreementAction(_previous: ActionState, form: FormData
       p_agreed: true,
       p_intent_confirmed: true,
     });
-    if (error) return agreementError(error.message);
+    if (error) return rejectedIssueCodes.has(error.code) ? agreementError(error.message) : { status: "uncertain" };
     const receipt = signedAgreementReceiptSchema.safeParse(data);
     if (!receipt.success || receipt.data.agreementId !== request.agreementId
       || receipt.data.sourceVersionId !== request.reviewedVersionId || receipt.data.actorId !== session.user.id
       || receipt.data.capacity !== agreement.agreement.myCapacity
       || (!receipt.data.replayed && receipt.data.status !== "open" && receipt.data.status !== "executed")) {
-      return actionError("The signature could not be confirmed. Retry without changing your typed name.");
+      return { status: "uncertain" };
     }
+    confirmed = receipt.data;
   } catch {
-    return actionError("Signing is temporarily unavailable. Reopen the agreement before trying again.");
+    return { status: "uncertain" };
   }
   refreshAgreement(request.agreementId);
-  return { status: "success", message: "Your signature was saved." };
+  return {
+    status: "success", message: "Your signature was saved.", agreementId: confirmed.agreementId,
+    sourceVersionId: confirmed.sourceVersionId, actorId: confirmed.actorId, replayed: confirmed.replayed,
+  };
 }
 
 const closeSchema = z.object({

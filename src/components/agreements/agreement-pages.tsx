@@ -134,7 +134,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
       next={surface === "participant" ? participantAgreementPath(displayLocale, agreementId) : path + "/" + agreementId} locale={displayLocale} />
   </div>;
 
-  const { agreement, organizationId } = result;
+  const { agreement, organizationId, actorId } = result;
   const consent = resolveEsignConsent();
   const open = agreement.status === "open";
   const executed = agreement.status === "executed";
@@ -230,7 +230,8 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
     {maySign ? <section className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6">
       <h2 className="text-xl font-semibold" lang={agreement.myCapacity === "landlord" ? "en" : displayLocale}>{agreement.myCapacity === "landlord" ? "Sign as landlord" : copy.signer}</h2>
       {agreement.myCapacity === "landlord" ? <p className="text-sm text-muted-foreground"><Link className="underline" href={mfaHref}>Verify with MFA</Link> before signing.</p> : null}
-      <AgreementSignatureForm agreement={agreement} consent={consent} surface={surface} organizationId={organizationId} locale={displayLocale} />
+      <AgreementSignatureForm key={[agreement.agreementId, agreement.sourceVersionId, agreement.sourceSha256, consent.version, actorId].join(":")}
+        agreement={agreement} consent={consent} surface={surface} organizationId={organizationId} actorId={actorId} locale={displayLocale} />
     </section> : null}
     {open && surface === "operator" ? <AgreementCloseForm agreementId={agreement.agreementId} organizationId={organizationId} actionKind="void" /> : null}
     {open && surface === "participant" && agreement.myCapacity === "lessee" && !agreement.iSigned

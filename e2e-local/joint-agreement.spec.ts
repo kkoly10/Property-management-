@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -42,13 +42,31 @@ async function claimClick(page: Page, status: number, spanish = false) {
   return response.json();
 }
 
-async function sign(page: Page, name: string, signatureCount: string, spanish = false) {
+async function confirmSignature(page: Page, name: string, spanish = false) {
   await page.getByLabel(spanish ? "Nombre legal completo" : "Full legal name").fill(name);
   await page.getByLabel("I have read this version of the agreement PDF.").check();
   await page.getByLabel(/I consent to the use of electronic records/).check();
   await page.getByLabel(/I intend my electronic signature to bind me/).check();
+}
+
+async function sign(page: Page, name: string, signatureCount: string, spanish = false) {
+  await confirmSignature(page, name, spanish);
   await page.getByRole("button", { name: spanish ? "Firma el contrato" : "Sign agreement", exact: true }).click();
   await expect(page.getByText(signatureCount, { exact: false })).toBeVisible();
+}
+
+async function signatureSubmission(request: Request) {
+  const headers = request.headers();
+  const action = headers["next-action"];
+  const contentType = headers["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) throw new Error("Missing local signature submission.");
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("Unexpected file in the local signature submission.");
+    return [name, value] as const;
+  });
+  return { action, fields };
 }
 
 test("two first-time named renters verify separate links and execute one exact agreement", async ({ browser, baseURL }, testInfo) => {
@@ -131,13 +149,63 @@ test("two first-time named renters verify separate links and execute one exact a
       expect(captured()).toHaveLength(2);
     });
 
-    await test.step("the second identity claims separately and executes the immutable package", async () => {
+    await test.step("the final named renter recovers a committed signature after the response is lost", async () => {
       await openSyntheticSigningLink(coLessee, links[1]);
       expect(await claimClick(coLessee, 200)).toMatchObject({ agreementId: seed.agreementId, claimed: true });
       await expect(coLessee).toHaveURL(path);
       await expect(coLessee.getByText(/2 of 3 signed/)).toBeVisible();
-      await sign(coLessee, "Other Renter", "3 of 3 signed");
+      await confirmSignature(coLessee, "Other Renter");
+      const actionUrl = new URL(path, baseURL).href;
+      const matches = (request: Request) => request.url() === actionUrl && request.method() === "POST" && Boolean(request.headers()["next-action"]);
+      let intercepted = false;
+      let submitted: Awaited<ReturnType<typeof signatureSubmission>> | undefined;
+      let committed: ReturnType<typeof inspect> | undefined;
+      const loseFirstResponse = async (route: Route) => {
+        if (intercepted || !matches(route.request())) return route.fallback();
+        intercepted = true;
+        try {
+          submitted = await signatureSubmission(route.request());
+          const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          expect(upstream.status()).toBe(200);
+          committed = inspect();
+          const actor = submitted.fields.find(([name]) => name === "expectedActorId" || name.endsWith("_expectedActorId"))?.[1];
+          expect(actor).toMatch(/^[0-9a-f-]{36}$/);
+          expect(committed).toMatchObject({ status: "executed", signatures: 3, signatureAudits: 3, executionAudits: 1, executionEvents: 1,
+            finalSignature: { actorId: actor, signedAt: expect.any(String), consentVersion: "esign_consent@1.0.0#260463bcf84a7827" },
+            evidenceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+          });
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      const submit = coLessee.getByRole("button", { name: "Sign agreement", exact: true });
+      const retry = coLessee.getByRole("button", { name: "Retry same signature", exact: true });
+      await coLessee.route(actionUrl, loseFirstResponse);
+      try {
+        await submit.click();
+        await expect(coLessee.getByRole("alert").filter({ hasText: "The signature could not be confirmed." })).toBeVisible();
+        await expect(retry).toBeFocused();
+        await expect(coLessee.getByRole("link", { name: "Check saved signature" })).toHaveAttribute("href", path);
+        await expect(coLessee.getByLabel("Full legal name")).toHaveValue("Other Renter");
+        await expect(coLessee.getByLabel("Full legal name")).toBeDisabled();
+        for (const name of [/I have read this version/, /I consent to the use/, /I intend my electronic signature/]) {
+          const confirmation = coLessee.getByRole("checkbox", { name });
+          await expect(confirmation).toBeChecked();
+          await expect(confirmation).toBeDisabled();
+        }
+        await expect(submit).toBeDisabled();
+      } finally {
+        await coLessee.unroute(actionUrl, loseFirstResponse);
+      }
+
+      if (!submitted || !committed) throw new Error("The original final signature was not observed before losing its response.");
+      const recovered = coLessee.waitForResponse((response) => matches(response.request()));
+      await retry.click();
+      const replay = await recovered;
+      expect(replay.status()).toBe(200);
+      expect(await signatureSubmission(replay.request())).toEqual(submitted);
       await expect(coLessee.getByRole("heading", { name: "Signed agreement receipt" })).toBeVisible();
+      expect(inspect()).toEqual(committed);
       const bundle = await coLessee.request.get(artifacts + "&kind=bundle");
       expect(bundle.status()).toBe(200);
       const files = unzipSync(await bundle.body());
@@ -157,7 +225,7 @@ test("two first-time named renters verify separate links and execute one exact a
         approvedTermsSha256: evidence.approvedTermsSha256, executionEvents: 1, residentRelationships: 0,
       });
       const file = testInfo.outputPath("joint-agreement-native-evidence.json");
-      await writeFile(file, JSON.stringify(outcome, null, 2) + "\n");
+      await writeFile(file, JSON.stringify({ ...outcome, finalSignatureRecovery: "identical-submission-after-committed-response-loss" }, null, 2) + "\n");
       await testInfo.attach("joint agreement native evidence", { path: file, contentType: "application/json" });
     });
   } finally {

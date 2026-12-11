@@ -4,10 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ read: vi.fn(), consent: vi.fn() }));
 vi.mock("@/lib/data/rental-agreements", () => ({ getRentalAgreement: mocks.read }));
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: mocks.consent }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { AgreementDetail } from "./agreement-pages";
 
 const agreementId = "10000000-0000-4000-8000-000000000001";
+const actorId = "10000000-0000-4000-8000-000000000003";
 const sourceVersionId = "10000000-0000-4000-8000-000000000002";
 const sourceSha256 = "a".repeat(64);
 const consent = { title: "Published electronic-signature disclosure", body: "The exact published disclosure.", version: "esign_consent@fixture#123", route: "/legal/e-sign-consent", effectiveDate: "2026-12-01" };
@@ -19,7 +21,7 @@ const agreement = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.read.mockResolvedValue({ mode: "ready", agreement, organizationId: null });
+  mocks.read.mockResolvedValue({ mode: "ready", agreement, organizationId: null, actorId });
   mocks.consent.mockReturnValue(consent);
 });
 afterEach(cleanup);
@@ -37,6 +39,7 @@ it("uses a Spanish review shell around the exact supplied PDF and English disclo
   const form = signer.closest("form");
   const fields = new FormData(form!);
   expect(fields.get("agreementId")).toBe(agreementId);
+  expect(fields.get("expectedActorId")).toBe(actorId);
   expect(fields.get("versionId")).toBe(sourceVersionId);
   expect(fields.get("sha256")).toBe(sourceSha256);
   expect(fields.get("consentVersion")).toBe(consent.version);

@@ -133,7 +133,7 @@ export async function getRentalAgreement(surface: AgreementSurface, agreementId:
   const agreement = summarySchema.safeParse(data);
   if (error?.code === "42501" || error?.code === "P0002") return { mode: "missing" } as const;
   if (error || !agreement.success || agreement.data.agreementId !== agreementId) return { mode: "error" } as const;
-  return { mode: "ready", agreement: agreement.data, organizationId: session.organizationId } as const;
+  return { mode: "ready", agreement: agreement.data, organizationId: session.organizationId, actorId: session.user.id } as const;
 }
 
 const filingSchema = z.object({
