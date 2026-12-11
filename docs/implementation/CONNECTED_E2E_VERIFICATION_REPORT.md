@@ -1,8 +1,37 @@
 # Connected browser verification
 
+## Qualified exact-operation recovery build on December 11, 2026
+
+The Cloud preview serves `0eb43ac0229574e717c24b05a769a8d309761935`. All 1,853 unit tests in 265 files,
+lint, TypeScript, scheduler and migration checks passed. The 262 expand migrations
+and seven contracts match the preceding populated upgrade and restore. The static
+seal has SHA-256 `6fb10ce1fa42c0024e5d2540c8dd94f6c11f2693ddc8a8f2dad80489c4b621a3`. The exact native handback and New York
+fall-back tests passed with seal `a00439d13e2614f85841244408d01db87684c423a8cc3f7081a69d65d83e3dba`.
+
+The configured build passed 25 required browser cases in 15 files. The lost
+payment correction reused the original command key and receipt. PostgreSQL
+matched that key to one corrective journal, one audit and one outbox event.
+The original $250 check journal remained unchanged. The correction posted
+$250 debit to 1100 and $250 credit to 1010 to reverse its exact original.
+The strict seal has SHA-256 `0e0f1eaa60cc7df26058324fe4d13f98c0a35fe1ac1910849e841d7d54a4e576`.
+
+The second physical handback recovered its original return date and receipt
+after the committed response was lost. The signed terms and ledger stayed intact.
+The unfunded release recovered its original timestamp and one audit and outbox
+event. The reviewed intake pause recovered the exact operation. A separate resume
+restored the same listing and photo. The dedicated localhost signing build
+recovered the final renter’s signature with the same PDF, typed name and consent.
+The database recorded three signatures and one execution. The focused seal has
+SHA-256 `ebeade661e772c6039d4b8fd7c1dde4050322ea7fa4a8530588615469e0dd474`. All five provider counters stayed at zero, the disposable
+stack stopped, and the aggregate managed seal is `2f4a698feb3a928d6a3378397c7a12cb153036471b98a0d55161c4f786748d4f`.
+
+All 370 standalone browser cases passed with zero skips or retries. The standalone
+seal is `ca02d1e0ba21ed05d86a9d039be3a9cdd51a8d524012bc58edf74ee9610300a5`. The live proxy passed 25 route and content checks
+and 71 additional GET checks. The live seal is `c8e98387a4f2fefaa4ebc9e9f92539c7905d9c5ec157160a7a1888ade9e8f0f9`.
+
 ## Qualified 262-migration Cloud preview on December 11, 2026
 
-The active Cloud preview serves `cee8fea37b547a21e711c96543112acc6a232492`. This revision passed all
+The Cloud preview at this checkpoint served `cee8fea37b547a21e711c96543112acc6a232492`. This revision passed all
 1,792 unit tests in 258 files, lint, TypeScript, scheduler and
 migration checks. The static seal has SHA-256 `21e103b6a9c9f953a67f0253a6529c44f316c174a817a2ff62af790ba8e3feb8`.
 
