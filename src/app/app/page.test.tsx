@@ -68,7 +68,7 @@ it("defaults to the existing English workspace when language is absent or ambigu
   await open({ lang: ["es-MX", "en-US"] });
   expect(screen.getByRole("heading", { name: "Command center" })).toBeVisible();
   for (const name of ["Needs attention", "Portfolio performance", "Recent activity"]) {
-    expect(screen.getByRole("heading", { name, exact: true })).toBeVisible();
+    expect(screen.getByRole("heading", { name })).toBeVisible();
   }
   expect(screen.getByRole("link", { name: /^Reset$/ })).toHaveAttribute("href", "/app");
   const apply = screen.getByRole<HTMLButtonElement>("button", { name: /^Apply$/ });
