@@ -92,6 +92,28 @@ terms, original receipts and balanced journals. The evidence seal has SHA-256
 `a00439d13e2614f85841244408d01db87684c423a8cc3f7081a69d65d83e3dba`.
 [Native lifecycle fixture](../../scripts/validate-tenancy-handback-postgres.mjs)
 
+## Native 263-migration qualification
+
+The populated 262 database upgraded to 263 expand migrations with all seven
+staged contracts, then restored from a stopped PostgreSQL 17.12 backup. Thirty
+linked row sets, both private Storage objects and their bucket settings, and the
+existing dispute and ledger facts matched the input. The catalog comparison
+recorded the scoped dispute reader, its private predicate, one partial index
+and the readiness function's predicate change. The existing signatures,
+execution grants and financial commands were preserved. The physical seal has
+SHA-256 `bc3d32ab64596b1a5d0f5e7e6eb05e7b06c64f7b31aaf9248acdd8ab986b1e8b`.
+
+The exact native fixture confirmed the authorized owner could page through 27
+open disputes in groups of 25 and two, and that a resolved dispute left both
+the blocker count and its now-stale cursor. The affected payment's history and
+journal remained independently readable at the original scope. Two PostgreSQL
+sessions waited on the same charge lock in each manual payment scenario. The
+two payments within capacity left USD $150 due. The USD $1,050.01 second payment
+was declined when USD $1,050 remained. The three accepted postings replayed
+their original receipts and retained their exact balanced journals. The native
+seal has SHA-256 `29cd68e09e21212d8ca030d71e69b48f0aef830e230405cc2e27dbd1702b8d20`.
+[Dispute fixture](../../scripts/validate-payment-review-cash-postgres.mjs) · [Payment fixture](../../scripts/validate-finance-continuity-postgres.mjs)
+
 ## Readiness layers
 
 | Layer | Evidence and open work |
