@@ -61,3 +61,10 @@ workspace must post its own second cycle. Each workspace must have the expected
 rent total and distinct scoped balanced journals, and provider counters must
 remain zero. Timings describe this synthetic local contention window. Use the
 separate capacity modes for 500 and 1,000 units.
+
+The exact `dd2f1ab` run used 265 expand and seven contract migrations. The
+10-unit workspace completed both scoped reads and booked ten distinct balanced
+journals while the 150-unit workspace remained blocked. After release the larger
+workspace booked 150 distinct balanced journals. The provider counters stayed
+at zero, and both cross-workspace reads were denied. The native evidence seal
+has SHA-256 `d8640751c6b8f313ecce9530eb9b64ba4824362c48199665b8aec3e170d8431d`.

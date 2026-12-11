@@ -114,6 +114,42 @@ their original receipts and retained their exact balanced journals. The native
 seal has SHA-256 `29cd68e09e21212d8ca030d71e69b48f0aef830e230405cc2e27dbd1702b8d20`.
 [Dispute fixture](../../scripts/validate-payment-review-cash-postgres.mjs) · [Payment fixture](../../scripts/validate-finance-continuity-postgres.mjs)
 
+## Native 265-migration qualification
+
+Six private PostgreSQL profiles passed at `dd2f1ab` with 265 expand migrations
+and seven staged contracts. The property projection kept two ended reservations
+in Scheduled and excluded them from the unit's next start. The last
+local day remained eligible, and recorded physical possession stayed visible
+after the signed term ended. The independent 264 catalog comparison observed
+only the intended property reader definition change, with the same owner,
+signature and grants.
+
+Expiry and a mismatched cancellation preserved USD $310 in processing and open
+bank holds. The matching cancellation released USD $250, preserved the sibling
+USD $60 hold and made the amount available to the exact former resident. Replay
+and late processing did not produce a receipt, journal, allocation or future
+charge. The authorization and money checks ran with zero provider calls.
+
+The closure refund list returned 27 scoped records in pages of 25 and two. The
+exact refund moved from requested through pending to failed. It then left the
+blocker total, retained its payment history and rejected its stale cursor. The
+open dispute list and the existing 150-unit first accounting cycle also passed
+on the same schema.
+
+The single refund-list migration preserved 23 selected row snapshots and the
+identities, owners and grants of all preexisting routines and relations. The
+upgrade catalog matched a separate clean replay. The catalog evidence seal has
+SHA-256 `97a600a3cc42d096ec2c28907217cf519ac1a70e45dba28ec578d5ffbcf04ef2`.
+
+The separate 150- and 10-unit Pro workspaces exercised a real schedule lock.
+The smaller workspace posted its own ten balanced journals and completed its
+authorized queue and statement reads while the larger worker still waited.
+Both directions denied foreign reads. After release, the larger workspace
+posted 150 balanced journals. All five provider counters stayed at zero. The
+combined native evidence seal has SHA-256
+`326b9e029589f8394673424c186c5734497593e29aeb49ae9ecd565088386152`.
+[Property fixture](../../scripts/validate-operator-property-workspace-postgres.mjs) · [Bank cancellation fixture](../../scripts/validate-bank-cancellation-postgres.mjs) · [Closure fixtures](../../scripts/validate-payment-review-cash-postgres.mjs) · [Contention fixture](./PORTFOLIO_CONTENTION_208.md#competing-workspace-fixture)
+
 ## Readiness layers
 
 | Layer | Evidence and open work |
