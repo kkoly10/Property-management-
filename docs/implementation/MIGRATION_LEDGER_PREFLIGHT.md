@@ -251,3 +251,22 @@ The offline builder rechecked the original capture, supplemental catalog evidenc
 and vendor witness, then reproduced the same packet bytes. The packet manifest
 has SHA-256 `50015ae00cb6929b30e7e3ec189bbc78b2c11ab949397bc4be36b5f2997dc654`. Alias and retained-entry acceptance,
 the staged catalog comparison and approval remain open.
+
+### Offline statement representation comparison
+
+On December 11 the deployed Git files reproduced 31 more captured canonical
+digests when the same SQL used CRLF line endings as a single stored statement.
+Of 126 exact canonical rows, four matched the pinned bytes as one statement, 31
+matched the CRLF representation, 86 non-null digests remain unmatched, and five
+are missing. The Supabase CLI 3.6.0 tokenizer reproduced zero additional digests
+under either line-ending convention. The reproducible comparison manifest has
+SHA-256 `802db2911b526a0591964ee759c302e0229f8e0257310119332552aba686ee40`.
+[Official migration parser](https://github.com/supabase/cli/blob/24b49f242c9fbf3a268f0b47cc15de8278f225b5/apps/cli/src/command-internal/migration-file.ts#L22-L39)
+
+The 19 unmatched retained rows each had one same-name Git blob across 1,023
+reachable local commits. The Git comparison reproduced all 33 known retained
+matches and the vendor candidate match as controls. Its manifest has SHA-256
+`dae31c23fb6682c64f21c45a3a167467ba060f2ccefb6a6778eccf24d55213cd`. These digest
+matches support statement-source review. The remaining representations, 15
+normalized routine differences, staged catalog comparison and approvals still
+need their own evidence.
