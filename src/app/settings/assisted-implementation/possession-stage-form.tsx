@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { saveAssistedPossessionStage } from "./actions";
 import { possessionRecoveryHref } from "./possession-navigation";
-import { StageActionFeedback, useStageAction } from "./stage-action-recovery";
+import { ActionReceiptFeedback, useActionReceipt } from "@/components/crecy/action-receipt-feedback";
 
 export function PossessionStageForm({ organizationId, actorId, importJobId, propertyId, possessionAfter, reviewId, proofHash, version, state, operationKey }: {
   organizationId: string;
@@ -18,7 +18,7 @@ export function PossessionStageForm({ organizationId, actorId, importJobId, prop
   operationKey: string;
 }) {
   const scope = `${organizationId}/${actorId}/${importJobId}/${propertyId}/${reviewId}/${version}/${state}/${proofHash}`;
-  const stage = useStageAction(scope, possessionRecoveryHref(propertyId, importJobId, possessionAfter), saveAssistedPossessionStage);
+  const stage = useActionReceipt(scope, possessionRecoveryHref(propertyId, importJobId, possessionAfter), saveAssistedPossessionStage);
   const holding = state === "held";
   const label = holding ? "Hold scheduled possession" : "Release possession hold";
   const retryLabel = holding ? "Retry the same hold" : "Retry the same release";
@@ -41,6 +41,6 @@ export function PossessionStageForm({ organizationId, actorId, importJobId, prop
     <Button type="submit" disabled={stage.locked} variant="outline">
       {stage.pending && stage.feedback?.status !== "uncertain" ? "Recording…" : label}
     </Button>
-    <StageActionFeedback {...stage} uncertainMessage="We couldn’t confirm the property stage." retryLabel={retryLabel} />
+    <ActionReceiptFeedback {...stage} uncertainMessage="We couldn’t confirm the property stage." retryLabel={retryLabel} />
   </form>;
 }

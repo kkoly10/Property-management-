@@ -3,10 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TenancyCloseoutPage from "./page";
 
 const mocks = vi.hoisted(() => ({
-  context: vi.fn(), rpc: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), is: vi.fn(), maybeSingle: vi.fn(),
+  context: vi.fn(), rpc: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), is: vi.fn(), maybeSingle: vi.fn(), getUser: vi.fn(),
 }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc, from: mocks.from }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc, from: mocks.from, auth: { getUser: mocks.getUser } }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => { throw new Error("Tenancy unavailable"); },
@@ -86,4 +86,15 @@ it("does not look up a lease when the exact closeout denies access", async () =>
 
   await expect(openCloseout()).rejects.toThrow("Tenancy unavailable");
   expect(mocks.from).not.toHaveBeenCalled();
+});
+
+it("verifies the operator for a current handback and keeps historical readback separate", async () => {
+  mocks.maybeSingle.mockResolvedValue({ data: null });
+  mocks.getUser.mockResolvedValue({ data: { user: { id: documentId } }, error: null });
+  mocks.rpc.mockImplementation(async (name) => ({ data: name === "get_tenancy_closeout"
+    ? { ...returned, canManage: true, state: "open", tenancyStatus: "active", version: 0, returnedOn: null } : null }));
+  render(await openCloseout());
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Actual handback date")).toBeEnabled();
+  expect(screen.getByText("Possession and lease dates").closest("#returned-possession")).not.toBeNull();
 });

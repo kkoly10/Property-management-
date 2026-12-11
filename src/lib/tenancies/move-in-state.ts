@@ -54,3 +54,12 @@ export const reservationReleaseState = z.object({
   evidenceReference: z.string().nullable(),
   financialBlockers: z.array(financialBlocker).min(1).max(4).optional(),
 });
+
+const reservationReleaseReceipt = z.object({
+  tenancyId: z.uuid(), releasedAt: z.iso.datetime({ offset: true }), replayed: z.boolean(),
+});
+
+export function readReservationReleaseReceipt(value: unknown, tenancyId: string) {
+  const receipt = reservationReleaseReceipt.safeParse(value);
+  return receipt.success && receipt.data.tenancyId === tenancyId ? receipt.data : null;
+}

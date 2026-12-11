@@ -44,6 +44,9 @@ const english = {
   name: "Full legal name",
   saving: "Saving signature…",
   sign: "Sign agreement",
+  signatureUnconfirmed: "The signature could not be confirmed.",
+  signatureRetry: "Retry same signature",
+  signatureReadback: "Check saved signature",
 };
 
 const spanish: typeof english = {
@@ -90,6 +93,9 @@ const spanish: typeof english = {
   name: "Nombre legal completo",
   saving: "Guardando la firma…",
   sign: "Firma el contrato",
+  signatureUnconfirmed: "No se pudo confirmar la firma.",
+  signatureRetry: "Reintenta la misma firma",
+  signatureReadback: "Consulta la firma guardada",
 };
 
 export const PARTICIPANT_AGREEMENT_COPY: Record<AuthEntryLocale, typeof english> = { "en-US": english, "es-MX": spanish };

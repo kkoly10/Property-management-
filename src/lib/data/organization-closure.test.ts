@@ -12,6 +12,7 @@ const organizationId = "10000000-0000-4000-8000-000000000001";
 const otherOrganization = "10000000-0000-4000-8000-000000000002";
 const caseId = "10000000-0000-4000-8000-000000000003";
 const idempotencyKey = "10000000-0000-4000-8000-000000000004";
+const actorId = "10000000-0000-4000-8000-000000000005";
 const counts = {
   occupiedTenancies: 1, scheduledTenancies: 2, pendingAgreements: 0, pendingDocumentSignatures: 0,
   residentLedgerPositions: 2, openCharges: 1, pendingPayments: 1, unreconciledProviderPayments: 0,
@@ -23,7 +24,7 @@ const receipt = { organizationId, organizationStatus: "closing", checkedAt: "202
 beforeEach(() => {
   vi.resetAllMocks();
   bindings.context.mockResolvedValue({ state: "active", active: { organizationId, displayName: "Selected company" } });
-  bindings.getUser.mockResolvedValue({ data: { user: { id: "actor" } }, error: null });
+  bindings.getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
   bindings.rpc.mockResolvedValue({ data: receipt, error: null });
 });
 
@@ -129,27 +130,77 @@ it("serves closure readiness on the operator and development hosts", () => {
   expect(routeForHost("owner.crecyos.com", "/settings/organization-closure").type).toBe("reject");
 });
 
-it("binds a confirmed intake pause to the selected workspace, its review and the observed control version", async () => {
+function intakeForm(action: "pause" | "resume" = "pause") {
   const form = new FormData();
-  form.set("organizationId", otherOrganization);
-  form.set("intakeVersion", "1");
-  form.set("caseId", caseId);
-  form.set("caseVersion", "2");
-  form.set("intakeAction", "pause");
-  form.set("operationId", idempotencyKey);
+  for (const [field, value] of Object.entries({
+    organizationId, expectedActorId: actorId, intakeVersion: "1", caseId: action === "pause" ? caseId : "",
+    caseVersion: action === "pause" ? "2" : "", intakeAction: action, operationId: idempotencyKey, confirmed: "on",
+  })) form.set(field, value);
+  return form;
+}
+
+function prepareIntakeOwner() {
+  bindings.context.mockResolvedValue({ state: "active", active: { organizationId, roleCode: "org_owner" } });
+}
+
+const intakeReceipt = { organizationId, action: "pause", version: 2,
+  organizationStatus: "closing", recordedAt: "2026-12-11T08:00:00+00:00", replayed: true };
+
+it("binds a confirmed intake pause to the selected workspace, actor, review and observed control version", async () => {
+  prepareIntakeOwner();
+  const form = intakeForm();
+  form.delete("confirmed");
   expect(await recordWorkspaceIntakeAction(form)).toBe("invalid");
 
   form.set("confirmed", "on");
+  form.set("organizationId", otherOrganization);
   expect(await recordWorkspaceIntakeAction(form)).toBe("changed");
   expect(bindings.rpc).not.toHaveBeenCalled();
 
   form.set("organizationId", organizationId);
+  form.set("expectedActorId", otherOrganization);
+  expect(await recordWorkspaceIntakeAction(form)).toBe("changed");
+  expect(bindings.rpc).not.toHaveBeenCalled();
+
+  form.set("expectedActorId", actorId);
   bindings.rpc.mockResolvedValueOnce({ error: { message: "WORKSPACE_INTAKE_OCCUPANCY_BLOCKED" } });
   expect(await recordWorkspaceIntakeAction(form)).toBe("blocked");
   expect(bindings.rpc).toHaveBeenCalledWith("record_workspace_intake_action", {
     p_organization_id: organizationId, p_expected_version: 1, p_review_case_id: caseId,
     p_review_case_version: 2, p_action: "pause", p_operation_id: idempotencyKey, p_confirmed: true,
   });
+});
+
+it.each([
+  ["pause", "closing"], ["resume", "trial"], ["resume", "active"],
+] as const)("confirms exact %s receipts for status %s", async (action, organizationStatus) => {
+  prepareIntakeOwner();
+  bindings.rpc.mockResolvedValueOnce({ data: { ...intakeReceipt, action, organizationStatus }, error: null });
+  expect(await recordWorkspaceIntakeAction(intakeForm(action))).toEqual({ operationId: idempotencyKey });
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("record_workspace_intake_action", {
+    p_organization_id: organizationId, p_expected_version: 1, p_review_case_id: action === "pause" ? caseId : null,
+    p_review_case_version: action === "pause" ? 2 : null, p_action: action, p_operation_id: idempotencyKey, p_confirmed: true,
+  });
+});
+
+it.each([
+  { version: 1 }, { version: 3 }, { organizationStatus: "trial" }, { organizationId: otherOrganization },
+  { action: "resume" }, { recordedAt: "invalid" }, { replayed: undefined },
+])("treats an inexact pause receipt as unconfirmed (%j)", async (wrong) => {
+  prepareIntakeOwner();
+  bindings.rpc.mockResolvedValueOnce({ data: { ...intakeReceipt, ...wrong }, error: null });
+  expect(await recordWorkspaceIntakeAction(intakeForm())).toBe("unconfirmed");
+});
+
+it.each([
+  [{ code: "PGRST000", message: "Upstream unavailable" }, 503, "unconfirmed"],
+  [{ code: "P0002", message: "Not found" }, 500, "unavailable"],
+  [{ code: "42501", message: "MFA_REQUIRED" }, 403, "mfa"],
+  [{ code: "40001", message: "WORKSPACE_INTAKE_VERSION_CONFLICT" }, 409, "changed"],
+] as const)("distinguishes intake transport uncertainty from a database refusal (%j)", async (error, status, outcome) => {
+  prepareIntakeOwner();
+  bindings.rpc.mockResolvedValueOnce({ data: null, error, status });
+  expect(await recordWorkspaceIntakeAction(intakeForm())).toBe(outcome);
 });
 
 it("keeps existing closure readiness available when the intake projection is unavailable or from a different workspace", async () => {

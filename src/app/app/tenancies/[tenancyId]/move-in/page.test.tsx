@@ -13,7 +13,7 @@ vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm:
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
 vi.mock("./move-in-form", () => ({ MoveInForm: () => null }));
 vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Confirm keys and condition</button> }));
-vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: () => <button>Release reservation</button> }));
+vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Release reservation</button> }));
 
 const tenancyId = "10000000-0000-4000-8000-000000000001";
 const organizationId = "20000000-0000-4000-8000-000000000002";
@@ -86,9 +86,22 @@ it("keeps the unfunded release action MFA-gated", async () => {
   expect(screen.queryByRole("heading", { name: "Financial review required" })).toBeNull();
 });
 
+it("binds an MFA-verified reservation release form to the current actor", async () => {
+  await showPage({ canRelease: true, releasedAt: null, evidenceReference: null });
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Release reservation" })).toHaveAttribute("data-actor", documentId);
+});
+
+it("keeps the release form unavailable when the actor cannot be verified", async () => {
+  mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: "Session unavailable" } });
+  await showPage({ canRelease: true, releasedAt: null, evidenceReference: null });
+  expect(screen.getByRole("alert")).toHaveTextContent("The signed-in account could not be verified.");
+  expect(screen.queryByRole("button", { name: "Release reservation" })).toBeNull();
+});
+
 it("preserves the recorded release receipt when there is no blocker projection", async () => {
   await showPage({ canRelease: false, releasedAt: "2026-12-04T18:00:00Z", evidenceReference: "Approved cancellation 42" });
-  expect(screen.getByRole("heading", { name: "Reservation released" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Reservation released" }).closest("section")).toHaveAttribute("id", "reservation-release");
   expect(screen.getByText("Cancellation record Approved cancellation 42")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Financial review required" })).toBeNull();
 });

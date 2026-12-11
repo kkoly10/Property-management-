@@ -59,11 +59,17 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
   }
 
   const organizationId = context.active.organizationId;
-  const lease = await supabase.from("tenancies")
-    .select("unit_id,leases!tenancies_lease_id_fkey!inner(signed_document_version_id)")
-    .eq("organization_id", organizationId).eq("id", tenancyId.data).eq("property_id", closeout.data.propertyId)
-    .eq("leases.organization_id", organizationId).eq("leases.source", "operator_supplied").is("leases.supersedes_lease_id", null)
-    .maybeSingle();
+  const mayRecordHandback = closeout.data.canManage && closeout.data.state !== "returned"
+    && closeout.data.tenancyStatus !== "closed" && closeout.data.tenancyStatus !== "scheduled";
+  const [lease, handbackAuth] = await Promise.all([
+    supabase.from("tenancies")
+      .select("unit_id,leases!tenancies_lease_id_fkey!inner(signed_document_version_id)")
+      .eq("organization_id", organizationId).eq("id", tenancyId.data).eq("property_id", closeout.data.propertyId)
+      .eq("leases.organization_id", organizationId).eq("leases.source", "operator_supplied").is("leases.supersedes_lease_id", null)
+      .maybeSingle(),
+    mayRecordHandback ? supabase.auth.getUser() : null,
+  ]);
+  const handbackActorId = handbackAuth?.error ? null : handbackAuth?.data.user?.id ?? null;
   const pinned = directLease.safeParse(lease.error ? null : lease.data);
   const versionId = pinned.success ? pinned.data.leases.signed_document_version_id : null;
   const version = versionId ? await supabase.from("document_versions")
@@ -86,8 +92,8 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
       <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
       {pdfHref && <Button asChild variant="outline"><a href={pdfHref}>Download recorded lease PDF</a></Button>}
     </div>
-    <TenancyCloseoutView key={closeout.data.tenancyId} closeout={closeout.data}
-      organizationId={organizationId} reservationReleased={releaseReceipt.success && Boolean(releaseReceipt.data.releasedAt)} />
+    <TenancyCloseoutView key={`${organizationId}/${closeout.data.tenancyId}`} closeout={closeout.data} organizationId={organizationId}
+      handbackActorId={handbackActorId} reservationReleased={releaseReceipt.success && Boolean(releaseReceipt.data.releasedAt)} />
     {!deposit.error && register.success && register.data.tenancyId === closeout.data.tenancyId
       ? <DepositRegister key={register.data.tenancyId} register={register.data} organizationId={organizationId}
         property={{ id: closeout.data.propertyId, name: closeout.data.propertyName }} />

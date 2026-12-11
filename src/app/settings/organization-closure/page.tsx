@@ -215,9 +215,9 @@ export default async function OrganizationClosurePage({
           review={workspace.review} workspaceName={workspace.workspaceName}
           canStart={workspace.readiness.organizationStatus !== "closing" && workspace.readiness.organizationStatus !== "closed"}
         />}
-        {workspace.review && workspace.intake && <IntakePauseCard
+        {workspace.review && workspace.intake && workspace.intakeActorId && <IntakePauseCard
           review={workspace.review} control={workspace.intake} organizationStatus={workspace.readiness.organizationStatus}
-          counts={workspace.readiness.counts}
+          counts={workspace.readiness.counts} expectedActorId={workspace.intakeActorId}
         />}
         {workspace.review ? <Card>
           <CardHeader><CardTitle>Portfolio export</CardTitle></CardHeader>

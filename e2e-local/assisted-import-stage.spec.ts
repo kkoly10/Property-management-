@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { submittedNextActionFields } from "./submitted-next-action-form";
 import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -25,29 +26,6 @@ function nativeSql<T>(statement: string): T {
   });
   if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || "no response"}`);
   return JSON.parse(result.stdout.trim() || "null") as T;
-}
-
-async function submittedStageFields(request: Request) {
-  const body = request.postDataBuffer();
-  if (!body) throw new Error("The Next Server Action did not send a form body.");
-  const parts = await new Response(Uint8Array.from(body), {
-    headers: { "Content-Type": request.headers()["content-type"] },
-  }).formData();
-  // React Flight's root entry points to the multipart fields for the single FormData argument.
-  const envelope = parts.get("0");
-  const args: unknown = typeof envelope === "string" ? JSON.parse(envelope) : null;
-  const reference = Array.isArray(args) && args.length === 1 && typeof args[0] === "string"
-    ? /^\$K([0-9a-f]+)$/.exec(args[0]) : null;
-  if (!reference) throw new Error("Expected one encoded FormData argument for the staged action.");
-  const prefix = `_${Number.parseInt(reference[1], 16)}_`;
-  const fields = new Map<string, string>();
-  for (const [name, value] of parts) {
-    if (!name.startsWith(prefix)) continue;
-    const field = name.slice(prefix.length);
-    if (fields.has(field) || typeof value !== "string") throw new Error("Unexpected staged action field encoding.");
-    fields.set(field, value);
-  }
-  return Object.fromEntries(fields);
 }
 
 function authenticatorCode(secret: string) {
@@ -269,7 +247,7 @@ test("an assisted workspace owner holds and approves the exact clean import befo
         const request = route.request();
         const action = request.headers()["next-action"];
         if (request.method() !== "POST" || !action) return route.continue();
-        const fields = await submittedStageFields(request);
+        const fields = await submittedNextActionFields(request);
         expect(fields).toEqual(submitted);
         attempts.push({ action, fields });
         const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });

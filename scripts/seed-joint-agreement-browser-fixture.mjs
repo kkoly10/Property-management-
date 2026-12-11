@@ -107,7 +107,12 @@ function inspect(agreementId) {
   assert.match(agreementId, /^[0-9a-f-]{36}$/);
   return JSON.parse(run(`select jsonb_build_object(
     'status',a.status,'sourceVersionId',a.source_version_id,'sourceSha256',a.source_sha256,
+    'closedAt',a.closed_at,'evidenceSha256',a.evidence_sha256,
     'signatures',(select count(*) from private.rental_agreement_signatures sg where sg.agreement_id=a.id),
+    'finalSignature',(select jsonb_build_object('actorId',sg.user_id,'signedAt',sg.signed_at,'consentVersion',sg.consent_version)
+      from private.rental_agreement_signatures sg where sg.agreement_id=a.id and sg.user_id=a.closed_by),
+    'signatureAudits',(select count(*) from audit.audit_events e where e.resource_id=a.id and e.action_code='rental_agreement.signed'),
+    'executionAudits',(select count(*) from audit.audit_events e where e.resource_id=a.id and e.action_code='rental_agreement.executed'),
     'pendingClaims',(select count(*) from private.rental_agreement_signer_claims c where c.agreement_id=a.id and c.claimed_by is null),
     'namedAuthAccounts',(select count(*) from auth.users u where exists (
       select 1 from private.rental_agreement_signer_claims c where c.agreement_id=a.id and lower(u.email)=c.expected_email)),

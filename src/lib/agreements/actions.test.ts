@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { issueAgreementAction, issueApplicationAgreementAction } from "./actions";
+import { issueAgreementAction, issueApplicationAgreementAction, signAgreementAction } from "./actions";
 
-const dependencies = vi.hoisted(() => ({ session: vi.fn(), rpc: vi.fn(), fastMail: vi.fn(), revalidate: vi.fn() }));
+const dependencies = vi.hoisted(() => ({ session: vi.fn(), read: vi.fn(), rpc: vi.fn(), signingRpc: vi.fn(), fastMail: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/lib/data/rental-agreements", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/data/rental-agreements")>(), getAgreementSession: dependencies.session,
+  ...await importOriginal<typeof import("@/lib/data/rental-agreements")>(), getAgreementSession: dependencies.session, getRentalAgreement: dependencies.read,
 }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: dependencies.signingRpc }) }));
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: () => ({ version: "test-disclosure" }) }));
 vi.mock("@/lib/notifications/rental-fast-mail", () => ({ scheduleCriticalRentalMail: dependencies.fastMail }));
 vi.mock("next/cache", () => ({ revalidatePath: dependencies.revalidate }));
@@ -34,6 +35,59 @@ const cases = [
 beforeEach(() => {
   vi.resetAllMocks();
   dependencies.session.mockResolvedValue(session);
+});
+
+describe("final participant signature", () => {
+  const sha256 = "a".repeat(64);
+  const participant = { ...session, organizationId: null };
+  const agreement = { agreementId, sourceVersionId: versionId, myCapacity: "lessee" };
+  const ready = { mode: "ready", agreement, organizationId: null, actorId };
+  const receipt = { agreementId, sourceVersionId: versionId, actorId, capacity: "lessee", status: "executed",
+    signedAt: "2026-12-11T13:30:00Z", replayed: true };
+  function form() {
+    const fields = new FormData();
+    for (const [name, value] of Object.entries({ surface: "participant", expectedActorId: actorId, agreementId,
+      versionId, sha256, signerName: "Fixture Renter", consentVersion: "test-disclosure", reviewed: "on", consented: "on", intent: "on" })) {
+      fields.set(name, value);
+    }
+    return fields;
+  }
+
+  beforeEach(() => {
+    dependencies.session.mockResolvedValue(participant);
+    dependencies.read.mockResolvedValue(ready);
+  });
+
+  it("uses the same command and accepts its exact actor-bound replay after the final signature executed", async () => {
+    dependencies.signingRpc.mockRejectedValueOnce(new TypeError("Response interrupted"))
+      .mockResolvedValueOnce({ data: receipt, error: null });
+    const exact = form();
+    expect(await signAgreementAction(null, exact)).toEqual({ status: "uncertain" });
+    expect(dependencies.revalidate).not.toHaveBeenCalled();
+    dependencies.read.mockResolvedValue({ ...ready, agreement: { ...agreement, status: "executed", iSigned: true } });
+    expect(await signAgreementAction(null, exact)).toMatchObject({ status: "success", agreementId, sourceVersionId: versionId, actorId, replayed: true });
+    const args = { p_verified_actor_id: actorId, p_agreement_id: agreementId, p_source_version_id: versionId,
+      p_source_sha256: sha256, p_signed_name: "Fixture Renter", p_consent_version: "test-disclosure", p_agreed: true, p_intent_confirmed: true };
+    expect(dependencies.signingRpc.mock.calls).toEqual([["sign_rental_agreement", args], ["sign_rental_agreement", args]]);
+    expect(dependencies.revalidate).toHaveBeenCalledWith(`/documents/agreements/${agreementId}`);
+  });
+
+  it("rejects a changed session actor or disclosure before using the signing command", async () => {
+    dependencies.session.mockResolvedValueOnce({ ...participant, user: { id: outsiderId } });
+    expect(await signAgreementAction(null, form())).toMatchObject({ status: "error", message: expect.stringContaining("current session") });
+    const old = form();
+    old.set("consentVersion", "older-disclosure");
+    expect(await signAgreementAction(null, old)).toMatchObject({ status: "error", message: expect.stringContaining("disclosure changed") });
+    expect(dependencies.signingRpc).not.toHaveBeenCalled();
+  });
+
+  it("treats a different receipt or an uncertain database result as unconfirmed", async () => {
+    dependencies.signingRpc.mockResolvedValueOnce({ data: { ...receipt, actorId: outsiderId }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: "08007", message: "transaction resolution unknown" } });
+    expect(await signAgreementAction(null, form())).toEqual({ status: "uncertain" });
+    expect(await signAgreementAction(null, form())).toEqual({ status: "uncertain" });
+    expect(dependencies.revalidate).not.toHaveBeenCalled();
+  });
 });
 
 describe.each(cases)("$name", ({ issue, rpc, fields, expected, applicationLinked }) => {

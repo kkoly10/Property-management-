@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { signIn } from "./maintenance-fixture";
+import { submittedNextActionFields } from "./submitted-next-action-form";
 
 const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const databaseUrl = process.env.CRECY_WORKSPACE_INTAKE_E2E_DB_URL!;
@@ -193,10 +194,59 @@ test("an MFA-verified owner pauses reviewed intake and separately restores the o
       return current;
     });
 
-    await test.step("pause intake with reviewed case and keep the original listing and photo", async () => {
-      await page.getByRole("checkbox", { name: "I checked for external occupancy, rent and signing responsibilities." }).check();
-      await page.getByRole("button", { name: "Pause workspace intake" }).click();
-      await expect(page.getByRole("heading", { name: "Workspace intake is paused" })).toBeVisible();
+    await test.step("recover the same reviewed pause after a lost reply and keep the original listing and photo", async () => {
+      const pause = page.getByRole("button", { name: "Pause workspace intake", exact: true });
+      const form = page.locator("form").filter({ has: pause });
+      const confirmation = form.getByRole("checkbox", { name: "I checked for external occupancy, rent and signing responsibilities." });
+      await confirmation.check();
+      const submitted = await form.evaluate((node) => Object.fromEntries(new FormData(node as HTMLFormElement)));
+      expect(submitted).toMatchObject({ organizationId: fixture.organizationId, expectedActorId: fixture.ownerId, intakeVersion: "0",
+        caseId: reviewed.caseId, caseVersion: String(reviewed.version), intakeAction: "pause", confirmed: "on",
+        operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+
+      const matchesPage = (url: URL) => url.href === new URL(readinessPath, baseURL).href;
+      const attempts: { action: string; fields: Record<string, string> }[] = [];
+      let pausedBeforeLoss: Lifecycle | undefined;
+      await page.route(matchesPage, async (route) => {
+        const request = route.request();
+        const action = request.headers()["next-action"];
+        if (request.method() !== "POST" || !action) return route.continue();
+        const fields = await submittedNextActionFields(request);
+        expect(fields).toEqual(submitted);
+        attempts.push({ action, fields });
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.status()).toBe(200);
+        expect(response.headers()["x-action-redirect"]).toBeUndefined();
+        if (attempts.length === 1) {
+          pausedBeforeLoss = snapshot();
+          expect(pausedBeforeLoss).toMatchObject({ status: "closing", admission: false, intake: [expect.objectContaining({ version: 1, action: "pause" })],
+            audit: [expect.objectContaining({ action: "workspace_intake.pause", exactActorAndOperation: true })],
+            events: [expect.objectContaining({ action: "workspace_intake.pause", exactOperation: true })] });
+          expect(nativeSql<boolean>(`begin read only; select to_json(count(*)=1) from private.workspace_intake_actions
+            where organization_id=${org} and operation_id=${quote(fields.operationId)} and version=1; commit;`)).toBe(true);
+          await route.abort("connectionreset");
+        } else {
+          await route.fulfill({ response });
+        }
+      });
+      try {
+        await pause.click();
+        await expect(page.getByRole("alert").filter({ hasText: "We couldn’t confirm the intake change." })).toBeVisible();
+        await expect(confirmation).toBeDisabled();
+        const retry = page.getByRole("button", { name: "Retry the same pause", exact: true });
+        await expect(retry).toBeFocused();
+        await retry.click();
+        await expect(page.getByRole("heading", { name: "Workspace intake is paused" })).toBeVisible();
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+        expect(snapshot()).toEqual(pausedBeforeLoss);
+        await testInfo.attach("workspace intake operation replay", {
+          body: JSON.stringify({ exactPauseAfterLostResponse: true, submitted, pausedBeforeLoss }, null, 2),
+          contentType: "application/json",
+        });
+      } finally {
+        await page.unroute(matchesPage);
+      }
       await expect(page.getByText(/^Workspace status Closing/)).toBeVisible();
       expect((await anonymous.goto(listingPath))?.status()).toBe(404);
       await expect(anonymous.getByRole("heading", { name: fixture.title, exact: true })).toHaveCount(0);

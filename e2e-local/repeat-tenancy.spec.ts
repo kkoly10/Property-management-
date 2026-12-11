@@ -159,18 +159,88 @@ async function recordHandover(page: Page, baseURL: string, tenancyId: string, st
   return recovery;
 }
 
-async function recordHandback(page: Page, tenancyId: string, date: string) {
+type HandbackRecovery = { sameRequest: boolean; version: number; audits: number; outbox: number; termsAndLedgerUnchanged: boolean };
+
+async function recordHandback(page: Page, tenancyId: string, date: string,
+  recovery?: { baseURL: string; fixture: Awaited<ReturnType<typeof prepareRepeatTenancy>> }): Promise<HandbackRecovery | null> {
   await page.getByRole("link", { name: "Back to tenancy" }).click();
   await expect(page).toHaveURL(closeout(tenancyId));
   await page.getByLabel("Actual handback date").fill(date);
   await page.getByRole("checkbox", { name: "I confirm the household has returned possession on the date above." }).check();
-  const captured = capturePost(page, `/api/v1/tenancies/${tenancyId}/closeout`);
-  await page.getByRole("button", { name: "Record handback" }).click();
+  const submit = page.getByRole("button", { name: "Record handback", exact: true });
+  const routePath = `/api/v1/tenancies/${tenancyId}/closeout`;
+  let recovered: HandbackRecovery | undefined;
+  let expectedReplay: { body: string; receipt: unknown } | undefined;
+  const observe = recovery ? () => recovery.fixture.handbackEvidence(tenancyId) : null;
+
+  if (recovery && observe) {
+    const before = observe();
+    expect(before).toMatchObject({ tenancyStatus: "active", scheduleState: "active", closeout: null, receipts: [], audits: 0, outbox: 0 });
+    const match = (url: URL) => url.origin === recovery.baseURL && url.pathname === routePath;
+    let intercepted = false;
+    const loseFirstResponse = async (route: Route) => {
+      if (intercepted || route.request().method() !== "POST") return route.fallback();
+      intercepted = true;
+      try {
+        const body = route.request().postData();
+        if (!body) throw new Error("The handback request body is missing.");
+        const request = JSON.parse(body);
+        expect(request).toMatchObject({ organizationId: recovery.fixture.organizationId, expectedActorId: recovery.fixture.owner.id,
+          expectedVersion: 0, idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/), action: "record_return", effectiveOn: date, returnConfirmed: true });
+        const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(upstream.status()).toBe(200);
+        const receipt = await upstream.json();
+        expect(receipt).toEqual({ tenancyId, version: 1, state: "returned", returnedOn: date, plannedReturnOn: null });
+        const committed = observe();
+        expect(committed).toEqual({ preserved: before.preserved, tenancyStatus: "closed", scheduleState: "ended", nextRun: null,
+          closeout: { version: 1, date, state: "returned", actorId: recovery.fixture.owner.id }, audits: 1, outbox: 1,
+          receipts: [{ key: request.idempotencyKey, actorId: recovery.fixture.owner.id, result: receipt }] });
+        expectedReplay = { body, receipt };
+        recovered = { sameRequest: true, version: 1, audits: committed.audits, outbox: committed.outbox, termsAndLedgerUnchanged: true };
+      } finally {
+        await route.abort("connectionreset");
+      }
+    };
+    await page.route(match, loseFirstResponse);
+    try {
+      await submit.click();
+      await expect(page.getByRole("alert").filter({ hasText: "The handback could not be confirmed." })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Retry same handback", exact: true })).toBeFocused();
+      await expect(page.getByLabel("Actual handback date")).toHaveValue(date);
+      await expect(submit).toBeDisabled();
+      const readback = page.getByRole("link", { name: "Check recorded handback", exact: true });
+      const path = `${closeout(tenancyId)}#returned-possession`;
+      await expect(readback).toHaveAttribute("href", path);
+      const popup = page.waitForEvent("popup");
+      await readback.click();
+      const checked = await popup;
+      try {
+        await expect(checked).toHaveURL(path);
+        await expect(checked.locator("#returned-possession").getByText(date, { exact: true })).toBeVisible();
+      } finally {
+        await checked.close();
+      }
+    } finally {
+      await page.unroute(match, loseFirstResponse);
+    }
+    if (!expectedReplay) throw new Error("No handback committed before the original response was dropped.");
+  }
+
+  const beforeReplay = expectedReplay ? observe?.() : null;
+  const captured = capturePost(page, routePath);
+  await (expectedReplay ? page.getByRole("button", { name: "Retry same handback", exact: true }) : submit).click();
   const response = await captured;
   expect(response.status(), await response.text()).toBe(200);
-  expect(await response.json()).toMatchObject({ tenancyId, state: "returned", returnedOn: date });
+  const receipt = await response.json();
+  expect(receipt).toMatchObject({ tenancyId, state: "returned", returnedOn: date });
+  if (expectedReplay) {
+    expect(response.request().postData()).toBe(expectedReplay.body);
+    expect(receipt).toEqual(expectedReplay.receipt);
+    expect(observe?.()).toEqual(beforeReplay);
+  }
   await expect(page.getByText("Possession returned", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record handback" })).toHaveCount(0);
+  await expect(submit).toHaveCount(0);
+  return recovered ?? null;
 }
 
 test("three households use one unit in order while former residents retain their own signed evidence and receipts", async ({ page, browser, baseURL }, testInfo) => {
@@ -185,6 +255,7 @@ test("three households use one unit in order while former residents retain their
   const deniedActivation: number[] = [];
   const deniedListing: number[] = [];
   let recoveredCommittedHandover: Awaited<ReturnType<typeof recordHandover>> = null;
+  let recoveredCommittedHandback: Awaited<ReturnType<typeof recordHandback>> = null;
 
   const expectListing = async (status: number, futureDate?: string) => {
     const response = await visitor.goto(listing);
@@ -258,7 +329,8 @@ test("three households use one unit in order while former residents retain their
       if (episode.returned) {
         const returnedOn = episode.returned;
         await test.step(`record actual handback ${index + 1} and republish the same listing for a future date`, async () => {
-          await recordHandback(page, active.tenancyId, returnedOn);
+          const recovery = await recordHandback(page, active.tenancyId, returnedOn, index === 1 ? { baseURL, fixture } : undefined);
+          if (recovery) recoveredCommittedHandback = recovery;
           await expectListing(404);
           await page.goto(listingEditor);
           const available = fixture.futureDates[index];
@@ -539,6 +611,7 @@ test("three households use one unit in order while former residents retain their
     expect(deniedActivation).toEqual([409, 409]);
     expect(deniedListing).toEqual([422]);
     expect(recoveredCommittedHandover).not.toBeNull();
+    expect(recoveredCommittedHandback).not.toBeNull();
     expect(listingStates).toEqual([200, 404, 404, 200, 404, 404, 200, 404]);
     expect(trace).toEqual({ episodes: results.map((record, index) => ({ tenancy: record.tenancyId, lease: record.leaseId,
       household: record.householdId, receivable: record.receivableAccountId, schedule: record.chargeScheduleId,
@@ -554,6 +627,7 @@ test("three households use one unit in order while former residents retain their
       availabilityHTTP: listingStates, deniedOccupancyPublication: deniedListing, inclusiveHandbackDenials: deniedActivation,
       recoveredCommittedActivation: { exactBodyAndKey: true, tenancies: 1, leases: 1, schedules: 1, leaseAudits: 1 },
       recoveredCommittedHandover,
+      recoveredCommittedHandback,
       republishedFutureDates: fixture.futureDates, formerResidentReceipts: 2,
       formerResidentBalancesMinor: fixture.episodes.filter(({ returned }) => returned).map(({ rent, paid }) => rent - paid),
       exactResidentDownloads: 3,

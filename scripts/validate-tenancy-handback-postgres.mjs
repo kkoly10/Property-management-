@@ -120,17 +120,19 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   ) from (select (now() at time zone 'America/New_York')::date local_day) fixture;`));
 
   // Only identities and clean file metadata are seeded. No storage upload or scan is certified here.
-  function document(type, title, mime = "application/pdf", tenancyId = null) {
+  function document(type, title, mime = "application/pdf", tenancyId = null, scope = { organizationId, propertyId, unitId }) {
     const documentId = randomUUID();
     const versionId = randomUUID();
     const digest = createHash("sha256").update(title).digest("hex");
     const filename = `${versionId}.${mime === "image/jpeg" ? "jpg" : "pdf"}`;
     sql(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title,created_by)
-        values (${quote(documentId)},${org},${property},${unit},${tenancyId ? quote(tenancyId) : "null"},${quote(type)},${quote(title)},${quote(owner)});
+        values (${quote(documentId)},${quote(scope.organizationId)},${quote(scope.propertyId)},${quote(scope.unitId)},
+          ${tenancyId ? quote(tenancyId) : "null"},${quote(type)},${quote(title)},${quote(owner)});
       insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
         mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-        values (${quote(versionId)},${org},${quote(documentId)},1,'private-documents',
-          ${quote(`organizations/${organizationId}/unit/${unitId}/${versionId}/${filename}`)},${quote(mime)},128,${quote(digest)},${quote(filename)},${quote(owner)},'clean');`);
+        values (${quote(versionId)},${quote(scope.organizationId)},${quote(documentId)},1,'private-documents',
+          ${quote(`organizations/${scope.organizationId}/unit/${scope.unitId}/${versionId}/${filename}`)},
+          ${quote(mime)},128,${quote(digest)},${quote(filename)},${quote(owner)},'clean');`);
     return { documentId, versionId, digest };
   }
 
@@ -320,6 +322,94 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   for (const key of ["tenancyId", "leaseId", "householdId", "receivableAccountId", "chargeScheduleId"]) {
     assert.equal(new Set(assembled.map((item) => item[key])).size, 3);
   }
+
+  // Pin both folds of the next future New York fall-back day without changing the database clock.
+  const zone = "America/New_York";
+  const tz = quote(zone);
+  const boundary = JSON.parse(sql(`set time zone 'UTC';
+    with november as (select make_date(extract(year from (now() at time zone ${tz}))::int+1,11,1) as first_day),
+    transition as (select first_day+(7-extract(dow from first_day)::int)%7 as day from november),
+    instants as (select day,day::timestamp at time zone ${tz} as midnight,
+      (day+time '01:30' + interval '4 hours') at time zone 'UTC' as first_fold,
+      (day+time '01:30' + interval '5 hours') at time zone 'UTC' as second_fold from transition)
+    select jsonb_build_object('day',day,'expiredStart',day-3,'expiredEnd',day-2,
+      'beforeMidnight',midnight-interval '1 second','midnight',midnight,
+      'beforeLocalDay',((midnight-interval '1 second') at time zone ${tz})::date,'beforeUtcDay',(midnight-interval '1 second')::date,
+      'firstFold',first_fold,'secondFold',second_fold,
+      'firstLocal',to_char(first_fold at time zone ${tz},'YYYY-MM-DD HH24:MI:SS'),
+      'secondLocal',to_char(second_fold at time zone ${tz},'YYYY-MM-DD HH24:MI:SS'),
+      'afterEnd',(day+1)::timestamp at time zone ${tz}) from instants;`));
+  assert.ok(boundary.expiredStart > today, "Both date probes must still be valid reservations at write time.");
+  assert.ok(boundary.beforeLocalDay < boundary.day);
+  assert.equal(boundary.beforeUtcDay, boundary.day);
+  assert.equal(boundary.firstLocal, boundary.day + " 01:30:00");
+  assert.equal(boundary.secondLocal, boundary.firstLocal);
+  assert.equal(Date.parse(boundary.secondFold) - Date.parse(boundary.firstFold), 3_600_000);
+
+  const { organizationId: schedulerOrgId } = rpc(service, `create_organization_as_actor(
+    ${quote(owner)},'Scheduler date fixture','scheduler-date-fixture','property_manager','US','en-US','UTC',${quote(binding)},${quote(randomUUID())})`);
+  const schedulerOrg = quote(schedulerOrgId);
+  const book = rpc(operator, `create_operating_entity_and_book(${schedulerOrg},'Scheduler Date LLC','Scheduler dates','US','company',
+    'USD','Scheduler fixture book',${quote(randomUUID())})`);
+  const { propertyId: schedulerPropertyId } = rpc(operator, `create_property(${schedulerOrg},${quote(book.operatingEntityId)},
+    ${quote(book.accountingBookId)},'US_NATIONAL','Scheduler date fixture property','multifamily','42 Fixture Lane',null,'Richmond','VA',
+    '23220','US',${tz},${quote(randomUUID())})`);
+  const schedulerProperty = quote(schedulerPropertyId);
+
+  function scheduleForDateCheck(code, start, end) {
+    const { unitId: schedulerUnitId } = rpc(operator, `create_unit(${schedulerOrg},${schedulerProperty},null,${quote(code)},
+      'Fixture unit',1,1,700,${quote(randomUUID())})`);
+    const source = document("signed_lease", `Synthetic scheduler lease ${code}`, "application/pdf", null,
+      { organizationId: schedulerOrgId, propertyId: schedulerPropertyId, unitId: schedulerUnitId });
+    const household = json({ displayName: `${code} fixture household`, members: [{ firstName: "Date", lastName: "Fixture",
+      primaryContact: true, financiallyResponsible: true }] });
+    const lease = json({ source: "operator_supplied", startDate: start, endDate: end, rentAmountMinor: 120000, currencyCode: "USD",
+      rentFrequency: "monthly", signedDocumentId: source.documentId, signedDocumentVersionId: source.versionId });
+    const scheduled = rpc(operator, `activate_existing_lease(${schedulerOrg},${schedulerProperty},${quote(schedulerUnitId)},
+      ${household},${lease},0,${quote(start)},${quote(randomUUID())})`);
+    assert.equal(scheduled.possessionStatus, "scheduled");
+    assert.equal(scheduled.signedDocumentVersionId, source.versionId);
+    return scheduled;
+  }
+
+  const inclusiveDay = scheduleForDateCheck("DST inclusive", boundary.day, boundary.day);
+  const expired = scheduleForDateCheck("Already expired", boundary.expiredStart, boundary.expiredEnd);
+  assert.notEqual(inclusiveDay.tenancyId, expired.tenancyId);
+
+  function schedulerState(episode) {
+    const id = quote(episode.tenancyId);
+    return JSON.parse(sql(`select jsonb_build_object('status',t.status,'start',t.possession_start,'end',t.possession_end,
+      'sourceVersionId',l.signed_document_version_id,
+      'handoverRows',(select count(*) from private.tenancy_move_in m where m.organization_id=t.organization_id and m.tenancy_id=t.id),
+      'startAudits',(select coalesce(jsonb_agg(a.after_data),'[]') from audit.audit_events a where a.organization_id=t.organization_id
+        and a.resource_id=t.id and a.action_code='tenancy.started'),
+      'startEvents',(select coalesce(jsonb_agg(e.payload),'[]') from private.outbox_events e where e.organization_id=t.organization_id
+        and e.aggregate_id=t.id and e.event_type='tenancy.started'))
+      from public.tenancies t join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+      where t.organization_id=${schedulerOrg} and t.property_id=${schedulerProperty} and t.id=${id};`));
+  }
+
+  const expectedScheduled = (episode, start, end) => ({ status: "scheduled", start, end, sourceVersionId: episode.signedDocumentVersionId,
+    handoverRows: 0, startAudits: [], startEvents: [] });
+  const pending = expectedScheduled(inclusiveDay, boundary.day, boundary.day);
+  const pastEnd = expectedScheduled(expired, boundary.expiredStart, boundary.expiredEnd);
+  const worker = (at) => rpc((statement) => service(`set time zone 'UTC'; ${statement}`),
+    `start_due_homeowner_tenancies(${quote(at)}::timestamptz,100)`).started;
+  assert.equal(worker(boundary.beforeMidnight), 0, "The UTC date alone must not admit the property-local reservation.");
+  assert.deepEqual(schedulerState(inclusiveDay), pending);
+  assert.deepEqual(schedulerState(expired), pastEnd);
+  assert.equal(worker(boundary.midnight), 1, "The scheduled one-day lease must start on its inclusive final day.");
+  const started = { ...pending, status: "active",
+    startAudits: [{ possessionStart: boundary.day, evaluatedAt: boundary.midnight, timeZone: zone }],
+    startEvents: [{ tenancyId: inclusiveDay.tenancyId, possessionStart: boundary.day }] };
+  assert.deepEqual(schedulerState(inclusiveDay), started);
+  assert.deepEqual(schedulerState(expired), pastEnd);
+  for (const at of [boundary.firstFold, boundary.secondFold, boundary.afterEnd]) {
+    assert.equal(worker(at), 0);
+    assert.deepEqual(schedulerState(inclusiveDay), started);
+    assert.deepEqual(schedulerState(expired), pastEnd);
+  }
+
   console.log(JSON.stringify({
     postgres, migrations, signedEpisodes: 3, recordedHandovers: trace.handoverAudits,
     recordedHandbacks: trace.handbackAudits, simultaneousPossession: trace.overlaps,
@@ -327,6 +417,10 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     preservedContractTerms: true, listingPauses: 3, listingReopens: 2, formerResidentReceipts: 2,
     crossHouseholdReceiptsAndArtifactsDenied: true, unbalancedJournals: trace.unbalancedJournals,
     fixtureDates: "Retrospective recorded possession and early handback on signed open-ended terms",
-    excluded: ["real document bytes and scanning", "provider money movement", "public acquisition browser", "clock advance and scheduler races"],
+    schedulerDateBoundary: { propertyTimeZone: zone, workerSessionTimeZone: "UTC", localDate: boundary.day,
+      utcInstants: [boundary.beforeMidnight, boundary.midnight, boundary.firstFold, boundary.secondFold, boundary.afterEnd],
+      repeatedLocalTime: boundary.firstLocal, startsPerEvaluation: [0, 1, 0, 0, 0], startAudits: 1, startEvents: 1,
+      inclusiveFinalDay: true, expiredReservationStarts: 0, physicalHandoversCreated: 0 },
+    excluded: ["real document bytes and scanning", "provider money movement", "public acquisition browser", "scheduler races"],
   }));
 });

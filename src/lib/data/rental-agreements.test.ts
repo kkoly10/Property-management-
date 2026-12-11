@@ -70,7 +70,7 @@ it("reads only the exact authorized signing request during operator recovery", a
   bindings.rpc.mockResolvedValueOnce({ data: agreement })
     .mockResolvedValueOnce({ data: { ...agreement, agreementId: afterId } })
     .mockResolvedValueOnce({ error: { code: "42501" } });
-  expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "ready", organizationId, agreement });
+  expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "ready", organizationId, actorId: "verified-session", agreement });
   expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "error" });
   expect(await getRentalAgreement("operator", agreementId)).toEqual({ mode: "missing" });
   expect(bindings.rpc.mock.calls).toEqual(Array(3).fill(["get_rental_agreement", {

@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { saveAssistedImportStage } from "./actions";
 import { assistedImplementationPath } from "./possession-navigation";
-import { StageActionFeedback, useStageAction } from "./stage-action-recovery";
+import { ActionReceiptFeedback, useActionReceipt } from "@/components/crecy/action-receipt-feedback";
 
 const copy = {
   held: { label: "Hold for owner review", retryLabel: "Retry the same hold", confirm: "Hold this exact validation and source before committing." },
@@ -16,7 +16,7 @@ export function ImportStageForm({ organizationId, actorId, assessmentId, importJ
   proofHash: string; version: number; nextState: keyof typeof copy;
 }) {
   const scope = `${organizationId}/${actorId}/${assessmentId}/${importJobId}/${nextState}/${version}/${proofHash}`;
-  const stage = useStageAction(scope, `${assistedImplementationPath}?importJob=${importJobId}`, saveAssistedImportStage);
+  const stage = useActionReceipt(scope, `${assistedImplementationPath}?importJob=${importJobId}`, saveAssistedImportStage);
   const { label, retryLabel, confirm } = copy[nextState];
   return (
     <form method="post" onSubmit={stage.onSubmit} className="space-y-3">
@@ -35,7 +35,7 @@ export function ImportStageForm({ organizationId, actorId, assessmentId, importJ
       <Button type="submit" disabled={stage.locked} variant={nextState === "canceled" ? "outline" : "default"}>
         {stage.pending && stage.feedback?.status !== "uncertain" ? "Recording…" : label}
       </Button>
-      <StageActionFeedback {...stage} uncertainMessage="We couldn’t confirm the import stage." retryLabel={retryLabel} />
+      <ActionReceiptFeedback {...stage} uncertainMessage="We couldn’t confirm the import stage." retryLabel={retryLabel} />
     </form>
   );
 }

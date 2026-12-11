@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { readMoveInHandoverReceipt } from "@/lib/tenancies/move-in-state";
+import { readMoveInHandoverReceipt, readReservationReleaseReceipt } from "@/lib/tenancies/move-in-state";
 
 const request = z.object({
   organizationId: z.uuid(),
@@ -57,7 +57,7 @@ export async function recordMoveInAction(_state: ActionState, form: FormData): P
   return { status: "success", message: "Move-in record saved." };
 }
 
-const handoverRejectionCodes = new Set(["22023", "23505", "23514", "28000", "40001", "42501", "P0002"]);
+const moveInRejectionCodes = new Set(["22023", "23505", "23514", "28000", "40001", "42501", "P0002"]);
 
 export type MoveInHandoverResult = { status: "success"; receipt: NonNullable<ReturnType<typeof readMoveInHandoverReceipt>> }
   | { status: "error"; message: string }
@@ -80,7 +80,7 @@ export async function confirmMoveInHandoverAction(form: FormData): Promise<MoveI
       p_operation_id: input.operationId, p_action: input.action, p_event_on: input.eventOn,
       p_keys_transferred: input.keys, p_condition_reference: input.condition, p_keep_financial_dates: true,
     });
-    if (error) return handoverRejectionCodes.has(error.code)
+    if (error) return moveInRejectionCodes.has(error.code)
       ? { status: "error", message: errorMessages[error.message] ?? "The handover could not be saved. Check access and try again." }
       : { status: "uncertain" };
     const receipt = readMoveInHandoverReceipt(data, input);
@@ -93,6 +93,7 @@ export async function confirmMoveInHandoverAction(form: FormData): Promise<MoveI
 }
 
 const releaseRequest = request.pick({ organizationId: true, tenancyId: true, operationId: true, expectedVersion: true }).extend({
+  expectedActorId: z.uuid(),
   evidenceReference: z.string().trim().min(1).max(240),
   confirmed: z.literal("on"),
 });
@@ -105,40 +106,50 @@ const releaseErrors: Record<string, string> = {
   RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED: "The reservation requires a financial review. Open the latest move-in record to see the blocking records.",
 };
 
-export async function releaseReservationAction(_state: ActionState, form: FormData): Promise<ActionState> {
-  const result = releaseRequest.safeParse({
+export type ReservationReleaseResult = { status: "success"; receipt: NonNullable<ReturnType<typeof readReservationReleaseReceipt>> }
+  | { status: "error"; message: string }
+  | { status: "uncertain" };
+
+export async function releaseReservationAction(form: FormData): Promise<ReservationReleaseResult> {
+  const parsed = releaseRequest.safeParse({
     organizationId: form.get("organizationId"),
+    expectedActorId: form.get("expectedActorId"),
     tenancyId: form.get("tenancyId"),
     operationId: form.get("operationId"),
     expectedVersion: form.get("expectedVersion"),
     evidenceReference: form.get("evidenceReference"),
     confirmed: form.get("confirmed"),
   });
-  if (!result.success) return { status: "error", message: "Enter the record reference and confirm the cancellation decision." };
-  const data = result.data;
-  const organizationId = await getActiveOrganizationId();
-  if (organizationId !== data.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
-
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("release_unstarted_tenancy_reservation", {
-    p_organization_id: organizationId,
-    p_tenancy_id: data.tenancyId,
-    p_expected_move_in_version: data.expectedVersion,
-    p_operation_id: data.operationId,
-    p_evidence_reference: data.evidenceReference,
-    p_confirmed: true,
-  });
-  if (error) {
-    if (error.code === "40001") {
-      revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
-      return { status: "error", message: "The reservation changed. Review the latest move-in record before trying again." };
+  if (!parsed.success) return { status: "error", message: "Enter the record reference and confirm the cancellation decision." };
+  const input = parsed.data;
+  try {
+    const organizationId = await getActiveOrganizationId();
+    if (organizationId !== input.organizationId) return { status: "error", message: "The workspace changed. Reopen the tenancy in its own workspace." };
+    const supabase = await createClient();
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || auth.user?.id !== input.expectedActorId) {
+      return { status: "error", message: "The signed-in account could not be verified. Reopen the move-in record with the intended account." };
     }
-    if (error.message === "RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED") {
-      revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
+    const { data, error } = await supabase.rpc("release_unstarted_tenancy_reservation", {
+      p_organization_id: organizationId,
+      p_tenancy_id: input.tenancyId,
+      p_expected_move_in_version: input.expectedVersion,
+      p_operation_id: input.operationId,
+      p_evidence_reference: input.evidenceReference,
+      p_confirmed: true,
+    });
+    if (error) {
+      if (!moveInRejectionCodes.has(error.code)) return { status: "uncertain" };
+      const message = error.code === "40001" ? "The reservation changed. Review the latest move-in record before trying again."
+        : releaseErrors[error.message] ?? "The reservation release could not be saved. Check access and retry the same form.";
+      return { status: "error", message };
     }
-    return { status: "error", message: releaseErrors[error.message] ?? "The reservation release could not be saved. Check access and retry the same form." };
+    const receipt = readReservationReleaseReceipt(data, input.tenancyId);
+    if (!receipt) return { status: "uncertain" };
+    revalidatePath(`/app/tenancies/${input.tenancyId}/move-in`);
+    revalidatePath(`/app/tenancies/${input.tenancyId}/closeout`);
+    return { status: "success", receipt };
+  } catch {
+    return { status: "uncertain" };
   }
-  revalidatePath(`/app/tenancies/${data.tenancyId}/move-in`);
-  revalidatePath(`/app/tenancies/${data.tenancyId}/closeout`);
-  return { status: "success", message: "Reservation released. The recorded agreement remains on file." };
 }

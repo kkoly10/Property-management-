@@ -61,7 +61,7 @@ interface ReleaseSnapshot {
   moveIn: { state: string; version: number; handedOverOn: string | null };
   financial: { charges: number; attempts: number; payments: number; journals: number; deposits: number };
   closeoutRows: number;
-  receipt: { version: number; reference: string; operationId: string; exactOwner: boolean } | null;
+  receipt: { version: number; reference: string; operationId: string; exactOwner: boolean; releasedAt: string } | null;
   auditRows: number;
   eventRows: number;
 }
@@ -160,7 +160,7 @@ export async function prepareReservationRelease() {
         'deposits',(select count(*) from private.tenancy_deposit_entries e where e.organization_id=t.organization_id and e.tenancy_id=t.id)),
       'closeoutRows',(select count(*) from private.tenancy_closeouts c where c.organization_id=t.organization_id and c.tenancy_id=t.id),
       'receipt',case when r.tenancy_id is not null then jsonb_build_object('version',r.move_in_version,'reference',r.evidence_reference,'operationId',r.operation_id,
-        'exactOwner',r.actor_user_id=${quote(owner.id)}) end,
+        'exactOwner',r.actor_user_id=${quote(owner.id)},'releasedAt',r.released_at) end,
       'auditRows',(select count(*) from audit.audit_events a where a.organization_id=t.organization_id and a.resource_id=t.id
         and a.action_code='tenancy.reservation_released' and a.correlation_id=r.operation_id),
       'eventRows',(select count(*) from private.outbox_events e where e.organization_id=t.organization_id and e.aggregate_id=t.id

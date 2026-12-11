@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { initialActionState } from "@/lib/actions/state";
-import { confirmMoveInHandoverAction, recordMoveInAction } from "./move-in-action";
+import { confirmMoveInHandoverAction, recordMoveInAction, releaseReservationAction } from "./move-in-action";
 
 const mocks = vi.hoisted(() => ({ activeOrg: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidatePath: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -74,4 +74,55 @@ it.each(["plan", "no_show"])("keeps the original %s action and its non-handover 
     p_action: action, p_event_on: "2026-12-10", p_keys_transferred: null, p_condition_reference: null, p_keep_financial_dates: false,
   });
   expect(mocks.getUser).not.toHaveBeenCalled();
+});
+
+function releaseAttempt() {
+  const form = new FormData();
+  const values = { organizationId, expectedActorId: actorId, tenancyId, operationId, expectedVersion: "2",
+    evidenceReference: "  Cancellation 42  ", confirmed: "on" };
+  for (const [name, value] of Object.entries(values)) form.set(name, value);
+  return form;
+}
+
+it("validates the release receipt and recovers the same native release with the original authorization", async () => {
+  const release = { tenancyId, releasedAt: "2026-12-11T15:23:46.123456+00:00" };
+  const form = releaseAttempt();
+  mocks.rpc.mockResolvedValueOnce({ data: { ...release, replayed: false }, error: null })
+    .mockResolvedValueOnce({ data: { ...release, replayed: true }, error: null });
+  expect(await releaseReservationAction(form)).toEqual({ status: "success", receipt: { ...release, replayed: false } });
+  expect(await releaseReservationAction(form)).toEqual({ status: "success", receipt: { ...release, replayed: true } });
+  expect(mocks.rpc.mock.calls).toEqual(Array(2).fill(["release_unstarted_tenancy_reservation", {
+    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_expected_move_in_version: 2,
+    p_operation_id: operationId, p_evidence_reference: "Cancellation 42", p_confirmed: true,
+  }]));
+  expect(mocks.revalidatePath.mock.calls).toEqual([
+    [`/app/tenancies/${tenancyId}/move-in`], [`/app/tenancies/${tenancyId}/closeout`],
+    [`/app/tenancies/${tenancyId}/move-in`], [`/app/tenancies/${tenancyId}/closeout`],
+  ]);
+});
+
+it("requires the original acknowledgment, selected workspace, and verified actor before native release", async () => {
+  const unconfirmed = releaseAttempt();
+  unconfirmed.delete("confirmed");
+  expect(await releaseReservationAction(unconfirmed)).toMatchObject({ status: "error", message: expect.stringContaining("confirm the cancellation") });
+  mocks.activeOrg.mockResolvedValueOnce(null);
+  expect(await releaseReservationAction(releaseAttempt())).toMatchObject({ status: "error", message: expect.stringContaining("workspace changed") });
+  expect(mocks.getUser).not.toHaveBeenCalled();
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: tenancyId } }, error: null });
+  expect(await releaseReservationAction(releaseAttempt())).toMatchObject({ status: "error", message: expect.stringContaining("signed-in account") });
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it("preserves the MFA and funded refusals and treats a lost or mismatched receipt as uncertain", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "MFA_REQUIRED" } })
+    .mockResolvedValueOnce({ data: null, error: { code: "23514", message: "RESERVATION_RELEASE_FINANCIAL_REVIEW_REQUIRED" } })
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST000", message: "Connection lost" } })
+    .mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce({ data: { tenancyId: organizationId, releasedAt: "2026-12-11T15:23:46Z", replayed: true }, error: null })
+    .mockResolvedValueOnce({ data: { tenancyId, releasedAt: "not a timestamp", replayed: true }, error: null });
+  const form = releaseAttempt();
+  expect(await releaseReservationAction(form)).toMatchObject({ status: "error", message: expect.stringContaining("multi-factor authentication") });
+  expect(await releaseReservationAction(form)).toMatchObject({ status: "error", message: expect.stringContaining("financial review") });
+  for (let index = 0; index < 4; index++) expect(await releaseReservationAction(form)).toEqual({ status: "uncertain" });
+  expect(mocks.revalidatePath).not.toHaveBeenCalled();
 });
