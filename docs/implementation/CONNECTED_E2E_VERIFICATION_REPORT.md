@@ -1,5 +1,59 @@
 # Connected browser verification
 
+## Integrated 258-migration qualification on December 11, 2026
+
+Exact build `71e9137b58708bf1648352c0cc8725f5f25a418d` passed all 1,657 unit tests
+across 234 files, lint, TypeScript, the scheduler check and migration validation.
+The static manifest has SHA-256 `4774aa57879b2647ab35fcd8e6391d45caa04de5263d967c7594525921e4672a`. The separate enabled
+ledger regression passed all 19 tests, including native alias and catalog drift
+against the 258-migration expand phase. Its manifest has SHA-256 `40859d44d8ce746a8a59548b7a392cbb1b050a3fcdc7d38486633131f22f7c3f`.
+
+PostgreSQL 17.12 replayed all 258 expand and seven contract migrations. A
+populated 257-migration snapshot upgraded and restored to the same scoped
+catalog as a clean install. The only catalog addition was the authenticated
+operator receivable projection. The original grants, 30 selected record sets,
+balanced journals, both private bucket settings and both file hashes matched.
+The restore manifest has SHA-256 `32982dcda885966bbbc0e97c76e8da00dce0c96637957d1a826715fe6cdf7108`.
+
+All seven concurrency cases and six native supplements passed. The receivables
+fixture read 32 current and historical balances in pages of 25 and seven. Its
+outstanding and credit totals stayed separate for CAD and USD, regardless of the
+selected page or property filter. The scoped reader recovered an exact historical
+record and refused stale or foreign selections without modifying any journals,
+audit records or outbox jobs. A separate unit regression recovered all 27
+payment rows when the reader switched from the previous schema to the new
+RPC between pages using timestamps tied at millisecond precision. The native
+manifest has SHA-256 `b382c060c75c0ec2b58c8dd105516bde2d2ae93fa59ac55817db4374bef389ce`.
+[Receivable fixture](../../scripts/validate-signed-receivable-balances-postgres.mjs) · [Cursor regression](../../src/lib/data/operator-payment-register.test.ts)
+
+The managed suite passed all 25 strict cases across 15 files, four independent
+database readbacks and the messaging singleton. A follow-on repeat-tenancy case
+opened the exact $1,150 former balance while excluding later households. The
+actual payment search and balance navigation retained each other's selected state.
+The same case preserved normally booked checks, original receipt access and
+journal balances as it completed the three separate tenancies. All five provider
+counters stayed at zero. The final managed manifest has SHA-256
+`807535722b5f49d0861d3689e2a52e66b2792aa0998094ca1ac36d8fcf342762` and the required manifest has SHA-256 `96b303484b97e92594e461f076cb75c255b31345ef48c8f4fe63d46055f09652`.
+[Repeat-tenancy browser](../../e2e-local/repeat-tenancy.spec.ts)
+
+The standalone suite passed all 370 browser cases without retries or skips. Its
+manifest has SHA-256 `3660787a5a7202f4d12800d80a46a021fb6e08e4f8f590890b51add9df072613`. The active Cloud preview
+passed 25 route and content checks and 55 additional GET checks, including exact
+balance focus, independent payment search and an invalid balance cursor. The
+live manifest has SHA-256 `24ae53533ba29aa21261316522c033bad36ba861620379f8f69d973fc553f4af`.
+
+### Configured local Auth across separate hosts
+
+Product revision `6d88b51d86c203b43e9af4ced905f434bb58bab4` and test-only fixture
+`932814c11bb84f6c1091b2c2d0840aefd7644814` passed both 390×844 and 1280×900 cases.
+The operator, owner and Living portals redeemed their own local links over HTTPS,
+opened the expected role-scoped pages, and retained host-only session cookies.
+Signed-out sibling portals still required their own sign-ins. The separate
+disposable Auth, renderer and native stack stopped, and provider counters stayed
+zero. The manifest has SHA-256 `2c3f1cc95ef7c76ccf93c059ca57e12d75f32fc2ec757b248e7aa5ed7c225839`. Hosted DNS, the hosted
+Auth redirect configuration and actual provider delivery remain release gates.
+[Auth host fixture](../../e2e-local/distinct-host-auth.spec.ts)
+
 ## Integrated 257-migration qualification on December 11, 2026
 
 Exact build `6d88b51d86c203b43e9af4ced905f434bb58bab4` passed all 1,650 unit tests
@@ -44,8 +98,7 @@ disposable stack and its listeners were removed. The managed manifest has SHA-25
 
 All 370 standalone browser cases passed on the exact build with zero retries or
 skips. The standalone manifest has SHA-256 `eaf343c321eff82f3c0315a2591f43c613b4349f1eed6c2eb52f077141137f02`.
-The active Cloud proxy passed 25 route and content checks and 52 additional GET
-checks, including exact payment search and an invalid cursor. Its live manifest
+The Cloud proxy passed 25 route and content checks and 52 additional GET checks at that checkpoint, including exact payment search and an invalid cursor. Its live manifest
 has SHA-256 `2d74983daf07ab92e9fae27bb3bd8754f8311832a9c04747ef520d1630a06362`.
 
 ## Follow-on 254-migration qualification on December 11, 2026
