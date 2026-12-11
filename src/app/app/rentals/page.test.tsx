@@ -32,3 +32,15 @@ it("still returns to workspace selection when this rental workspace is unavailab
   vi.mocked(getRentalWorkspace).mockResolvedValue({ ...workspace, mode: "unavailable", organization: null });
   await expect(RentalsPage({ searchParams: Promise.resolve({ lang: "es-MX" }) })).rejects.toThrow(/^\/app$/);
 });
+
+it("reopens the exact private rental from the Spanish overview", async () => {
+  const unit = { id: "b1000000-0000-4000-8000-000000000002", property_id: "b1000000-0000-4000-8000-000000000003",
+    unit_code: "Departamento 2", unit_type: null, bedrooms: 1, bathrooms: 1, rental_details: {} };
+  vi.mocked(getRentalWorkspace).mockResolvedValue({ ...workspace, units: [unit] });
+
+  render(await RentalsPage({ searchParams: Promise.resolve({ lang: "es-MX" }) }));
+
+  expect(screen.getByRole("heading", { name: "Todas tus rentas en un solo lugar" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByRole("link", { name: /Departamento 2/ })).toHaveAttribute("href", `/app/rentals/${unit.id}?lang=es-MX`);
+  expect(screen.getByText("Lista para agregar un inquilino")).toBeVisible();
+});

@@ -7,7 +7,7 @@ const { getDashboard, getContext, getSetup, getRental } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/data/dashboard", () => ({ getDashboardState: getDashboard }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: getRental }));
-vi.mock("@/components/app/rental-overview", () => ({ RentalOverview: () => <h1>Rental workspace fixture</h1> }));
+vi.mock("@/components/app/rental-overview", () => ({ RentalOverview: ({ locale }: { locale: string }) => <h1 lang={locale}>Rental workspace fixture</h1> }));
 vi.mock("@/lib/organization/context", () => ({
   getOrganizationContext: getContext, getActiveOrganizationId: async () => organizationId,
 }));
@@ -76,7 +76,7 @@ it("defaults to the existing English workspace when language is absent or ambigu
 it("renders the landlord's existing workspace instead of the professional dashboard", async () => {
   getContext.mockResolvedValueOnce({ state: "active", active: { ...active, customerPath: "self_managing" } });
   await open({ lang: "es-MX" });
-  expect(screen.getByRole("heading", { name: "Rental workspace fixture" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Rental workspace fixture" })).toHaveAttribute("lang", "es-MX");
   expect(getRental).toHaveBeenCalledOnce();
   expect(getDashboard).not.toHaveBeenCalled();
   expect(getSetup).not.toHaveBeenCalled();

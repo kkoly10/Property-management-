@@ -72,12 +72,11 @@ function recordedTenancyDates(totalUnits: number | null, unitsWithinDates: numbe
 }
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
-  const context = await getOrganizationContext();
-  if (context.state === "active" && context.active.customerPath === "self_managing") {
-    return <RentalOverview workspace={await getRentalWorkspace()} />;
-  }
-  const params = await searchParams;
+  const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
   const locale = authEntryLocale(params.lang);
+  if (context.state === "active" && context.active.customerPath === "self_managing") {
+    return <RentalOverview workspace={await getRentalWorkspace()} locale={locale} />;
+  }
   const copy = DASHBOARD_COPY[locale];
   const parsed = parseDashboardFilters(params);
   const organizationId = await getActiveOrganizationId();
