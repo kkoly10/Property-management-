@@ -26,6 +26,11 @@ const validationReceipt = z.object({ receiptId: actionUuid, revision: z.int().po
 const cutoverReceipt = z.object({ reviewId: actionUuid, recordedAt: actionTime });
 const definitiveActionErrors = new Set(["22023", "23505", "40001", "42501", "55000", "P0002"]);
 
+function isUnconfirmedAction(code: string, status: number) {
+  // PostgREST can use HTTP 500 for a definitive database rejection such as P0002.
+  return !definitiveActionErrors.has(code) && (status === 0 || status >= 500);
+}
+
 function confirmsAction(action: AssistedAction, data: unknown) {
   switch (action.action) {
     case "claim": {
@@ -79,8 +84,7 @@ export async function saveAssistedImplementation(_state: AssistedActionState, fo
       return { error: "The committed import or portfolio proof changed. Refresh and review the current evidence." };
     }
     if (result.error) {
-      // PostgREST can use HTTP 500 for a definitive database rejection such as P0002.
-      return !definitiveActionErrors.has(result.error.code) && (result.status === 0 || result.status >= 500)
+      return isUnconfirmedAction(result.error.code, result.status)
         ? unconfirmed : { error: "The workspace update could not be recorded." };
     }
     if (!confirmsAction(value, result.data)) return unconfirmed;
@@ -93,9 +97,14 @@ export async function saveAssistedImplementation(_state: AssistedActionState, fo
 }
 
 const importStageInput = z.object({
-  organizationId: z.uuid(), assessmentId: z.uuid(), importJobId: z.uuid(), operationKey: z.uuid(),
+  ...actionScope, importJobId: actionUuid,
   proofHash: z.string().regex(/^[0-9a-f]{64}$/), version: z.string().regex(/^(?:0|[1-9][0-9]{0,8})$/).transform(Number),
   state: z.enum(["held", "approved", "canceled"]), confirmed: z.literal("on"),
+});
+type ImportStageAction = z.infer<typeof importStageInput>;
+type ImportStageActionState = { error: string; retry?: ImportStageAction };
+const importStageReceipt = z.object({
+  actionId: actionUuid, version: z.int().positive(), state: importStageInput.shape.state, recordedAt: actionTime,
 });
 const importStageErrors: Record<string, string> = {
   MFA_REQUIRED: "Verify with your authenticator and try again.",
@@ -105,7 +114,7 @@ const importStageErrors: Record<string, string> = {
   WORKSPACE_NEW_WORK_UNAVAILABLE: "This workspace has stopped accepting new import stages.",
 };
 
-export async function saveAssistedImportStage(_state: { error: string }, form: FormData) {
+export async function saveAssistedImportStage(_state: ImportStageActionState, form: FormData): Promise<ImportStageActionState> {
   const input = importStageInput.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Confirm the import stage action and try again." };
   const value = input.data;
@@ -114,20 +123,24 @@ export async function saveAssistedImportStage(_state: { error: string }, form: F
     return { error: "The selected workspace changed. Reopen its implementation settings." };
   }
 
+  const unconfirmed = { error: "We couldn’t confirm the import stage. Retry the same action.", retry: value };
   try {
-    const { data, error } = await (await createClient()).rpc("record_assisted_import_stage", {
+    const { data, error, status } = await (await createClient()).rpc("record_assisted_import_stage", {
       p_organization_id: value.organizationId, p_assessment_id: value.assessmentId, p_import_job_id: value.importJobId,
       p_expected_version: value.version, p_expected_proof_hash: value.proofHash, p_state: value.state,
       p_confirmed: true, p_operation_key: value.operationKey,
     });
     if (error?.code === "55P03") return { error: "Another import update is in progress. Try again after it finishes." };
-    if (error) return { error: importStageErrors[error.message] ?? "The import stage could not be recorded." };
-    const receipt = z.object({ actionId: z.uuid(), version: z.int().positive(), state: importStageInput.shape.state }).safeParse(data);
+    if (error) {
+      if (Object.hasOwn(importStageErrors, error.message)) return { error: importStageErrors[error.message] };
+      return isUnconfirmedAction(error.code, status) ? unconfirmed : { error: "The import stage could not be recorded." };
+    }
+    const receipt = importStageReceipt.safeParse(data);
     if (!receipt.success || receipt.data.version !== value.version + 1 || receipt.data.state !== value.state) {
-      return { error: "The import stage could not be confirmed. Retry with the same details." };
+      return unconfirmed;
     }
   } catch {
-    return { error: "The import stage could not be confirmed. Retry with the same details." };
+    return unconfirmed;
   }
   revalidatePath(path);
   revalidatePath(`/app/imports/${value.importJobId}`);

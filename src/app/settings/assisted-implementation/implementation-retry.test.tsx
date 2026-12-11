@@ -9,6 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mock
 
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImplementationForm } from "./implementation-form";
+import { ImportStageForm } from "./import-stage-form";
 
 const [organizationId, assessmentId, operationKey, refreshedKey, importJobId, validationReceiptId] = Array.from({ length: 6 },
   (_, index) => `a0000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
@@ -70,4 +71,24 @@ it("retains the exact cutover confirmation rather than a reset checkbox", async 
     p_organization_id: organizationId, p_assessment_id: assessmentId, p_operation_key: operationKey,
     p_validation_receipt_id: validationReceiptId, p_expected_proof_hash: proofHash, p_review_confirmed: true,
   });
+});
+
+it("retries the already-confirmed cancellation with its original operation and proof", async () => {
+  const props = { organizationId, assessmentId, importJobId, proofHash, version: 3, nextState: "canceled" } as const;
+  const view = render(<ImportStageForm {...props} operationKey={operationKey} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel staged import" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retry the same action.");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  view.rerender(<ImportStageForm {...props} operationKey={refreshedKey} />);
+  await retry("Retry the same cancellation");
+  expect(mocks.rpc).toHaveBeenLastCalledWith("record_assisted_import_stage", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_import_job_id: importJobId,
+    p_operation_key: operationKey, p_expected_version: 3, p_expected_proof_hash: proofHash, p_state: "canceled", p_confirmed: true,
+  });
+
+  view.rerender(<ImportStageForm {...props} importJobId={validationReceiptId} operationKey={refreshedKey} />);
+  expect(screen.queryByRole("button", { name: "Retry the same cancellation" })).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

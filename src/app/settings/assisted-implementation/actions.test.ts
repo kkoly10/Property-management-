@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
 
-import { saveAssistedImplementation, saveAssistedPossessionStage } from "./actions";
+import { saveAssistedImplementation, saveAssistedImportStage, saveAssistedPossessionStage } from "./actions";
 
 const [organizationId, importJobId, propertyId, reviewId, operationKey, cursor, stageActionId] =
   Array.from({ length: 7 }, (_, index) => `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
@@ -37,6 +37,13 @@ function input(state: "held" | "released", possessionAfter?: string) {
     organizationId, importJobId, propertyId, reviewId, operationKey, proofHash, state, version: "1", confirmed: "on",
   })) form.set(name, value);
   if (possessionAfter !== undefined) form.set("possessionAfter", possessionAfter);
+  return form;
+}
+
+function importStageInput(state: "held" | "approved" | "canceled" = "canceled") {
+  const fields = { organizationId, assessmentId, importJobId, operationKey, proofHash, state, version: "1", confirmed: "on" };
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
   return form;
 }
 
@@ -97,6 +104,57 @@ it("checks the current workspace again before replaying an uncertain claim", asy
   await expect(saveAssistedImplementation(state, form)).resolves.toEqual({
     error: "The selected workspace changed. Reopen its implementation settings.",
   });
+  expect(mocks.rpc).toHaveBeenCalledOnce();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each(["held", "approved", "canceled"] as const)("reopens the exact job after a confirmed %s import receipt", async (state) => {
+  mocks.rpc.mockResolvedValue({ data: { actionId: stageActionId, state, version: 2, recordedAt: timestamp }, error: null, status: 200 });
+  await expect(saveAssistedImportStage({ error: "" }, importStageInput(state))).rejects.toThrow("Next.js redirect");
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("record_assisted_import_stage", {
+    p_organization_id: organizationId, p_assessment_id: assessmentId, p_import_job_id: importJobId,
+    p_operation_key: operationKey, p_expected_version: 1, p_expected_proof_hash: proofHash, p_state: state, p_confirmed: true,
+  });
+  expect(mocks.revalidate.mock.calls).toEqual([[settings], [`/app/imports/${importJobId}`]]);
+  expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(`${settings}?importJob=${importJobId}`);
+});
+
+it.each([
+  { data: null, error: { code: "", message: "Fetch failed" }, status: 0 },
+  { data: null, error: { code: "PGRST000", message: "Temporarily unavailable" }, status: 503 },
+  { data: { actionId: stageActionId, state: "canceled", version: 2 }, error: null, status: 200 },
+  { data: { actionId: stageActionId, state: "canceled", version: 3, recordedAt: timestamp }, error: null, status: 200 },
+  { data: { actionId: stageActionId, state: "approved", version: 2, recordedAt: timestamp }, error: null, status: 200 },
+])("retains the original cancellation when no exact receipt is confirmed (%j)", async (response) => {
+  mocks.rpc.mockResolvedValue(response);
+  const result = await saveAssistedImportStage({ error: "" }, importStageInput());
+  expect(result).toMatchObject({ retry: {
+    organizationId, assessmentId, importJobId, operationKey, proofHash, version: 1, state: "canceled", confirmed: "on",
+  } });
+  expect(mocks.revalidate).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ code: "P0002", message: "IMPORT_NOT_FOUND" }, 500, "The import stage could not be recorded."],
+  [{ code: "42501", message: "MFA_REQUIRED" }, 403, "Verify with your authenticator and try again."],
+  [{ code: "40001", message: "ASSISTED_IMPORT_STAGE_VERSION_CHANGED" }, 409, "The import stage changed. Refresh to review the latest status."],
+  [{ code: "55000", message: "ASSISTED_IMPORT_STAGE_PROOF_CHANGED" }, 409, "The recorded validation or source changed. Review the current import before trying again."],
+  [{ code: "55000", message: "WORKSPACE_NEW_WORK_UNAVAILABLE" }, 409, "This workspace has stopped accepting new import stages."],
+  [{ code: "55P03", message: "ASSISTED_IMPORT_STAGE_BUSY" }, 500, "Another import update is in progress. Try again after it finishes."],
+] as const)("keeps a definitive import stage rejection distinct from an uncertain receipt (%j)", async (error, status, message) => {
+  mocks.rpc.mockResolvedValue({ data: null, error, status });
+  await expect(saveAssistedImportStage({ error: "" }, importStageInput())).resolves.toEqual({ error: message });
+  expect(mocks.redirect).not.toHaveBeenCalled();
+});
+
+it("rechecks the current workspace before retrying a cancellation", async () => {
+  mocks.rpc.mockRejectedValueOnce(new Error("Response unavailable"));
+  const form = importStageInput();
+  const state = await saveAssistedImportStage({ error: "" }, form);
+  expect(state).toMatchObject({ retry: { operationKey, proofHash } });
+  mocks.context.mockResolvedValueOnce({ state: "active", active: { roleCode: "org_owner", organizationId: propertyId } });
+  await expect(saveAssistedImportStage(state, form)).resolves.toEqual({ error: "The selected workspace changed. Reopen its implementation settings." });
   expect(mocks.rpc).toHaveBeenCalledOnce();
   expect(mocks.redirect).not.toHaveBeenCalled();
 });
