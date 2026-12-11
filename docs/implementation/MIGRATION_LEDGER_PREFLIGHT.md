@@ -234,3 +234,20 @@ need to cover the full product file-size limit. The current scanner retains the 
 adapter, the relay and Vercel Sandbox options, and bounded reads. A configured provider's
 capacity for the 26,214,400-byte maximum belongs in the sandbox certification record.
 [Scanner tests](../../src/lib/documents/scanner.test.ts) · [Upload limit](../../src/lib/validation/documents.ts) · [Provider configuration](../../.env.example)
+
+## Unsigned review packet for the captured hosted phase
+
+The local evidence packet under
+`/workspace/scratch/crecy-w0-unsigned-review.4qOIOS/` groups the
+179 captured rows without issuing a release plan. The exact vendor alias candidate
+has a replayed SQL and catalog witness. The 33 retained source matches carry the
+exact canonical companion row and both recorded digests. Nineteen historical
+identities need an original statement representation or equivalent reviewed evidence,
+and five canonical rows lack a stored statement digest. The packet identifies all
+15 routine body digests that still differ after scoped normalization. Those
+differences require the original reviewed definitions or an equivalent staged comparison.
+
+The offline builder rechecked the original capture, supplemental catalog evidence
+and vendor witness, then reproduced the same packet bytes. The packet manifest
+has SHA-256 `50015ae00cb6929b30e7e3ec189bbc78b2c11ab949397bc4be36b5f2997dc654`. Alias and retained-entry acceptance,
+the staged catalog comparison and approval remain open.

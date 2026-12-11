@@ -1,5 +1,53 @@
 # Connected browser verification
 
+## Integrated 257-migration qualification on December 11, 2026
+
+Exact build `6d88b51d86c203b43e9af4ced905f434bb58bab4` passed all 1,650 unit tests
+across 233 files, lint, TypeScript, the migration guard and the scheduler check.
+The static manifest has SHA-256 `008064441cf619f12d23667728d0694f3d73d1c09d7421bb4b14bedfb6cb909a`. The 19-test ledger run
+executed its native subcase and has SHA-256 `10e39d978042b03b2795d5a7105e36f467daceca934cb4ac7325ddcfb804a573`. The separate
+release CLI test passed on the same source.
+
+PostgreSQL 17.12 replayed all 257 expand and seven contract migrations. The populated
+254-migration snapshot upgraded and restored to the same scoped catalog as a clean
+install. The comparison found the expected changes to the receipt and runtime reads
+and the new payment register RPC and index. All preexisting function owners and
+grants, 30 selected record sets, both private bucket settings and the two file
+checksums were preserved. The restore manifest has SHA-256 `0b11e5d71379706e49f74625daab3456d601451f883893d530816290f522c5b8`.
+[Restore runbook](./RESTORE_RUNBOOK.md) · [Migration reconciliation](./MIGRATION_LEDGER_PREFLIGHT.md)
+
+All seven exact concurrency cases and five supplements passed. Each case ran on the
+257+7 source in a disposable PostgreSQL cluster. The application-signing supplement
+retained one expired partial signature and issued a newly reviewed envelope with
+zero inherited signatures and exactly two new invitations. The payment-register
+fixture walked 1,003 original payments in 41 pages. A payment inserted between page reads moved
+the current rank without duplicating or omitting the original later records. The
+first 25-row result measured 10,178 decoded JSON bytes, compared with
+445,623 bytes for the 1,004 authorized rows returned by the prior RPC.
+Platform Operations counted only the due or failed work of the scheduled email
+worker even with older non-email jobs present. The native manifest has SHA-256
+`a8ecd6524bb3eb24a8ecf8fe8fe13b5d8810bd5b3a0aa9fa40e610d9b2d89c6a`.
+[Payment register fixture](../../scripts/validate-operator-payment-register-postgres.mjs) · [Application signing fixture](../../scripts/validate-rental-application-full-lifecycle-postgres.mjs) · [Email readiness fixture](../../scripts/validate-scheduled-email-readiness-postgres.mjs)
+
+The managed suite passed all 25 strict browser cases across 15 files, four
+independent database readbacks and the messaging singleton. Four focused cases
+verified the exact historical cutover review checksum and fresh release, Mexican
+Spanish draft resume, exact former-household payment lookup by external reference,
+and former-resident access to 26 receipts in pages of 20 and six. A focused unit
+fixture covered the organization draft read failure. The native manual-receipt
+upgrade fixture showed the amount and effective date of a recorded external return
+and bookkeeping reversal on exact former-resident receipts, with the original
+records and permissions retained. All five provider counters stayed zero, and the
+disposable stack and its listeners were removed. The managed manifest has SHA-256
+`5197dbd197cc8e640088f3d5de069f6bb1b44546a5154aeac5683d405f53f80e` and the required manifest has SHA-256 `b0961326e9174feeda1138adcd04e5b997a6a1605b40785ab70fcebbc4dfd8d3`.
+[Assisted cutover browser](../../e2e-local/assisted-import-stage.spec.ts) · [Manual receipt fixture](../../scripts/validate-manual-receipt-adjustments-postgres.mjs)
+
+All 370 standalone browser cases passed on the exact build with zero retries or
+skips. The standalone manifest has SHA-256 `eaf343c321eff82f3c0315a2591f43c613b4349f1eed6c2eb52f077141137f02`.
+The active Cloud proxy passed 25 route and content checks and 52 additional GET
+checks, including exact payment search and an invalid cursor. Its live manifest
+has SHA-256 `2d74983daf07ab92e9fae27bb3bd8754f8311832a9c04747ef520d1630a06362`.
+
 ## Follow-on 254-migration qualification on December 11, 2026
 
 Exact candidate `2db8247cc0edec467ebd5a7f3965b1607de6a59b` keeps the same
@@ -44,7 +92,7 @@ provider counters stayed zero. The required managed manifest has SHA-256
 
 The final managed manifest has SHA-256
 `54363f27a008113c5f0ba6cddb34567fc165f980c32b743879d50ab483a309b6`.
-The active Cloud preview serves the exact qualified build. Its proxy passed
+The Cloud preview served that exact qualified build at this checkpoint. Its proxy passed
 25 route and content checks and 48 additional GET checks. The live manifest
 has SHA-256 `005f35cac507ff54a9b5f7e8df960a0c6afbecfd9de9f870ec35765191f72799`.
 
