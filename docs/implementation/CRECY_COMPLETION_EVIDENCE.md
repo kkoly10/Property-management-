@@ -1,6 +1,6 @@
 # Crecy completion evidence
 
-The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `0eb43ac` passed local connected, standalone and four targeted browser cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
+The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `7490247` passed 370 standalone browser cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
 
 ## Defects and scope extensions
 

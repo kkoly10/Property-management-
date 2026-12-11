@@ -1,8 +1,32 @@
 # Connected browser verification
 
+## Qualified bilingual resident home preview on December 11, 2026
+
+The Cloud preview serves `7490247446e681845e770da00bd206c0692aba17`. Its 1,862 unit tests in 266 files
+passed, along with lint, TypeScript, scheduler and migration checks. The full
+run initially found a design assertion still looking for inline English text.
+The assertion now checks that the localized balance and community labels render
+through the existing place-led layout. The static seal has SHA-256
+`b0a6fb05a37283c457f513041316e9dd5fda3cccefb0b92f0fac93542b595f65`.
+
+The exact connected Spanish invitation case passed on `469a79e`.
+The resident accepted the invitation, reached the exact tenancy home in
+Mexican Spanish with USD, and opened the original lease PDF. PostgreSQL
+confirmed one relationship activation and the pinned delivery. An unrelated
+account was denied. The application code matches the preview revision. The
+connected seal is `7fecee3d014204ce87414f1cf4283b765abb57aef8ccd88dbdcc83fd44d59cca`. The preceding
+`0eb43ac` build supplies the existing 25-case strict regression and
+four targeted recovery cases on the same migration tree.
+
+All 370 standalone browser cases passed with zero retries or skips. The
+standalone seal is `31f9bbcb33047caaa349b01b1be133f95a20ebee8bc94c6db9cf8fc909fcd8ac`. The live proxy passed 25 route
+and content checks and 75 additional GET checks. Four of those verified the
+Spanish resident home and the English defaults for unselected, unsupported
+and ambiguous language parameters. The live seal is `0fb203b4c5d05465e38af2c4b76a6e11948b608b445f6e255daa9f094829284a`.
+
 ## Qualified exact-operation recovery build on December 11, 2026
 
-The Cloud preview serves `0eb43ac0229574e717c24b05a769a8d309761935`. All 1,853 unit tests in 265 files,
+The Cloud preview at this checkpoint served `0eb43ac0229574e717c24b05a769a8d309761935`. All 1,853 unit tests in 265 files,
 lint, TypeScript, scheduler and migration checks passed. The 262 expand migrations
 and seven contracts match the preceding populated upgrade and restore. The static
 seal has SHA-256 `6fb10ce1fa42c0024e5d2540c8dd94f6c11f2693ddc8a8f2dad80489c4b621a3`. The exact native handback and New York
