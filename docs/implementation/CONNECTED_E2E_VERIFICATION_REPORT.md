@@ -1,5 +1,53 @@
 # Connected browser verification
 
+## Qualified 262-migration Cloud preview on December 11, 2026
+
+The active Cloud preview serves `cee8fea37b547a21e711c96543112acc6a232492`. This revision passed all
+1,792 unit tests in 258 files, lint, TypeScript, scheduler and
+migration checks. The static seal has SHA-256 `21e103b6a9c9f953a67f0253a6529c44f316c174a817a2ff62af790ba8e3feb8`.
+
+The populated 260 archive upgraded through two additive read migrations. The
+clean replay included all seven staged contracts. A physical backup restored on
+PostgreSQL 17.12. The restored and clean catalogs matched. The 30 sampled row
+sets, ledger and two private Storage files matched the baseline. The only catalog additions were the
+new operator owner-statement and assisted property-page read functions and their
+scoped execution grants. The physical seal has SHA-256 `9512f910199fb318bcec41a3546365eb50b2ecc739cf7f589091a208dc1dcf59`.
+
+The 15 existing native cases passed on `d1bf329`. That migration
+tree matches the served revision. Two extra cases ran on `76d041b`
+and separately verified five recent remittances for the exact owner scope and
+an assisted tranche in pages of 25 and four, with off-page selection and denied
+foreign and stale scopes. The native matrix seal for the original run has SHA-256
+`55992469d6f4200b84230f7280a0d6a9d220f03d155eb7628eb41a41912611d6` and the two corrected reruns have seal
+`11f9fee1f6067134fd8c064f159e05090c049dd2dcc345efbded53dc5a985041`.
+
+The managed build passed 25 required browser cases across 15 files, four database
+readbacks, the message replay and the September write-off replay. The resident
+request and operator $250 cost replay each reused the original request and key
+after the response was lost. PostgreSQL retained one request and one balanced
+cost journal with their exact receipts, audits and outbox events. The browser
+attachments matched those specific records. The required seal has SHA-256
+`93d8e2ff31bf4b8b66dc3f8ca17f3a8a6c2431ed8bb7973348499e8f15e23ab9`.
+
+The same managed build also passed the three-household handover and final check,
+the earlier owner statement with its scoped remittance links, and the off-page
+assisted property review. Both cutover reviews returned to the exact off-page
+property before hold or release. In a separate localhost build from the same
+revision, the first named renter continued in Mexican Spanish and the second used English. Each claimed their own
+access, reviewed the original PDF and signed the exact evidence package. The two
+sign-in links were captured and redeemed on the compiled loopback origin in the
+disposable fixture. The original off-page navigation failure and the fixture’s
+origin mismatch are sealed separately as `290022dae3450ee81d2757d19790a0d990f5a4c014afd55fa4aa2b392885155e`. The
+shared 127.0.0.1 build denied the subsequent claim POST, which was preserved in
+`391577409ed84d5dceb2d2817a6aadd4ddd9ec2c4c72af8fdd79d75634523435`. All provider counters stayed at zero, and the
+managed stack stopped. The focused and overall managed seals are
+`ac6866085e097289828db554a7a4e65a282e1a11668331da9404e4497befd309` and `42369354ae0722352ff43ef979a2889453c4633f3d5a15c52cae63ca2e823801`.
+
+All 370 standalone browser cases passed. The standalone seal is
+`5bcfc8df75188d8b07ba9054ceca519ce5dd025f4cb1a8690fccf7826105f8b4`. The live proxy passed 25 route and content checks and
+71 additional GET checks. The new checks covered Spanish agreement list, detail
+and claim routes and English fallback. The live seal is `c14df9b3dfd193be31c90a6c59ba24c706a3c33d2cc21998519d8b66f8eb6030`.
+
 ## Qualified Spanish first use and recovery on December 11, 2026
 
 Exact `2b87ae0abb5595502f4e5296a2c44f8502fb744c` passed all 1,742 unit tests in
@@ -44,7 +92,7 @@ seal has SHA-256 `f4d92818e72a69e3092c61e8394af392ec17c98c36bba1baee35a2bbf5dd6b
 
 All 370 standalone cases passed without retries or skips. The standalone seal
 has SHA-256 `43fdcd91fc042f012a173bb3db05506c52ec1c7d85b09d39e1f76696cb8c5b6b`.
-The active Cloud preview passed 25 route and content checks and 66 additional GET
+The Cloud preview at that checkpoint passed 25 route and content checks and 66 additional GET
 checks. The probes included the Spanish professional dashboard, landlord overview,
 listing form and staff entry.
 The live seal has SHA-256 `e2f37baa7630ca5cfea491e862880fe1a28752be5c1d0cce8d2f75284729e74f`.

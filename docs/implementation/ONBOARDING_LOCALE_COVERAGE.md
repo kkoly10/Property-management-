@@ -109,3 +109,11 @@ The staff link reopens the same localized command center subject to its assigned
 access requirements. Broader portal and commercial localization and provider mail
 certification remain open.
 [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-spanish-first-use-and-recovery-on-december-11-2026)
+
+At `cee8fea` the primary named renter chose Mexican Spanish on the application
+agreement claim and kept it through the synthetic local sign-in link, PDF review
+and signature confirmation. The second renter used English. Each signer reviewed
+and signed the exact PDF, and the Spanish screen labeled the existing published
+English disclosure and consent controls. The initial invitation language,
+broader portal translation and actual mail delivery remain separate.
+[Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-262-migration-cloud-preview-on-december-11-2026)
