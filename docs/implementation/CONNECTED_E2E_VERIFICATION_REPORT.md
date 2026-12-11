@@ -1,8 +1,39 @@
 # Connected browser verification
 
+## Qualified closure and tenancy upgrade on December 11, 2026
+
+The Cloud preview serves `06a670ce1844602a57355185a4aaf863b255fbed`. All 1,888 unit tests passed on
+`44b0064`. The only subsequent source change adjusted a
+test matcher. All 62 focused unit tests passed after that adjustment, along
+with whole-repository lint, TypeScript, scheduler and migration checks.
+The static seal has SHA-256 `2c712138f18948c8564017ee0fdae6a604d04ed2d36ecf0868d02d43186a2304`.
+
+The populated 262 database upgraded to 263 expand migrations and seven staged
+contracts, then restored from a stopped PostgreSQL 17.12 backup. The schema
+comparison and independent Storage hashes matched the expected additions.
+The exact native runs covered the existing payment races, concurrent partial
+payments with one-cent overflow, and actionable dispute blockers. The physical
+and native seals are `bc3d32ab64596b1a5d0f5e7e6eb05e7b06c64f7b31aaf9248acdd8ab986b1e8b` and `29cd68e09e21212d8ca030d71e69b48f0aef830e230405cc2e27dbd1702b8d20`.
+
+The exact managed build passed 25 required connected cases across 15 files.
+The original run ended after those results were recorded. The two focused
+cases ran in a fresh disposable database with the same immutable compiled
+application. The invited owner reached the Spanish overview for the exact
+relationship and kept the language after reloading. The inspection case
+preserved the resident's exact move-in disagreement and report through
+move-out comparison and denied a different resident. Both databases were
+isolated on loopback and all five provider counters stayed at zero. The
+focused stack stopped and the original dependency donor was restored.
+The strict and focused seals are `f66ce0413042226ac6488489509fa2aa53b1ffc0db601939f9d28b04df214708` and `6065e2f08ab73d8c4cd793d32458234e9ab2eb1568bb6757750f521ab5dfea93`.
+
+All 371 standalone browser cases passed. The live proxy passed 25 route and
+content checks and 78 additional GET checks. Those included the newest
+owner language and disconnected dispute review surfaces. The standalone and
+live evidence seals have SHA-256 `ec7c1cfc665a3840dfce693f923e82e30444f84bbed6eb94601daf2a8ea17618` and `a0da7bf944e7872390bee0e68b2dfb663b9f2c2240939b54a7aca55da5b5cc7c`.
+
 ## Qualified bilingual resident home preview on December 11, 2026
 
-The Cloud preview serves `7490247446e681845e770da00bd206c0692aba17`. Its 1,862 unit tests in 266 files
+The Cloud preview at this checkpoint served `7490247446e681845e770da00bd206c0692aba17`. Its 1,862 unit tests in 266 files
 passed, along with lint, TypeScript, scheduler and migration checks. The full
 run initially found a design assertion still looking for inline English text.
 The assertion now checks that the localized balance and community labels render

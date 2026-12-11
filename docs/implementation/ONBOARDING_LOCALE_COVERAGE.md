@@ -125,3 +125,9 @@ PDF download. Focused tests verified the Spanish empty and unavailable states
 and English fallback for ambiguous language parameters. Shared portal
 navigation and the remaining destination pages retain their published labels.
 [Direct resident invitation evidence](./DIRECT_RESIDENT_INVITATION_EVIDENCE.md#spanish-resident-home-on-december-11-2026)
+
+At `06a670c` the owner kept Mexican Spanish from explicit invitation acceptance
+into the owner overview and after a reload. The connected browser verified the
+exact owner relationship and denied an unrelated owner. Focused tests checked
+the correct currency, amounts and statement links, and separate empty and
+unavailable states. [Connected owner case](../../e2e-local/owner-invitation.spec.ts)
