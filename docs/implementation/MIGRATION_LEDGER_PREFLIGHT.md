@@ -270,3 +270,14 @@ matches and the vendor candidate match as controls. Its manifest has SHA-256
 matches support statement-source review. The remaining representations, 15
 normalized routine differences, staged catalog comparison and approvals still
 need their own evidence.
+
+### Routine body search across reachable Git history
+
+The offline search read 296 distinct migration and schema SQL blobs from 119
+pinned Git roots. It matched the routine name, schema and argument signature,
+then reproduced both the raw and edge-normalized local replay fingerprints for
+all 15 control definitions. None of the 17 checked definitions for those exact
+signatures reproduced the captured hosted body fingerprints. The evidence
+manifest has SHA-256 `6770a88003b0434b9eb095c08a7f22145b85adf2ba2b985d14cdb5ae897c7d0d`.
+Review requires the original applied routine definitions or an equivalent
+comparison on the approved representative restore.
