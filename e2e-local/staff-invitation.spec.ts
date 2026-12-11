@@ -129,7 +129,7 @@ test("a Mexican Spanish staff invitation preserves the invited identity, propert
     await expect(recipient.getByRole("main")).toHaveAttribute("lang", "es-MX");
     expect(readScope()).toEqual({ ...pending, confirmed: true });
     expect(await accept(recipient, 200)).toMatchObject({ membershipId: invite.membershipId, organizationId: invite.organizationId, status: "active" });
-    await expect(recipient.getByRole("link", { name: "Abrir el centro de operaciones", exact: true })).toHaveAttribute("href", "/app");
+    await expect(recipient.getByRole("link", { name: "Abrir el centro de operaciones", exact: true })).toHaveAttribute("href", "/app?lang=es-MX");
     const active = readScope();
     expect(active).toEqual({ ...pending, confirmed: true, invitationStatus: "accepted", membershipStatus: "active", activationAudits: 1, activationEvents: 1 });
     expect(read<string>(`select to_json(status) from private.notification_jobs where organization_id=${org} and id=${quote(jobId)};`)).toBe("queued");

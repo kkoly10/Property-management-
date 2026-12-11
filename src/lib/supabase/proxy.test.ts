@@ -100,6 +100,17 @@ describe("the session proxy, with Supabase configured", () => {
       const open = await gated(request(path));
       expect(open.status, `${path} redirected an anonymous visitor`).toBe(200);
     }
+    const staffPath = "/settings/team/accept";
+    const app = "https://app.crecyos.com";
+    const staffEntry = await gated(request(`${staffPath}?token=synthetic&lang=es-MX`, app));
+    expect(staffEntry.status).toBe(200);
+    expect(staffEntry.headers.get("location")).toBeNull();
+    expect(staffEntry.headers.get("cache-control")).toBe("private, no-store");
+    for (const path of ["/settings/team", `${staffPath}/history`]) {
+      const protectedPage = await gated(request(path, app));
+      expect(protectedPage.status).toBe(307);
+      expect(new URL(protectedPage.headers.get("location")!).searchParams.get("next")).toBe(path);
+    }
     const living = "https://crecyliving.com";
     const agreement = "/documents/agreements/85000000-0000-4000-8000-000000000085";
     for (const path of ["/documents/agreements/claim", agreement + "/claim"]) {

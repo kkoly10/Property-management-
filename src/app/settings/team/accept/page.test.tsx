@@ -69,7 +69,7 @@ it("translates denied acceptance and only opens the original workspace route aft
   fireEvent.click(submit);
 
   expect(await screen.findByText("Tu acceso al equipo está activo.")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Abrir el centro de operaciones" })).toHaveAttribute("href", "/app");
+  expect(screen.getByRole("link", { name: "Abrir el centro de operaciones" })).toHaveAttribute("href", "/app?lang=es-MX");
   expect(accept).toHaveBeenCalledTimes(2);
   expect(accept).toHaveBeenNthCalledWith(1, "/api/v1/staff/invitations/accept", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),

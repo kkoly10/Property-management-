@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { staffInvitationAcceptError, staffInvitationCopy } from "./staff-invitation-copy";
 
 type StaffInvitationAcceptanceProps = { token: string | null; signedIn: boolean; locale: AuthEntryLocale };
@@ -57,7 +58,7 @@ export function StaffInvitationAcceptance({ token, signedIn, locale }: StaffInvi
     return (
       <div className="space-y-4">
         <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>{copy.active}</AlertDescription></Alert>
-        <Button asChild><Link href="/app">{copy.openApp}</Link></Button>
+        <Button asChild><Link href={workspaceHomePath(locale)}>{copy.openApp}</Link></Button>
       </div>
     );
   }

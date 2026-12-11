@@ -73,6 +73,7 @@ export const AUTHENTICATED_PREFIXES = [
  */
 export const ANONYMOUS_EXCEPTIONS = ["/documents/secure", "/documents/agreements/claim"];
 const AGREEMENT_SIGN_IN_CLAIM = /^\/documents\/agreements\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/claim\/?$/i;
+const STAFF_INVITATION_ENTRY = /^\/settings\/team\/accept\/?$/;
 
 /**
  * True when a path is a public, session-independent page whose HTML is identical for every visitor.
@@ -90,6 +91,8 @@ export function isCacheablePublicPage(pathname: string): boolean {
 
 /** True when a request path needs an authenticated session. */
 export function requiresSession(pathname: string): boolean {
+  // The private entry page creates the sign-in return link. Its acceptance command checks identity.
+  if (STAFF_INVITATION_ENTRY.test(pathname)) return false;
   if (AGREEMENT_SIGN_IN_CLAIM.test(pathname)) return false;
   if (ANONYMOUS_EXCEPTIONS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return false;
   return AUTHENTICATED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
