@@ -266,6 +266,19 @@ test("three households use one unit in order while former residents retain their
     const last = results.at(-1)!;
     const formerEpisode = fixture.episodes[0];
     const finalAmount = formerEpisode.rent - formerEpisode.paid;
+    await test.step("open only the first former balance before recording its final check", async () => {
+      await page.goto("/app/payments");
+      const balances = page.locator("#resident-balances");
+      const formerPath = `/app/payments?balanceTenancy=${former.tenancyId}#resident-balances`;
+      const laterBalances = fixture.episodes.slice(1).map(({ rent, paid }) => money(rent - paid));
+      for (const amount of laterBalances) await expect(balances.getByText(amount, { exact: true })).toBeVisible();
+      await balances.locator(`a[href="${formerPath}"]`).click();
+      await expect(page).toHaveURL(formerPath);
+      await expect(balances.getByText("Unit Repeat Suite · Former tenancy", { exact: true })).toHaveCount(1);
+      await expect(balances.getByText(money(finalAmount), { exact: true })).toBeVisible();
+      for (const amount of laterBalances) await expect(balances.getByText(amount, { exact: true })).toHaveCount(0);
+    });
+
     const finalReceipt = await test.step("record the former household's final external check after the incoming handover", async () => {
       const evidence = await fixture.storeFinalCheckEvidence();
       const externalReference = "SYNTHETIC-FINAL-CHECK-AFTER-HANDBACK";
@@ -313,11 +326,20 @@ test("three households use one unit in order while former residents retain their
     });
 
     await test.step("recover the exact posted manual check by its external reference", async () => {
-      await page.goto("/app/payments");
+      await page.goto(`/app/payments?balanceTenancy=${last.tenancyId}#resident-balances`);
+      const balances = page.locator("#resident-balances");
+      const incoming = fixture.episodes.at(-1)!;
+      await expect(balances.getByText(money(incoming.rent - incoming.paid), { exact: true })).toBeVisible();
       const reference = finalReceipt.externalReference.toLowerCase();
       await page.getByRole("searchbox", { name: "Payment or external reference" }).fill(reference);
       await page.getByRole("button", { name: "Find payment" }).click();
-      await expect(page).toHaveURL((url) => url.searchParams.get("paymentReference") === reference);
+      await expect(page).toHaveURL((url) => url.searchParams.get("paymentReference") === reference
+        && url.searchParams.get("balanceTenancy") === last.tenancyId);
+      await expect(balances.getByText(money(incoming.rent - incoming.paid), { exact: true })).toBeVisible();
+      await balances.getByRole("link", { name: "Back to resident balances", exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get("paymentReference") === reference
+        && !url.searchParams.has("balanceTenancy") && url.hash === "#resident-balances");
+      await expect(page.getByRole("searchbox", { name: "Payment or external reference" })).toHaveValue(reference);
       await expect(page.getByText("Showing 1–1 of 1 payments", { exact: true })).toBeVisible();
       const register = page.getByRole("region", { name: "Recent payments" });
       const received = await register.locator("table time").getAttribute("datetime");
@@ -434,6 +456,7 @@ test("three households use one unit in order while former residents retain their
       formerResidentBalancesMinor: fixture.episodes.filter(({ returned }) => returned).map(({ rent, paid }) => rent - paid),
       exactResidentDownloads: 3,
       successorReceiptDenials: 2, successorDocumentDenials: 2,
+      operatorFormerBalanceAndCrossFilterStateVerified: true,
       formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
         exactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true,
         auditedReferenceChanges: 2, explicitClear: true, readOnlyAuditorExcluded: true, correctionJournalChange: false } }, null, 2) + "\n");
