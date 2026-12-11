@@ -35,11 +35,12 @@ it("retains exact cross-page selections, payload and key across a failed respons
   expect(screen.getByText("2 selected · $20.00")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Outstanding charges are uncollectible." } });
   fireEvent.click(screen.getByRole("button", { name: "Write off" }));
-  await screen.findByText("Response interrupted");
+  await screen.findByText("Write-off outcome unconfirmed");
+  expect(screen.queryByText("Not written off")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "First charge page" }));
   expect(await screen.findByRole("checkbox", { name: /Charge 1/ })).toBeChecked();
   expect(screen.getByText("2 selected · $20.00")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Write off" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry write-off" }));
   await screen.findByText("Wrote off $20.00");
   expect(submit).toHaveBeenCalledTimes(2);
   expect(submit.mock.calls[0]).toEqual(submit.mock.calls[1]);
@@ -56,13 +57,57 @@ it("starts a new captured operation when the operator explicitly changes the rea
   fireEvent.click(screen.getByRole("checkbox", { name: /Charge 1/ }));
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Review complete." } });
   fireEvent.click(screen.getByRole("button", { name: "Write off" }));
-  await screen.findByText("Response interrupted");
+  await screen.findByText("Write-off outcome unconfirmed");
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Revised after review." } });
   fireEvent.click(screen.getByRole("button", { name: "Write off" }));
   await screen.findByText("Wrote off $10.00");
   const [first, updated] = submit.mock.calls.map(([, request]) => request);
   expect(updated.headers["idempotency-key"]).not.toBe(first.headers["idempotency-key"]);
   expect(JSON.parse(updated.body)).toEqual({ ...JSON.parse(first.body), reason: "Revised after review." });
+});
+
+it.each([
+  ["gateway failure", 503, JSON.stringify({ error: "Busy" })],
+  ["broken response", 201, "<html>"],
+  ["missing receipt values", 201, "{}"],
+])("prompts for the original retry after a %s", async (_label, status, body) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status })));
+  open(page(1, 1, 1));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Charge 1/ }));
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Review complete." } });
+  fireEvent.click(screen.getByRole("button", { name: "Write off" }));
+  expect(await screen.findByText("Write-off outcome unconfirmed")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry write-off" })).toBeEnabled();
+  expect(screen.queryByText("Not written off")).not.toBeInTheDocument();
+});
+
+it("retains the expected domain rejection message without claiming an uncertain result", async () => {
+  const rejection = "One or more charges are already settled or written off. Refresh and try again.";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: rejection }), { status: 409 })));
+  open(page(1, 1, 1));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Charge 1/ }));
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Review complete." } });
+  fireEvent.click(screen.getByRole("button", { name: "Write off" }));
+  expect(await screen.findByText("Not written off")).toBeVisible();
+  expect(screen.getByText(rejection)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry write-off" })).not.toBeInTheDocument();
+});
+
+it("does not treat a denied retry as confirmation that the interrupted write never posted", async () => {
+  const rejection = "Sign in to write off a receivable.";
+  const submit = vi.fn().mockRejectedValueOnce(new Error("Response interrupted"))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: rejection }), { status: 401 }));
+  vi.stubGlobal("fetch", submit);
+  open(page(1, 1, 1));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Charge 1/ }));
+  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Review complete." } });
+  fireEvent.click(screen.getByRole("button", { name: "Write off" }));
+  await screen.findByText("Write-off outcome unconfirmed");
+  fireEvent.click(screen.getByRole("button", { name: "Retry write-off" }));
+  expect(await screen.findByText(rejection)).toBeVisible();
+  expect(screen.getByText("Write-off outcome unconfirmed")).toBeVisible();
+  expect(screen.queryByText("Not written off")).not.toBeInTheDocument();
+  expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
 });
 
 it("permits the existing 100 selection limit across pages and keeps the older charge reachable", async () => {

@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, LoaderCircle, Ban } from "lucide-react";
+import { z } from "zod";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -10,9 +11,13 @@ import { Textarea } from "@/components/ui/textarea";
 import type { CurrencyCode, WriteOffCharge } from "@/lib/data/finance";
 import { readWriteOffChargePage } from "./write-off-actions";
 
-type Result = { writtenOffMinor: number; chargeCount: number; currencyCode: string };
 type ChargePage = { charges: WriteOffCharge[]; nextId: string | null; total: number };
 const maximumCharges = 100;
+const resultSchema = z.object({ writtenOffMinor: z.int().positive(), chargeCount: z.int().min(1).max(maximumCharges),
+  currencyCode: z.enum(["USD", "CAD", "MXN"]) });
+const errorSchema = z.object({ error: z.string().min(1) });
+const rejectionStatuses = new Set([400, 401, 403, 404, 409, 422]);
+type SubmissionError = { kind: "rejected"; message: string } | { kind: "unconfirmed"; message?: string };
 
 export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, initialPage, returnHref, disabled }: {
   organizationId: string; tenancyId: string; currencyCode: CurrencyCode; initialPage: ChargePage; returnHref: string; disabled: boolean;
@@ -25,9 +30,9 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
-  const operation = useRef<{ key: string; body: string } | null>(null);
+  const [error, setError] = useState<SubmissionError | null>(null);
+  const [result, setResult] = useState<z.infer<typeof resultSchema> | null>(null);
+  const operation = useRef<{ key: string; body: string; unconfirmed: boolean } | null>(null);
 
   const chargeIds = Object.keys(selected).sort();
   const selectedTotal = Object.values(selected).reduce((total, remainingMinor) => total + remainingMinor, 0);
@@ -60,17 +65,30 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
     event.preventDefault();
     if (disabled || pending || loadingPage || !chargeIds.length || reason.trim().length < 3) return;
     setPending(true); setError(null);
-    operation.current ??= { key: crypto.randomUUID(), body: JSON.stringify({ organizationId, tenancyId, chargeIds, reason: reason.trim() }) };
+    const submitted = operation.current ??= { key: crypto.randomUUID(), unconfirmed: false,
+      body: JSON.stringify({ organizationId, tenancyId, chargeIds, reason: reason.trim() }) };
+    function markUnconfirmed(message?: string) {
+      submitted.unconfirmed = true;
+      setError({ kind: "unconfirmed", message });
+    }
     try {
       const response = await fetch("/api/v1/receivable-write-offs", {
-        method: "POST", headers: { "content-type": "application/json", "idempotency-key": operation.current.key },
-        body: operation.current.body,
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key },
+        body: submitted.body,
       });
-      const body = await response.json() as Result & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "The receivable could not be written off.");
-      setResult(body);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The receivable could not be written off.");
+      if (!response.ok && !rejectionStatuses.has(response.status)) { markUnconfirmed(); return; }
+      const body: unknown = await response.json();
+      if (!response.ok) {
+        const rejection = errorSchema.safeParse(body);
+        if (rejection.success && !submitted.unconfirmed) setError({ kind: "rejected", message: rejection.data.error });
+        else markUnconfirmed(rejection.success ? rejection.data.error : undefined);
+        return;
+      }
+      const receipt = resultSchema.safeParse(body);
+      if (!receipt.success || receipt.data.currencyCode !== currencyCode) { markUnconfirmed(); return; }
+      setResult(receipt.data);
+    } catch {
+      markUnconfirmed();
     } finally {
       setPending(false);
     }
@@ -84,7 +102,7 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
   return <form onSubmit={submit} className="space-y-3 rounded-lg border border-destructive/40 p-4">
     <p className="text-sm font-semibold">Write off uncollectible charges</p>
     <div className="space-y-2">{chargePage.charges.map((charge) => <label key={charge.chargeId} className="flex items-center justify-between gap-3 text-sm">
-      <span className="flex items-center gap-2"><input type="checkbox" checked={Object.hasOwn(selected, charge.chargeId)}
+      <span className="flex items-center gap-2"><input type="checkbox" value={charge.chargeId} checked={Object.hasOwn(selected, charge.chargeId)}
         disabled={disabled || pending || loadingPage || (chargeIds.length === maximumCharges && !Object.hasOwn(selected, charge.chargeId))}
         onChange={() => toggle(charge)} />{charge.description} <span className="text-xs text-muted-foreground">due {charge.dueDate}</span></span>
       <span className="font-mono">{money(charge.remainingMinor)}</span>
@@ -96,7 +114,14 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
     </nav> : null}
     {pageError ? <p role="alert" className="text-sm text-muted-foreground">This charge page is unavailable. Start from the first charge page.</p> : null}
     <div className="space-y-2"><Label htmlFor={`writeoff-reason-${tenancyId}`}>Reason</Label><Textarea id={`writeoff-reason-${tenancyId}`} rows={2} required minLength={3} maxLength={1000} placeholder="Tenant moved out; the remaining balance is uncollectible." value={reason} disabled={disabled || pending} onChange={(event) => { setReason(event.target.value); changed(); }} /></div>
-    {error ? <Alert variant="destructive"><AlertTitle>Not written off</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
+    {error?.kind === "rejected" ? <Alert variant="destructive"><AlertTitle>Not written off</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert> : null}
+    {error?.kind === "unconfirmed" ? <Alert variant="warning">
+      <AlertTitle>Write-off outcome unconfirmed</AlertTitle>
+      <AlertDescription>
+        <p>The write-off may have been recorded. Retry the original submission without changing the charges or reason.</p>
+        {error.message ? <p>{error.message}</p> : null}
+      </AlertDescription>
+    </Alert> : null}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{chargeIds.length ? `${chargeIds.length} selected · ${money(selectedTotal)}` : "Select at least one charge"}</span>
@@ -104,7 +129,9 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
       </div>
       <div className="flex gap-2">
         {pending ? null : <Button asChild variant="ghost" size="sm"><Link href={returnHref}>Cancel</Link></Button>}
-        <Button type="submit" variant="destructive" size="sm" disabled={disabled || pending || loadingPage || !chargeIds.length || reason.trim().length < 3}>{pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />}Write off</Button>
+        <Button type="submit" variant="destructive" size="sm" disabled={disabled || pending || loadingPage || !chargeIds.length || reason.trim().length < 3}>
+          {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />}{error?.kind === "unconfirmed" ? "Retry write-off" : "Write off"}
+        </Button>
       </div>
     </div>
   </form>;
