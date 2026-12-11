@@ -27,7 +27,10 @@ describe("runtime observations export", () => {
     getBusinessOverview.mockResolvedValue({ mode: "ready", overview: {
       generatedAt,
       customers: { total: 42 },
-      operations: { runtime: { heartbeats, oldestDueScanAt: "2026-12-01T11:00:00Z" }, openSupportSessions: 1 },
+      operations: { runtime: {
+        heartbeats, oldestDueScanAt: "2026-12-01T11:00:00Z",
+        scheduledEmail: { readyCount: 1, oldestReadyAt: "2026-12-04T02:50:00Z", failedCount: 0 },
+      }, openSupportSessions: 1 },
     } });
     const response = await GET();
     expect(response.status).toBe(200);

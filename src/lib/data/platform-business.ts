@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { RUNTIME_JOB_FRESHNESS_MINUTES, type RuntimeHealthSnapshot, type RuntimeJob } from "@/lib/runtime/health";
+import { RUNTIME_JOB_FRESHNESS_MINUTES, type RuntimeHealthSnapshot, type RuntimeJob, type RuntimeReadyQueue } from "@/lib/runtime/health";
 
 /**
  * The founder's view of the whole business.
@@ -58,6 +58,15 @@ function counts(raw: unknown): CountsByKey {
   return out;
 }
 
+function normalizeReadyQueue(raw: unknown): RuntimeReadyQueue | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { readyCount, oldestReadyAt } = raw as Record<string, unknown>;
+  return typeof readyCount === "number" && Number.isSafeInteger(readyCount)
+    && ((readyCount === 0 && oldestReadyAt === null)
+      || (readyCount > 0 && typeof oldestReadyAt === "string" && Number.isFinite(Date.parse(oldestReadyAt))))
+    ? { readyCount, oldestReadyAt } : undefined;
+}
+
 function normalizeRuntime(raw: unknown): RuntimeHealthSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const dto = raw as Record<string, unknown>;
@@ -75,18 +84,17 @@ function normalizeRuntime(raw: unknown): RuntimeHealthSnapshot | null {
       };
     }
   }
-  const restricted = dto.restrictedEvidenceScans as Record<string, unknown> | undefined;
-  const readyCount = restricted?.readyCount;
-  const oldestReadyAt = restricted?.oldestReadyAt;
-  const restrictedEvidenceScans = typeof readyCount === "number" && Number.isSafeInteger(readyCount)
-    && ((readyCount === 0 && oldestReadyAt === null)
-      || (readyCount > 0 && typeof oldestReadyAt === "string" && Number.isFinite(Date.parse(oldestReadyAt))))
-    ? { readyCount, oldestReadyAt } : undefined;
+  const email = dto.scheduledEmail as Record<string, unknown> | undefined;
+  const readyEmail = normalizeReadyQueue(email);
+  const failedCount = email?.failedCount;
+  const scheduledEmail = readyEmail && typeof failedCount === "number" && Number.isSafeInteger(failedCount) && failedCount >= 0
+    ? { ...readyEmail, failedCount } : undefined;
   return {
     heartbeats,
     oldestDueNotificationAt: s(dto.oldestDueNotificationAt),
     oldestDueScanAt: s(dto.oldestDueScanAt),
-    restrictedEvidenceScans,
+    scheduledEmail,
+    restrictedEvidenceScans: normalizeReadyQueue(dto.restrictedEvidenceScans),
   };
 }
 

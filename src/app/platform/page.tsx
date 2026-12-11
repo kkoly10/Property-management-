@@ -99,7 +99,6 @@ export default async function PlatformOverviewPage() {
 
   const { overview } = state;
   const { customers, plans, portfolio, money: ledger, operations } = overview;
-  const mailFailures = (operations.notificationJobsByStatus.dead_letter ?? 0) + (operations.notificationJobsByStatus.failed ?? 0);
   const nowMs = Date.parse(overview.generatedAt ?? "");
   const runtime = operations.runtime;
   const cronHealth: MetricStripItem[] = runtime ? (Object.keys(cronLabels) as RuntimeJob[]).map((job) => {
@@ -113,16 +112,19 @@ export default async function PlatformOverviewPage() {
       emphasis: value === "On schedule" ? "default" : "warning",
     };
   }) : [];
-  const mailDelayed = runtimeQueueIsDelayed(runtime?.oldestDueNotificationAt ?? null, nowMs);
+  const scheduledEmail = runtime?.scheduledEmail;
+  const mailFailures = scheduledEmail?.failedCount;
+  const mailDelayed = runtimeQueueIsDelayed(scheduledEmail?.oldestReadyAt ?? null, nowMs);
+  const mailNeedsAttention = (mailFailures ?? 0) > 0 || mailDelayed;
   const scansDelayed = runtimeQueueIsDelayed(runtime?.oldestDueScanAt ?? null, nowMs);
   const restricted = runtime?.restrictedEvidenceScans;
   const restrictedDelayed = runtimeQueueIsDelayed(restricted?.oldestReadyAt ?? null, nowMs);
-  const needsAttention = mailFailures > 0 || operations.documentsQuarantined > 0
-    || mailDelayed || scansDelayed || restrictedDelayed || cronHealth.some(item => item.value !== "On schedule");
+  const needsAttention = mailNeedsAttention || operations.documentsQuarantined > 0
+    || scansDelayed || restrictedDelayed || cronHealth.some(item => item.value !== "On schedule");
   const healthSummary = state.mode === "setup" ? "Preview"
     : needsAttention ? "Needs attention"
     : !runtime ? "Scheduler status unavailable"
-    : !restricted ? "Runtime observations incomplete" : "On schedule";
+    : !restricted || !scheduledEmail ? "Runtime observations incomplete" : "On schedule";
 
   const headline: MetricStripItem[] = [
     { label: "Customers", value: whole(customers.total), detail: `${whole(customers.newLast30Days)} joined in the last 30 days`, emphasis: "brand" },
@@ -134,7 +136,10 @@ export default async function PlatformOverviewPage() {
   const health: MetricStripItem[] = [
     ...cronHealth,
     { label: "Last charge generation", value: operations.lastCompletedChargeRunAt ? "Completed" : "No recorded charges", detail: operations.lastCompletedChargeRunAt ? when(operations.lastCompletedChargeRunAt) : undefined },
-    { label: "Mail job failures", value: whole(mailFailures), detail: mailDelayed ? `Ready mail has been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes` : "Failed or dead-lettered jobs", emphasis: mailFailures > 0 || mailDelayed ? "warning" : "default" },
+    { label: "Mail job failures", value: mailFailures === undefined ? "Unavailable" : whole(mailFailures),
+      detail: mailDelayed ? `Ready email has been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes`
+        : scheduledEmail ? `${whole(scheduledEmail.readyCount)} ready for the email worker` : undefined,
+      emphasis: mailNeedsAttention ? "warning" : "default" },
     { label: "Quarantined files", value: whole(operations.documentsQuarantined), detail: scansDelayed ? `Ready scans have been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes` : `${whole(operations.documentsRejected)} rejected by the scanner`, emphasis: operations.documentsQuarantined > 0 || scansDelayed ? "warning" : "default" },
     { label: "Restricted evidence ready for a worker", value: restricted ? whole(restricted.readyCount) : "Unavailable",
       detail: restricted?.oldestReadyAt ? `Oldest ready since ${when(restricted.oldestReadyAt)}` : undefined,
