@@ -254,13 +254,42 @@ test("confirms reconciliation for a verified reconciled payout with an empty exc
   expect(screen.getByText("All listed settlement batches are reconciled.")).toBeVisible();
 });
 
-test("reports an unavailable exception queue without a zero count", async () => {
-  workspace.mockResolvedValueOnce({ ...scoped([]), mode: "error" });
+test("reports unavailable payments, settlements and exceptions without claiming they are empty", async () => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), mode: "error", requestId: "payment-read-error" });
   await open();
+  expect(screen.getByRole("alert")).toHaveTextContent("Request payment-read-error.");
+  expect(screen.getByRole("heading", { name: "Recent payments unavailable" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Provider settlements unavailable" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Exception queue unavailable" })).toBeVisible();
   expect(screen.getByText("Current count unavailable")).toBeVisible();
   expect(screen.queryByText("0 open")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No payments recorded" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No settlements imported" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "No open exceptions" })).not.toBeInTheDocument();
+});
+
+test("keeps payment reference input during a read failure without reporting an unmatched reference or stale cursor", async () => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), mode: "error" });
+  await open({ paymentReference: "PAY-001", paymentAfter: `payments.${id(1)}.${payment(1).receivedAt}` });
+  expect(screen.getByRole("searchbox", { name: "Payment or external reference" })).toHaveValue("PAY-001");
+  expect(screen.getByRole("heading", { name: "Recent payments unavailable" })).toBeVisible();
+  expect(screen.queryByText("No payments match that exact reference.")).not.toBeInTheDocument();
+  expect(screen.queryByText(/This payment page is unavailable/)).not.toBeInTheDocument();
+});
+
+test("still validates a payment reference while the workspace read is unavailable", async () => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), mode: "error" });
+  await open({ paymentReference: "a".repeat(161) });
+  expect(screen.getByText("Enter a payment or external reference with at most 160 characters.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Clear reference" })).toHaveAttribute("href", "/app/payments#recent-payments");
+  expect(screen.getByRole("heading", { name: "Provider settlements unavailable" })).toBeVisible();
+});
+
+test.each(["ready", "setup"])("keeps the empty payment and settlement states when the workspace is %s", async (mode) => {
+  workspace.mockResolvedValueOnce({ ...scoped([]), mode });
+  await open();
+  expect(screen.getByRole("heading", { name: "No payments recorded" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "No settlements imported" })).toBeVisible();
 });
 
 test("links to exact resolution history only when the settlement reader reports access", async () => {

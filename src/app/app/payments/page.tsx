@@ -167,7 +167,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </div>
         {!register.validReference ? <p className="px-5 py-6 text-sm text-muted-foreground">
           Enter a payment or external reference with at most {paymentReferenceLimit} characters.
-        </p> : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
+        </p> : queueUnavailable ? (
+          <EmptyState icon={CircleAlert} title="Recent payments unavailable" description="Refresh to review recorded payments." />
+        ) : register.invalidPage ? <p className="px-5 py-6 text-sm text-muted-foreground">
           This payment page is unavailable. <Link href={paymentRegisterHref(register.reference, undefined, balanceSearch)} className="font-medium underline">Start from the first page</Link>
         </p> : register.items.length ? (
           /*
@@ -314,7 +316,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           description="Paid provider batches post only when imported items and gross, fee, and net totals reconcile."
           bodyClassName="p-0"
         >
-          {workspace.settlements.length ? (
+          {queueUnavailable ? (
+            <EmptyState icon={CircleAlert} title="Provider settlements unavailable" description="Refresh to review imported settlements." className="py-10" />
+          ) : workspace.settlements.length ? (
             <div className="divide-y">
               {workspace.settlements.map((settlement) => (
                 <div key={settlement.settlementId} className="px-5 py-5 sm:px-6">
