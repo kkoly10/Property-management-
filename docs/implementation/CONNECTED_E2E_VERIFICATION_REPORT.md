@@ -1,5 +1,54 @@
 # Connected browser verification
 
+## Qualified Spanish first use and recovery on December 11, 2026
+
+Exact `2b87ae0abb5595502f4e5296a2c44f8502fb744c` passed all 1,742 unit tests in
+250 files, lint, TypeScript, scheduler and migration checks. The static seal
+has SHA-256 `a8a21472195fe7b65546eb957ee60d1e0ec11c7ea7d9a282fe3bd7ae3cf9e7ac`.
+The migrations and PostgreSQL fixture scripts match the populated restore and
+15 native cases at `812f0a5`.
+
+The exact managed build passed 25 required cases across 15 files, four database
+readbacks, messaging replay verification and the $1,500 write-off replay.
+All five provider counters stayed at zero. The required seal has SHA-256
+`54cb7ea4156d79672f3b6cb9e8f9ff8e266a5bc80571a1098c57995fa2e0d8d1`.
+
+Seven exact focused cases passed on that same managed binary.
+
+- The landlord saved one unpublished Canadian listing in Spanish, returned through
+  the Spanish overview and reopened the same rental. The draft retained CAD and
+  an anonymous listing request returned 404.
+- The professional operator deferred and resumed portfolio setup, applied and reset
+  the command-center filters in Spanish, and returned through the completed import
+  receipt with the Canadian accounting book and workspace locale retained.
+- The owner and staff invitation jobs rendered Spanish secure links, denied an
+  unrelated verified actor and activated the intended accounts. The staff
+  activation retained its assigned role, property and MFA requirement.
+- The invited resident activated the intended account and downloaded the exact
+  authorized PDF.
+- The operator recovered a former household's committed check from a dropped
+  confirmation. The original request and operation key returned the same receipt,
+  allocation and balanced journal.
+- The operator recovered one finalized inspection at 320px after the initial response
+  was lost. The retry preserved the exact request, final version and linked evidence,
+  with one operation receipt, audit event and outbox event.
+
+The focused seal has SHA-256 `b5775b34c00891e33f5b720b7e9b275fcc73ee94257808c3aa77d54bec94c731`.
+The managed run stopped its disposable services and restored the dependencies it
+borrowed. Its seal has SHA-256 `1ea0c84300304e561ea733a32849c06077a0a2fd843cbc8537324a629c38d878`.
+On the earlier `9dfc379` checkpoint, the signed-out team entry redirected before
+its private page could supply the scoped login continuation. The exact entry now renders that continuation and
+keeps the invitation response private. The earlier manual case recovered on an
+isolated reattempt after Chromium crashed before submission. The earlier run's
+seal has SHA-256 `f4d92818e72a69e3092c61e8394af392ec17c98c36bba1baee35a2bbf5dd6b78`.
+
+All 370 standalone cases passed without retries or skips. The standalone seal
+has SHA-256 `43fdcd91fc042f012a173bb3db05506c52ec1c7d85b09d39e1f76696cb8c5b6b`.
+The active Cloud preview passed 25 route and content checks and 66 additional GET
+checks. The probes included the Spanish professional dashboard, landlord overview,
+listing form and staff entry.
+The live seal has SHA-256 `e2f37baa7630ca5cfea491e862880fe1a28752be5c1d0cce8d2f75284729e74f`.
+
 ## Qualified bilingual Cloud preview on December 11, 2026
 
 Exact `fd795750408a8f1d271f2ec9b41834c55cc4e20c` passed all 1,696 unit tests in
@@ -22,8 +71,7 @@ stayed at zero and the local stacks stopped. The managed seal has SHA-256
 `1dbc5ef948906acba3d9f73ba6c7bbac232bf45691690bb7a8f88cf602f324f9`.
 
 All 370 standalone browser cases passed without retries or skips. The
-standalone seal has SHA-256 `83d492dd086c5378a61bb7327cd522839a0e40c101d8eb847c5a561d6748b226`. The active Cloud
-preview passed 25 route and content checks and 61 additional GET checks. The
+standalone seal has SHA-256 `83d492dd086c5378a61bb7327cd522839a0e40c101d8eb847c5a561d6748b226`. The Cloud preview at that checkpoint passed 25 route and content checks and 61 additional GET checks. The
 latest probes verified Spanish invitation display, English fallback and exact
 Spanish rental setup in the preview. The live seal has SHA-256
 `2f97c1bca8e067d705922c4e8bb3c5274bee96a41d7f4512a1e227445b93f72b`.
