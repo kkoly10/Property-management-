@@ -65,9 +65,28 @@ test("restricted billing preserves an exact vendor correction and an existing ow
     'journals',(select jsonb_agg(to_jsonb(j) order by id) from public.journal_transactions j where j.organization_id=${org} and id in (${oldJournals})),
     'entries',(select jsonb_agg(to_jsonb(e) order by id) from public.journal_entries e where e.organization_id=${org} and journal_transaction_id in (${oldJournals})));`);
   const originalRecords = frozenRecords();
+  const closureReadFootprint = () => read<string>(`select to_json(encode(sha256(convert_to(jsonb_build_object(
+    'closureActions',(select jsonb_agg(to_jsonb(r) order by id) from private.organization_closure_actions r where organization_id=${org}),
+    'vendorSettlements',(select jsonb_agg(to_jsonb(r) order by id) from private.vendor_payable_settlements r where organization_id=${org}),
+    'journalTransactions',(select jsonb_agg(to_jsonb(r) order by id) from public.journal_transactions r where organization_id=${org}),
+    'journalEntries',(select jsonb_agg(to_jsonb(r) order by id) from public.journal_entries r where organization_id=${org}),
+    'audit',(select jsonb_agg(to_jsonb(r) order by id) from audit.audit_events r where organization_id=${org}),
+    'outbox',(select jsonb_agg(to_jsonb(r) order by id) from private.outbox_events r where organization_id=${org}),
+    'idempotency',(select jsonb_agg(to_jsonb(r) order by id) from private.idempotency_records r where organization_id=${org})
+    )::text,'UTF8')),'hex'));`);
+  function unchangedClosureRead(before: string) {
+    const after = closureReadFootprint();
+    expect(after).toBe(before);
+    return { before, after };
+  }
   const plan = (status: "active" | "restricted") => read<string>(`update public.organization_subscriptions set status=${quote(status)}
     where organization_id=${org} and plan_code='pro' returning to_json(status);`);
   const detailPath = `/app/maintenance/${order.requestId}`;
+  const closurePath = "/settings/organization-closure";
+  const vendorPayablesPath = `${closurePath}/vendor-payables`;
+  const vendorBlockerTitle = "Vendor costs awaiting settlement";
+  const vendorControl = `#vendor-payable-${order.workOrderId}`;
+  const canonicalVendorControl = `${detailPath}${vendorControl}`;
   const ownerPath = `/app/owner-statements/${ownerEntityId}?propertyId=${primaryProperty}`;
   const exportPath = `/api/v1/owner-statements/${statementSnapshotId}/export`;
   const draftPath = "/api/v1/owner-statements/draft";
@@ -79,6 +98,28 @@ test("restricted billing preserves an exact vendor correction and an existing ow
   const reason = "External check was voided before it cleared.";
   const contexts = await Promise.all(Array.from({ length: 3 }, () => browser.newContext({ baseURL })));
   const [operator, reviewer, outside] = await Promise.all(contexts.map((context) => context.newPage()));
+  const repairControl = operator.locator(vendorControl);
+  async function expectClosureVendorPayables(count: 0 | 1) {
+    await operator.goto(closurePath);
+    const countRow = operator.locator("dt").filter({ hasText: /^Vendor costs awaiting settlement$/ }).locator("..");
+    await expect(countRow.locator("dd")).toHaveText(String(count));
+    const blockerLink = countRow.getByRole("link", { name: vendorBlockerTitle, exact: true });
+    if (count === 1) {
+      await expect(blockerLink).toHaveAttribute("href", vendorPayablesPath);
+      await blockerLink.click();
+    } else {
+      await expect(blockerLink).toHaveCount(0);
+      await operator.goto(vendorPayablesPath);
+    }
+    await expect(operator).toHaveURL(new URL(vendorPayablesPath, baseURL).href);
+    await expect(operator.getByRole("heading", { name: vendorBlockerTitle, exact: true })).toBeVisible();
+    if (count === 1) {
+      await expect(operator.getByText("Showing 1 of 1 unsettled vendor payables", { exact: true })).toBeVisible();
+    } else {
+      await expect(operator.getByText("No unsettled vendor payables to review.", { exact: true })).toBeVisible();
+      await expect(operator.getByRole("link", { name: "Review vendor payable", exact: true })).toHaveCount(0);
+    }
+  }
   try {
     await signIn(operator, admin.email, password, detailPath);
     const exported = await operator.request.get(exportPath);
@@ -112,13 +153,28 @@ test("restricted billing preserves an exact vendor correction and an existing ow
       await expect(outside.getByText(originalReference, { exact: false })).toHaveCount(0);
     });
 
-    await test.step("verify MFA and correct only the earlier external vendor receipt", async () => {
+    const ownerAal1 = await test.step("require owner MFA before showing the closure vendor register", async () => {
+      const before = closureReadFootprint();
+      await operator.goto(vendorPayablesPath);
+      await expect(operator.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+      await expect(operator.getByRole("link", { name: "Continue to security check", exact: true })).toBeVisible();
+      await expect(operator.getByRole("link", { name: "Review vendor payable", exact: true })).toHaveCount(0);
+      return unchangedClosureRead(before);
+    });
+
+    const originalPayable = await test.step("verify MFA and correct only the earlier external vendor receipt", async () => {
       await operator.goto(detailPath);
       await expect(operator.getByText(originalReference, { exact: false })).toBeVisible();
       await expect(operator.getByRole("button", { name: "Record correction" })).toHaveCount(0);
       await operator.getByRole("link", { name: "Verify with MFA to update the payable" }).click();
       await enrollLocalAuthenticator(operator);
       await expect(operator).toHaveURL(new URL(detailPath, baseURL).href);
+
+      const before = closureReadFootprint();
+      await expectClosureVendorPayables(0);
+      await operator.goto(detailPath);
+      const footprint = unchangedClosureRead(before);
+
       await expect(operator.locator('input[name="settlementId"]')).toHaveValue(settlementId);
       await operator.getByLabel("Correction reason").fill(reason);
       await operator.getByRole("button", { name: "Record correction" }).click();
@@ -138,22 +194,55 @@ test("restricted billing preserves an exact vendor correction and an existing ow
       const retained = await operator.request.get(exportPath);
       expect(retained.status()).toBe(200);
       expect(await retained.text()).toBe(csv);
+      return footprint;
+    });
+
+    const reopenedPayable = await test.step("open the exact reopened repair from the owner closure blocker", async () => {
+      const before = closureReadFootprint();
+      await expectClosureVendorPayables(1);
+      const repairLink = operator.getByRole("link", { name: "Review vendor payable", exact: true });
+      await expect(repairLink).toHaveCount(1);
+      await expect(repairLink).toHaveAttribute("href", canonicalVendorControl);
+      await expect(operator.getByText(originalReference, { exact: false })).toHaveCount(0);
+      await expect(operator.getByText(reason, { exact: false })).toHaveCount(0);
+
+      await reviewer.goto(vendorPayablesPath);
+      await expect(reviewer.getByText("Workspace ownership required", { exact: true })).toBeVisible();
+      await expect(reviewer.getByRole("link", { name: "Review vendor payable", exact: true })).toHaveCount(0);
+
+      await repairLink.click();
+      await expect(operator).toHaveURL(new URL(canonicalVendorControl, baseURL).href);
+      await expect(repairControl.getByText("$320.00 · Open payable", { exact: true })).toBeVisible();
+      await expect(repairControl.getByRole("button", { name: "Record external payment", exact: true })).toBeVisible();
+      return unchangedClosureRead(before);
     });
 
     expect(plan("active")).toBe("active");
     const recovered = await operator.request.post(finalizePath, finalization);
     expect(recovered.status()).toBe(409);
     expect(await recovered.json()).toEqual({ error: "This exact calculation is already finalized." });
-    await operator.getByLabel("Date paid").fill(payable.costDate);
-    await operator.getByLabel("Payment method").selectOption("check");
-    await operator.getByLabel("Bank or receipt reference").fill("SYNTHETIC-VENDOR-CHECK-REPLACEMENT");
-    await operator.getByRole("button", { name: "Record external payment" }).click();
+    await repairControl.getByLabel("Date paid").fill(payable.costDate);
+    await repairControl.getByLabel("Payment method").selectOption("check");
+    await repairControl.getByLabel("Bank or receipt reference").fill("SYNTHETIC-VENDOR-CHECK-REPLACEMENT");
+    await repairControl.getByRole("button", { name: "Record external payment", exact: true }).click();
     await expect(operator.getByText("$320.00 · External payment recorded", { exact: true })).toBeVisible();
     await expect(operator.getByText("SYNTHETIC-VENDOR-CHECK-REPLACEMENT", { exact: false })).toBeVisible();
     expect(frozenRecords()).toEqual(originalRecords);
     const finalExport = await operator.request.get(exportPath);
     expect(finalExport.status()).toBe(200);
     expect(await finalExport.text()).toBe(csv);
+    const replacementPayable = await test.step("clear the closure blocker and reject its old cursor after replacement", async () => {
+      const before = closureReadFootprint();
+      await expectClosureVendorPayables(0);
+      await operator.goto(`${vendorPayablesPath}?after=${cost.journalTransactionId}`);
+      await expect(operator.getByText("This vendor payable page is unavailable", { exact: true })).toBeVisible();
+      const firstPage = operator.getByRole("link", { name: "First page", exact: true });
+      await expect(firstPage).toHaveAttribute("href", vendorPayablesPath);
+      await firstPage.click();
+      await expect(operator.getByText("No unsettled vendor payables to review.", { exact: true })).toBeVisible();
+      await operator.goto(detailPath);
+      return unchangedClosureRead(before);
+    });
     await test.step("recover the original corrected receipt from scoped vendor payment history", async () => {
       const historyPath = `${detailPath}/vendor-settlements`;
       const originalPath = `${historyPath}?receipt=${settlementId}`;
@@ -193,6 +282,13 @@ test("restricted billing preserves an exact vendor correction and an existing ow
       correctedReceiptRecovered: true, neighboringPropertyDenied: true, usage,
     }, null, 2) + "\n");
     await testInfo.attach("restricted vendor correction evidence", { path: report, contentType: "application/json" });
+    expect(new Set([originalPayable.before, reopenedPayable.before, replacementPayable.before]).size).toBe(3);
+    await testInfo.attach("closure-vendor-payables", { contentType: "application/json", body: JSON.stringify({
+      organizationId: statementInput.organizationId, workOrderId: order.workOrderId, maintenanceRequestId: order.requestId,
+      costTransactionId: cost.journalTransactionId, blockerCounts: [0, 1, 0], ownerAal1Gated: true, ownerAal2Read: true,
+      samePropertyNonownerDenied: true, canonicalRepairOpened: true, settledCursorRejected: true, readSideEffects: false,
+      readFootprints: { ownerAal1, original: originalPayable, reopened: reopenedPayable, replacement: replacementPayable },
+    }) });
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
