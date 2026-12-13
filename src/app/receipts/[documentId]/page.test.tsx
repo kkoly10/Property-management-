@@ -20,8 +20,8 @@ const receipt = {
 const refund = { kind: "refund", amountMinor: 200, currencyCode: "USD", effectiveOn: "2026-12-03" };
 const bankReturn = { kind: "bank_return", amountMinor: 800, currencyCode: "USD", effectiveOn: "2026-12-04" };
 
-async function open(from = "receipt-history") {
-  return render(await ReceiptPage({ params: Promise.resolve({ documentId }), searchParams: Promise.resolve({ from }) }));
+async function open(from = "receipt-history", lang?: string | string[]) {
+  return render(await ReceiptPage({ params: Promise.resolve({ documentId }), searchParams: Promise.resolve({ from, lang }) }));
 }
 
 beforeEach(() => {
@@ -103,5 +103,33 @@ it("keeps a prior summary without the new field and refuses a receipt outside sc
   rpc.mockResolvedValueOnce({ data: null, error: { code: "P0002", message: "RECEIPT_NOT_FOUND" } });
   await open();
   expect(screen.getByText("Receipt unavailable")).toBeVisible();
+  expect(screen.queryByText("PAY-FORMER")).not.toBeInTheDocument();
+});
+
+it("localizes the exact resident receipt and its return link without changing the posted evidence", async () => {
+  rpc.mockResolvedValue({ data: { ...receipt, source: "check", externalReference: "EXACT-CHECK", postedAdjustments: [refund] }, error: null });
+  await open("receipt-history", "es-MX");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_payment_receipt", { p_document_id: documentId });
+  expect(screen.getByRole("main")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByRole("heading", { name: "Recibo de pago" })).toBeVisible();
+  expect(screen.getByText("PAY-FORMER")).toBeVisible();
+  expect(screen.getByText("EXACT-CHECK")).toBeVisible();
+  expect(screen.getByText(/· Cheque$/)).toBeVisible();
+  expect(screen.getByText("Reembolsado parcialmente")).toBeVisible();
+  expect(screen.getByText("December rent")).toBeVisible();
+  const amount = new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD" }).format(10).replace(/\s/g, " ");
+  expect(screen.getByText(amount)).toBeVisible();
+  const adjustments = within(screen.getByRole("region", { name: "Ajustes de pago registrados" }));
+  expect(adjustments.getByText("Reembolso")).toBeVisible();
+  const formatted = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(refund.effectiveOn));
+  expect(adjustments.getByText(formatted)).toHaveAttribute("datetime", refund.effectiveOn);
+  expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute("href", "/home/receipts?lang=es-MX");
+});
+
+it("uses the localized denial without rendering another resident's receipt", async () => {
+  rpc.mockResolvedValue({ data: null, error: { code: "P0002", message: "RECEIPT_NOT_FOUND" } });
+  await open("receipt-history", "es-MX");
+  expect(screen.getByRole("main")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByText("Recibo no disponible")).toBeVisible();
   expect(screen.queryByText("PAY-FORMER")).not.toBeInTheDocument();
 });

@@ -7,7 +7,10 @@ import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 const path = "/home/receipts";
 const receiptHref = (id: string) => `/receipts/${id}`;
 const receiptHistoryHref = (id: string) => `${receiptHref(id)}?from=receipt-history`;
+const spanishHistory = `${path}?lang=es-MX`;
+const spanishReceipt = (id: string) => `${receiptHistoryHref(id)}&lang=es-MX`;
 const receiptsList = (page: Page) => page.getByRole("list", { name: "Payment receipts" });
+const spanishList = (page: Page) => page.getByRole("list", { name: "Recibos de pago" });
 const listed = (page: Page) => receiptsList(page).getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
 
 test("a former resident finds an exact older check receipt through bounded receipt history", async ({ page, browser, baseURL }, testInfo) => {
@@ -57,6 +60,56 @@ test("a former resident finds an exact older check receipt through bounded recei
   await page.getByRole("link", { name: "Start from the first page", exact: true }).click();
   await expect(receiptsList(page).getByRole("listitem")).toHaveCount(20);
 
+  await test.step("reach the same historical receipt in Spanish from a separate signed-in browser", async () => {
+    const spanishContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+    try {
+      const spanish = await spanishContext.newPage();
+      await signIn(spanish, fixture.resident.email, fixture.password, "/home");
+      await spanish.goto("/home?lang=es-MX");
+      const paymentRegion = spanish.getByRole("region", { name: "Pagos recientes" });
+      const history = paymentRegion.getByRole("link", { name: "Historial de recibos", exact: true });
+      await expect(history).toHaveAttribute("href", spanishHistory);
+      await history.click();
+      await expect(spanish).toHaveURL(spanishHistory);
+      await expect(spanish.getByRole("heading", { name: "Historial de recibos", exact: true })).toBeVisible();
+      await expect(spanish.locator('[lang="es-MX"]', { has: spanishList(spanish) })).toHaveCount(1);
+      await expect(spanishList(spanish).getByRole("listitem")).toHaveCount(20);
+      await spanish.getByRole("link", { name: "Siguiente página", exact: true }).click();
+      await expect(spanish).toHaveURL((url) => url.pathname === path && url.searchParams.get("lang") === "es-MX"
+        && url.searchParams.get("after") === `receipts.${receipts[19].paymentId}`);
+      await expect(spanishList(spanish).getByRole("listitem")).toHaveCount(6);
+      const spanishHrefs = await spanishList(spanish).getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      expect(spanishHrefs).toEqual(receipts.slice(20).map(({ receiptDocumentId }: { receiptDocumentId: string }) => spanishReceipt(receiptDocumentId)));
+      await expect.poll(() => spanish.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+      const exact = spanishList(spanish).locator(`a[href="${spanishReceipt(oldest.receiptDocumentId)}"]`);
+      await exact.click();
+      await expect(spanish).toHaveURL(spanishReceipt(oldest.receiptDocumentId));
+      await expect(spanish.getByRole("main")).toHaveAttribute("lang", "es-MX");
+      await expect(spanish.getByRole("heading", { name: "Recibo de pago", exact: true })).toBeVisible();
+      await expect(spanish.getByText(oldest.publicReference, { exact: true })).toBeVisible();
+      const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD" }).format(1);
+      await expect(spanish.getByText(money, { exact: true }).first()).toBeVisible();
+      await expect(spanish.getByText(/· Cheque$/)).toBeVisible();
+      const returnLink = spanish.getByRole("link", { name: "Volver", exact: true });
+      await expect(returnLink).toHaveAttribute("href", spanishHistory);
+      await returnLink.click();
+      await expect(spanish).toHaveURL(spanishHistory);
+      await expect(spanishList(spanish).getByRole("listitem")).toHaveCount(20);
+
+      await spanish.goto(`${spanishHistory}&after=receipts.${newReceipt.paymentId}`);
+      await expect(spanish.getByText("Página de recibos no disponible", { exact: true })).toBeVisible();
+      await expect(spanishList(spanish)).toHaveCount(0);
+      await spanish.getByRole("link", { name: "Volver a la primera página", exact: true }).click();
+      await expect(spanish).toHaveURL(spanishHistory);
+      await expect(spanishList(spanish).getByRole("listitem")).toHaveCount(20);
+      await spanish.getByRole("link", { name: "Volver al inicio", exact: true }).click();
+      await expect(spanish).toHaveURL("/home?lang=es-MX");
+    } finally {
+      await spanishContext.close();
+    }
+  });
+
   const incomingContext = await browser.newContext({ baseURL });
   try {
     const incoming = await incomingContext.newPage();
@@ -65,10 +118,18 @@ test("a former resident finds an exact older check receipt through bounded recei
     await incoming.goto(oldestHistoryHref);
     await expect(incoming.getByText("Receipt unavailable", { exact: true })).toBeVisible();
     await expect(incoming.getByText(oldest.publicReference, { exact: true })).toHaveCount(0);
+    await incoming.goto(spanishReceipt(oldest.receiptDocumentId));
+    await expect(incoming.getByText("Recibo no disponible", { exact: true })).toBeVisible();
+    await expect(incoming.getByText(oldest.publicReference, { exact: true })).toHaveCount(0);
   } finally {
     await incomingContext.close();
   }
   expect(accounting()).toBe(before);
+  await testInfo.attach("resident-receipt-language-continuity", { body: JSON.stringify({
+    locales: ["en-US", "es-MX"], pages: [20, 6], exactSameReceipt: true, paginationLocaleRetained: true,
+    returnLocaleRetained: true, spanishSuccessorDenied: true, ledgerUnchanged: true,
+  }), contentType: "application/json" });
+
   await testInfo.attach("historical resident receipt readback", { body: JSON.stringify({
     postedReceipts: 26, pages: [20, 6], exactFormerReceipt: true, foreignCursorDenied: true, successorDenied: true,
     ledgerUnchanged: true, backToResidentReceiptHistory: true, defaultReceiptBackPreserved: true, viewport: 390,

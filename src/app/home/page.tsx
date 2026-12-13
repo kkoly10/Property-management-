@@ -24,6 +24,7 @@ import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { getConversationWorkspace } from "@/lib/data/messaging";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
 import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
+import { receiptHistoryPath, receiptLanguageHref } from "./receipts/receipt-presentation";
 
 export const dynamic = "force-dynamic";
 
@@ -264,7 +265,7 @@ export default async function ResidentHomePage({ searchParams }: {
               <p className="mt-1 text-sm text-muted-foreground">{copy.receiptDetail}</p>
             </div>
             <div className="flex flex-wrap justify-end gap-1">
-              <Button asChild variant="ghost" size="sm"><Link href="/home/receipts">{copy.receiptHistory}</Link></Button>
+              <Button asChild variant="ghost" size="sm"><Link href={receiptLanguageHref(receiptHistoryPath, locale)}>{copy.receiptHistory}</Link></Button>
               <Button asChild variant="ghost" size="sm"><Link href="/payments/new">{copy.payments}</Link></Button>
             </div>
           </header>
