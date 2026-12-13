@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { issueApplicationAgreementAction, type AgreementIssueResult } from "@/lib/agreements/actions";
 import { AgreementIssueForm } from "./agreement-forms";
@@ -179,7 +179,7 @@ it("recovers the original captured application request after a lost response and
 
   expect(await screen.findByRole("alert")).toHaveTextContent("The signing request could not be confirmed.");
   expect(screen.getByRole("link", { name: "Check signing request" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
-  expect(screen.getByRole("button", { name: "Retry same signing request" })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Retry same signing request" })).toHaveFocus());
   expect(versionPicker()).toBeDisabled();
 
   rerender(<AgreementIssueForm {...props} agreementId={replacedVersionId}
