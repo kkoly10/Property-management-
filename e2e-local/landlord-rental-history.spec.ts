@@ -145,7 +145,8 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   await expect(historyHeading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
 
   await page.goto(`${history}?after=history.${randomUUID()}&lang=es-MX`);
-  await expect(page.getByRole("alert")).toHaveText("Esta página del historial de la renta no está disponible. Volver a la primera página");
+  const stalePage = "Esta página del historial de la renta no está disponible. Volver a la primera página";
+  await expect(page.getByRole("alert").filter({ hasText: stalePage })).toHaveText(stalePage);
   await expect(page.getByRole("list", { name: "Registros de renta" })).toHaveCount(0);
   await page.getByRole("link", { name: "Volver a la primera página" }).press("Enter");
   await expect(page).toHaveURL(`${baseURL}${history}?lang=es-MX`);

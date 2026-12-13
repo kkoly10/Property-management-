@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ownerStatementCopy } from "@/app/owner/statements/statement-copy";
 
 const source = (path: string) => readFileSync(resolve(__dirname, path), "utf8");
 
@@ -29,10 +30,12 @@ describe("Crecy Owner secondary workspaces", () => {
   });
 
   it("renders statement detail as an immutable financial record, not a KPI card wall", () => {
-    expect(statement).toContain("Statement financial summary");
-    expect(statement).toContain("Account summary ledger");
-    expect(statement).toContain("Recorded remittances");
-    expect(statement).toContain("Record integrity");
+    const sections = {
+      financialSummary: "Statement financial summary", accountSummary: "Account summary ledger",
+      remittances: "Recorded remittances", integrity: "Record integrity",
+    };
+    expect(ownerStatementCopy["en-US"]).toMatchObject(sections);
+    for (const key of Object.keys(sections)) expect(statement).toContain(`{copy.${key}}`);
     expect(statement).toContain("item.sha256Hex");
     expect(statement).toContain("getOwnerStatementDetail(statementId)");
     expect(statement).toContain("/api/v1/owner-statements/${statementId}/export");
