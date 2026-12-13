@@ -192,7 +192,7 @@ it("hides the recorded tenancy date summary when portfolio access is restricted"
 it("shows unassigned undated follow-ups and preserves their exact scope and destination", async () => {
   const undated = { propertyName: "Fixture property", assigneeLabel: null, waitingReason: null, overdue: false, dueOn: null,
     requestId: null, unitId: null };
-  services.followUps.mockResolvedValue({ count: 4, hasMore: false, items: [
+  services.followUps.mockResolvedValue({ mode: "ready", count: 4, hasMore: false, items: [
     { ...undated, kind: "work_order", resourceId: workOrderId, requestId, label: "WO-1", overdue: true, dueOn: "2026-12-01" },
     { ...undated, kind: "conversation", resourceId: conversationId, label: "Resident conversation" },
     { ...undated, kind: "inquiry", resourceId: inquiryId, unitId, label: "INQ-DCBA98765432", waitingReason: "resident" },
