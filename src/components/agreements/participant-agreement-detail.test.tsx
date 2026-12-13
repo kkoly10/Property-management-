@@ -1,9 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), consent: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), consent: vi.fn(), moveIn: vi.fn() }));
 vi.mock("@/lib/data/rental-agreements", () => ({ getRentalAgreement: mocks.read }));
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: mocks.consent }));
+vi.mock("@/lib/data/resident-move-in", () => ({ getResidentMoveInChecklist: mocks.moveIn }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { AgreementDetail } from "./agreement-pages";
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.read.mockResolvedValue({ mode: "ready", agreement, organizationId: null, actorId });
   mocks.consent.mockReturnValue(consent);
+  mocks.moveIn.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -57,4 +59,20 @@ it("keeps a blocked Spanish reader without signing or PDF controls", async () =>
   expect(screen.getByText("Este contrato no está disponible para tu cuenta.")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Descarga el PDF del contrato" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Firma el contrato" })).toBeNull();
+});
+
+it("keeps the exact executed agreement and its move-in checklist in Spanish", async () => {
+  mocks.read.mockResolvedValue({ mode: "ready", agreement: { ...agreement, status: "executed", tenancyStatus: "scheduled" }, organizationId: null, actorId });
+  mocks.moveIn.mockResolvedValue([{ tenancyId: "10000000-0000-4000-8000-000000000004", propertyName: agreement.propertyLabel,
+    unitCode: agreement.unitLabel, state: "planned", startOn: "2027-01-20", appointmentOn: "2027-01-21", handedOverOn: null }]);
+  render(await AgreementDetail({ surface: "participant", agreementId, locale: "es-MX" }));
+
+  expect(mocks.moveIn).toHaveBeenCalledExactlyOnceWith(agreementId);
+  const checklist = screen.getByRole("region", { name: "Lista para la mudanza" });
+  expect(checklist).toHaveAttribute("lang", "es-MX");
+  expect(checklist).toHaveTextContent("Fixture property · Unidad 2B");
+  expect(screen.getByText("Cita de mudanza").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2027-01-21");
+  expect(screen.queryByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Descarga el PDF del contrato" }))
+    .toHaveAttribute("href", `/api/v1/rental-agreements/${agreementId}/artifacts?surface=participant&kind=source`);
 });
