@@ -1,8 +1,33 @@
 # Connected browser verification
 
+## Qualified 267-migration preview on December 13, 2026
+
+The Cloud preview serves `2a53386105163bfbdcde879f06ffaa8844682068`. All 1,938 unit tests passed
+on `e88e466` after the signing recovery test was adjusted to wait
+for focus. That adjustment touched only the unit test. TypeScript, lint,
+scheduler and migration checks also passed. The static and physical restore
+evidence seals have SHA-256 `fea4e37a4ec455dd5e7e42a046fb76f9837dd94646f8628c376cbbece88c2fc9` and `d7ef565a61462c1fe1367754274f3068be994d14ba66f02a5eeb692880ba5433`.
+
+The managed build passed 25 required connected cases and three focused cases.
+The resident lost confirmation after a move-in disagreement committed and
+recovered the original response with the same submission and receipt. A second
+resident was denied the report. The owner reviewed the exact unsettled vendor
+cost after correcting the original check. The confirmed replacement cleared
+the blocker, and opening the list and repair added no records. The verified
+landlord then explicitly activated a filed agreement from the exact approved
+PDF and roster. The scheduled tenancy, lease, and charge schedule were linked
+to the filing. The existing authorities denied a different roster and an
+outside-property operator. The move-in action remained separate. Provider
+counters stayed at zero and the isolated stack stopped normally. The managed
+evidence seal has SHA-256 `2939bc6cdf7a5255acc78e34abba93e5be6d66fc50f1f831cd19cad74c6488be`.
+
+The production build passed all 373 standalone browser cases. The live proxy
+passed 25 route and content checks and 80 additional GET checks. The standalone
+and live seals have SHA-256 `f09f09e3e83361c3a0413b1339c0ec05cf5980f911df76dc6c844ca7484ba274` and `61d008c699b4c12eef87846af2cf9484c4832a561e17889f4f3a87c7ff86412e`.
+
 ## Qualified 266-migration preview on December 13, 2026
 
-The Cloud preview serves `31171f9d69c4eb18a14d381b35999c3fb5cfa5f0`. All 1,915 unit tests and all
+The Cloud preview at this checkpoint served `31171f9d69c4eb18a14d381b35999c3fb5cfa5f0`. All 1,915 unit tests and all
 19 migration-ledger tests passed, including the native ledger case. TypeScript,
 lint, scheduler, and migration checks passed. The static and ledger evidence
 seals have SHA-256 `f04d3566206739bee5275e16594a6e657a697aeb338e834c8cfb776e14337261` and `ba13bffe860bc42f200d03f7d6aa381db6705aa2d122bb97c14f41249a892bc0`.
