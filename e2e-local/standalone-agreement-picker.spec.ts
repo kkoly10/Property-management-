@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import type { ExistingLeaseActivationReceipt } from "../src/lib/validation/leasing";
 import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
 import { signIn } from "./maintenance-fixture";
 
@@ -11,6 +12,7 @@ const database = process.env.CRECY_STANDALONE_AGREEMENT_PICKER_E2E_DB_URL!;
 const operatorPath = "/app/agreements";
 const optionsPath = "/api/v1/rental-agreements/issue-options";
 const leaseOptionsPath = "/api/v1/tenancies/existing-lease-options";
+const activationPath = "/api/v1/tenancies/activate-existing-lease";
 const consentVersion = "esign_consent@1.0.0#260463bcf84a7827";
 const q = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -88,14 +90,14 @@ test("a verified owner pages standalone agreement sources and only a named verif
     }
     return { id: data.user.id, email };
   }
-  const [owner, staff, renter, unconfirmed] = await Promise.all([
-    identity("owner"), identity("staff"), identity("renter"), identity("unconfirmed", false),
+  const [owner, staff, renter, unconfirmed, outside] = await Promise.all([
+    identity("owner"), identity("staff"), identity("renter"), identity("unconfirmed", false), identity("outside"),
   ]);
   const { organizationId } = nativeSql<{ organizationId: string }>(`set role service_role; select public.create_organization_as_actor(
     ${q(owner.id)},'Synthetic agreement portfolio',${q("agreement-" + nonce)},'property_manager','US','en-US','UTC',
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${q(randomUUID())});`);
   const org = q(organizationId);
-  const [entity, book, membership] = Array.from({ length: 3 }, () => q(randomUUID()));
+  const [entity, book, membership, outsideMembership] = Array.from({ length: 4 }, () => q(randomUUID()));
   const property = { id: randomUUID(), name: "ZZ Agreement property" };
   const rental = { id: randomUUID(), name: "ZZ-Agreement rental" };
   const properties = [...choices("A Property "), property];
@@ -122,9 +124,10 @@ test("a verified owner pages standalone agreement sources and only a named verif
         ids.name,'multifamily','US','31 Fixture Lane','UTC','active'
       from (values ${properties.map((row) => `(${q(row.id)}::uuid,${q(row.name)})`).join(",")}) ids(id,name);
     insert into public.organization_memberships(id,organization_id,user_id,role_code,status)
-      values(${membership},${org},${q(staff.id)},'property_manager','active');
+      values(${membership},${org},${q(staff.id)},'property_manager','active'),
+        (${outsideMembership},${org},${q(outside.id)},'property_manager','active');
     insert into public.membership_property_scopes(organization_id,membership_id,property_id)
-      values(${org},${membership},${q(property.id)});
+      values(${org},${membership},${q(property.id)}),(${org},${outsideMembership},${q(properties[0].id)});
     insert into public.units(id,organization_id,property_id,unit_code)
       values ${rentals.map((row) => `(${q(row.id)},${org},${q(property.id)},${q(row.name)})`).join(",")};
     insert into public.documents(id,organization_id,property_id,unit_id,document_type,title)
@@ -165,10 +168,12 @@ test("a verified owner pages standalone agreement sources and only a named verif
   };
   const staffContext = await browser.newContext({ baseURL });
   const renterContext = await browser.newContext({ baseURL });
+  const outsideContext = await browser.newContext({ baseURL });
   try {
     const staffPage = await staffContext.newPage();
     const renterPage = await renterContext.newPage();
-    await Promise.all([blockedElsewhere(page), blockedElsewhere(staffPage), blockedElsewhere(renterPage)]);
+    const outsidePage = await outsideContext.newPage();
+    await Promise.all([page, staffPage, renterPage, outsidePage].map(blockedElsewhere));
     const pdfSelect = page.getByLabel("Agreement PDF version", { exact: true });
     const issue = page.getByRole("button", { name: "Create signing request", exact: true });
     const ownerCheck = page.getByRole("link", { name: "Verify with MFA to issue an agreement" });
@@ -384,7 +389,7 @@ test("a verified owner pages standalone agreement sources and only a named verif
         participantSourceMatches: true, before, after }, null, 2),
     });
 
-    await test.step("file the executed agreement and review its exact off-page PDF in tenancy setup", async () => {
+    const { filed, readFiling } = await test.step("file the executed agreement and review its exact off-page PDF in tenancy setup", async () => {
       const agreementPath = `${operatorPath}/${agreementId}`;
       const operatorSource = `/api/v1/rental-agreements/${agreementId}/artifacts?surface=operator&kind=source`;
       await page.goto(agreementPath);
@@ -404,7 +409,7 @@ test("a verified owner pages standalone agreement sources and only a named verif
       const setupPath = "/app/leases/record?" + new URLSearchParams({ propertyId: property.id, unitId: rental.id, versionId: selected.versionId });
       await expect(continueToSetup).toHaveAttribute("href", setupPath);
 
-      const readFiling = () => nativeSql<Record<string, unknown>>(`begin read only;
+      const readFiling = () => nativeSql<{ executionSha256: string; filing: Record<string, unknown> } & Record<string, unknown>>(`begin read only;
         select jsonb_build_object('agreementId',a.id,'status',a.status,'sourceVersionId',a.source_version_id,
           'sourceSha256',a.source_sha256,'executionSha256',a.evidence_sha256,
           'signatures',(select jsonb_agg(jsonb_build_object('actorId',s.user_id,'capacity',s.capacity,'name',sig.signed_name,
@@ -457,8 +462,141 @@ test("a verified owner pages standalone agreement sources and only a named verif
         privatePdfSha256: digest, unrelatedParticipantDenied: true, renterOperatorSelectionDenied: true,
         effects: finalEffects,
       }, null, 2) });
+      return { filed, readFiling };
     }, { timeout: 45_000 });
+
+    await test.step("schedule only the verified renter from the exact filed agreement", async () => {
+      const futureDate = nativeSql<string>("select to_json(((now() at time zone 'UTC')::date+2)::text);");
+      const participantArtifact = `/api/v1/rental-agreements/${agreementId}/artifacts?surface=participant&kind=`;
+      async function evidenceDigest() {
+        const response = await renterPage.request.get(participantArtifact + "evidence", { maxRedirects: 0 });
+        expect(response.status()).toBe(200);
+        expect(response.headers()["x-evidence-sha256"]).toBe(filed.executionSha256);
+        return hash(await response.body());
+      }
+      expect(await evidenceDigest()).toBe(filed.executionSha256);
+      const householdName = "Synthetic verified agreement household";
+      const renterName = { firstName: "Synthetic", lastName: "Named Renter" };
+      const email = page.getByLabel("Email", { exact: true });
+      await page.getByLabel("Household display name", { exact: true }).fill(householdName);
+      await page.getByLabel("First name", { exact: true }).fill(renterName.firstName);
+      await page.getByLabel("Last name", { exact: true }).fill(renterName.lastName);
+      await page.getByLabel("Primary contact", { exact: true }).check();
+      await page.getByLabel("Financially responsible", { exact: true }).check();
+      await page.getByLabel("Start date", { exact: true }).fill(futureDate);
+      await page.getByLabel("First recurring charge date", { exact: true }).fill(futureDate);
+      await page.locator("#rent-amount").fill("1000.00");
+      async function activate() {
+        await page.getByRole("button", { name: "Review tenancy", exact: true }).click();
+        await expect(page.getByText("Final review", { exact: true })).toBeVisible();
+        await expect(page.locator("dd").and(page.getByText(`${selected.name} · v1 · ${filename}`, { exact: true }))).toBeVisible();
+        const pending = page.waitForResponse((response) => new URL(response.url()).pathname === activationPath
+          && response.request().method() === "POST");
+        await page.getByRole("button", { name: "Confirm and activate tenancy", exact: true }).click();
+        return pending;
+      }
+      const readHouseholdCount = () => nativeSql<number>(`select to_json(count(*)) from public.households where organization_id=${org};`);
+      await email.fill(staff.email);
+      const mismatch = await activate();
+      expect(mismatch.status()).toBe(409);
+      const rejection = "Responsible renters must match the verified email addresses that signed the filed agreement.";
+      expect(await mismatch.json()).toMatchObject({ error: rejection });
+      await expect(page.getByRole("alert").filter({ hasText: rejection })).toBeVisible();
+      expect(readFiling()).toEqual(filed);
+      expect(effects()).toEqual(before);
+      expect(readHouseholdCount()).toBe(0);
+
+      const submitted = mismatch.request().postDataJSON();
+      expect(submitted.household.members).toEqual([{ ...renterName, email: staff.email, primaryContact: true, financiallyResponsible: true }]);
+      await signIn(outsidePage, outside.email, password, "/app/leases/record");
+      const denied = await outsidePage.request.post(activationPath, { headers: { "idempotency-key": randomUUID() }, data: {
+        ...submitted, expectedActorId: outside.id,
+        household: { displayName: householdName, members: [{ ...submitted.household.members[0], email: renter.email }] },
+      } });
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: "You do not have permission for this property or opening balance." });
+      expect(readFiling()).toEqual(filed);
+      expect(effects()).toEqual(before);
+      expect(readHouseholdCount()).toBe(0);
+
+      await email.fill(renter.email);
+      const activated = await activate();
+      expect(activated.status(), await activated.text()).toBe(201);
+      const activation = await activated.json() as ExistingLeaseActivationReceipt;
+      expect(activation).toMatchObject({ possessionStatus: "scheduled", signedDocumentVersionId: selected.versionId });
+      expect(activated.request().postDataJSON()).toEqual({
+        organizationId, expectedActorId: owner.id, propertyId: property.id, unitId: rental.id,
+        household: { displayName: householdName, members: [{ ...renterName, email: renter.email, primaryContact: true, financiallyResponsible: true }] },
+        lease: { source: "operator_supplied", startDate: futureDate, rentAmountMinor: 100000, currencyCode: "USD", rentFrequency: "monthly",
+          signedDocumentId: selected.id, signedDocumentVersionId: selected.versionId },
+        openingBalanceMinor: 0, firstChargeDueDate: futureDate,
+      });
+      const activationKey = activated.request().headers()["idempotency-key"];
+      expect(activationKey).toMatch(/^[0-9a-f-]{36}$/);
+      expect(activationKey).not.toBe(mismatch.request().headers()["idempotency-key"]);
+      await expect(page.getByText("Tenancy scheduled", { exact: true })).toBeVisible();
+      const tenancy = q(activation.tenancyId);
+      const readActivation = () => nativeSql(`begin read only;
+        select jsonb_build_object('tenancy',jsonb_build_object('id',t.id,'status',t.status,'propertyId',t.property_id,'unitId',t.unit_id,
+          'householdId',t.household_id,'leaseId',t.lease_id,'receivableAccountId',t.receivable_account_id,'startDate',t.possession_start),
+          'lease',jsonb_build_object('id',l.id,'sourceVersionId',l.signed_document_version_id,'startDate',l.start_date,
+            'executedAtPreserved',l.executed_at=a.closed_at,'rentMinor',l.rent_amount_minor,'currency',l.currency_code),
+          'schedule',jsonb_build_object('id',s.id,'book',s.accounting_book_id,'receivableAccountId',s.receivable_account_id,
+            'amountMinor',s.amount_minor,'currency',s.currency_code,'type',s.charge_type,'startsOn',s.starts_on,'nextRunOn',s.next_run_on),
+          'householdMembers',(select jsonb_agg(jsonb_build_object('email',p.email,'primaryContact',m.is_primary_contact,
+            'financiallyResponsible',m.is_financially_responsible)) from public.household_members m join public.people p
+            on p.id=m.person_id and p.organization_id=m.organization_id
+            where m.organization_id=t.organization_id and m.household_id=t.household_id),
+          'documentTenancyId',(select d.tenancy_id from public.documents d where d.organization_id=t.organization_id and d.id=${q(selected.id)}),
+          'receipt',(select i.response_body from private.idempotency_records i where i.organization_id=t.organization_id
+            and i.actor_user_id=${q(owner.id)} and i.route='ActivateExistingLease' and i.state='completed'
+            and i.idempotency_key=${q(activationKey)} and i.resource_id=t.id),
+          'operationCount',(select count(*) from private.idempotency_records i where i.organization_id=t.organization_id and i.route='ActivateExistingLease'),
+          'bindingAudit',(select jsonb_build_object('actor',e.actor_user_id,'after',e.after_data) from audit.audit_events e
+            where e.organization_id=t.organization_id and e.resource_id=a.id and e.action_code='rental_agreement.bound_to_tenancy'),
+          'scheduledAudits',(select count(*) from audit.audit_events e where e.organization_id=t.organization_id and e.resource_id=t.id
+            and e.actor_user_id=${q(owner.id)} and e.action_code='tenancy.scheduled'),
+          'scheduledEvents',(select count(*) from private.outbox_events e where e.organization_id=t.organization_id and e.aggregate_id=t.id
+            and e.event_type='tenancy.scheduled'),
+          'handoverRows',(select count(*) from private.tenancy_move_in h where h.organization_id=t.organization_id and h.tenancy_id=t.id),
+          'handoverEvents',(select count(*) from private.tenancy_move_in_events h where h.tenancy_id=t.id))
+        from public.tenancies t join public.leases l on l.organization_id=t.organization_id and l.id=t.lease_id
+        join public.charge_schedules s on s.organization_id=t.organization_id and s.tenancy_id=t.id
+        join private.rental_agreements a on a.organization_id=t.organization_id and a.id=${id}
+        where t.organization_id=${org} and t.id=${tenancy}; commit;`);
+      const linked = readActivation();
+      expect(linked).toEqual({
+        tenancy: { id: activation.tenancyId, status: "scheduled", propertyId: property.id, unitId: rental.id, startDate: futureDate,
+          householdId: activation.householdId, leaseId: activation.leaseId, receivableAccountId: activation.receivableAccountId },
+        lease: { id: activation.leaseId, sourceVersionId: selected.versionId, startDate: futureDate, executedAtPreserved: true,
+          rentMinor: 100000, currency: "USD" },
+        schedule: { id: activation.chargeScheduleId, book: book.slice(1, -1), receivableAccountId: activation.receivableAccountId,
+          amountMinor: 100000, currency: "USD", type: "rent", startsOn: futureDate, nextRunOn: futureDate },
+        householdMembers: [{ email: renter.email, primaryContact: true, financiallyResponsible: true }],
+        documentTenancyId: activation.tenancyId, receipt: activation, operationCount: 1,
+        bindingAudit: { actor: owner.id, after: { tenancyId: activation.tenancyId, leaseId: activation.leaseId, sourceVersionId: selected.versionId } },
+        scheduledAudits: 1, scheduledEvents: 1, handoverRows: 0, handoverEvents: 0,
+      });
+      expect(readHouseholdCount()).toBe(1);
+      expect(readFiling()).toEqual({ ...filed, filing: { ...filed.filing, tenancyId: activation.tenancyId } });
+      expect(await evidenceDigest()).toBe(filed.executionSha256);
+      await expectPrivatePdf(renterPage, participantArtifact + "source", digest);
+      expect((await outsidePage.request.get(participantArtifact + "evidence", { maxRedirects: 0 })).status()).toBe(404);
+      await page.getByRole("link", { name: "Tenancy closeout", exact: true }).click();
+      await page.getByRole("link", { name: "Move-in handover", exact: true }).click();
+      const moveIn = `/app/tenancies/${activation.tenancyId}/move-in`;
+      await expect(page).toHaveURL(moveIn);
+      await expect(page.locator("#physical-handover").getByText("Scheduled", { exact: true })).toBeVisible();
+      await expect(page.locator("#physical-handover").getByText("No handover recorded", { exact: true })).toBeVisible();
+      expect(readActivation()).toEqual(linked);
+      const activatedEffects = effects();
+      expect(activatedEffects).toEqual({ ...before, leases: 1, tenancies: 1, chargeSchedules: 1 });
+      await testInfo.attach("standalone-filed-agreement-activation", { contentType: "application/json", body: JSON.stringify({
+        agreementId, activation, linked, effects: activatedEffects, rejectedRosterStatus: 409, outsidePropertyStatus: 403,
+        physicalHandoverRecorded: false, privatePdfSha256: digest, executionSha256: filed.executionSha256,
+      }, null, 2) });
+    }, { timeout: 55_000 });
   } finally {
-    await Promise.all([staffContext.close(), renterContext.close()]);
+    await Promise.all([staffContext.close(), renterContext.close(), outsideContext.close()]);
   }
 });
