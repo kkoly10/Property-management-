@@ -281,3 +281,27 @@ signatures reproduced the captured hosted body fingerprints. The evidence
 manifest has SHA-256 `6770a88003b0434b9eb095c08a7f22145b85adf2ba2b985d14cdb5ae897c7d0d`.
 Review requires the original applied routine definitions or an equivalent
 comparison on the approved representative restore.
+
+### Canonical companions still missing independent witnesses
+
+On December 13 an offline cross-check joined the sealed statement comparison
+with the unsigned review packet by exact canonical identity and verified each
+companion's stored digest. None of the 35 reproduced canonical digests covers
+one of the 52 distinct canonical companions needed for the historical rows.
+All 33 retained-source matches still require independent companion evidence.
+The 19 other retained rows require both their original statement representation
+and their canonical companion witness.
+
+The 86 unmatched non-null canonical digests therefore consist of 52 companions
+and 34 other canonical rows. Five canonical rows have no stored digest in this
+capture. Those five require an authorized later observation or evidence decision
+before strict verification can succeed. The archived JSON also lacks private
+Storage bucket settings for the optional same-snapshot comparison. The 15
+routine differences still need the original applied definitions or an approved
+representative restore comparison.
+
+The vendor alias has a replayed statement and catalog witness for a phase-bound
+reviewer decision. The packet still records zero approvals. The offline
+cross-check evidence has SHA-256
+`814e4789ae5602cef01fd1731b778194f4c45c3bb3f5cf1a20120c93906305ab`.
+[Strict migration-ledger verifier](../../scripts/reconcile-migration-ledger.mjs)
