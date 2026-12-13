@@ -1,5 +1,14 @@
 # Connected browser verification
 
+## Cloud preview recovery on December 13, 2026
+
+The Cloud restart cleared the previous build directory. A new isolated build
+of the same `06a670c` revision restored the preview and passed all 103 live
+checks. Its source and dependency inventories matched the archived revision
+and installed lockfile. The rebuild and live evidence seals have SHA-256
+`95e4b9cd57934a013025c60289128b051741f788a7a61916d0da7b1bf9a42227` and
+`99dcf843d2f8e4c0ad55663551cbe0a77c6e53e5661abdbe93f5749a9e6d9a99`.
+
 ## Qualified closure and tenancy upgrade on December 11, 2026
 
 The Cloud preview serves `06a670ce1844602a57355185a4aaf863b255fbed`. All 1,888 unit tests passed on

@@ -141,6 +141,17 @@ identities, owners and grants of all preexisting routines and relations. The
 upgrade catalog matched a separate clean replay. The catalog evidence seal has
 SHA-256 `97a600a3cc42d096ec2c28907217cf519ac1a70e45dba28ec578d5ffbcf04ef2`.
 
+After the Cloud restart, the physical drill reconstructed the 263 predecessor
+from the sealed 260 backup and matched the earlier 263 catalog and fixture
+records. The exact `c7e8f84` upgrade applied only the two new migrations. A
+separate PostgreSQL 17.12 restore retained all 30 linked row sets, both private
+Storage files and bucket settings, and the existing permissions. A labeled
+synthetic open dispute and pending refund also survived. The restored catalog
+matched the independent clean 265 catalog apart from the fixture identity
+table, and provider calls and delivery events stayed at zero. The physical
+evidence seal has SHA-256
+`91c7af2d87cf7910c1959e97046418144973b2852bee78a6e1a0f272235ab387`.
+
 The separate 150- and 10-unit Pro workspaces exercised a real schedule lock.
 The smaller workspace posted its own ten balanced journals and completed its
 authorized queue and statement reads while the larger worker still waited.
