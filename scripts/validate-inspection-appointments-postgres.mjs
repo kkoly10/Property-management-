@@ -8,11 +8,12 @@ import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-applic
 const key = () => quote(randomUUID());
 const attentionVersion = "20261204022700";
 const appointmentKind = quote("inspection_appointment");
+const verifyCurrentAttentionSchema = process.argv.includes("--current-attention-schema");
 
 await withLocalPostgres(async ({ psql, postgres }) => {
   const database = "crecy_inspection_appointments";
   psql("postgres", `create database ${database}`);
-  const { selected, counts, sha256 } = schemaMigrationPlan({ expandThrough: attentionVersion });
+  const { selected, counts, sha256 } = schemaMigrationPlan(verifyCurrentAttentionSchema ? undefined : { expandThrough: attentionVersion });
   const index = selected.findIndex(({ version }) => version === "20261204022300");
   const attentionIndex = selected.findIndex(({ version }) => version === attentionVersion);
   assert.ok(index > 0 && attentionIndex > index);
