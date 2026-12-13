@@ -306,10 +306,9 @@ test("closure readiness opens exact pending payments and recovers a terminal cur
   await expect(page).toHaveURL(paymentsPath);
 
   await page.goto(readinessPath);
-  const financial = page.locator("[data-slot=card]").filter({ has: page.getByRole("heading", { name: "Financial obligations", exact: true }) });
-  const liveCount = financial.getByText(countLabel, { exact: true }).locator("..").locator("dd");
+  const liveCount = page.locator("dt").filter({ hasText: /^Pending payments$/ }).locator("..").locator("dd");
   await expect(liveCount).toHaveText("26");
-  await financial.getByRole("link", { name: countLabel, exact: true }).click();
+  await page.getByRole("link", { name: countLabel, exact: true }).click();
   await expect(page).toHaveURL(paymentsPath);
   await expect(page.getByRole("heading", { name: countLabel, exact: true })).toBeVisible();
   await expect(page.getByText("Showing 25 of 26 pending payments", { exact: true })).toBeVisible();

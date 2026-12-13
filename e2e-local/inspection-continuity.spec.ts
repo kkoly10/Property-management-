@@ -590,10 +590,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       const register = operator.locator("#tenancy-deposit");
       const held = register.getByText("Still held externally", { exact: true }).locator("..").locator("dd");
       await expect(held).toHaveText("$0.00");
-      await register.getByLabel("Entry type", { exact: true }).selectOption("correction");
-      const selectedEntry = register.getByLabel("Entry to correct", { exact: true });
+      await register.getByRole("combobox", { name: "Entry type", exact: true }).selectOption("correction");
+      const selectedEntry = register.getByRole("combobox", { name: "Entry to correct", exact: true });
       await selectedEntry.selectOption(deposit.deductionId);
-      const reason = register.getByLabel("Correction reason", { exact: true });
+      const reason = register.getByRole("textbox", { name: "Correction reason", exact: true });
       await reason.fill(correctionDetail);
 
       const depositEndpoint = (url: URL) => url.origin === baseURL && url.pathname === depositPath;
