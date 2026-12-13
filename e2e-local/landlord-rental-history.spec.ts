@@ -1,0 +1,193 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+
+const key = () => quote(randomUUID());
+const json = (value: object) => `${quote(JSON.stringify(value))}::jsonb`;
+const checksum = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+function sql<T>(statement: string): T {
+  const database = new URL(process.env.CRECY_LANDLORD_HISTORY_E2E_DB_URL ?? "postgresql://invalid.local/test");
+  const api = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://invalid.local");
+  if (database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" || database.pathname !== "/postgres"
+    || api.protocol !== "http:" || api.hostname !== "127.0.0.1" || api.origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) {
+    throw new Error("Rental history qualification requires a disposable loopback stack.");
+  }
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
+  return JSON.parse(execFileSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database.href, "-f", "-"], {
+    env, input: statement, encoding: "utf8", timeout: 15_000, stdio: ["pipe", "pipe", "pipe"],
+  }).trim()) as T;
+}
+
+function signedPdf(label: string) {
+  let content = `%PDF-1.4\n% Synthetic ${label}\n`;
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"];
+  const offsets = objects.map((value, index) => {
+    const offset = String(Buffer.byteLength(content)).padStart(10, "0");
+    content += `${index + 1} 0 obj\n${value}\nendobj\n`;
+    return offset + " 00000 n ";
+  });
+  return Buffer.from(`${content}xref\n0 4\n0000000000 65535 f \n${offsets.join("\n")}\ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(content)}\n%%EOF\n`);
+}
+
+test("a landlord recovers the exact rental history in Spanish by keyboard", async ({ page, browser, baseURL }, testInfo) => {
+  const postgres = sql<string>("select to_json(current_setting('server_version'));");
+  expect(postgres).toMatch(/^17\./);
+  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const nonce = randomUUID().slice(0, 12);
+  async function identity(label: string) {
+    const email = `rental-history-${label}-${nonce}@example.invalid`;
+    const password = `fixture-${randomUUID()}`;
+    const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    if (error || !data.user?.email_confirmed_at) throw new Error("A disposable verified landlord is unavailable.");
+    return { id: data.user.id, email, password };
+  }
+  const landlord = await identity("owner");
+  const outsider = await identity("other");
+  const service = <T,>(call: string) => sql<T>(`set role service_role; select public.${call};`);
+  const owner = <T,>(call: string) => sql<T>(
+    `set role authenticated; set request.jwt.claim.sub=${quote(landlord.id)}; select public.${call};`);
+  function workspace(id: string, label: string) {
+    return service<{ organizationId: string }>(`create_organization_as_actor(${quote(id)},'Synthetic rental history',
+      ${quote(`rental-history-${label}-${nonce}`)},'self_managing','US','en-US','America/New_York',
+      'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()})`).organizationId;
+  }
+
+  const organizationId = workspace(landlord.id, "owner");
+  workspace(outsider.id, "outside");
+  const org = quote(organizationId);
+  const { unitId } = owner<{ unitId: string }>(`create_homeowner_rental(${org},${json({
+    property: { kind: "new", accountingBookId: null, legalName: "Synthetic landlord", entityType: "individual", name: "Rental History",
+      addressLine1: "7 Fixture Street", addressLine2: "", locality: "Richmond", subdivisionCode: "VA", postalCode: "23220",
+      countryCode: "US", timeZone: "America/New_York" },
+    space: { name: "History rental", type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private",
+      kitchen: "private", bathroom: "private", laundry: "shared", utilitiesNotes: "", parkingNotes: "" },
+  })},${key()})`);
+  const unit = quote(unitId);
+  const terms = sql<{ start: string; end: string }[]>(`select jsonb_build_array(
+    jsonb_build_object('start',d,'end',d+10),jsonb_build_object('start',d+11,'end',d+45))
+    from (select (now() at time zone 'America/New_York')::date d) days;`);
+
+  async function record(label: string, term: (typeof terms)[number], occupancy: "existing" | "future") {
+    const bytes = signedPdf(label);
+    const hash = checksum(bytes);
+    const grant = owner<{ grantId: string; storageBucket: string; storagePath: string }>(`create_document_upload_grant(
+      ${org},'unit',${unit},'signed_lease',${quote(label)},${quote(`${occupancy}.pdf`)},'application/pdf',${bytes.length},${key()})`);
+    const uploaded = await admin.storage.from(grant.storageBucket).upload(grant.storagePath, bytes, { contentType: "application/pdf" });
+    expect(uploaded.error).toBeNull();
+    const pdf = service<{ versionId: string; documentId: string }>(`finalize_document(${quote(landlord.id)},${quote(grant.grantId)},${quote(hash)},${key()})`);
+    const run = quote(`rental-history-scan-${randomUUID()}`);
+    const { jobs } = service<{ jobs: { documentScanJobId: string; documentVersionId: string }[] }>(`claim_document_scan_jobs(1,${run})`);
+    expect(jobs).toEqual([expect.objectContaining({ documentVersionId: pdf.versionId })]);
+    service(`complete_document_scan_attempt(${quote(jobs[0].documentScanJobId)},${run},'clean',${quote(hash)},'connected_fixture',${key()})`);
+    const draft = owner<{ setupId: string; revision: number }>(`save_homeowner_lease_episode(${org},${unit},null,0,${json({
+      householdName: label,
+      members: [{ firstName: label, lastName: "Fixture", email: `${occupancy}-${nonce}@example.invalid`,
+        phoneE164: "", primaryContact: true, financiallyResponsible: true }],
+      startDate: term.start, endDate: term.end, documentVersionId: pdf.versionId, occupancy,
+      rentAmount: "1300", openingBalance: "0", rentFrequency: "monthly", firstChargeDueDate: term.start, upload: null,
+    })},${key()})`);
+    const receipt = owner<{ tenancyId: string; documentVersionId: string; possessionStatus: string }>(
+      `activate_homeowner_lease_episode(${org},${unit},${quote(draft.setupId)},${draft.revision},true,true)`);
+    expect(receipt).toMatchObject({ documentVersionId: pdf.versionId, possessionStatus: occupancy === "future" ? "scheduled" : "active" });
+    return { setupId: draft.setupId, tenancyId: receipt.tenancyId, label, term, pdf, hash };
+  }
+
+  const first = await record("Hogar inicial", terms[0], "existing");
+  const next = await record("Hogar siguiente", terms[1], "future");
+  const snapshot = () => sql(`begin read only; select jsonb_build_object(
+    'setups',(select jsonb_agg(jsonb_build_object('setupId',s.id,'tenancyId',s.result->>'tenancyId','version',s.draft->>'documentVersionId',
+      'checksum',v.sha256_hex,'signedLeaseVersion',l.signed_document_version_id,'revision',s.revision) order by s.id)
+      from private.homeowner_lease_setups s join public.leases l
+        on l.organization_id=s.organization_id and l.id=(s.result->>'leaseId')::uuid
+      join public.document_versions v
+        on v.organization_id=s.organization_id and v.id=(s.draft->>'documentVersionId')::uuid
+      where s.organization_id=${org} and s.unit_id=${unit} and s.status='activated'),
+    'locale',(select default_locale from public.organizations where id=${org}),
+    'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+    'audits',(select count(*) from audit.audit_events where organization_id=${org}),
+    'outbox',(select count(*) from private.outbox_events where organization_id=${org}),
+    'invitations',(select count(*) from public.invitations where organization_id=${org}),
+    'notifications',(select count(*) from private.notification_jobs where organization_id=${org}),
+    'providerAttempts',(select count(*) from public.payment_attempts where organization_id=${org})); rollback;`);
+  const prior = snapshot();
+  expect(prior).toMatchObject({
+    setups: expect.arrayContaining([first, next].map((episode) => expect.objectContaining({
+      setupId: episode.setupId, tenancyId: episode.tenancyId, version: episode.pdf.versionId, signedLeaseVersion: episode.pdf.versionId, checksum: episode.hash,
+    }))), locale: "en-US", invitations: 0, notifications: 0, providerAttempts: 0,
+  });
+
+  const setup = `/app/rentals/${unitId}/setup`;
+  const history = `${setup}/history`;
+  const exact = (id: string) => `${setup}?setupId=${id}&lang=es-MX`;
+  async function signIn(actor: typeof landlord, target: typeof page, path: string) {
+    await target.goto(`/login?${new URLSearchParams({ next: path, lang: "es-MX" })}`);
+    await target.getByLabel("Correo de trabajo").fill(actor.email);
+    await target.getByLabel("Contraseña", { exact: true }).fill(actor.password);
+    await target.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+  }
+  await page.setViewportSize({ width: 320, height: 740 });
+  await signIn(landlord, page, exact(first.setupId));
+  await expect(page).toHaveURL(`${baseURL}${exact(first.setupId)}`);
+  await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está configurada" })).toBeVisible();
+  const historyLink = page.getByRole("link", { name: "Consultar el historial de la renta" });
+  await expect(historyLink).toHaveAttribute("href", `${history}?lang=es-MX`);
+  await historyLink.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${history}?lang=es-MX`);
+  const historyHeading = page.getByRole("heading", { name: "Historial de la renta" });
+  await expect(historyHeading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+
+  await page.goto(`${history}?after=history.${randomUUID()}&lang=es-MX`);
+  await expect(page.getByRole("alert")).toHaveText("Esta página del historial de la renta no está disponible. Volver a la primera página");
+  await expect(page.getByRole("list", { name: "Registros de renta" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Volver a la primera página" }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${history}?lang=es-MX`);
+  await expect(page.getByText("2 registros de renta")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+  const historyList = page.getByRole("list", { name: "Registros de renta" });
+  const firstRow = historyList.getByRole("link", { name: /Hogar inicial.*Activa/ });
+  const nextRow = historyList.getByRole("link", { name: /Hogar siguiente.*Programada/ });
+  await expect(firstRow).toHaveAttribute("href", exact(first.setupId));
+  await expect(nextRow).toHaveAttribute("href", exact(next.setupId));
+  await page.getByRole("link", { name: "Volver a la configuración de la renta" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nextRow).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${exact(next.setupId)}`);
+  await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está programada" })).toBeVisible();
+  for (const episode of [first, next]) {
+    const pdf = await page.request.get(`/api/v1/documents/${episode.pdf.documentId}/download?versionId=${episode.pdf.versionId}`);
+    expect(pdf.status()).toBe(200);
+    expect(checksum(await pdf.body())).toBe(episode.hash);
+  }
+
+  await page.goto(history);
+  await expect(page.getByRole("heading", { name: "Rental history" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Hogar siguiente.*scheduled/ }))
+    .toHaveAttribute("href", `${setup}?setupId=${next.setupId}`);
+
+  const denied = await browser.newContext({ baseURL });
+  try {
+    const different = await denied.newPage();
+    await signIn(outsider, different, "/app/rentals?lang=es-MX");
+    await expect(different).toHaveURL(`${baseURL}/app/rentals?lang=es-MX`);
+    const deniedHistory = await different.goto(`${history}?lang=es-MX`);
+    expect(deniedHistory?.status()).toBe(404);
+    await expect(different.getByText(next.label)).toHaveCount(0);
+  } finally {
+    await denied.close();
+  }
+  expect(snapshot()).toEqual(prior);
+  await writeFile(testInfo.outputPath("landlord-rental-history-evidence.json"), JSON.stringify({
+    postgres, locales: ["es-MX", "en-US"], keyboardOpenedExactCase: true, staleCursorRecovered: true, unrelatedWorkspaceDenied: true,
+    originalState: prior, unchangedAfterHistoryReads: true,
+  }, null, 2), { mode: 0o600 });
+});

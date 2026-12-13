@@ -7,9 +7,9 @@ import { getResidentDirectory } from "@/lib/data/leasing";
 import { leaseSetupStateSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
 import { leaseEpisodeSelectorSchema } from "@/lib/validation/homeowner-lease";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
-import { rentalDetailsPath, rentalLeaseSetupPath } from "../../existing-renter-path";
+import { rentalDetailsPath, rentalLeaseHistoryPath, rentalLeaseSetupPath } from "../../existing-renter-path";
 import { LeaseSetupForm } from "./lease-setup-form";
-import { LEASE_SETUP_COPY } from "./lease-setup-copy";
+import { LEASE_SETUP_COPY, RENTAL_HISTORY_COPY } from "./lease-setup-copy";
 import { LeaseSetupComplete } from "@/components/app/lease-setup-complete";
 export const dynamic = "force-dynamic";
 export default async function HomeownerLeaseSetupPage({ params, searchParams }: {
@@ -25,6 +25,7 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
   const professional = workspace.organization?.customerPath === "property_manager";
   const locale = professional ? "en-US" : authEntryLocale(query.lang);
   const copy = LEASE_SETUP_COPY[locale];
+  const historyCopy = RENTAL_HISTORY_COPY[locale];
   const retryPath = rentalLeaseSetupPath(unitId, locale, selector.data);
   if (workspace.mode === "error") return <SetupUnavailable message={copy.unavailable} locale={locale} href={retryPath} retry={copy.reload} />;
   const preview = workspace.mode === "setup" && unitId === "80000000-0000-4000-8000-000000000008";
@@ -53,10 +54,10 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
   const applicationAgreementHref = professional && workspace.canManageListing && initial.sourceApplicationId
     ? `/app/rentals/${unitId}/applications/${initial.sourceApplicationId}/agreement` : undefined;
   const backHref = professional ? `/app/rentals/${unitId}/applications`
-    : !preview && !unit ? `/app/rentals/${unitId}/setup/history` : rentalDetailsPath(unitId, locale);
+    : !preview && !unit ? rentalLeaseHistoryPath(unitId, locale) : rentalDetailsPath(unitId, locale);
   return <div lang={locale} className="mx-auto max-w-4xl space-y-7">
     <Link href={backHref} className="text-sm font-medium text-primary">
-      {professional ? "Back to applications" : !preview && !unit ? <span lang="en">Back to rental history</span> : copy.back}
+      {professional ? "Back to applications" : !preview && !unit ? historyCopy.backToHistory : copy.back}
     </Link>
     {initial.result ? <LeaseSetupComplete result={initial.result} possessionStatus={initial.possessionStatus} organizationId={organizationId} unitId={unitId} residents={residents?.residents} applicationBound={professional} locale={locale} /> : <>
       <header><h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>
@@ -65,15 +66,16 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
       <LeaseSetupForm key={initial.setupId ?? (startAnother ? "new" : "initial")} organizationId={organizationId} unitId={unitId}
         initial={initial} disabled={preview} startAnother={startAnother} applicationBound={professional} applicationAgreementHref={applicationAgreementHref} locale={locale} />
     </>}
-    {initial.previousSetups?.length ? <section lang="en" className="space-y-3 border-t pt-5">
-      <h2 className="text-lg font-semibold">Other rental setups</h2>
+    {initial.previousSetups?.length ? <section className="space-y-3 border-t pt-5">
+      <h2 className="text-lg font-semibold">{historyCopy.previous}</h2>
       {workspace.organization?.customerPath === "self_managing" ? (
-        <Link className="text-sm font-semibold text-primary hover:underline" href={`/app/rentals/${unitId}/setup/history`}>View rental history</Link>
+        <Link className="text-sm font-semibold text-primary hover:underline focus-visible:underline"
+          href={rentalLeaseHistoryPath(unitId, locale)}>{historyCopy.open}</Link>
       ) : null}
       <ul className="space-y-3">
         {initial.previousSetups.map((previous) => <li key={previous.setupId}>
           <Link className="text-sm text-primary underline-offset-4 hover:underline" href={rentalLeaseSetupPath(unitId, locale, { setupId: previous.setupId })}>
-            {previous.householdName} · {previous.startDate} · {previous.possessionStatus.replaceAll("_", " ")}
+            {previous.householdName} · {previous.startDate} · {historyCopy.possession[previous.possessionStatus]}
           </Link>
         </li>)}
       </ul>

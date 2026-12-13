@@ -55,3 +55,15 @@ it("retries an unreadable Spanish draft at the exact selector without offering t
     .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup?setupId=${initial.setupId}&lang=es-MX`);
   expect(screen.queryByRole("button", { name: "Guarda el borrador" })).toBeNull();
 });
+
+it("links the Spanish setup to the same rental history and preserves the exact previous selector", async () => {
+  const previousId = "10000000-0000-4000-8000-000000000010";
+  services.rpc.mockResolvedValue({ data: { ...initial, previousSetups: [{
+    setupId: previousId, householdName: "Otro hogar", startDate: "2026-12-22", possessionStatus: "closed",
+  }] }, error: null });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX" }) }));
+  expect(screen.getByRole("link", { name: "Consultar el historial de la renta" }))
+    .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup/history?lang=es-MX`);
+  expect(screen.getByRole("link", { name: /Otro hogar.*Cerrada/ }))
+    .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup?setupId=${previousId}&lang=es-MX`);
+});

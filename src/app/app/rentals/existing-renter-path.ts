@@ -14,3 +14,13 @@ export function rentalLeaseSetupPath(unitId: string, locale: AuthEntryLocale, se
   if (locale === "es-MX") search.set("lang", locale);
   return `/app/rentals/${unitId}/setup${search.size ? `?${search}` : ""}`;
 }
+
+export function rentalLeaseHistoryPath(unitId: string, locale: AuthEntryLocale, afterId?: string) {
+  const search = new URLSearchParams();
+  if (afterId) {
+    search.set("view", "history");
+    search.set("after", `history.${afterId}`);
+  }
+  if (locale === "es-MX") search.set("lang", locale);
+  return `/app/rentals/${unitId}/setup/history${search.size ? `?${search}` : ""}`;
+}
