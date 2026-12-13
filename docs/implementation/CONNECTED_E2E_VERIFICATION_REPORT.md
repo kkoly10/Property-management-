@@ -1,8 +1,35 @@
 # Connected browser verification
 
+## Qualified 270-migration preview on December 13, 2026
+
+The Cloud preview serves `0b21afb2be90159d6c6562c3a21a51e112530cc1`. The static run passed
+1,991 unit tests, TypeScript, lint, scheduler and migration checks.
+All 375 standalone Chromium cases passed. The live proxy passed 25 route
+and content checks and 85 additional GET checks, including the new Inbox
+views and invalid-cursor recovery. The static, standalone and live seals have
+SHA-256 `75b05f50e84d4bd8b25747ec092c2eeb7d5afeea97eccdf6e9a97685f8d80a6a`, `9e4af6528ac33bd468798e847d00d4dca3cdecc51aaeeee9a78ff7271e66e671` and
+`0b51cdfc5fceba60a62f6b3f293d9461e8a25a6243f1365bb2944f8c37360a48`.
+
+The managed stack passed 25 required connected cases and the focused operator
+inbox case. An assigned operator opened 103 open conversations across four
+pages with tied timestamps, opened the exact closed thread, and returned to
+the original message from its notification. An out-of-scope cursor disclosed
+no rows or totals. Browsing preserved conversations, messages, notifications,
+audit, outbox and ledger records. All provider counters stayed at zero and
+the isolated stack stopped normally. The managed evidence seal has SHA-256
+`3348765c9d648f57a6faecd1eccd6bfa1f4e8392d3309394c625b178bb9d01bb`.
+
+The exact build passed seven real PostgreSQL concurrency cases and the
+work-order supplement. The populated 269-to-270 upgrade reopened the stopped
+archive with all 30 linked record sets and both private Storage files. Its
+empty baseline inbox matched the legacy reader and denied an outsider. A
+separate native fixture exercised populated inbox pages and scope revocation.
+The race, restore and native inbox seals have SHA-256 `b6693c960b729710f2fd4307572e995871c14b756d5653caf079378347abcd55`,
+`f78ba3622b55f4d94aff2c97efdc589300db8ea36c87bb73b51db42aa71c632a` and `8cde3e3b5bcffacfae95f591976613d9886af327c976820be32abb61f20c2cc0`.
+
 ## Qualified 269-migration preview on December 13, 2026
 
-The Cloud preview serves `005925165a7be66507dbcbc19d1df27dad2051ea`. The same revision passed 1,983
+At this checkpoint the Cloud preview served `005925165a7be66507dbcbc19d1df27dad2051ea`. The same revision passed 1,983
 unit tests, TypeScript, lint, scheduler and migration checks. The production
 build passed all 375 standalone Chromium cases. The live proxy passed 25 route
 and content checks and 82 additional GET checks. The static, standalone and
