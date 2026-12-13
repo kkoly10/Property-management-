@@ -1,8 +1,40 @@
 # Connected browser verification
 
+## Qualified 268-migration preview on December 13, 2026
+
+The Cloud preview serves `05cf3cd0544ca49b59b5a7cf99092a960f3c96cd` and passed all 374 standalone Chromium cases.
+The test-only successor `c28000e32e21bff80b708cd5e513af7a0e261e44` updated the work-order endpoint assertion
+and made the rental recovery tests wait for focus and reset their mocks. It
+passed 1,962 unit tests, TypeScript, lint, scheduler and migration
+checks. At 320px, the signup recovery case requested a fresh link, displayed
+the updated masked address through a language change
+and reload, and preserved the Canadian annual Pro continuation. The live
+proxy passed 25 route and content checks and 81 additional GET checks. The
+static, standalone and live seals have SHA-256 `84b22a13c1517c6b9ab95dce8ce32f564d70087ba0888822645e2a1ccf6f7552`,
+`52089719e5584704ac5e52604d6c5ac530b88878d28159b053900280f57b2204` and `48d83c65962a1877c9ffcb4ee29e63771b3443d85860bcce2a04011c177ea042`.
+
+The managed stack passed 25 required connected cases and one focused renewal
+case. The work order committed before the browser received a synthetic 502.
+The same actor, request and operation key recovered its original receipt. The
+database retained one assignment receipt, one creation audit and the original
+creation and assignment events. The same order reached its balanced cost
+journal. An MFA-verified owner opened the scheduled renewal and original signed
+PDF from closure readiness. Staff were denied, review left records unchanged,
+and applying the renewal cleared the blocker and invalidated its old cursor.
+All five provider counters stayed at zero and the isolated stack stopped
+normally. The managed evidence seal has SHA-256 `56b6488db86343e10430c064ce63da34b08aa69f1902f0499dc02952139bc0bb`.
+
+The same revision passed seven real PostgreSQL races, the work-order race
+supplement, and the separate same-rate renewal and signed-evidence fixture.
+The exact 267-to-268 upgrade reopened its stopped physical archive and matched
+the clean catalog. All 30 linked record sets, both private Storage objects and
+the active pause authorizers were preserved. The race, renewal and physical
+seals have SHA-256 `643c4b66adebe1b652a4f0b9184f20fa811291d613797975ca4b3265735eb83e`, `271348775a8e7ea501ab9100d4eb40dc66cb87e3ff827ab4a5a20c71dcbe04e8` and
+`36ab42f57713074ea4d44c06889c176a0d0b5e336490d83b2848d9006403325e`.
+
 ## Qualified 267-migration preview on December 13, 2026
 
-The Cloud preview serves `2a53386105163bfbdcde879f06ffaa8844682068`. All 1,938 unit tests passed
+At this checkpoint the Cloud preview served `2a53386105163bfbdcde879f06ffaa8844682068`. All 1,938 unit tests passed
 on `e88e466` after the signing recovery test was adjusted to wait
 for focus. That adjustment touched only the unit test. TypeScript, lint,
 scheduler and migration checks also passed. The static and physical restore
