@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle, Plus, UserPlus, Wrench, X } from "lucide-react";
+import { z } from "zod";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
@@ -10,10 +11,39 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { maintenanceCreationRejectedHeader, maintenanceExpectedActorHeader } from "@/lib/api/maintenance-create-contract";
 import type { Vendor } from "@/lib/data/maintenance";
 
-type Result = { workOrderId: string; publicReference: string; status: string; ownerApprovalStatus: string | null };
+const workOrderReceipt = z.object({ workOrderId: z.uuid(), publicReference: z.string().regex(/^WO-[A-F0-9]{12}$/),
+  status: z.enum(["assigned", "draft"]), ownerApprovalStatus: z.literal("pending").nullable() });
+const vendorReceipt = z.object({ vendorId: z.uuid(), displayName: z.string().min(1), status: z.literal("active") });
+const rejection = z.object({ error: z.string().min(1) });
+type Result = z.infer<typeof workOrderReceipt>;
+type Creation = { key: string; body: string; actorId: string; organizationId: string; maintenanceRequestId: string };
+type WorkOrderCreation = Creation & { status: Result["status"] };
+type VendorCreation = Creation & { displayName: string };
+type Unconfirmed<T extends Creation> = { creation: T; message?: string };
 const toMinor = (value: string) => { if (!value.trim()) return null; const number = Number(value); return Number.isFinite(number) && Number.isSafeInteger(Math.round(number * 100)) ? Math.round(number * 100) : null; };
+
+async function requestCreation<T>(endpoint: string, creation: Creation, receipt: z.ZodType<T>) {
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": creation.key,
+        [maintenanceExpectedActorHeader]: creation.actorId }, body: creation.body,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    if (response.status === 201) {
+      const parsed = receipt.safeParse(body);
+      if (parsed.success) return { kind: "confirmed", receipt: parsed.data } as const;
+    } else if (response.status >= 400 && response.status < 500 && response.headers.get(maintenanceCreationRejectedHeader) === "true") {
+      const parsed = rejection.safeParse(body);
+      if (parsed.success) return { kind: "rejected", message: parsed.data.error } as const;
+    }
+  } catch {
+    // A network or response error can occur after the database commits.
+  }
+  return { kind: "unconfirmed" } as const;
+}
 
 /**
  * Triage work for the in-house team or for a vendor that can be added without leaving the form.
@@ -32,7 +62,9 @@ const toMinor = (value: string) => { if (!value.trim()) return null; const numbe
  *     the half-filled work order with it; the new vendor is appended to local state instead, which is
  *     the whole point of doing this here rather than on the directory page.
  */
-export function AssignVendorForm({ maintenanceRequestId, organizationId, vendors, disabled }: { maintenanceRequestId: string; organizationId: string; vendors: Vendor[]; disabled: boolean }) {
+export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId, vendors, disabled }: {
+  maintenanceRequestId: string; organizationId: string; actorId: string | null; vendors: Vendor[]; disabled: boolean;
+}) {
   const router = useRouter();
   const [options, setOptions] = useState<Vendor[]>(vendors);
   const [vendorId, setVendorId] = useState(vendors[0]?.vendorId ?? "");
@@ -44,7 +76,8 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, vendors
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const idempotencyKey = useRef<string | null>(null);
+  const [unconfirmedWorkOrder, setUnconfirmedWorkOrder] = useState<Unconfirmed<WorkOrderCreation> | null>(null);
+  const inFlight = useRef(false);
 
   // Keep inline vendor setup visible when the directory is empty.
   const [addingVendor, setAddingVendor] = useState(vendors.length === 0);
@@ -53,81 +86,104 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, vendors
   const [vendorPhone, setVendorPhone] = useState("");
   const [vendorPending, setVendorPending] = useState(false);
   const [vendorError, setVendorError] = useState<string | null>(null);
-  const vendorKey = useRef<string | null>(null);
+  const [unconfirmedVendor, setUnconfirmedVendor] = useState<Unconfirmed<VendorCreation> | null>(null);
   const vendorSelect = useRef<HTMLSelectElement>(null);
   const vendorNameField = useRef<HTMLInputElement>(null);
 
-  // Editing any field makes this a different vendor, so the key must not survive the edit.
-  const vendorChanged = (set: (value: string) => void) => (value: string) => { vendorKey.current = null; set(value); };
+  function sameContext(creation: Creation) {
+    return creation.actorId === actorId && creation.organizationId === organizationId
+      && creation.maintenanceRequestId === maintenanceRequestId;
+  }
 
-  async function createVendor() {
-    if (disabled || pending || vendorPending || !vendorName.trim()) return;
+  async function sendVendor(creation: VendorCreation, retry: boolean) {
+    if (disabled || !actorId || inFlight.current || unconfirmedWorkOrder) return;
+    if (!sameContext(creation)) {
+      setUnconfirmedVendor({ creation, message: "Reopen the original maintenance request in the same workspace and account." });
+      return;
+    }
+    inFlight.current = true;
     setVendorPending(true); setVendorError(null);
-    vendorKey.current ??= crypto.randomUUID();
     try {
-      const response = await fetch("/api/v1/vendors", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": vendorKey.current },
-        body: JSON.stringify({
-          organizationId,
-          displayName: vendorName.trim(),
-          ...(vendorEmail.trim() ? { email: vendorEmail.trim() } : {}),
-          ...(vendorPhone.trim() ? { phoneE164: vendorPhone.trim() } : {}),
-        }),
-      });
-      const body = await response.json().catch(() => null) as { vendorId?: string; displayName?: string; error?: string } | null;
-      if (!response.ok || !body?.vendorId) {
-        // A failed attempt must not reuse its key, or the retry is judged against the failed request.
-        vendorKey.current = null;
-        setVendorError(typeof body?.error === "string" ? body.error : "The vendor could not be added.");
+      const response = await requestCreation("/api/v1/vendors", creation, vendorReceipt);
+      if (response.kind === "rejected" && !retry) {
+        setVendorError(response.message);
         return;
       }
-      const created: Vendor = { vendorId: body.vendorId, displayName: body.displayName ?? vendorName.trim(), email: null, phoneE164: null, status: "active" };
-      setOptions((current) => [...current, created].sort((a, b) => a.displayName.localeCompare(b.displayName)));
+      if (response.kind !== "confirmed" || response.receipt.displayName !== creation.displayName) {
+        setUnconfirmedVendor({ creation, message: response.kind === "rejected" ? response.message : undefined });
+        return;
+      }
+      const created: Vendor = { ...response.receipt, email: null, phoneE164: null };
+      setOptions((current) => [...current.filter((option) => option.vendorId !== created.vendorId), created]
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)));
       setVendorId(created.vendorId);
       setVendorName(""); setVendorEmail(""); setVendorPhone("");
-      vendorKey.current = null;
+      setUnconfirmedVendor(null);
       setAddingVendor(false);
       // Land on the field that now holds the answer, rather than wherever the collapsed panel was.
       requestAnimationFrame(() => vendorSelect.current?.focus());
-    } catch {
-      vendorKey.current = null;
-      setVendorError("The vendor could not be added.");
     } finally {
+      inFlight.current = false;
       setVendorPending(false);
+    }
+  }
+
+  async function createVendor() {
+    if (!actorId || !vendorName.trim()) return;
+    if (unconfirmedVendor) return sendVendor(unconfirmedVendor.creation, true);
+    const displayName = vendorName.trim();
+    return sendVendor({ key: crypto.randomUUID(), actorId, organizationId, maintenanceRequestId, displayName,
+      body: JSON.stringify({ organizationId, displayName, ...(vendorEmail.trim() ? { email: vendorEmail.trim() } : {}),
+        ...(vendorPhone.trim() ? { phoneE164: vendorPhone.trim() } : {}) }),
+    }, false);
+  }
+
+  async function sendWorkOrder(creation: WorkOrderCreation, retry: boolean) {
+    if (disabled || !actorId || inFlight.current || unconfirmedVendor) return;
+    if (!sameContext(creation)) {
+      setUnconfirmedWorkOrder({ creation, message: "Reopen the original maintenance request in the same workspace and account." });
+      return;
+    }
+    inFlight.current = true;
+    setPending(true); setError(null);
+    try {
+      const response = await requestCreation("/api/v1/work-orders", creation, workOrderReceipt);
+      if (response.kind === "rejected" && !retry) {
+        setError(response.message);
+        return;
+      }
+      if (response.kind !== "confirmed" || response.receipt.status !== creation.status) {
+        setUnconfirmedWorkOrder({ creation, message: response.kind === "rejected" ? response.message : undefined });
+        return;
+      }
+      setResult(response.receipt);
+      setUnconfirmedWorkOrder(null);
+      router.refresh();
+    } finally {
+      inFlight.current = false;
+      setPending(false);
     }
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || pending || vendorPending) return;
+    if (!actorId || unconfirmedVendor) return;
+    if (unconfirmedWorkOrder) return sendWorkOrder(unconfirmedWorkOrder.creation, true);
     const estimatedCostMinor = toMinor(estimatedCost);
     if (estimatedCost.trim() && estimatedCostMinor === null) { setError("Enter a valid estimated cost."); return; }
-    setPending(true); setError(null);
-    idempotencyKey.current ??= crypto.randomUUID();
-    try {
-      const response = await fetch("/api/v1/work-orders", {
-        method: "POST", headers: { "content-type": "application/json", "idempotency-key": idempotencyKey.current },
-        body: JSON.stringify({
-          organizationId, maintenanceRequestId, vendorId: vendorId || undefined, scope,
-          estimatedCostMinor: estimatedCostMinor ?? undefined, currencyCode: estimatedCostMinor !== null ? currencyCode : undefined,
-          ownerApprovalRequired, officialPriority: priority,
-        }),
-      });
-      const body = await response.json() as Result & { error?: string };
-      if (!response.ok) { idempotencyKey.current = null; throw new Error(body.error ?? "The work order could not be created."); }
-      setResult(body);
-      router.refresh();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The work order could not be created.");
-    } finally {
-      setPending(false);
-    }
+    return sendWorkOrder({ key: crypto.randomUUID(), actorId, organizationId, maintenanceRequestId,
+      status: vendorId ? "assigned" : "draft", body: JSON.stringify({
+        organizationId, maintenanceRequestId, vendorId: vendorId || undefined, scope,
+        estimatedCostMinor: estimatedCostMinor ?? undefined, currencyCode: estimatedCostMinor !== null ? currencyCode : undefined,
+        ownerApprovalRequired, officialPriority: priority,
+      }),
+    }, false);
   }
 
   if (result) return <Alert className="border-[#abefc6] bg-[#ecfdf3] text-success"><CheckCircle2 className="h-5 w-5" /><AlertTitle>Work order {result.publicReference} created</AlertTitle><AlertDescription>{result.status === "draft" ? "Assign the draft in-house to schedule the work." : `Status: ${result.status.replaceAll("_", " ")}.`}{result.ownerApprovalStatus ? " Completion requires owner approval." : ""}</AlertDescription></Alert>;
 
-  const busy = disabled || pending;
+  const busy = disabled || !actorId || pending || Boolean(unconfirmedWorkOrder);
+  const vendorFieldsLocked = busy || vendorPending || Boolean(unconfirmedVendor);
 
   return <form onSubmit={submit} className="space-y-5">
     <WorkspacePanel
@@ -162,27 +218,31 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, vendors
           >
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold">New vendor</p>
-              {options.length ? <Button type="button" variant="ghost" size="sm" disabled={vendorPending} onClick={() => { setAddingVendor(false); setVendorError(null); }}><X aria-hidden="true" className="h-4 w-4" />Cancel</Button> : null}
+              {options.length ? <Button type="button" variant="ghost" size="sm" disabled={vendorFieldsLocked} onClick={() => { setAddingVendor(false); setVendorError(null); }}><X aria-hidden="true" className="h-4 w-4" />Cancel</Button> : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor="wo-vendor-name">Name</Label>
-              <Input ref={vendorNameField} id="wo-vendor-name" value={vendorName} maxLength={160} placeholder="Northside Plumbing" disabled={busy || vendorPending} onChange={(event) => vendorChanged(setVendorName)(event.target.value)} />
+              <Input ref={vendorNameField} id="wo-vendor-name" value={vendorName} maxLength={160} placeholder="Northside Plumbing" disabled={vendorFieldsLocked} onChange={(event) => setVendorName(event.target.value)} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="wo-vendor-email">Email <span className="text-muted-foreground">(optional)</span></Label>
-                <Input id="wo-vendor-email" type="email" value={vendorEmail} placeholder="dispatch@example.com" disabled={busy || vendorPending} onChange={(event) => vendorChanged(setVendorEmail)(event.target.value)} />
+                <Input id="wo-vendor-email" type="email" value={vendorEmail} placeholder="dispatch@example.com" disabled={vendorFieldsLocked} onChange={(event) => setVendorEmail(event.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="wo-vendor-phone">Phone <span className="text-muted-foreground">(optional)</span></Label>
-                <Input id="wo-vendor-phone" aria-describedby="wo-vendor-phone-format" value={vendorPhone} placeholder="+14045551234" disabled={busy || vendorPending} onChange={(event) => vendorChanged(setVendorPhone)(event.target.value)} />
+                <Input id="wo-vendor-phone" aria-describedby="wo-vendor-phone-format" value={vendorPhone} placeholder="+14045551234" disabled={vendorFieldsLocked} onChange={(event) => setVendorPhone(event.target.value)} />
                 <p id="wo-vendor-phone-format" className="text-xs text-muted-foreground">E.164 format, e.g. +14045551234.</p>
               </div>
             </div>
             {vendorError ? <Alert variant="destructive"><AlertTitle>Vendor not added</AlertTitle><AlertDescription>{vendorError}</AlertDescription></Alert> : null}
+            {unconfirmedVendor ? <Alert variant="info">
+              <AlertTitle>Vendor creation unconfirmed</AlertTitle>
+              <AlertDescription>{unconfirmedVendor.message ?? "The vendor may already be in the directory. Retry to confirm the original submission."}</AlertDescription>
+            </Alert> : null}
             <Button type="button" variant="secondary" disabled={busy || vendorPending || !vendorName.trim()} onClick={() => void createVendor()}>
               {vendorPending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <UserPlus aria-hidden="true" className="h-4 w-4" />}
-              {vendorPending ? "Adding…" : "Add vendor"}
+              {vendorPending ? unconfirmedVendor ? "Checking confirmation…" : "Adding…" : unconfirmedVendor ? "Retry vendor confirmation" : "Add vendor"}
             </Button>
           </div>
         ) : null}
@@ -195,7 +255,15 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, vendors
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownerApprovalRequired} disabled={busy} onChange={(event) => setOwnerApprovalRequired(event.target.checked)} />Require owner approval before this can be marked complete</label>
       {error ? <Alert variant="destructive"><AlertTitle>Work order not created</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-      <Button className="w-full" size="lg" disabled={busy || vendorPending || !scope.trim()}>{pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />}{pending ? "Creating…" : "Create work order"}</Button>
+      {unconfirmedWorkOrder ? <Alert variant="info">
+        <AlertTitle>Work order creation unconfirmed</AlertTitle>
+        <AlertDescription>{unconfirmedWorkOrder.message ?? "The work order may already be recorded. Retry to confirm the original submission."}</AlertDescription>
+      </Alert> : null}
+      {!disabled && !actorId ? <p role="alert" className="text-sm text-muted-foreground">The signed-in account could not be verified. Reopen this maintenance request to continue.</p> : null}
+      <Button className="w-full" size="lg" disabled={disabled || !actorId || pending || vendorPending || Boolean(unconfirmedVendor) || !scope.trim()}>
+        {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />}
+        {pending ? unconfirmedWorkOrder ? "Checking confirmation…" : "Creating…" : unconfirmedWorkOrder ? "Retry work order confirmation" : "Create work order"}
+      </Button>
     </WorkspacePanel>
   </form>;
 }

@@ -88,7 +88,7 @@ export default async function OperatorMaintenanceDetailPage({
   const showCost = workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
   const [approvalWorkspace, reviewAuth] = await Promise.all([
     workOrder ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
-    detail.mode === "ready" && (showEstimate || showCost)
+    detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign))
       ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
   ]);
   const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
@@ -299,6 +299,7 @@ export default async function OperatorMaintenanceDetailPage({
             <AssignVendorForm
               maintenanceRequestId={item.maintenanceRequestId}
               organizationId={item.organizationId}
+              actorId={reviewActorId}
               vendors={directory.vendors}
               disabled={detail.mode !== "ready"}
             />
