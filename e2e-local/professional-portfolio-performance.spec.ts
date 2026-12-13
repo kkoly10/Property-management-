@@ -21,14 +21,14 @@ function summarize(values: number[]) {
 async function readDraft(page: Page, draft: OwnerStatementDraftInput) {
   // Run through the browser network stack with this page's real operator cookie session.
   return page.evaluate(async (body) => {
-    const start = performance.now();
+    const start = globalThis.performance.now();
     const response = await fetch("/api/v1/owner-statements/draft", {
       method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000),
     });
     const bodyText = await response.text();
     const draftBody: unknown = JSON.parse(bodyText);
-    const elapsedMs = performance.now() - start;
+    const elapsedMs = globalThis.performance.now() - start;
     return { status: response.status, body: draftBody, elapsedMs, bodyBytes: new TextEncoder().encode(bodyText).byteLength };
   }, draft);
 }
