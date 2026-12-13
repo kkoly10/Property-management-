@@ -212,6 +212,12 @@ renewal, race and restore seals have SHA-256 `271348775a8e7ea501ab9100d4eb40dc66
 `643c4b66adebe1b652a4f0b9184f20fa811291d613797975ca4b3265735eb83e` and `36ab42f57713074ea4d44c06889c176a0d0b5e336490d83b2848d9006403325e`.
 [Renewal fixture](../../scripts/validate-workspace-intake-closure-postgres.mjs) · [Connected renewal](../../e2e-local/signed-rent-renewal.spec.ts) · [Maintenance recovery](../../e2e-connected/maintenance.spec.ts)
 
+The same 268 schema passed the 150-, 500-, and 1,000-unit portfolio fixtures
+and the competing-workspace run. The 10-unit workspace completed its own
+second cycle while the 150-unit workspace was blocked. The replay recorded
+server-side contention latency and sampled PostgreSQL memory at each size.
+[Portfolio contention](./PORTFOLIO_CONTENTION_208.md#current-migration-check-on-december-13-2026)
+
 ## Readiness layers
 
 | Layer | Evidence and open work |

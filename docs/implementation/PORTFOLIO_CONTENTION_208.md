@@ -68,3 +68,36 @@ journals while the 150-unit workspace remained blocked. After release the larger
 workspace booked 150 distinct balanced journals. The provider counters stayed
 at zero, and both cross-workspace reads were denied. The native evidence seal
 has SHA-256 `d8640751c6b8f313ecce9530eb9b64ba4824362c48199665b8aec3e170d8431d`.
+
+## Current-migration check on December 13, 2026
+
+Revision `dfa487d` repeated the 150-, 500-, and 1,000-unit fixtures on
+PostgreSQL 17.12 with 268 expand and seven contract migrations. Each size
+finalized five statements and kept its opening positions and rents balanced.
+The 150-unit fixture used the published Pro limit. The larger fixtures used
+disposable entitlement overrides. The 500- and 1,000-unit runs held the rent
+worker for at least 866 ms and 1,730 ms respectively. Both completed every
+second-cycle charge and retained the exact scoped repair page and statement
+draft, with zero temporary writes at the top level of both RPC plans.
+
+| Units | Read | p50 / p95 while rent was blocked | p50 / p95 after lock release |
+|---:|---|---:|---:|
+| 500 | Scoped repair page | 69.32 / 75.79 ms | 69.27 / 112.27 ms |
+| 500 | Owner statement draft | 14.60 / 34.24 ms | 14.33 / 22.45 ms |
+| 1,000 | Scoped repair page | 137.25 / 173.05 ms | 137.03 / 147.62 ms |
+| 1,000 | Owner statement draft | 31.82 / 40.81 ms | 40.73 / 46.44 ms |
+
+Each phase has 12 server-side samples. The separate competing-workspace run
+posted ten balanced journals in the 10-unit workspace while the 150-unit
+workspace remained blocked. Cross-workspace reads were denied in both directions. The
+larger workspace posted 150 balanced second-cycle journals after release.
+All five provider counters stayed at zero.
+
+An independent replay sampled the proportional set size of the disposable
+PostgreSQL postmaster and its server processes every 250 ms. The sampled
+peaks were 51.7 MiB at 150 units, 64.9 MiB at 500 units, 73.4 MiB at 1,000
+units, and 60.2 MiB in the competing-workspace run. These figures measure
+PostgreSQL process memory on the shared Cloud executor. Hosted API latency,
+sustained throughput, and provider costs still require representative runs.
+The sealed evidence has SHA-256
+`b6bdba02e7eff3d0900919fb6234aeb5827089bb5a7f5685f6c47d06e206cfce`.
