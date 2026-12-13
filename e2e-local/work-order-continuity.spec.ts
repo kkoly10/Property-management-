@@ -34,6 +34,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
   }));
   const repair = createOrder(predecessor, "browser continuity", 140000, preferences);
   const order = quote(repair.workOrderId);
+  const followUpsPath = "/app/follow-ups";
   const operatorPath = `/app/maintenance/${repair.requestId}`;
   const residentPath = `/maintenance/${repair.requestId}`;
   const visitPath = `/api/v1/work-orders/${repair.workOrderId}/visits`;
@@ -48,6 +49,13 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     from public.owner_approval_requests r where r.work_order_id=${order};`);
   const followUp = () => read<{ revision: number; assignee_membership_id: string; due_on: string; waiting_reason: string } | null>(
     `select coalesce((select to_jsonb(f) from private.operational_follow_ups f where f.work_order_id=${order}),'null'::jsonb);`);
+  const followUpFootprint = () => read<{ record: ReturnType<typeof followUp>; audits: string[]; outbox: string[] }>(`
+    select jsonb_build_object('record',(select to_jsonb(f) from private.operational_follow_ups f
+      where f.organization_id=${org} and f.work_order_id=${order}),
+      'audits',(select coalesce(jsonb_agg(a.id order by a.id),'[]'::jsonb) from audit.audit_events a
+        where a.organization_id=${org} and a.resource_id=${order} and a.action_code='operational_follow_up.recorded'),
+      'outbox',(select coalesce(jsonb_agg(e.id order by e.id),'[]'::jsonb) from private.outbox_events e
+        where e.organization_id=${org} and e.aggregate_id=${order} and e.event_type='operational_follow_up.recorded'));`);
   const visitEvents = () => read<{ id: string; action: string; actor_user_id: string; previous_start: string; previous_end: string;
     scheduled_start: string; scheduled_end: string; reason: string; work_order_version: number }[]>(`
     select jsonb_agg(to_jsonb(v) order by v.work_order_version) from private.work_order_visit_events v where v.work_order_id=${order};`);
@@ -56,7 +64,10 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
   const pendingApprovals = approvals();
   expect(pendingApprovals).toHaveLength(2);
   expect(pendingApprovals.every(({ status }) => status === "pending")).toBe(true);
-  const dueOn = read<string>(`select to_json(${quote(today)}::date-2);`);
+  const { dueOn, revisedDueOn } = read<{ dueOn: string; revisedDueOn: string }>(`select jsonb_build_object(
+    'dueOn',${quote(today)}::date-2,'revisedDueOn',${quote(today)}::date+2);`);
+  const followUpCursor = (due: string) => `${followUpsPath}?${new URLSearchParams({ kind: "work_order", id: repair.workOrderId, due })}`;
+  const originalCursor = followUpCursor(dueOn);
   const notes = {
     no_show: "Vendor did not attend the original fixture window",
     reschedule: "Confirmed alternative window with the fixture vendor",
@@ -72,6 +83,21 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
   const [formerPage, nextPage, residentPage] = await Promise.all(contexts.map((context) => context.newPage()));
   const waitForPost = (page: Page, path: string) => page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === path);
+
+  async function expectAcceptedCursor(page: Page, href: string) {
+    await page.goto(href);
+    await expect(page.getByRole("heading", { name: "1 open case", exact: true })).toBeVisible();
+    await expect(page.getByText("No more cases on this page.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "First page", exact: true })).toHaveAttribute("href", followUpsPath);
+  }
+
+  async function expectUnavailableCursor(page: Page) {
+    await page.goto(originalCursor);
+    await expect(page.getByText("This page link is invalid or no longer available.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Start at the first page", exact: true })).toHaveAttribute("href", followUpsPath);
+    await expect(page.getByText("No more cases on this page.", { exact: true })).toHaveCount(0);
+    await expect(page.locator(`a[href="${operatorPath}"]`)).toHaveCount(0);
+  }
 
   async function recordVisit(page: Page, action: keyof typeof notes, expectedVersion: number, window?: ReturnType<typeof futureWindow>) {
     const panel = page.locator("#visit-updates");
@@ -102,7 +128,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
 
   try {
     await signIn(formerPage, predecessor.email, password, operatorPath);
-    await signIn(nextPage, successor.email, password, "/app/follow-ups");
+    await signIn(nextPage, successor.email, password, followUpsPath);
     await signIn(residentPage, resident.email, password, residentPath);
     const currentVisit = residentPage.getByRole("region", { name: "Scheduled visit" });
     const initialWindow = [previousWindow.scheduled_start, previousWindow.scheduled_end].map((value) => propertyTime.format(new Date(value)));
@@ -159,13 +185,22 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       return waiting;
     });
 
+    const savedFollowUp = followUpFootprint();
+    expect(savedFollowUp.audits).toHaveLength(1);
+    expect(savedFollowUp.outbox).toHaveLength(1);
+
     await test.step("verify exact property scope, transfer staff access, and deny the old session", async () => {
       const resume: VisitCommand = { ...held.request, expectedVersion: held.version, action: "resume_after_parts",
         operationId: randomUUID(), reason: notes.resume_after_parts };
       const denied = await nextPage.request.post(visitPath, { data: resume, headers: { origin: baseURL! } });
       expect(denied.status()).toBe(404);
-      await nextPage.goto("/app/follow-ups");
+      await nextPage.goto(followUpsPath);
       await expect(nextPage.locator(`a[href="${operatorPath}"]`)).toHaveCount(0);
+      await expectAcceptedCursor(formerPage, originalCursor);
+      await expectUnavailableCursor(nextPage);
+      await formerPage.goto(operatorPath);
+      await expect(formerPage.getByRole("heading", { name: "Fixture repair browser continuity", exact: true })).toBeVisible();
+      expect(followUpFootprint()).toEqual(savedFollowUp);
 
       // The fixture uses the actual MFA-gated staff RPCs as the organization owner, with no invitation delivery.
       const newScope = command(admin, `replace_staff_property_scopes(${quote(nextStaff.membershipId)},array[${property}]::uuid[],
@@ -182,18 +217,45 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     });
 
     await test.step("recover the unassigned queue item and resume the repair from the successor session", async () => {
-      await nextPage.reload();
+      await expectAcceptedCursor(nextPage, originalCursor);
+      await nextPage.getByRole("link", { name: "First page", exact: true }).click();
       const exactCase = nextPage.locator(`a[href="${operatorPath}"]`);
       await expect(exactCase).toContainText("Unassigned");
       await expect(exactCase).toContainText("Waiting for vendor");
       await expect(exactCase).toContainText(`Overdue · ${dueOn}`);
+      expect(followUpFootprint()).toEqual(savedFollowUp);
       await exactCase.click();
       await expect(nextPage).toHaveURL(new RegExp(`${operatorPath}$`));
       await expect(nextPage.getByText("The previous assignee no longer has access. Choose a new assignee.")).toBeVisible();
       await expect(nextPage.getByLabel("Follow-up date")).toHaveValue(dueOn);
       await nextPage.getByLabel("Responsible teammate").selectOption(nextStaff.membershipId);
+      await nextPage.getByLabel("Follow-up date").fill(revisedDueOn);
       await nextPage.getByRole("button", { name: "Save follow-up", exact: true }).click();
-      await expect.poll(followUp).toMatchObject({ revision: 2, assignee_membership_id: nextStaff.membershipId, due_on: dueOn, waiting_reason: "vendor" });
+      await expect.poll(followUp).toMatchObject({ revision: 2, assignee_membership_id: nextStaff.membershipId, due_on: revisedDueOn, waiting_reason: "vendor" });
+
+      const reassigned = followUpFootprint();
+      expect(reassigned.record?.revision).toBe(2);
+      expect(reassigned.audits).toHaveLength(2);
+      expect(reassigned.audits).toEqual(expect.arrayContaining(savedFollowUp.audits));
+      expect(reassigned.outbox).toHaveLength(2);
+      expect(reassigned.outbox).toEqual(expect.arrayContaining(savedFollowUp.outbox));
+      await expectAcceptedCursor(nextPage, followUpCursor(revisedDueOn));
+      await expectUnavailableCursor(nextPage);
+      await nextPage.getByRole("link", { name: "Start at the first page", exact: true }).click();
+      await expect(exactCase).toHaveCount(1);
+      await expect(exactCase.locator(`time[datetime="${revisedDueOn}"]`)).toHaveText(revisedDueOn);
+      await expect(exactCase).toContainText("Waiting for vendor");
+      await exactCase.click();
+      await expect(nextPage).toHaveURL(new RegExp(`${operatorPath}$`));
+      await expect(nextPage.getByLabel("Follow-up date")).toHaveValue(revisedDueOn);
+      expect(followUpFootprint()).toEqual(reassigned);
+      await testInfo.attach("follow-up-cursor-scope-recovery", { contentType: "application/json", body: JSON.stringify({
+        workOrderId: repair.workOrderId, maintenanceRequestId: repair.requestId, originalDueOn: dueOn, updatedDueOn: revisedDueOn,
+        originalCursorAccepted: true, outOfScopeCursorDenied: true, successorCursorAcceptedAfterScopeTransfer: true,
+        staleCursorDeniedAfterDueChange: true, exactCaseRecovered: true, followUpRevision: reassigned.record?.revision,
+        followUpAudits: reassigned.audits.length, followUpOutboxEvents: reassigned.outbox.length, readSideEffects: false,
+      }) });
+
       const resumed = await recordVisit(nextPage, "resume_after_parts", held.version);
       expect(resumed.status).toBe("in_progress");
       await expectResidentUpdate("Repair resumed");
