@@ -29,7 +29,7 @@ afterEach(() => {
 
 it("shows the actual scheduled time and leads to the exact appointment without adding an edit kind", async () => {
   context.mockResolvedValue({ state: "active", active: { organizationId } });
-  read.mockResolvedValue(followUpPage.parse({ count: 2, hasMore: true, items: [appointment] }));
+  read.mockResolvedValue({ mode: "ready", ...followUpPage.parse({ count: 2, hasMore: true, items: [appointment] }) });
   render(await FollowUpsPage({ searchParams: Promise.resolve({}) }));
 
   const link = screen.getByRole("link", { name: /Move-in inspection appointment/ });
@@ -52,7 +52,7 @@ it("shows the actual scheduled time and leads to the exact appointment without a
 
 it("loads a later page with an exact appointment date and ignores a cursor without one", async () => {
   context.mockResolvedValue({ state: "active", active: { organizationId } });
-  read.mockResolvedValue(followUpPage.parse({ count: 1, hasMore: false, items: [] }));
+  read.mockResolvedValue({ mode: "ready", ...followUpPage.parse({ count: 1, hasMore: false, items: [] }) });
   const search = { kind: appointment.kind, id: inspectionAppointmentId };
 
   const { rerender } = render(await FollowUpsPage({ searchParams: Promise.resolve(search) }));
@@ -62,4 +62,16 @@ it("loads a later page with an exact appointment date and ignores a cursor witho
   rerender(await FollowUpsPage({ searchParams: Promise.resolve({ ...search, due: appointment.dueOn }) }));
   expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, { kind: appointment.kind, resourceId: inspectionAppointmentId, dueOn: appointment.dueOn });
   expect(screen.getByText("No more cases on this page.")).toBeVisible();
+});
+
+it("offers the first page when a previously valid case no longer anchors the current follow-ups", async () => {
+  context.mockResolvedValue({ state: "active", active: { organizationId } });
+  read.mockResolvedValue({ mode: "invalid_cursor" });
+  render(await FollowUpsPage({ searchParams: Promise.resolve({ kind: "work_order", id: inspectionAppointmentId }) }));
+
+  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, { kind: "work_order", resourceId: inspectionAppointmentId, dueOn: null });
+  expect(screen.getByText(/This page link is invalid or no longer available/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Start at the first page" })).toHaveAttribute("href", "/app/follow-ups");
+  expect(screen.queryByText("No more cases on this page.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Follow-ups could not be loaded. Refresh to try again.")).not.toBeInTheDocument();
 });

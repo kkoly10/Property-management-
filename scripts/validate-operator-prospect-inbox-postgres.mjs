@@ -145,9 +145,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   for (const anchor of [siblingId, otherId, foreignId]) assert.equal(page(predecessor, selected, "open", anchor), null);
   assert.equal(page(admin, foreign, "open", open.at(-1).id), null);
 
-  function attention(after) {
-    const cursor = after ? `null,'inquiry',${quote(after)}` : "null,null,null";
-    return command(predecessor, `get_operational_attention_page(${org},${cursor})`, "aal1");
+  function attention(after, { actor = predecessor, workspace = org, kind = "inquiry", dueOn = null } = {}) {
+    const cursor = after ? `${dueOn ? quote(dueOn) : "null"},${quote(kind)},${quote(after)}` : "null,null,null";
+    return command(actor, `get_operational_attention_page(${workspace},${cursor})`, "aal1");
   }
   const attentionRows = [];
   const attentionSizes = [];
@@ -163,9 +163,45 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   } while (after);
   assert.deepEqual(attentionSizes, [30, 30, 30, 24]);
   assert.deepEqual(attentionRows, [...open.map(({ id }) => id), siblingId].sort());
+  const oldAnchor = attentionRows[29];
+  assert.throws(() => attention(oldAnchor, { dueOn: "2199-12-31" }), /INVALID_ATTENTION_CURSOR/);
+  assert.throws(() => attention(oldAnchor, { kind: "conversation" }), /INVALID_ATTENTION_CURSOR/);
+  for (const inaccessible of [randomUUID(), history[0].id, otherId, foreignId]) {
+    assert.throws(() => attention(inaccessible), /INVALID_ATTENTION_CURSOR/);
+  }
+  assert.throws(() => attention(oldAnchor, { actor: admin, workspace: secondOrg }), /INVALID_ATTENTION_CURSOR/);
+  assert.deepEqual(attention(attentionRows.at(-1)), { count: 114, hasMore: false, items: [] });
   assert.equal(footprint(), before);
+
+  const dueOn = "2026-12-09";
+  const updated = command(predecessor, `record_operational_follow_up(${org},'inquiry',${quote(oldAnchor)},0,
+    ${quote(randomUUID())},null,${quote(dueOn)},'resident')`, "aal1");
+  assert.deepEqual(updated, { revision: 1, assigneeMembershipId: null, dueOn, waitingReason: "resident" });
+  const afterUpdate = footprint();
+  assert.throws(() => attention(oldAnchor), /INVALID_ATTENTION_CURSOR/);
+  const refreshed = attention(null);
+  assert.equal(refreshed.count, 114);
+  assert.equal(refreshed.items[0].resourceId, oldAnchor);
+  assert.equal(refreshed.items[0].dueOn, dueOn);
+  assert.equal(refreshed.items[0].waitingReason, "resident");
+  const openAfterAnchor = attentionRows.filter((id) => id !== oldAnchor);
+  const currentPage = attention(oldAnchor, { dueOn });
+  assert.equal(currentPage.count, 114);
+  assert.deepEqual(currentPage.items.map(({ resourceId }) => resourceId), openAfterAnchor.slice(0, 30));
+  assert.equal(footprint(), afterUpdate);
+
+  const closedAnchor = command(predecessor, `close_rental_inquiry(${org},${quote(oldAnchor)},1,${quote(randomUUID())})`, "aal1");
+  assert.equal(closedAnchor.status, "closed");
+  const afterClose = footprint();
+  assert.throws(() => attention(oldAnchor, { dueOn }), /INVALID_ATTENTION_CURSOR/);
+  const remaining = attention(null);
+  assert.equal(remaining.count, 113);
+  assert.deepEqual(remaining.items.map(({ resourceId }) => resourceId), openAfterAnchor.slice(0, 30));
+  assert.equal(footprint(), afterClose);
 
   console.log(JSON.stringify({ postgres, migrations, open: 113, history: 23, tiedOpen: 112,
     openPages: [20, 20, 20, 20, 20, 13], historyPages: [20, 3], attentionPages: attentionSizes,
-    exactOpenAndClosedThreads: true, unverifiedAndForeignRowsDenied: true, readSideEffects: false }));
+    exactOpenAndClosedThreads: true, unverifiedAndForeignRowsDenied: true, readSideEffects: false,
+    attentionCursors: { wrongKindDateAndScopeDenied: true, staleAfterDueChangeOrCloseDenied: true,
+      undatedAndCurrentDateAllowed: true, countAfterClose: remaining.count } }));
 });

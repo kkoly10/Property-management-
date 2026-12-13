@@ -33,9 +33,11 @@ export default async function FollowUpsPage({ searchParams }: {
   const [context, search] = await Promise.all([getOrganizationContext(), searchParams]);
   const searched = Boolean(search.kind || search.id || search.due);
   const cursor = followUpCursor.safeParse({ kind: search.kind, resourceId: search.id, dueOn: search.due ?? null });
-  const page = context.state === "active" && (!searched || cursor.success)
+  const result = context.state === "active" && (!searched || cursor.success)
     ? await getOperationalAttentionPage(context.active.organizationId, cursor.success ? cursor.data : null)
     : null;
+  const invalidCursor = context.state === "active" && ((searched && !cursor.success) || result?.mode === "invalid_cursor");
+  const page = result?.mode === "ready" ? result : null;
   const last = page?.items.at(-1);
 
   return (
@@ -44,7 +46,7 @@ export default async function FollowUpsPage({ searchParams }: {
       <WorkspacePanel title={page ? `${page.count} open case${page.count === 1 ? "" : "s"}` : "Attention queue"}>
         {context.state === "setup" ? <p className="text-sm text-muted-foreground">Connect Supabase to view live follow-ups.</p>
           : context.state !== "active" ? <p className="text-sm text-muted-foreground">Select an active workspace to view follow-ups.</p>
-          : searched && !cursor.success ? <p className="text-sm">This page link is invalid. <Link href="/app/follow-ups" className="underline">Start at the first page</Link>.</p>
+          : invalidCursor ? <p className="text-sm">This page link is invalid or no longer available. <Link href="/app/follow-ups" className="underline">Start at the first page</Link>.</p>
           : !page ? <p role="alert" className="text-sm">Follow-ups could not be loaded. Refresh to try again.</p>
           : !page.items.length ? <p className="text-sm text-muted-foreground">{searched ? "No more cases on this page." : "No open follow-ups."}</p>
           : (
@@ -77,7 +79,7 @@ export default async function FollowUpsPage({ searchParams }: {
             </ul>
           )}
       </WorkspacePanel>
-      {searched || (page?.hasMore && last) ? (
+      {!invalidCursor && (searched || (page?.hasMore && last)) ? (
         <nav aria-label="Follow-up pages" className="flex gap-2">
           {searched ? <Button variant="outline" asChild><Link href="/app/follow-ups">First page</Link></Button> : null}
           {page?.hasMore && last ? <Button variant="outline" asChild><Link href={`/app/follow-ups?${nextQuery(last)}`}>Next page</Link></Button> : null}
