@@ -1,8 +1,28 @@
 # Connected browser verification
 
+## Qualified 266-migration preview on December 13, 2026
+
+The Cloud preview serves `31171f9d69c4eb18a14d381b35999c3fb5cfa5f0`. All 1,915 unit tests and all
+19 migration-ledger tests passed, including the native ledger case. TypeScript,
+lint, scheduler, and migration checks passed. The static and ledger evidence
+seals have SHA-256 `f04d3566206739bee5275e16594a6e657a697aeb338e834c8cfb776e14337261` and `ba13bffe860bc42f200d03f7d6aa381db6705aa2d122bb97c14f41249a892bc0`.
+
+All 25 required connected cases passed across 15 files with four database
+readbacks and four replay checks. In the focused repair handoff, the successor
+was denied the original queue cursor before receiving property scope, then
+could use it under the new scope. Changing the follow-up date invalidated the
+old link. The browser opened the first page and recovered the same repair.
+Readback confirmed that the page reads left the follow-up, audit, and outbox
+records intact. Provider counters stayed at zero, and the isolated stack
+stopped normally. The managed evidence seal has SHA-256 `02d566027bf18c557cc3c1f7c489b79857c43616897f6aaa29cdabc084d1318e`.
+
+The production build passed all 372 standalone browser cases. The live proxy
+passed 25 route and content checks and 79 additional GET checks. The standalone
+and live evidence seals have SHA-256 `6dddbb9454d333841bd257cb82cd5a2f03d8a40a295f724def5675ed1cf31952` and `842fc3a8fc0e30d51619f96a898b3101417a82044cc97fb1bb73f779fbb9148d`.
+
 ## Qualified 265-migration preview on December 13, 2026
 
-The Cloud preview serves `c7e8f8428ab8fc95490f88e0040c848807e4c379`. All 1,906 unit tests passed,
+The Cloud preview at this checkpoint served `c7e8f8428ab8fc95490f88e0040c848807e4c379`. All 1,906 unit tests passed,
 along with TypeScript, lint, scheduler and migration checks. The exact static
 and physical restore seals have SHA-256 `50c5a05b5ebdf549d80bf298f86b6a132460363e1887351b84eee3c733a1ad42` and
 `91c7af2d87cf7910c1959e97046418144973b2852bee78a6e1a0f272235ab387`.
