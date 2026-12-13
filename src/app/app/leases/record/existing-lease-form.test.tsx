@@ -105,7 +105,7 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Confirm and activate tenancy" }));
 
   const confirm = await screen.findByRole("button", { name: "Confirm activation" });
-  expect(confirm).toHaveFocus();
+  await waitFor(() => expect(confirm).toHaveFocus());
   expect(screen.getByLabelText("Household display name")).toBeDisabled();
   expect(screen.getByLabelText("Scanned signed lease version")).toBeDisabled();
   expect(localStorage.getItem(draftKey)).not.toBeNull();
