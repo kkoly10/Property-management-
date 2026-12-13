@@ -51,6 +51,34 @@ it("resolves a later page only via the exact scoped cursor", async () => {
   expect(screen.queryByRole("link", { name: "Next page" })).not.toBeInTheDocument();
 });
 
+it("retains Spanish across the resident notification entry, exact thread anchor, and cursor pages", async () => {
+  render(<MessageNotificationsLink audience="resident" locale="es-MX" />);
+  expect(screen.getByRole("link", { name: "Notificaciones de mensajes" }))
+    .toHaveAttribute("href", "/messages?view=notifications&lang=es-MX");
+
+  render(await ConversationNotifications({ audience: "resident", locale: "es-MX", after: `notifications.${afterId}` }));
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("get_conversation_notification_page", {
+    p_audience: "resident", p_organization_id: null, p_after_id: afterId, p_limit: 25,
+  });
+  expect(screen.getByText("33 notificaciones")).toBeVisible();
+  expect(screen.getByRole("link", { name: row.subject }))
+    .toHaveAttribute("href", `/messages/${conversationId}?lang=es-MX#message-${messageId}`);
+  expect(screen.getByRole("link", { name: "Volver a conversaciones" })).toHaveAttribute("href", "/messages?lang=es-MX");
+  expect(screen.getByRole("link", { name: "Primera página" }))
+    .toHaveAttribute("href", "/messages?view=notifications&lang=es-MX");
+  expect(screen.getByRole("link", { name: "Página siguiente" }))
+    .toHaveAttribute("href", `/messages?view=notifications&lang=es-MX&after=notifications.${afterId}`);
+});
+
+it("keeps Spanish on an invalid resident cursor restart without exposing notification counts", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { items: [], total: null, nextId: null, invalidCursor: true }, error: null });
+  render(await ConversationNotifications({ audience: "resident", locale: "es-MX", after: `notifications.${afterId}` }));
+  expect(screen.getByText(/Esta página de notificaciones no está disponible/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver a la primera página" }))
+    .toHaveAttribute("href", "/messages?view=notifications&lang=es-MX");
+  expect(screen.queryByText(/\d notificaciones/)).not.toBeInTheDocument();
+});
+
 it("offers a restart after a stale or out-of-scope cursor without disclosing counts", async () => {
   mocks.rpc.mockResolvedValueOnce({ data: { items: [], total: null, nextId: null, invalidCursor: true }, error: null });
   render(await ConversationNotifications({ audience: "owner", after: `notifications.${afterId}` }));

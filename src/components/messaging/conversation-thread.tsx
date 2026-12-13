@@ -3,32 +3,29 @@
 import { useRef, useState } from "react";
 import { LoaderCircle, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ConversationMessage } from "@/lib/data/messaging";
 import { conversationMessageAnchor, conversationSendReceipt, conversationSendRejection } from "@/lib/validation/messaging";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { conversationSender, conversationTimestamp } from "./living-message-copy";
 
 const uncertainSend = "The send could not be confirmed. Confirm the same reply to check whether it was sent.";
 type SendAttempt = { conversationId: string; bodyText: string; key: string; inFlight: boolean };
-
-const timestamp = (value: string) => new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-}).format(new Date(value));
 
 export function ConversationThread({
   conversationId,
   messages,
   disabled,
   presentation = "default",
+  readLocale = "en-US",
 }: {
   conversationId: string;
   messages: ConversationMessage[];
   disabled: boolean;
   presentation?: "default" | "owner";
+  readLocale?: AuthEntryLocale;
 }) {
   const router = useRouter();
   const [bodyText, setBodyText] = useState("");
@@ -37,6 +34,7 @@ export function ConversationThread({
   const [error, setError] = useState<string>();
   const attempt = useRef<SendAttempt | null>(null);
   const readOnly = disabled && !unconfirmed;
+  const composerLanguage = readLocale === "es-MX" ? "en-US" : undefined;
   const sendLabel = busy ? "Sending…" : unconfirmed ? "Confirm send" : presentation === "owner" ? "Send reply" : "Send";
 
   async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
@@ -112,7 +110,7 @@ export function ConversationThread({
             >
               <div>
                 <p className="text-sm font-semibold">{message.senderLabel}</p>
-                <time className="mt-1 block text-xs leading-5 text-muted-foreground">{timestamp(message.sentAt)}</time>
+                <time className="mt-1 block text-xs leading-5 text-muted-foreground">{conversationTimestamp(message.sentAt)}</time>
               </div>
               <div className="min-w-0">
                 <p className="whitespace-pre-wrap text-sm leading-6">{message.bodyText}</p>
@@ -157,16 +155,18 @@ export function ConversationThread({
             className={`flex scroll-mt-24 ${message.isMine ? "justify-end" : "justify-start"}`}>
             <div className={`max-w-[85%] rounded-2xl px-4 py-3 sm:max-w-[70%] ${message.isMine ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
               <div className={`flex items-center gap-2 text-xs ${message.isMine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
-                <span className="font-medium">{message.senderLabel}</span>
-                <span>{timestamp(message.sentAt)}</span>
+                <span className="font-medium">{conversationSender(message, readLocale)}</span>
+                <span>{conversationTimestamp(message.sentAt, readLocale)}</span>
               </div>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{message.bodyText}</p>
             </div>
           </div>
-        )) : <p className="py-10 text-center text-sm text-muted-foreground">No messages yet. Start the conversation below.</p>}
+        )) : <p className="py-10 text-center text-sm text-muted-foreground">{readLocale === "es-MX"
+          ? "Aún no hay mensajes."
+          : "No messages yet. Start the conversation below."}</p>}
       </div>
-      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-      <form className="rounded-xl border bg-card p-3 shadow-xs" onSubmit={sendMessage}>
+      {error ? <Alert variant="destructive" lang={composerLanguage}><AlertDescription>{error}</AlertDescription></Alert> : null}
+      <form lang={composerLanguage} className="rounded-xl border bg-card p-3 shadow-xs" onSubmit={sendMessage}>
         <Textarea
           aria-label="Message"
           disabled={readOnly || busy}

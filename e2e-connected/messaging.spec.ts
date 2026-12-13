@@ -108,7 +108,41 @@ test("operator sees the resident message and replies", async ({ page }) => {
   operatorMessageId = await sendMessage(page, FROM_OPERATOR);
 });
 
-test("resident sees the operator reply", async ({ page }) => {
+test("resident sees the operator reply", async ({ page }, testInfo) => {
   await signIn(page, RES_EMAIL!, RES_PASSWORD!, `/messages/${CONV}`);
   await openMessageNotification(page, "/messages", operatorMessageId, FROM_OPERATOR);
+
+  const locale = "es-MX";
+  const listHref = `/messages?lang=${locale}`;
+  const threadHref = `/messages/${CONV}?lang=${locale}`;
+  const anchor = `message-${operatorMessageId}`;
+  const notificationHref = `${threadHref}#${anchor}`;
+  const main = page.getByRole("main");
+
+  await page.goto(listHref);
+  await expect(main.getByRole("heading", { name: "Mensajes", exact: true })).toBeVisible();
+  const thread = main.locator(`a[href="${threadHref}"]`);
+  await expect(thread).toContainText(FROM_OPERATOR);
+  await thread.click();
+  await expect(page.locator(`#${anchor}`).getByText(FROM_OPERATOR, { exact: true })).toBeVisible();
+  const back = main.getByRole("link", { name: "Mensajes", exact: true });
+  await expect(back).toHaveAttribute("href", listHref);
+  await back.click();
+
+  await main.getByRole("link", { name: "Notificaciones de mensajes", exact: true }).click();
+  const notices = main.getByRole("list", { name: "Notificaciones de mensajes recibidas" });
+  await expect(notices.getByText(FROM_OPERATOR, { exact: true })).toHaveCount(0);
+  const exactNotice = notices.locator(`a[href="${notificationHref}"]`);
+  await expect(exactNotice).toHaveCount(1);
+  await exactNotice.click();
+  await page.waitForURL((url) => url.pathname === `/messages/${CONV}`
+    && url.searchParams.get("lang") === locale && url.hash === `#${anchor}`);
+  await expect(page.locator(`#${anchor}`).getByText(FROM_OPERATOR, { exact: true })).toBeVisible();
+  await back.click();
+  await expect(main.getByRole("heading", { name: "Mensajes", exact: true })).toBeVisible();
+
+  await testInfo.attach("living-message-locale-continuity", {
+    contentType: "application/json",
+    body: JSON.stringify({ locale, conversationId: CONV, messageId: operatorMessageId, listHref, threadHref, notificationHref }),
+  });
 });
