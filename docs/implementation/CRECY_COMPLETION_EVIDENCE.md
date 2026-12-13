@@ -169,7 +169,7 @@ combined native evidence seal has SHA-256
 | Runtime operation | Disposable PostgreSQL and native Supabase exercised local grants, worker fencing, database upgrade and independently restored Storage bytes. Hosted callers, worker drain, alerts and representative restore remain open. |
 | Public launch surface | Local browser suites cover marketing, pricing, acquisition, residential and operator entry points. Supported locale coverage and real signup mail remain open. |
 | Provider configuration and certification | Local synthetic Stripe events, mail work and scanner records cover domain and recovery rules. Actual approved Stripe, mail and scanner sandbox runs remain open. |
-| Integrated launch certification | The strict Cloud browser and native role tests give local release evidence. The full acceptance suite, hosted migration reconciliation, production authority and rollout evidence remain open. |
+| Integrated launch certification | The strict Cloud browser and native role tests give local release evidence. Provider-backed acceptance, policy-dependent cases, hosted migration reconciliation, production authority and rollout evidence remain open. |
 
 ## Decisions and external evidence still required
 
@@ -184,6 +184,12 @@ combined native evidence seal has SHA-256
 - Autopay needs an approved first jurisdiction, rail, payer, mandate terms, timing, amount limits
   and revocation rules. Fee posting needs a selected accounting model and decisions on books,
   recognition, owner net and corrections. [Autopay](./AUTOPAY_ALLOCATION_PREREQUISITE.md) · [Fee decisions](./PROFESSIONAL_ACCOUNTING_AND_AUTOPAY_DECISIONS.md)
+- Assisted activation and cross-workspace transfer need approved authority and recipient scope.
+  Final closure needs an approved archive steward, a retention policy and an explicit final
+  decision tied to the reviewed archive. [Assisted activation](../crecy-v4/ASSISTED_IMPORT_STAGE_CONTRACT.md) · [Final closure](./WORKSPACE_FINAL_CLOSE_CASES.md)
+- Localized launch needs reviewed commercial and portal copy for the approved locales.
+  Regional legal artifacts need approved publication and exact consent version binding.
+  [Locale and consent coverage](./ONBOARDING_LOCALE_COVERAGE.md)
 - Provider certification needs an approved dedicated Stripe Connect test environment with the
   selected rail, real test checkout and provider-generated events, plus approved test mail and
   scanning runs. Hosted release also needs reconciliation of the observed migration history,
