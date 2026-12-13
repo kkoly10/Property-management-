@@ -9,7 +9,7 @@ import { leaseFixture, activationFixture, leaseOrg, leaseUnit, agreementVersion,
 import type { LeaseSetupState } from "@/lib/homeowner/lease-state";
 const okay = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const mount = (initial = leaseFixture()) => render(<LeaseSetupForm organizationId={leaseOrg} unitId={leaseUnit} initial={initial} disabled={false} />);
-beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("fetch", mocks.fetch); mocks.upload.mockResolvedValue({ error: null }); });
+beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal("fetch", mocks.fetch); mocks.upload.mockResolvedValue({ error: null }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 async function review() {
   fireEvent.click(screen.getByRole("button", { name: "Save and review rental" }));
@@ -83,7 +83,7 @@ describe("signed rental recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guarda el borrador" }));
     const retry = await screen.findByRole("button", { name: "Reintenta guardar el mismo borrador" });
     expect(screen.getByRole("alert")).toHaveTextContent("No se pudo confirmar el guardado.");
-    expect(screen.getByRole("alert")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
     fireEvent.click(retry);
     await screen.findByText("Se guardó el borrador. Puedes continuar desde otro dispositivo.");
     expect(mocks.fetch.mock.calls[1][1]).toEqual(mocks.fetch.mock.calls[0][1]);
