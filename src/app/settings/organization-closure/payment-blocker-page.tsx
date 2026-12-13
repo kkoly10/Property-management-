@@ -14,6 +14,8 @@ const views = {
     name: "Dispute", historyLabel: "Review dispute history" },
   refund: { path: `${closurePath}/refunds`, title: "Pending refunds", label: "pending refunds", dateLabel: "Requested",
     name: "Refund", historyLabel: "Review refund history" },
+  payment: { path: `${closurePath}/payments`, title: "Pending payments", label: "pending payments", dateLabel: "Created",
+    name: "Payment", historyLabel: "Review payment" },
 };
 
 export async function WorkspaceClosurePaymentBlockerPage<Item extends PaymentReference>({ kind, searchParams, read, present }: {
@@ -49,12 +51,14 @@ export async function WorkspaceClosurePaymentBlockerPage<Item extends PaymentRef
         {result.items.length ? <ul className="divide-y">
           {result.items.map((item) => {
             const { id, status, date } = present(item);
+            const paymentPath = `/app/payments/${item.paymentId}`;
+            const href = kind === "payment" ? paymentPath : `${paymentPath}#payment-${kind}-${id}`;
             return <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
               <div className="space-y-1">
                 <h2 className="break-words font-medium">{item.paymentReference}</h2>
                 <p>{status} · {view.dateLabel} <time dateTime={date}>{date.slice(0, 10)}</time></p>
               </div>
-              <Link className="underline underline-offset-4" href={`/app/payments/${item.paymentId}#payment-${kind}-${id}`}>{view.historyLabel}</Link>
+              <Link className="underline underline-offset-4" href={href}>{view.historyLabel}</Link>
             </li>;
           })}
         </ul> : <p className="py-2 text-sm">{after ? `No more ${view.label}.` : `No ${view.label} to review.`}</p>}
