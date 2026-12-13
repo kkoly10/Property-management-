@@ -1,8 +1,46 @@
 # Connected browser verification
 
+## Qualified 269-migration preview on December 13, 2026
+
+The Cloud preview serves `005925165a7be66507dbcbc19d1df27dad2051ea`. The same revision passed 1,983
+unit tests, TypeScript, lint, scheduler and migration checks. The production
+build passed all 375 standalone Chromium cases. The live proxy passed 25 route
+and content checks and 82 additional GET checks. The static, standalone and
+live seals have SHA-256 `22661eeed38bcfbd882f7fd2464d3e28e7a33c466850c5655b7c7bd2e2eb6b0b`,
+`7ff30d9851ab9e2ca2eb12e87eba41f97f95b3ba0fd6a66f6b3e7bcf13f4e2f8` and `0bde556e73c68d12f0d49777a639a668fe93563f985b280f693ad76bf2f28abb`.
+
+The test-only successor `fddd83110b0ecbf15e662fd39fcce88394083437` corrected
+the browser selectors in both focused fixtures. The managed stack used the
+same application code and passed 25 required connected cases and two focused
+cases.
+The deduction correction committed before the browser received a synthetic
+502. The original actor, operation key and version recovered the same
+receipt. There was one correction, one audit and one outbox event. The
+external register showed $25 still held while the ledger and payment history
+stayed intact. The original resident could open the private correction and
+its linked prior notice. The other resident was denied the exact notice.
+
+An MFA-verified owner opened exact pending payments from closure readiness.
+The 26 scoped records paged 25 and one. The selected pending payment opened
+its canonical detail without a receipt or journal. One synthetic terminal
+transition reduced the count to 25 and denied the old cursor. Reviewing the
+payment left the inspected records and the other workspace intact. All five
+provider counters stayed at zero and the isolated stack stopped normally.
+The managed evidence seal has SHA-256
+`1ff95dc4d6bd1f1ad523d0568781e01682d946b21f86cfbe69333da6e0f5b48f`.
+
+The exact revision passed seven real PostgreSQL races and the work-order
+supplement. Its 268-to-269 upgrade matched the independently replayed schema
+after the stopped archive reopened. It kept all 30 linked record sets,
+both private Storage files and the existing pause rules. The separate native
+payment fixture walked 27 tied records and confirmed the exact blocker count
+went from 27 to 26 to zero. The race, restore and pending-payment seals have
+SHA-256 `6f1abda0677ec685ff8d31bdff36f2cf39835188fea0e272ba602e8ec1c70f5c`, `d06ff0384f00c164d3f2536406b6bf85e0aef8851c023e29f79fa9bd4adeab1a` and
+`73e709111c06c7e90b1873603df9573bbbcfbb90c8bafcb059b7dfeab2a3d9db`.
+
 ## Qualified 268-migration preview on December 13, 2026
 
-The Cloud preview serves `05cf3cd0544ca49b59b5a7cf99092a960f3c96cd` and passed all 374 standalone Chromium cases.
+At this checkpoint the Cloud preview served `05cf3cd0544ca49b59b5a7cf99092a960f3c96cd` and passed all 374 standalone Chromium cases.
 The test-only successor `c28000e32e21bff80b708cd5e513af7a0e261e44` updated the work-order endpoint assertion
 and made the rental recovery tests wait for focus and reset their mocks. It
 passed 1,962 unit tests, TypeScript, lint, scheduler and migration
