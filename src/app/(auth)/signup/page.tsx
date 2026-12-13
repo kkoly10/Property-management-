@@ -76,8 +76,13 @@ export default async function SignupPage({
         <AuthLanguageLink route="/signup" locale={locale} options={{ signup, auth_error: authError ? "1" : undefined }} />
       </div>
       <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-        {copy.legalIntro} <Link href="/legal/operator-terms" hrefLang={legalLanguage} className="underline underline-offset-2">{copy.operatorTerms}</Link>{" "}
-        {copy.legalConjunction} <Link href="/legal/privacy-notice" hrefLang={legalLanguage} className="underline underline-offset-2">{copy.privacyNotice}</Link> {copy.legalPurpose}
+        {copy.legalIntro}{" "}
+        <Link href="/legal/operator-terms" hrefLang={legalLanguage} target="_blank" rel="noopener noreferrer"
+          prefetch={false} aria-describedby="signup-legal-review" className="underline underline-offset-2">{copy.operatorTerms}</Link>{" "}
+        {copy.legalConjunction}{" "}
+        <Link href="/legal/privacy-notice" hrefLang={legalLanguage} target="_blank" rel="noopener noreferrer"
+          prefetch={false} aria-describedby="signup-legal-review" className="underline underline-offset-2">{copy.privacyNotice}</Link>{" "}
+        {copy.legalPurpose}{" "}<span id="signup-legal-review">{copy.legalReviewNewTab}</span>
       </p>
     </div>
   );

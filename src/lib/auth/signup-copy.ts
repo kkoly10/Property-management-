@@ -38,6 +38,7 @@ const english = {
   legalConjunction: "and",
   privacyNotice: "Privacy Notice",
   legalPurpose: "before creating a workspace.",
+  legalReviewNewTab: "Each document opens in a new tab.",
 };
 
 export const AUTH_SIGNUP_COPY: Record<AuthEntryLocale, typeof english> = {
@@ -75,6 +76,7 @@ export const AUTH_SIGNUP_COPY: Record<AuthEntryLocale, typeof english> = {
     legalConjunction: "y el",
     privacyNotice: "Aviso de privacidad (en inglés)",
     legalPurpose: "antes de crear un espacio de trabajo.",
+    legalReviewNewTab: "Cada documento se abre en una pestaña nueva.",
   },
 };
 

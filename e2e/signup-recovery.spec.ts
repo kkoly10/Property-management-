@@ -1,7 +1,64 @@
 import { expect, test } from "@playwright/test";
+import { findLegalDocumentByRoute } from "../src/lib/legal/registry";
 
 const intent = "20000000-0000-4000-8000-000000000001";
 const resume = `/onboarding/continue?intent=${intent}&path=property_manager`;
+
+const signupLegalReview = [
+  {
+    language: "Mexican Spanish", width: 320, search: "&lang=es-MX", roles: "¿Qué te gustaría administrar?",
+    email: "Correo de trabajo", password: "Contraseña", terms: "Términos para operadores (en inglés)",
+    privacy: "Aviso de privacidad (en inglés)", review: "Cada documento se abre en una pestaña nueva.",
+  },
+  {
+    language: "English", width: 1440, search: "", roles: "What would you like to manage?", email: "Work email", password: "Password",
+    terms: "Operator Terms", privacy: "Privacy Notice", review: "Each document opens in a new tab.",
+  },
+];
+
+for (const entry of signupLegalReview) {
+  test(`${entry.width}px ${entry.language} signup preserves the form while reviewing canonical legal documents`, async ({ page }) => {
+    await page.setViewportSize({ width: entry.width, height: 850 });
+    await page.goto(`/signup?plan=pro&country=CA&period=annual${entry.search}`);
+    const signup = page.url();
+    const workspace = page.getByRole("combobox", { name: entry.roles });
+    await workspace.selectOption("property_manager");
+    const email = page.getByRole("textbox", { name: entry.email, exact: true });
+    const password = page.getByLabel(entry.password, { exact: true });
+    await email.fill("operator@example.invalid");
+    await password.fill("offline-signup-fixture");
+    await expect(page.getByText(entry.review, { exact: true })).toBeVisible();
+
+    for (const { name, route } of [
+      { name: entry.terms, route: "/legal/operator-terms" }, { name: entry.privacy, route: "/legal/privacy-notice" },
+    ]) {
+      const artifact = findLegalDocumentByRoute(route);
+      if (!artifact || artifact.state !== "published") throw new Error("Expected a published signup artifact.");
+      const link = page.getByRole("link", { name, exact: true });
+      await expect(link).toHaveAttribute("href", route);
+      await expect(link).toHaveAccessibleDescription(entry.review);
+      if (entry.search) await expect(link).toHaveAttribute("hreflang", "en");
+      const [review] = await Promise.all([page.context().waitForEvent("page"), link.press("Enter")]);
+      try {
+        await expect(review).toHaveURL(new URL(route, signup).href);
+        await expect(review.getByRole("heading", { name: artifact.title, exact: true })).toBeVisible();
+        await expect(review.getByTestId("legal-content-hash")).toContainText(artifact.contentHash);
+        expect(await review.evaluate(() => ({ hasOpener: window.opener !== null, referrer: document.referrer })))
+          .toEqual({ hasOpener: false, referrer: "" });
+      } finally {
+        await review.close();
+      }
+      await expect(page).toHaveURL(signup);
+      await expect(workspace).toHaveValue("property_manager");
+      await expect(email).toHaveValue("operator@example.invalid");
+      await expect(password).toHaveValue("offline-signup-fixture");
+      await expect(password).toHaveAttribute("type", "password");
+      await expect(page.locator('input[name="plan"]')).toHaveValue("pro");
+      await expect(page.locator('input[name="country"]')).toHaveValue("CA");
+      await expect(page.locator('input[name="period"]')).toHaveValue("annual");
+    }
+  });
+}
 
 for (const width of [320, 1440]) {
   test(`${width}px signup errors preserve nonsecret inputs and support keyboard correction`, async ({ page }) => {
