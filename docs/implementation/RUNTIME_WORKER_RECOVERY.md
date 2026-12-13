@@ -91,6 +91,14 @@ alert delivery, and representative queue load require separate release evidence.
 
 The scheduler captures the runtime values of `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID` when supplied by the host. The service-role RPC accepts validated identifiers and stores them with the same invocation result. The AAL2 platform overview returns both fields and shows a shortened build identifier. The legacy RPC remains available during a rolling deploy. A newer legacy invocation clears provenance so a previous build is never credited with the later job. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables) · [Heartbeat migration](../../supabase/migrations/20261204021980_bind_runtime_heartbeats_to_deployment.sql)
 
+A scheduled run allows four seconds to confirm its heartbeat write. A timeout
+records an unconfirmed telemetry outcome and preserves the worker response
+or original error. The recorder attempts the heartbeat once, so an
+acknowledgement lost after insertion does not trigger a duplicate write.
+The connected local check exercised all four deployment-pinned routes and
+the installed-client test exercised a stalled heartbeat response body.
+[Scheduler and timeout evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
+
 After cutover, compare the recorded identifiers for all four jobs to the expected deployment from the release record and verify every tick started after the alias switch. Confirm caller drain, queue progress and provider outcomes independently. A fresh heartbeat records invocation completion, including when no work was due. [Schema inventory preflight](./SCHEMA_INVENTORY_PREFLIGHT.md)
 
 With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. The offline checker compares the four observations with the expected release revision, deployment ID and cutover time. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Reconciliation runbook](./RUNTIME_HEARTBEAT_RECONCILIATION.md)

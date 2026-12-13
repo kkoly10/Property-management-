@@ -1,8 +1,51 @@
 # Connected browser verification
 
+## Qualified bilingual Cloud preview on December 13, 2026
+
+The Cloud preview serves `367ae8f` with build `uG5O5pgheFcshTRKvUQsp`.
+All 375 standalone Chromium cases passed. The existing 110 live checks and
+seven additional Spanish portal checks passed. The seven new checks covered
+receipt history and recovery, both receipt return paths, signed rental
+history, and owner statement list and detail. The standalone and live seals
+have SHA-256 `3b268531735a57214882d231bb3f08287f3240cef53ac112f298fb9022c97995` and
+`e799584889272aab566b71dbe8740db2a5e35b18447aa3ae869048d4c8a53007`.
+
+The connected application and the preview use identical application source.
+The test-only revision `a2ae0dc` passed 2,011 unit tests in 286 files, including
+the existing-lease retry focus assertion. Both production builds passed
+TypeScript. The full lint run and scoped checks for the final test revisions
+passed, along with migration and scheduler checks. The final static seal has
+SHA-256 `07ff39dd6f1ea694c5e2d1e100a8e943878e649b8e609a082908ec4c5cc7f462`. The ordered schema and package
+lock are identical to the preceding 270 checkpoint. Its populated physical
+restore and PostgreSQL race evidence therefore remain linked to the same
+schema.
+
+## Bilingual portal and scheduler qualification on December 13, 2026
+
+The managed stack built `7d28c1c` against fresh PostgreSQL 17.12 with 270
+expand and seven contract migrations. The standard suite passed all 25 cases
+in 15 files. Four native readbacks and four replay readbacks passed. The
+six focused cases also passed. Rental history used the `367ae8f` test-only
+alert selector against the same compiled application in a separate fresh
+stack. The first selector failure and the initial report ordering error are
+retained in the sealed evidence. All five provider counters stayed zero and
+both stacks stopped normally. The integrated evidence seal has SHA-256
+`0660e467fccd0a62655247e316cfb65a2ba52e5b803aef19fb7af110f4d52f4d`.
+
+| Plan case | Connected result |
+|---|---|
+| T03 | A new operator submitted the Spanish form at 320px. A private local capture rendered the verification link, and a fresh 390px browser confirmed the same actor and Canadian annual Pro intent. Growth trial intent remained distinct. Verification created no workspace, membership, consent or subscription rows. |
+| T06, T14 | At 320px the landlord used the keyboard to recover from an invalid history link and open the exact scheduled signed rental. Both recorded PDF versions matched their original bytes. English still opened the same record. Access from an unrelated selected workspace was denied, and the inspected records were unchanged. |
+| T12 | A second signed-in resident browser used Spanish to page through 20 and six historical receipts, open the exact older check receipt and return through history to home. The successor was denied that receipt. Ledger readbacks remained identical. Recent receipts now also return directly to the resident home in the selected language. |
+| T06, T18 | A first-time resident followed the verified Spanish invitation to the matching unit, saw the tenancy start and the unplanned move-in state, and downloaded the pinned signed PDF. Access to both the checklist and the private PDF was denied for the unrelated verified account. |
+| T21, T23 | The scoped owner paged 20 and three finalized statements and opened the correct superseded and corrected versions in Spanish. The historical export retained its English headers and matched byte for byte in both language views. Another owner was denied, and the accounting readbacks remained unchanged. |
+| T27 | Without the credential all four local scheduler routes returned 401. Two authorized passes recorded advancing deployment-pinned heartbeats. Rent and housekeeping returned 200. The local mail and scan routes returned 503 with provider configuration absent. The native readback retained one balanced $1,100 charge, only the selected stale grant expired, and queued notifications remained intact. A separate installed-client regression preserved the worker's 207 after a four-second heartbeat response-body timeout and one POST. |
+
+[Signup fixture](../../e2e-local/operator-signup-capture.spec.ts) · [Rental history fixture](../../e2e-local/landlord-rental-history.spec.ts) · [Living receipt fixture](../../e2e-local/resident-receipt-history.spec.ts) · [Resident invitation fixture](../../e2e-local/direct-resident-invitation.spec.ts) · [Owner history fixture](../../e2e-local/owner-portal-statement-history.spec.ts) · [Scheduler fixture](../../e2e-local/scheduled-runtime.spec.ts)
+
 ## Qualified 270-migration preview on December 13, 2026
 
-The Cloud preview serves `0b21afb2be90159d6c6562c3a21a51e112530cc1`. The static run passed
+At this checkpoint the Cloud preview served `0b21afb2be90159d6c6562c3a21a51e112530cc1`. The static run passed
 1,991 unit tests, TypeScript, lint, scheduler and migration checks.
 All 375 standalone Chromium cases passed. The live proxy passed 25 route
 and content checks and 85 additional GET checks, including the new Inbox

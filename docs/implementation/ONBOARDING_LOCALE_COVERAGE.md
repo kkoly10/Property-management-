@@ -131,3 +131,21 @@ into the owner overview and after a reload. The connected browser verified the
 exact owner relationship and denied an unrelated owner. Focused tests checked
 the correct currency, amounts and statement links, and separate empty and
 unavailable states. [Connected owner case](../../e2e-local/owner-invitation.spec.ts)
+
+## Bilingual verification on December 13, 2026
+
+A new operator submitted the Mexican Spanish signup form and used a
+privately captured local verification link on a second browser. The
+verified actor kept Canadian annual Pro intent and had no workspace,
+consent or subscription before continuing. The rental setup and saved
+history kept Spanish on exact records, stale-link recovery and keyboard
+return. Living kept Spanish through the move-in checklist and historical
+receipt review, including the authorized return route. Owner statement list,
+exact saved versions and recovery links also kept Spanish. Downloaded CSVs
+retained their original English headers and exact bytes.
+
+The remaining portal destinations and the public release copy need broader
+language checks. Real delivery certification remains separate from the local
+Auth mail capture. Regional legal publication requires separate approval and
+exact consent version binding.
+[Connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)

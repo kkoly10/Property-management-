@@ -1,6 +1,6 @@
 # Crecy completion evidence
 
-The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `0b21afb` passed 375 standalone browser cases, 25 required connected cases, the focused operator inbox journey and 110 live checks. The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
+The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `367ae8f` passed 375 standalone browser cases, 25 required connected cases, six focused cases and 117 live checks. The preceding `0b21afb` qualified scoped operator inbox pagination and exact notifications on the same 270-migration schema. [Bilingual qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026) The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
 
 ## Defects and scope extensions
 
@@ -254,6 +254,18 @@ replay confirmed that a smaller workspace could finish its second cycle
 while the larger workspace remained blocked. Hosted throughput, ongoing
 worker lag and provider costs require representative observations.
 [Portfolio measurements](./PORTFOLIO_CONTENTION_208.md#authenticated-application-measurements-on-december-13-2026)
+
+## Bilingual continuation and scheduler recovery
+
+The focused connected evidence now covers Spanish signup through verified
+pricing recovery, exact signed rental history (T06 and T14), the resident's
+older receipt (T12) and move-in checklist, and finalized owner statements
+(T21 and T23). The scheduled route qualification (T27) links each response
+to the exact build and deployment and verifies one settled rent charge.
+The heartbeat path preserves the worker's response when telemetry is
+unconfirmed. Broader bilingual portal and approved regional legal content,
+provider certification and hosted rollout evidence are still open.
+[Acceptance cases](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
 
 ## Readiness layers
 
