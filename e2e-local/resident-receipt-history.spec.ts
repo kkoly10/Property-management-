@@ -30,7 +30,7 @@ test("a former resident finds an exact older check receipt through bounded recei
   await signIn(page, fixture.resident.email, fixture.password, "/home");
   const recentPayments = page.getByRole("region", { name: "Recent payments" });
   await expect(recentPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveCount(4);
-  await expect(recentPayments.locator(`a[href="${oldestHref}"]`)).toHaveCount(0);
+  await expect(recentPayments.locator(`a[href="${oldestHref}?from=resident-home"]`)).toHaveCount(0);
   await recentPayments.getByRole("link", { name: "Receipt history", exact: true }).click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: "Receipt history", exact: true })).toBeVisible();

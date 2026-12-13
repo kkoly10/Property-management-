@@ -533,7 +533,7 @@ test("three households use one unit in order while former residents retain their
       await expect(history.getByText("$0.00", { exact: true })).toBeVisible();
       const formerPayments = formerResident.getByRole("region", { name: "Recent payments" });
       await expect(formerPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveCount(2);
-      await formerPayments.locator(`a[href="${receiptPath}"]`).click();
+      await formerPayments.locator(`a[href="${receiptPath}?from=resident-home"]`).click();
       await expect(formerResident.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
       await expect(formerResident.getByText(formerEpisode.person.household, { exact: true })).toBeVisible();
       await expect(formerResident.getByText(finalReceipt.externalReference, { exact: true })).toBeVisible();
@@ -546,7 +546,7 @@ test("three households use one unit in order while former residents retain their
       await expect(incomingBalance.getByText(money(incomingEpisode.rent - incomingEpisode.paid), { exact: true })).toBeVisible();
       const incomingPayments = incomingResident.getByRole("region", { name: "Recent payments" });
       await expect(incomingPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveCount(1);
-      await expect(incomingPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveAttribute("href", `/receipts/${last.receiptDocumentId}`);
+      await expect(incomingPayments.getByRole("link", { name: "Receipt", exact: true })).toHaveAttribute("href", `/receipts/${last.receiptDocumentId}?from=resident-home`);
       await incomingResident.goto(receiptPath);
       await expect(incomingResident.getByText("Receipt unavailable", { exact: true })).toBeVisible();
       await expect(incomingResident.getByText(finalReceipt.externalReference, { exact: true })).toHaveCount(0);
