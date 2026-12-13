@@ -129,11 +129,12 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
       waitForState("select exists(select 1 from pg_stat_activity where application_name='portfolio_schedule_holder' and state='idle in transaction');"),
       held.done.then(() => assert.fail("The schedule holder exited before opening the transaction.")),
     ]);
+    // Charge generation deduplicates globally by worker run ID. The benchmark sizes share one database.
     const commands = [];
     for (let offset = 0; offset < schedules.length; offset += chargeBatchLimit) {
       const batch = schedules.slice(offset, offset + chargeBatchLimit);
       commands.push(`select public.generate_recurring_charges(${nextPeriod},array[${batch.join(",")}]::uuid[],
-        'benchmark-concurrent-rent-${offset}')->>'generatedCount';`);
+        concat('benchmark-concurrent-rent-',${organization}::uuid,'-${offset}'))->>'generatedCount';`);
     }
     const workerStarted = performance.now();
     let workerFinished;
@@ -158,7 +159,7 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     if (competing) {
       competingWorker = runSession(connect, "competing_portfolio_rent_worker", `set role service_role;
         select public.generate_recurring_charges(${nextPeriod},array[${competing.schedules.join(",")}]::uuid[],
-          'benchmark-competing-rent')->>'generatedCount';`);
+          concat('benchmark-competing-rent-',${competing.organization}::uuid))->>'generatedCount';`);
       competingWorker.finish();
       const [primarySamples, competingSamples, competingCounts] = await Promise.all([
         waiting, measureStaff("competing_portfolio", competingReads), competingWorker.done,
