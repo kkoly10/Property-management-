@@ -14,6 +14,8 @@ const readiness = {
   organizationStatus: "closing",
   checkedAt: "2026-12-04T07:00:00.000Z",
   counts: {
+    occupiedTenancies: 2,
+    scheduledTenancies: 1,
     scheduledRenewals: 3,
     pendingAgreements: 1,
     pendingOwnerApprovals: 105,
@@ -73,6 +75,8 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
   });
   render(await OrganizationClosurePage({ searchParams: Promise.resolve({}) }));
 
+  expect(screen.getByRole("link", { name: "Active or ending tenancies" })).toHaveAttribute("href", "/app/residents?view=current");
+  expect(screen.getByRole("link", { name: "Scheduled tenancies" })).toHaveAttribute("href", "/app/residents?view=scheduled");
   expect(screen.getByRole("link", { name: "Signed renewals awaiting application" })).toHaveAttribute("href", "/settings/organization-closure/renewals");
   expect(screen.getByRole("link", { name: "Open rental agreements" })).toHaveAttribute("href", "/app/agreements?view=open");
   expect(screen.getByRole("link", { name: "Pending owner approvals" })).toHaveAttribute("href", "/app/owner-approvals?view=open");

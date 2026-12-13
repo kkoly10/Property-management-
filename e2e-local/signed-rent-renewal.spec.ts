@@ -255,6 +255,14 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
 
     await page.goto(closurePath);
     await expect(liveBlockerCount).toHaveText("1");
+    const occupiedTenancies = page.getByRole("link", { name: "Active or ending tenancies", exact: true });
+    await expect(occupiedTenancies).toHaveAttribute("href", "/app/residents?view=current");
+    await occupiedTenancies.click();
+    await expect(page).toHaveURL("/app/residents?view=current");
+    const occupiedTenancy = page.getByRole("link", { name: "Open tenancy for Synthetic Resident, unit Renewal Suite" });
+    await expect(occupiedTenancy).toHaveAttribute("href", closeout);
+    await page.goto(closurePath);
+
     const blocker = page.getByRole("link", { name: blockerLabel, exact: true });
     await expect(blocker).toHaveAttribute("href", blockerPath);
     await blocker.click();

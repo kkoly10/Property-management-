@@ -67,6 +67,8 @@ const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
 const statusLabels = { trial: "Trial", active: "Active", suspended: "Suspended", closing: "Closing", closed: "Closed" };
 const workspacePrivacyPath = "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure";
 const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
+  occupiedTenancies: "/app/residents?view=current",
+  scheduledTenancies: "/app/residents?view=scheduled",
   scheduledRenewals: "/settings/organization-closure/renewals",
   pendingAgreements: "/app/agreements?view=open",
   pendingOwnerApprovals: "/app/owner-approvals?view=open",
