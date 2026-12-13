@@ -1,19 +1,12 @@
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { createClient } from "@supabase/supabase-js";
 import { prepareProfessionalPortfolio } from "../scripts/professional-portfolio-fixture.mjs";
 import { prepareProfessionalFirstCycle } from "../scripts/validate-professional-first-cycle-accounting.mjs";
 import { parseCsv } from "../src/lib/imports/csv";
 import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
-
-const databaseUrl = process.env.CRECY_PROFESSIONAL_FIRST_CYCLE_E2E_DB_URL!;
-const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
-const origin = "http://127.0.0.1:3273";
-const quote = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+import { localProfessionalPortfolio, professionalPortfolioOrigin as origin, quote,
+  signInProfessionalOperator as signIn } from "./professional-portfolio-browser-fixture";
 const json = (value: unknown) => quote(JSON.stringify(value)) + "::jsonb";
 const paymentsExport = "/api/v1/payments/export";
 const remittances = "/api/v1/owner-remittances";
@@ -27,22 +20,6 @@ type LocalFile = {
   documentType: string; title: string; filename: string; mime: string; bytes: Buffer;
 };
 
-function execute(statement: string) {
-  const database = new URL(databaseUrl);
-  const api = new URL(apiOrigin);
-  if (database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" || !database.port || database.pathname !== "/postgres"
-    || api.protocol !== "http:" || api.hostname !== "127.0.0.1" || api.origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) {
-    throw new Error("First-cycle qualification requires its disposable loopback database and API.");
-  }
-  const env = { ...process.env };
-  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
-  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", databaseUrl, "-f", "-"], {
-    env, input: statement, encoding: "utf8", timeout: 30_000,
-  });
-  if (result.status !== 0) throw new Error(`Disposable PostgreSQL command failed: ${result.stderr?.trim() || result.error?.message || "no response"}`);
-  return result.stdout.trim();
-}
-
 function csvFile(rows: Record<string, string>[]) {
   const headers = Object.keys(rows[0]);
   const escape = (value: string) => '"' + value.replaceAll('"', '""') + '"';
@@ -51,35 +28,14 @@ function csvFile(rows: Record<string, string>[]) {
 
 const paymentRows = (text: string) => parseCsv(text.replace(/^\uFEFF/, "")).rows;
 
-async function signIn(page: Page, email: string, password: string, next: string) {
-  await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await page.locator("#email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-  await page.goto(next);
-}
-
 test("a 150-unit first cycle reaches scoped statements, settlement, and payment exports", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(origin);
+  const { localAdmin, createActors, execute, asUser, asService } = localProfessionalPortfolio("CRECY_PROFESSIONAL_FIRST_CYCLE_E2E_DB_URL");
   const read = <T>(statement: string) => JSON.parse(execute(statement)) as T;
   const postgres = execute("show server_version;");
   expect(postgres).toMatch(/^17\./);
-  const asUser = (actor: string, statement: string) => execute(`set role authenticated; set request.jwt.claim.sub=${quote(actor)};
-    set request.jwt.claim.aal='aal2'; set request.jwt.claims=${quote(JSON.stringify({ sub: actor, aal: "aal2" }))};
-    ${statement}`);
-  const asService = (statement: string) => execute(`set role service_role; ${statement}`);
   const service = <T>(call: string) => JSON.parse(asService(`select to_jsonb(public.${call});`)) as T;
-  const localAdmin = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
-  const nonce = randomUUID().slice(0, 8);
-  const password = `fixture-${randomUUID()}`;
-  const actors: { id: string; email: string }[] = [];
-  for (const name of ["admin", "assigned-manager", "owner-a", "owner-b", "owner-c"]) {
-    const email = `first-cycle-${name}-${nonce}@example.invalid`;
-    const result = await localAdmin.auth.admin.createUser({ email, password, email_confirm: true });
-    if (result.error || !result.data.user?.email_confirmed_at) throw new Error(`Could not create synthetic identity ${name}.`);
-    actors.push({ id: result.data.user.id, email });
-  }
+  const { nonce, password, actors } = await createActors("first-cycle");
 
   async function storeEvidence(file: LocalFile) {
     const checksum = createHash("sha256").update(file.bytes).digest("hex");

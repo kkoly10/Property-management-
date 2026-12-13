@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 
-function runSession(connect, name, statements) {
+function runSession(connect, name, statements, statementTimeout = "30s") {
   const child = connect();
   let output = "";
   let errors = "";
@@ -16,7 +16,7 @@ function runSession(connect, name, statements) {
     });
   });
   child.stdin.on("error", () => {}); // The exit result carries psql's diagnostic.
-  child.stdin.write(`set application_name='${name}'; set statement_timeout='30s';\n${statements}\n`);
+  child.stdin.write(`set application_name='${name}'; set statement_timeout='${statementTimeout}';\n${statements}\n`);
   return { done, finish(statement = "") { if (!child.stdin.writableEnded) child.stdin.end(`${statement}\n`); } };
 }
 
@@ -31,9 +31,18 @@ function summarizePhases(whileRentBlocked, afterLockRelease) {
     whileRentBlocked: summarize(whileRentBlocked), afterLockRelease: summarize(afterLockRelease) };
 }
 
+/** @template ConnectedRead
+ * @param {{ connect: () => ReturnType<import("node:child_process").spawn>, execute: (sql: string) => string,
+ *   asUser: (actor: string, sql: string) => string, admin: string, manager: string, organization: string,
+ *   book: string, property: string, owner: string, fixtureDate: string, periodEnd: string, schedules: string[],
+ *   chargeBatchLimit: number, unitCount: number, unitsPerProperty: number, pageSize: number, rentMinor: number,
+ *   competing?: {organization: string, book: string, property: string, owner: string, fixtureDate: string,
+ *     periodEnd: string, unitsPerProperty: number, rentMinor: number, schedules: string[], admin: string, manager: string},
+ *   measureConnected?: (phase: "whileRentBlocked" | "afterLockRelease") => Promise<ConnectedRead> }} options
+ */
 export async function measureConcurrentPortfolioWork({ connect, execute, asUser, admin, manager, organization, book,
   property, owner, fixtureDate, periodEnd, schedules, chargeBatchLimit, unitCount, unitsPerProperty, pageSize,
-  rentMinor, competing }) {
+  rentMinor, competing, measureConnected }) {
   const nextPeriod = `((${fixtureDate}::date + interval '1 month')::date)`;
   function scopedReads(scope) {
     const { organization, book, property, owner, fixtureDate, periodEnd, unitsPerProperty } = scope;
@@ -114,6 +123,7 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
   let worker;
   let competingWorker;
   let result;
+  let connected;
   try {
     await Promise.race([
       waitForState("select exists(select 1 from pg_stat_activity where application_name='portfolio_schedule_holder' and state='idle in transaction');"),
@@ -125,7 +135,15 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
       commands.push(`select public.generate_recurring_charges(${nextPeriod},array[${batch.join(",")}]::uuid[],
         'benchmark-concurrent-rent-${offset}')->>'generatedCount';`);
     }
-    worker = runSession(connect, "portfolio_rent_worker", `set role service_role; ${commands.join("\n")}`);
+    const workerStarted = performance.now();
+    let workerFinished;
+    worker = runSession(connect, "portfolio_rent_worker", `set role service_role; ${commands.join("\n")}`,
+      measureConnected ? "90s" : "30s");
+    const workerCompletion = worker.done.then(counts => {
+      workerFinished = performance.now();
+      return counts;
+    });
+    workerCompletion.catch(() => {}); // The phase wait reports the session failure and closes the holder.
     worker.finish();
     const blocked = `select exists(select 1 from pg_stat_activity worker join pg_stat_activity holder
       on holder.pid=any(pg_blocking_pids(worker.pid)) where worker.application_name='portfolio_rent_worker'
@@ -133,6 +151,8 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     await Promise.race([waitForState(blocked), worker.done.then(() => assert.fail("Worker bypassed the held schedule."))]);
     const waitStarted = performance.now();
     const waiting = measureStaff("portfolio", primaryReads);
+    const connectedWaiting = measureConnected?.("whileRentBlocked");
+    connectedWaiting?.catch(() => {}); // Await below without delaying the staff or rent sessions.
     let otherWorkspace;
     let waitingReads;
     if (competing) {
@@ -157,10 +177,16 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     } else {
       waitingReads = await waiting;
     }
+    const connectedBlocked = await connectedWaiting;
+    const beforeRelease = measureConnected ? verifySecondCycle({ organization, rentMinor }, 0) : undefined;
     assert.equal(execute(blocked), "t", "The rent worker must still be waiting after both staff reads.");
     const observedLockWaitMs = Math.round(performance.now() - waitStarted);
+    const releaseStarted = performance.now();
     held.finish("commit;");
-    const [resumedReads, generatedCounts] = await Promise.all([measureStaff("portfolio", primaryReads), worker.done]);
+    if (measureConnected) await held.done;
+    const [resumedReads, generatedCounts, connectedResumed] = await Promise.all([
+      measureStaff("portfolio", primaryReads), workerCompletion, measureConnected?.("afterLockRelease"),
+    ]);
     assert.equal(generatedCounts.reduce((total, count) => total + Number(count), 0), unitCount);
     result = { observedLockWaitMs, secondCycleCharges: unitCount, exactScopedQueuePage: true, exactStatementContext: true,
       scopedQueue: summarizePhases(waitingReads[0], resumedReads[0]),
@@ -168,6 +194,12 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     if (competing) {
       result.primarySecondCycle = verifySecondCycle({ organization, rentMinor }, unitCount);
       result.competingWorkspaceWhilePrimaryBlocked = { ...otherWorkspace, primaryStillWaitingAfterCompletion: true };
+    }
+    if (measureConnected) {
+      connected = { whileRentBlocked: connectedBlocked, afterLockRelease: connectedResumed,
+        lockObservedBeforeAndAfterReads: true, workerWallMs: Math.round(workerFinished - workerStarted),
+        releaseToCompletionMs: Math.round(workerFinished - releaseStarted), beforeRelease,
+        secondCycle: verifySecondCycle({ organization, rentMinor }, unitCount) };
     }
   } finally {
     held.finish();
@@ -184,7 +216,7 @@ export async function measureConcurrentPortfolioWork({ connect, execute, asUser,
     select journal_transaction_id from public.journal_entries where organization_id=${organization}
     group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) unmatched;`));
   assert.equal(mismatches, 0);
-  return { ...result, unbalancedJournals: mismatches, rpcPlanTopLevel: {
+  return { ...result, ...(connected && { connected }), unbalancedJournals: mismatches, rpcPlanTopLevel: {
     scopedQueue: explain(manager, primaryReads.staffQueue), ownerStatementDraft: explain(admin, primaryReads.staffStatement),
   } };
 }

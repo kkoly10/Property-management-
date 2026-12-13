@@ -3,7 +3,8 @@ import { performance } from "node:perf_hooks";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 import { prepareProfessionalFirstCycle } from "./validate-professional-first-cycle-accounting.mjs";
 import { measureConcurrentPortfolioWork } from "./measure-professional-portfolio-concurrency.mjs";
-import { prepareProfessionalPortfolio, publishedProUnitLimit, propertyCount, chargeBatchLimit } from "./professional-portfolio-fixture.mjs";
+import { prepareProfessionalPortfolio, publishedProUnitLimit, propertyCount, chargeBatchLimit,
+  insertMaintenanceHistory, scopeForMeasurement } from "./professional-portfolio-fixture.mjs";
 
 const sql = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const database = "crecy_professional_fixture";
@@ -13,28 +14,6 @@ if (args.length && !competingWorkspaces && (args.length !== 2 || args[0] !== "--
   throw new Error("Usage: node scripts/validate-professional-portfolio-postgres.mjs [--benchmark 500|1000 | --competing-workspaces]");
 }
 const unitCount = args.length === 2 ? Number(args[1]) : publishedProUnitLimit;
-
-function insertMaintenanceHistory(execute, organization) {
-  // One overdue and one historical request per unit exercise scoped reads with timestamp ties.
-  execute(`insert into public.maintenance_requests(organization_id,property_id,unit_id,tenancy_id,public_reference,
-      category,title,description,status,created_at,target_at,closed_at)
-    select t.organization_id,t.property_id,t.unit_id,t.id,t.id::text||'-'||fixture.status,
-      'plumbing','Synthetic benchmark repair','Synthetic maintenance register fixture',fixture.status,
-      fixture.created_at,fixture.target_at,fixture.closed_at
-    from public.tenancies t cross join (values
-      ('new'::public.maintenance_status,now()-interval '30 days',now()-interval '1 day',null::timestamptz),
-      ('closed'::public.maintenance_status,now()-interval '2 days',null::timestamptz,now()-interval '1 day')
-    ) fixture(status,created_at,target_at,closed_at)
-    where t.organization_id=${organization};`);
-}
-
-function scopeForMeasurement(portfolio) {
-  return { organization: sql(portfolio.organizationId), book: sql(portfolio.entity.accountingBookId),
-    property: sql(portfolio.properties[0]), owner: sql(portfolio.owners[0]),
-    manager: portfolio.manager, admin: portfolio.admin, fixtureDate: sql(portfolio.fixtureDate),
-    periodEnd: sql(portfolio.periodEnd), schedules: portfolio.schedules.map(sql),
-    unitsPerProperty: portfolio.unitsPerProperty, rentMinor: portfolio.rentMinor };
-}
 
 await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", "create database " + database);

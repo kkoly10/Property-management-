@@ -9,6 +9,28 @@ export const publishedProUnitLimit = 150;
 export const propertyCount = 5;
 export const chargeBatchLimit = 500;
 
+export function insertMaintenanceHistory(execute, organization) {
+  // Timestamp ties exercise the stable request order with one open and one historical row per unit.
+  execute(`insert into public.maintenance_requests(organization_id,property_id,unit_id,tenancy_id,public_reference,
+      category,title,description,status,created_at,target_at,closed_at)
+    select t.organization_id,t.property_id,t.unit_id,t.id,t.id::text||'-'||fixture.status,
+      'plumbing','Synthetic benchmark repair','Synthetic maintenance register fixture',fixture.status,
+      fixture.created_at,fixture.target_at,fixture.closed_at
+    from public.tenancies t cross join (values
+      ('new'::public.maintenance_status,now()-interval '30 days',now()-interval '1 day',null::timestamptz),
+      ('closed'::public.maintenance_status,now()-interval '2 days',null::timestamptz,now()-interval '1 day')
+    ) fixture(status,created_at,target_at,closed_at)
+    where t.organization_id=${organization};`);
+}
+
+export function scopeForMeasurement(portfolio) {
+  return { organization: sql(portfolio.organizationId), book: sql(portfolio.entity.accountingBookId),
+    property: sql(portfolio.properties[0]), owner: sql(portfolio.owners[0]),
+    manager: portfolio.manager, admin: portfolio.admin, fixtureDate: sql(portfolio.fixtureDate),
+    periodEnd: sql(portfolio.periodEnd), schedules: portfolio.schedules.map(sql),
+    unitsPerProperty: portfolio.unitsPerProperty, rentMinor: portfolio.rentMinor };
+}
+
 const mapping = {
   propertyName: "Property", propertyType: "Type", addressLine1: "Address", locality: "City", subdivisionCode: "State",
   postalCode: "Postal", countryCode: "Country", timeZone: "TZ", unitCode: "Unit", unitType: "UnitType", bedrooms: "Beds",
