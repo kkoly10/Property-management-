@@ -12,6 +12,9 @@ const priorZone = "Etc/GMT+12";
 const effectiveZone = "Pacific/Kiritimati";
 const originalRent = 125000;
 const signedRent = 137500;
+const closurePath = "/settings/organization-closure";
+const blockerPath = closurePath + "/renewals";
+const blockerLabel = "Signed renewals awaiting application";
 
 function localSql(statement: string) {
   const database = new URL(process.env.CRECY_SIGNED_RENEWAL_E2E_DB_URL ?? "postgresql://invalid.local/test");
@@ -61,7 +64,8 @@ function authenticatorCode(secret: string) {
   return String((digest.readUInt32BE(digest[digest.length - 1] & 15) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
 }
 
-test("an MFA-verified owner applies the exact externally signed rent on the property effective date", async ({ page }, testInfo) => {
+test("an MFA-verified owner applies the exact externally signed rent on the property effective date", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://localhost:3238");
   const postgres = localSql("show server_version;");
   expect(postgres).toMatch(/^17\./);
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
@@ -77,6 +81,11 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     ${quote(owner)},${quote("Signed renewal " + nonce)},${quote("renewal-" + nonce)},'property_manager','US','en-US',${quote(priorZone)},
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${idempotencyKey()})`);
   const org = quote(organizationId);
+  const staffEmail = `renewal-staff-${nonce}@example.invalid`;
+  const staff = await admin.auth.admin.createUser({ email: staffEmail, password, email_confirm: true });
+  if (!staff.data.user?.email_confirmed_at || staff.error) throw new Error("The disposable staff identity was unavailable.");
+  localSql(`insert into public.organization_memberships(organization_id,user_id,role_code,status)
+    values(${org},${quote(staff.data.user.id)},'org_admin','active');`);
   const book = command<{ operatingEntityId: string; accountingBookId: string }>(`create_operating_entity_and_book(
     ${org},'Synthetic renewal LLC','Synthetic renewal','US','company','USD','Renewal book',${idempotencyKey()})`);
   const { propertyId } = command<{ propertyId: string }>(`create_property(${org},${quote(book.operatingEntityId)},${quote(book.accountingBookId)},
@@ -153,6 +162,13 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     await expect(page.getByLabel("Record a different rent from the signed renewal")).toHaveCount(0);
     await page.getByRole("link", { name: "Verify with MFA" }).click();
     await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === path);
+
+    await page.goto(blockerPath);
+    await expect(page.getByRole("heading", { name: blockerLabel, exact: true })).toBeVisible();
+    await expect(page.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Review scheduled renewal", exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Continue to security check", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === blockerPath);
     await page.getByRole("button", { name: "Set up authenticator" }).click();
     await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
     const secret = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
@@ -163,7 +179,10 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     await page.getByRole("button", { name: "Verify and continue" }).click();
     await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect(page).toHaveURL(path);
+    await expect(page).toHaveURL(blockerPath);
+    await expect(page.getByText("No scheduled renewals to review.", { exact: true })).toBeVisible();
+    await page.goto(path);
+    await expect(page.getByLabel("Record a different rent from the signed renewal")).toBeVisible();
   });
 
   type Receipt = { tenancyId: string; renewalId: string; leaseId: string | null; state: string;
@@ -196,6 +215,73 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     return receipt;
   });
 
+  const scheduledReviewHref = `${path}#scheduled-renewal-${scheduled.renewalId}`;
+  const liveBlockerCount = page.locator("dt").filter({ hasText: blockerLabel }).locator("..").locator("dd");
+  const readClosureRenewal = () => read<{
+    count: number;
+    renewal: { id: string; tenancy_id: string; document_id: string; document_version_id: string; state: string };
+    tenancyLeaseId: string;
+    possessionEnd: string;
+    closureActions: number;
+    audits: number;
+    events: number;
+  }>(`begin read only; select jsonb_build_object(
+    'count',(select count(*) from private.tenancy_renewals pending where pending.organization_id=r.organization_id and pending.state='scheduled'),
+    'renewal',to_jsonb(r),'tenancyLeaseId',t.lease_id,'possessionEnd',t.possession_end,
+    'closureActions',(select count(*) from private.organization_closure_actions c where c.organization_id=r.organization_id),
+    'audits',(select count(*) from audit.audit_events a where a.organization_id=r.organization_id
+      and a.resource_type='tenancy_renewal' and a.resource_id=r.id),
+    'events',(select count(*) from private.outbox_events e where e.organization_id=r.organization_id
+      and e.aggregate_type='tenancy_renewal' and e.aggregate_id=r.id)
+    ) from private.tenancy_renewals r join public.tenancies t on t.organization_id=r.organization_id and t.id=r.tenancy_id
+    where r.organization_id=${org} and r.tenancy_id=${tenancy} and r.id=${quote(scheduled.renewalId)}; commit;`);
+
+  const beforeReview = await test.step("open the exact scheduled renewal from the closure blocker without changing it", async () => {
+    const before = readClosureRenewal();
+    expect(before).toMatchObject({ count: 1, tenancyLeaseId: active.leaseId, closureActions: 0, audits: 1, events: 1,
+      renewal: { id: scheduled.renewalId, tenancy_id: active.tenancyId, document_id: renewal.documentId,
+        document_version_id: renewal.versionId, state: "scheduled" } });
+
+    const staffContext = await browser.newContext({ baseURL });
+    try {
+      const staffPage = await staffContext.newPage();
+      await signIn(staffPage, staffEmail, password, blockerPath);
+      await expect(staffPage.getByText("Workspace ownership required", { exact: true })).toBeVisible();
+      await expect(staffPage.getByRole("link", { name: "Review scheduled renewal", exact: true })).toHaveCount(0);
+      await expect(staffPage.getByText(/Synthetic renewal property|Renewal Suite/)).toHaveCount(0);
+    } finally {
+      await staffContext.close();
+    }
+
+    await page.goto(closurePath);
+    await expect(liveBlockerCount).toHaveText("1");
+    const blocker = page.getByRole("link", { name: blockerLabel, exact: true });
+    await expect(blocker).toHaveAttribute("href", blockerPath);
+    await blocker.click();
+    await expect(page).toHaveURL(blockerPath);
+    await expect(page.getByRole("heading", { name: blockerLabel, exact: true })).toBeVisible();
+    await expect(page.getByText("Showing 1 of 1 scheduled renewals", { exact: true })).toBeVisible();
+    const exactRenewal = page.getByRole("link", { name: "Review scheduled renewal", exact: true });
+    await expect(exactRenewal).toHaveCount(1);
+    await expect(exactRenewal).toHaveAttribute("href", scheduledReviewHref);
+    const row = page.getByRole("listitem").filter({ has: exactRenewal });
+    await expect(row).toContainText("Synthetic renewal property");
+    await expect(row).toContainText("Renewal Suite");
+    await expect(row).toContainText(effectiveOn);
+    await expect(row).toContainText(renewedEnd);
+    await exactRenewal.click();
+    await expect(page).toHaveURL(scheduledReviewHref);
+    const card = page.locator(`#scheduled-renewal-${scheduled.renewalId}`);
+    await expect(card.getByRole("heading", { name: "Scheduled renewal", exact: true })).toBeVisible();
+    await expect(card.getByRole("link", { name: "Download reviewed renewal PDF", exact: true })).toHaveAttribute("href", download);
+    const reviewed = await page.request.get(download);
+    expect(reviewed.ok()).toBe(true);
+    expect(createHash("sha256").update(await reviewed.body()).digest("hex")).toBe(renewal.hash);
+    expect(readClosureRenewal()).toEqual(before);
+    expect({ charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() }).toEqual(baseline);
+    return before;
+  });
+
   const applied = await test.step("apply the same approval on its effective property date", async (): Promise<Receipt> => {
     // Advance only this disposable fixture's property-local date to the
     // signed start, using the same calendar boundary as the native finance proof.
@@ -223,6 +309,35 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     expect(historical.ok()).toBe(true);
     expect(createHash("sha256").update(await historical.body()).digest("hex")).toBe(renewal.hash);
     return receipt;
+  });
+
+  await test.step("confirm the applied renewal clears closure readiness and the old cursor recovers", async () => {
+    const appliedSnapshot = readClosureRenewal();
+    expect(appliedSnapshot).toMatchObject({ count: 0, tenancyLeaseId: applied.leaseId,
+      closureActions: beforeReview.closureActions, audits: beforeReview.audits + 1, events: beforeReview.events + 1,
+      renewal: { id: scheduled.renewalId, tenancy_id: active.tenancyId, document_id: renewal.documentId,
+        document_version_id: renewal.versionId, state: "effective" } });
+    await page.goto(closurePath);
+    await expect(liveBlockerCount).toHaveText("0");
+    await expect(page.getByRole("link", { name: blockerLabel, exact: true })).toHaveCount(0);
+    await page.goto(`${blockerPath}?after=${scheduled.renewalId}`);
+    await expect(page.getByText("This scheduled renewal page is unavailable", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Review scheduled renewal", exact: true })).toHaveCount(0);
+    const firstPage = page.getByRole("link", { name: "First page", exact: true });
+    await expect(firstPage).toHaveAttribute("href", blockerPath);
+    await firstPage.click();
+    await expect(page).toHaveURL(blockerPath);
+    await expect(page.getByText("No scheduled renewals to review.", { exact: true })).toBeVisible();
+    expect(readClosureRenewal()).toEqual(appliedSnapshot);
+    expect({ charges: chargeRows(), oldTerms: oldTerms(), schedule: oldSchedule() }).toEqual(baseline);
+
+    await testInfo.attach("scheduled-renewal-closure-review", {
+      contentType: "application/json",
+      body: JSON.stringify({ tenancyId: active.tenancyId, renewalId: scheduled.renewalId,
+        versionId: renewal.versionId, pdfSha256: renewal.hash, reviewHref: scheduledReviewHref,
+        counts: [beforeReview.count, appliedSnapshot.count], ownerMfaReturn: true,
+        nonownerDenied: true, readOnlyReview: true, staleCursorRecovers: true }),
+    });
   });
 
   await test.step("verify original-term arrears and the first new charge on the same receivable", async () => {
