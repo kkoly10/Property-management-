@@ -64,6 +64,27 @@ const inspectionResponse = z.object({
   respondedAt: z.string().nullable(),
 });
 
+const inspectionResponseReceipt = inspectionResponse.extend({
+  deliveryId: z.uuid(),
+  decision: inspectionResponse.shape.decision.unwrap(),
+  respondedAt: z.iso.datetime({ offset: true }),
+});
+
+export function normalizeInspectionResponseComment(value: string) {
+  return value.replace(/\r\n?/g, "\n").trim();
+}
+
+export function readInspectionResponseReceipt(value: unknown, expected: {
+  deliveryId: string;
+  decision: "acknowledged" | "disagreed";
+  comment: string;
+}) {
+  const receipt = inspectionResponseReceipt.safeParse(value);
+  if (!receipt.success || receipt.data.deliveryId !== expected.deliveryId || receipt.data.decision !== expected.decision
+    || receipt.data.comment !== (normalizeInspectionResponseComment(expected.comment) || null)) return null;
+  return receipt.data;
+}
+
 export const inspectionDeliveryOptions = z.array(inspectionResponse.extend({
   relationshipId: z.uuid(),
   label: z.string(),

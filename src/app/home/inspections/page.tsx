@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { depositNoticeLabel, inspectionConditionLabel, inspectionDeliverySummary, inspectionPurposeLabel, residentDepositNotices, residentInspection } from "@/lib/tenancies/condition-inspection";
@@ -10,7 +11,7 @@ import { InspectionResponseForm } from "./response-form";
 export const dynamic = "force-dynamic";
 
 export default async function MyConditionInspections({ searchParams }: {
-  searchParams: Promise<{ inspection?: string; beforeAt?: string; beforeId?: string }>;
+  searchParams: Promise<{ inspection?: string; beforeAt?: string; beforeId?: string; lang?: string | string[] }>;
 }) {
   const query = await searchParams;
   const selected = z.uuid().safeParse(query.inspection);
@@ -34,6 +35,9 @@ export default async function MyConditionInspections({ searchParams }: {
   const list = z.array(inspectionDeliverySummary).safeParse(data);
   const detail = residentInspection.safeParse(selectedResult?.data);
   const notices = residentDepositNotices.safeParse(noticeResult?.data);
+  const auth = detail.success && !detail.data.decision ? await client.auth.getUser() : null;
+  const actorId = auth?.error ? null : auth?.data.user?.id;
+  const locale = authEntryLocale(query.lang);
   const items = list.success ? list.data.slice(0, 25) : [];
   const after = items.at(-1);
 
@@ -70,7 +74,9 @@ export default async function MyConditionInspections({ searchParams }: {
       {detail.data.decision ? <div className="rounded-lg border p-3 text-sm">
         <p className="font-medium">{detail.data.decision === "acknowledged" ? "Receipt acknowledged" : "Disagreement recorded"}</p>
         {detail.data.comment ? <p className="whitespace-pre-wrap break-words">{detail.data.comment}</p> : null}
-      </div> : <InspectionResponseForm key={detail.data.deliveryId} deliveryId={detail.data.deliveryId} operationId={crypto.randomUUID()} />}
+      </div> : actorId ? <InspectionResponseForm key={`${actorId}/${detail.data.deliveryId}`} actorId={actorId}
+        deliveryId={detail.data.deliveryId} operationId={crypto.randomUUID()} locale={locale} />
+        : <p role="alert">Sign in again to respond to this inspection.</p>}
     </section> : null}
     <section className="space-y-3 rounded-xl border p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Shared reports</h2>

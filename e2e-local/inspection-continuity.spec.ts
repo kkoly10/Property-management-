@@ -13,7 +13,7 @@ const comments = {
 const moveInObservations = {
   item: "The latch catches when the closet door is lifted.",
   report: "The move-in walkthrough included the hall closet.",
-  disagreement: "The closet did not latch even when the door was lifted at move-in.",
+  disagreement: "The closet did not latch even when the door was lifted at move-in.\nThe latch moved loosely in its frame.",
 };
 const comparisonLabel = "Compare with the previous finalized inspection";
 const evidenceTitle = "Synthetic private latch photograph";
@@ -141,9 +141,88 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await expect(secondary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
       await expect(secondary.getByText(moveInObservations.report, { exact: true })).toHaveCount(0);
 
-      await primary.getByLabel("Comment", { exact: true }).fill(moveInObservations.disagreement);
-      await primary.getByRole("button", { name: "Record disagreement", exact: true }).click();
-      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await test.step("recover the resident’s exact committed disagreement at 320 pixels", async () => {
+        await primary.setViewportSize({ width: 320, height: 740 });
+        const residentActionUrl = (url: URL) => url.origin === baseURL && url.pathname === residentPath;
+        const isResidentAction = (request: Request) => request.method() === "POST" && request.headers()["next-action"]
+          && residentActionUrl(new URL(request.url()));
+        const readResponse = () => read<{
+          receipt: { delivery_id: string; decision: string; comment: string; recorded_at: string; operation_id: string } | null;
+          audits: { actorId: string; operationId: string; decision: string }[];
+          events: { operationId: string; decision: string }[];
+        }>(`
+          begin read only; select jsonb_build_object('receipt',to_jsonb(r),
+            'audits',coalesce((select jsonb_agg(jsonb_build_object('actorId',a.actor_user_id,'operationId',a.correlation_id,
+              'decision',a.after_data->>'decision')) from audit.audit_events a where a.organization_id=i.organization_id
+              and a.resource_id=i.id and a.action_code='condition_inspection.responded' and a.after_data->>'deliveryId'=d.id::text),'[]'::jsonb),
+            'events',coalesce((select jsonb_agg(jsonb_build_object('operationId',e.correlation_id,'decision',e.payload->>'decision'))
+              from private.outbox_events e where e.organization_id=i.organization_id and e.aggregate_id=i.id
+              and e.event_type='condition_inspection.responded' and e.payload->>'deliveryId'=d.id::text),'[]'::jsonb))
+          from private.tenancy_condition_inspections i join private.condition_inspection_deliveries d on d.inspection_id=i.id
+          left join private.condition_inspection_responses r on r.delivery_id=d.id
+          where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${quote(earlier.inspectionId)}
+            and d.id=${quote(deliveryId)} and d.recipient_user_id=${quote(resident.id)}; commit;`);
+        expect(readResponse()).toEqual({ receipt: null, audits: [], events: [] });
+        const comment = primary.getByLabel("Comment", { exact: true });
+        const disagree = primary.getByRole("button", { name: "Record disagreement", exact: true });
+        const retry = primary.getByRole("button", { name: "Retry same response", exact: true });
+        let intercepted = false;
+        let submitted: Awaited<ReturnType<typeof inspectionSubmission>> | undefined;
+        let committed: ReturnType<typeof readResponse> | undefined;
+        const loseFirstResponse = async (route: Route) => {
+          if (intercepted || !isResidentAction(route.request())) return route.fallback();
+          intercepted = true;
+          try {
+            submitted = await inspectionSubmission(route.request());
+            expect((await route.fetch({ maxRedirects: 0, maxRetries: 0 })).status()).toBe(200);
+            committed = readResponse();
+            expect(committed.receipt).toMatchObject({ delivery_id: deliveryId, decision: "disagreed",
+              comment: moveInObservations.disagreement, recorded_at: expect.any(String), operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+          } finally {
+            await route.abort("connectionreset");
+          }
+        };
+        await primary.route(residentActionUrl, loseFirstResponse);
+        try {
+          await comment.fill(moveInObservations.disagreement);
+          await disagree.click();
+          await expect(primary.getByRole("alert").filter({ hasText: "Your response could not be confirmed." })).toBeVisible();
+          await expect(retry).toBeFocused();
+          await expect(primary.getByRole("link", { name: "Check recorded response (opens in a new tab)", exact: true }))
+            .toHaveAttribute("href", deliveredPath);
+          await expect(comment).toHaveValue(moveInObservations.disagreement);
+          await expect(comment).toBeDisabled();
+          await expect(disagree).toBeDisabled();
+          await expect(primary.getByRole("button", { name: "Acknowledge receipt", exact: true })).toBeDisabled();
+        } finally {
+          await primary.unroute(residentActionUrl, loseFirstResponse);
+        }
+        if (!submitted || !committed || !committed.receipt) throw new Error("The disagreement did not commit before its response was lost.");
+        const { receipt } = committed;
+        expect(committed.audits).toEqual([{ actorId: resident.id, operationId: receipt.operation_id, decision: "disagreed" }]);
+        expect(committed.events).toEqual([{ operationId: receipt.operation_id, decision: "disagreed" }]);
+        expect(submitted.fields.map(([, value]) => value.replace(/\r\n/g, "\n"))).toEqual(expect.arrayContaining([
+          deliveryId, resident.id, "disagreed", moveInObservations.disagreement, receipt.operation_id,
+        ]));
+
+        const replayResponse = primary.waitForResponse((response) => Boolean(isResidentAction(response.request())));
+        await retry.click();
+        const replay = await replayResponse;
+        expect(replay.status()).toBe(200);
+        expect(await inspectionSubmission(replay.request())).toEqual(submitted);
+        await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+        await expect(primary.getByText(moveInObservations.disagreement, { exact: true })).toBeVisible();
+        expect(readResponse()).toEqual(committed);
+        await secondary.reload();
+        await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+        await expect(secondary.getByText(moveInObservations.disagreement, { exact: true })).toHaveCount(0);
+        await expect(secondary.getByRole("button", { name: "Retry same response", exact: true })).toHaveCount(0);
+        await testInfo.attach("inspection-resident-response-recovery", { contentType: "application/json", body: JSON.stringify({
+          inspectionId: earlier.inspectionId, deliveryId, decision: receipt.decision, recordedAt: receipt.recorded_at,
+          receipts: 1, audits: committed.audits.length, events: committed.events.length, exactSubmissionReplay: true, wrongRecipientDenied: true,
+        }) });
+        await primary.setViewportSize({ width: 390, height: 844 });
+      });
       const original = readMoveInInspection(earlier.inspectionId);
       expect(original).toEqual({ ...shared, responses: [expect.objectContaining({ delivery_id: deliveryId, decision: "disagreed",
         comment: moveInObservations.disagreement, recorded_at: expect.any(String), operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) })] });
