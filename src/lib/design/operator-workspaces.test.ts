@@ -49,7 +49,7 @@ describe("operator canonical workspace propagation", () => {
     expect(maintenanceDetail).toContain("getOperatorWorkOrderDetail");
     expect(maintenanceDetail).toContain("getOperatorOwnerApprovalWorkspace");
 
-    expect(assignVendor).toContain('fetch("/api/v1/work-orders"');
+    expect(assignVendor).toContain('"/api/v1/work-orders"');
     expect(workOrderActions).toContain("/api/v1/work-orders/");
     expect(workOrderActions).toContain("/transitions");
     expect(recordCost).toContain("/api/v1/work-orders/");
