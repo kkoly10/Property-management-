@@ -1,5 +1,29 @@
 # Connected browser verification
 
+## Qualified 265-migration preview on December 13, 2026
+
+The Cloud preview serves `c7e8f8428ab8fc95490f88e0040c848807e4c379`. All 1,906 unit tests passed,
+along with TypeScript, lint, scheduler and migration checks. The exact static
+and physical restore seals have SHA-256 `50c5a05b5ebdf549d80bf298f86b6a132460363e1887351b84eee3c733a1ad42` and
+`91c7af2d87cf7910c1959e97046418144973b2852bee78a6e1a0f272235ab387`.
+
+The managed build passed all 25 required connected cases across 15 files,
+with four database readbacks and four replay checks. The focused signing case
+recovered one exact signing request after a lost confirmation. The separately
+verified renter and owner signed, the owner filed the exact agreement, and
+the tenancy wizard selected the filed PDF from outside its first results page.
+The authorized download matched the original bytes. The renter could access
+participant evidence and was denied operator access. An unrelated account was
+denied. Filing produced no tenancy, charge or rent schedule. All five provider
+counters stayed at zero and the isolated stack stopped normally. The managed
+evidence seal has SHA-256 `3d3f435e49362ae595d31c7bfd60bcc282da99f72fe431a0f3912e5e4c2ff368`.
+
+The complete standalone rerun after the Cloud restart passed all 372 cases.
+The live proxy then passed 25 route and content checks and 79 additional GET
+checks, including the new pending-refund review. The standalone and live
+evidence seals have SHA-256 `5df3b53824269c421b0cf4ab6666f89179fd412547a54a5e5a718d94c16532d8` and
+`8b841a97f5f2f020002b8787492feb175daf19f806d3719867605e6693c19f4d`.
+
 ## Cloud preview recovery on December 13, 2026
 
 The Cloud restart cleared the previous build directory. A new isolated build
@@ -11,7 +35,7 @@ and installed lockfile. The rebuild and live evidence seals have SHA-256
 
 ## Qualified closure and tenancy upgrade on December 11, 2026
 
-The Cloud preview serves `06a670ce1844602a57355185a4aaf863b255fbed`. All 1,888 unit tests passed on
+The Cloud preview at this checkpoint served `06a670ce1844602a57355185a4aaf863b255fbed`. All 1,888 unit tests passed on
 `44b0064`. The only subsequent source change adjusted a
 test matcher. All 62 focused unit tests passed after that adjustment, along
 with whole-repository lint, TypeScript, scheduler and migration checks.
