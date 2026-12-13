@@ -38,3 +38,20 @@ it("prompts rescheduling after a missed appointment and switches to follow-up af
   expect(screen.getByText("Handover recorded").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-07");
   expect(screen.queryByRole("list")).toBeNull();
 });
+
+it("localizes move-in states without changing their dates or opening messaging to a signer", () => {
+  const { rerender } = render(<ResidentMoveInChecklist moveIn={{ ...fixture, state: "no_show" }} locale="es-MX" />);
+  expect(screen.getByRole("region", { name: "Lista para la mudanza" })).toHaveAttribute("lang", "es-MX");
+  const start = screen.getByText("Inicio del arrendamiento").nextElementSibling?.firstElementChild;
+  expect(start).toHaveAttribute("datetime", "2090-01-03");
+  expect(start).toHaveTextContent("3 de enero de 2090");
+  expect(screen.getByText("Cita anterior").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-05");
+  expect(screen.getByText(/para reprogramarla/)).toBeVisible();
+  expect(screen.queryByRole("link")).toBeNull();
+
+  const handedOver = { ...fixture, state: "handed_over", appointmentOn: null, handedOverOn: "2090-01-07" } as const;
+  rerender(<ResidentMoveInChecklist moveIn={handedOver} locale="es-MX" canMessage />);
+  expect(screen.getByText("Entrega registrada").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-07");
+  expect(screen.queryByRole("list")).toBeNull();
+  expect(screen.getByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toHaveAttribute("href", "/messages");
+});

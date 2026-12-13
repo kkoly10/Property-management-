@@ -163,11 +163,15 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
       await expect(resident.getByText("Tu portal de residente ya está activo.", { exact: true })).toBeVisible();
       await resident.getByRole("link", { name: "Ir al inicio de tu portal", exact: true }).click();
       await expect(resident).toHaveURL("/home?lang=es-MX");
-      const home = resident.getByRole("main").locator('[lang="es-MX"]');
+      const home = resident.getByRole("main").locator(':scope > [lang="es-MX"]');
       await expect(home.getByRole("heading", { name: "Te damos la bienvenida a casa.", exact: true })).toBeVisible();
       await expect(home.getByRole("heading", { name: fixture.propertyName, exact: true })).toBeVisible();
-      await expect(home.getByText("Unidad Direct Suite", { exact: false })).toBeVisible();
       await expect(home.getByRole("region", { name: "Saldo actual", exact: true }).getByText("USD", { exact: true })).toBeVisible();
+      const checklist = home.getByRole("region", { name: "Lista para la mudanza", exact: true });
+      await expect(checklist).toHaveAttribute("lang", "es-MX");
+      await expect(checklist.getByText(`${fixture.propertyName} · Unidad Direct Suite`, { exact: true })).toBeVisible();
+      await expect(checklist.locator("time")).toHaveAttribute("datetime", fixture.today);
+      await expect(checklist.getByText("Fecha por confirmar", { exact: true })).toBeVisible();
 
       const accepted = fixture.readScope(activated.tenancyId);
       expect(accepted).toMatchObject({ ...exactLease, personId: before.personId,
@@ -187,8 +191,13 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
       const denied = await unrelated.request.get(pinned, { maxRedirects: 0 });
       expect(denied.status()).toBe(404);
       expect(denied.headers().location).toBeUndefined();
+      await unrelated.goto("/home?lang=es-MX");
+      await expect(unrelated.getByRole("heading", { name: "Te damos la bienvenida a casa.", exact: true })).toBeVisible();
+      await expect(unrelated.getByRole("region", { name: "Lista para la mudanza", exact: true })).toHaveCount(0);
+      expect(fixture.readScope(activated.tenancyId)).toEqual(accepted);
       expect(fixture.readQueuedInvitation(portal.syntheticReceipt.invitationId).map(({ status }) => status)).toEqual(["queued"]);
-      return { ...accepted, downloadStatus: opened.status(), unrelatedDownloadStatus: denied.status() };
+      return { ...accepted, downloadStatus: opened.status(), unrelatedDownloadStatus: denied.status(),
+        moveInChecklist: { locale: "es-MX", tenancyStart: fixture.today, status: "unplanned", unrelatedVisible: false } };
     });
 
     const providerAfter = fixture.providerCounts();

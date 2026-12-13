@@ -173,7 +173,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
       {agreement.applicationLinked && <p className="text-sm">{receiptStatus}</p>}
       <Button asChild><a href={artifacts + "&kind=bundle"}>{copy.bundle}</a></Button>
     </section>}
-    {moveIns.map((moveIn) => <div key={moveIn.tenancyId} lang="en"><ResidentMoveInChecklist moveIn={moveIn} /></div>)}
+    {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} locale={displayLocale} />)}
     {surface === "operator" && agreement.applicationLinked && (open || invitation?.state || invitation?.reissue)
       ? <section className="space-y-3 rounded-xl border p-4" aria-label="Renter signing invitation">
       <h2 className="font-semibold">Renter signing invitation</h2>
