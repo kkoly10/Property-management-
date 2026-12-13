@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { seedOperatorResidentDirectoryTenancies } from "../scripts/operator-resident-directory-fixture.mjs";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
 type VisitCommand = {
@@ -277,4 +278,147 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
+});
+
+test("a scoped operator pages live and closed conversations without losing notifications", async ({ page, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3128");
+  const fixture = await prepareLocalMaintenance();
+  const { admin, predecessor, resident, password, org, property, separateProperty, episode, sql, command, read } = fixture;
+  const inbox = "/app/messages";
+  const liveCount = 102;
+  const closedCount = 3;
+  const prefix = "Paging fixture";
+  const joined = seedOperatorResidentDirectoryTenancies(fixture, property, liveCount + closedCount + 1, prefix);
+  const [other] = seedOperatorResidentDirectoryTenancies(fixture, quote(separateProperty), 1, "Outside inbox scope");
+  const seeded = joined.map(({ tenancyId }, index) => ({
+    id: randomUUID(), tenancyId, property, subject: `${prefix} thread ${index + 1}`,
+    status: index < liveCount ? "open" : index < liveCount + closedCount ? "closed" : "archived",
+  }));
+  const outside = { id: randomUUID(), tenancyId: other.tenancyId, property: quote(separateProperty),
+    subject: "Outside inbox scope", status: "open" };
+  const tiedAt = "date_trunc('day',now())-interval '8 days'+interval '123456 microseconds'";
+  const closedBody = "Historical fixture reply preserved in the closed conversation.";
+  const historical = seeded[liveCount + closedCount - 1];
+  sql(`begin;
+    insert into public.conversations(id,organization_id,property_id,tenancy_id,subject,conversation_type,status,created_at,updated_at)
+    values ${[...seeded, outside].map((row) => `(${quote(row.id)},${org},${row.property},${quote(row.tenancyId)},${quote(row.subject)},
+      'operator_resident',${quote(row.status)},now()-interval '20 days',${tiedAt})`).join(",")};
+    insert into public.messages(organization_id,conversation_id,sender_user_id,sender_type,body_text,sent_at)
+    values (${org},${quote(historical.id)},${quote(admin.id)},'member',${quote(closedBody)},${tiedAt});
+    commit;`);
+
+  // Send one ordinary resident message to obtain the canonical notification and exact thread anchor.
+  const original = read<string>(`select to_json(c.id) from public.conversations c
+    where c.organization_id=${org} and c.tenancy_id=${quote(episode.tenancyId)} and c.conversation_type='operator_resident';`);
+  const notificationBody = "Fixture resident sent an ordinary message to the scoped operator.";
+  const sent = command(resident, `send_conversation_message(${quote(original)},${quote(notificationBody)},${quote(randomUUID())})`) as {
+    conversationId: string; messageId: string; bodyText: string;
+  };
+  expect(sent).toMatchObject({ conversationId: original, bodyText: notificationBody });
+  expect(sent.messageId).toMatch(/^[0-9a-f-]{36}$/);
+
+  type Row = { id: string; updatedAt: string; status: "open" | "closed" };
+  const scoped = read<Row[]>(`select jsonb_agg(jsonb_build_object('id',c.id,'updatedAt',c.updated_at,'status',c.status)
+    order by c.updated_at desc,c.id) from public.conversations c where c.organization_id=${org} and c.property_id=${property}
+      and c.conversation_type='operator_resident' and c.status in ('open','closed');`);
+  const open = scoped.filter(({ status }) => status === "open");
+  const closed = scoped.filter(({ status }) => status === "closed");
+  expect(open).toHaveLength(103);
+  expect(closed).toHaveLength(3);
+  expect(open[0].id).toBe(original);
+  expect(new Set(open.slice(1).map(({ updatedAt }) => updatedAt)).size).toBe(1);
+
+  const footprint = () => read<Record<string, number | string>>(`begin read only; select jsonb_build_object(
+    'conversations',(select md5(string_agg(to_jsonb(c)::text,',' order by c.id)) from public.conversations c where c.organization_id=${org}),
+    'messages',(select md5(string_agg(to_jsonb(m)::text,',' order by m.id)) from public.messages m where m.organization_id=${org}),
+    'notifications',(select md5(string_agg(to_jsonb(j)::text,',' order by j.id)) from private.notification_jobs j where j.organization_id=${org}),
+    'audits',(select count(*) from audit.audit_events a where a.organization_id=${org}),
+    'outbox',(select count(*) from private.outbox_events e where e.organization_id=${org}),
+    'journals',(select count(*) from public.journal_transactions j where j.organization_id=${org})); commit;`);
+  const before = footprint();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, predecessor.email, password, inbox);
+  await expect(page.getByRole("heading", { name: "Messages", exact: true })).toBeVisible();
+  await expect(page.getByText("Showing 30 of 106 conversations", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Follow-up queue", exact: true })).toHaveAttribute("href", "/app/follow-ups");
+  const threadLinks = page.locator(`a[href^="${inbox}/"]`);
+  const hrefs = async () => threadLinks.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  const exactPath = (id: string) => `${inbox}/${id}`;
+  expect(await hrefs()).toEqual(scoped.slice(0, 30).map(({ id }) => exactPath(id)));
+
+  const openPageSizes: number[] = [];
+  await test.step("walk every open page across tied update times", async () => {
+    await page.getByRole("link", { name: "Open", exact: true }).click();
+    const seen: Array<string | null> = [];
+    for (let offset = 0; offset < open.length; offset += 30) {
+      const expected = open.slice(offset, offset + 30);
+      await expect(page.getByText(`Showing ${expected.length} of 103 conversations`, { exact: true })).toBeVisible();
+      await expect(threadLinks).toHaveCount(expected.length);
+      const links = await hrefs();
+      expect(links).toEqual(expected.map(({ id }) => exactPath(id)));
+      openPageSizes.push(links.length);
+      seen.push(...links);
+      const next = page.getByRole("link", { name: "Next page", exact: true });
+      if (offset + expected.length === open.length) {
+        await expect(next).toHaveCount(0);
+      } else {
+        const href = await next.getAttribute("href");
+        expect(href).not.toBeNull();
+        const nextUrl = new URL(href!, baseURL);
+        expect(nextUrl.pathname).toBe(inbox);
+        expect(nextUrl.searchParams.get("view")).toBe("open");
+        expect(nextUrl.searchParams.get("after")).toBe(`open.${expected.at(-1)!.id}`);
+        expect(nextUrl.searchParams.get("afterAt")).toBe(expected.at(-1)!.updatedAt);
+        await next.click();
+        await expect(page).toHaveURL(nextUrl.href);
+      }
+    }
+    expect(openPageSizes).toEqual([30, 30, 30, 13]);
+    expect(new Set(seen).size).toBe(open.length);
+  });
+
+  await test.step("deny an exact out-of-scope cursor and open only closed history", async () => {
+    const outsideUpdatedAt = read<string>(`select to_json(c.updated_at) from public.conversations c
+      where c.organization_id=${org} and c.property_id=${outside.property} and c.id=${quote(outside.id)};`);
+    const query = new URLSearchParams({ view: "open", after: `open.${outside.id}`, afterAt: outsideUpdatedAt });
+    await page.goto(`${inbox}?${query}`);
+    await expect(page.getByText("This page link is invalid or no longer available.", { exact: false })).toBeVisible();
+    await expect(threadLinks).toHaveCount(0);
+    await expect(page.getByText(/Showing \d+ of \d+ conversations/)).toHaveCount(0);
+    await page.getByRole("link", { name: "Start at the first page", exact: true }).click();
+    await expect(page.getByText("Showing 30 of 103 conversations", { exact: true })).toBeVisible();
+
+    await page.getByRole("link", { name: "History", exact: true }).click();
+    await expect(page.getByText("Showing 3 of 3 conversations", { exact: true })).toBeVisible();
+    expect(await hrefs()).toEqual(closed.map(({ id }) => exactPath(id)));
+    await expect(page.getByRole("link", { name: "Next page", exact: true })).toHaveCount(0);
+    await page.locator(`a[href="${exactPath(historical.id)}"]`).click();
+    await expect(page).toHaveURL(exactPath(historical.id));
+    await expect(page.getByText(closedBody, { exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder("This conversation is closed.")).toBeDisabled();
+    await page.getByRole("link", { name: "Messages", exact: true }).last().click();
+    await expect(page).toHaveURL(inbox);
+  });
+
+  await test.step("retain canonical notification navigation to the exact scoped message", async () => {
+    const enableNotifications = page.getByRole("link", { name: "Message notifications", exact: true });
+    await expect(enableNotifications).toHaveAttribute("href", `${inbox}?view=notifications`);
+    await enableNotifications.click();
+    const notices = page.getByRole("list", { name: "Received message notifications" });
+    const anchor = `message-${sent.messageId}`;
+    const exactNotice = notices.locator(`a[href="${exactPath(original)}#${anchor}"]`);
+    await expect(exactNotice).toHaveCount(1);
+    await expect(notices.getByText(notificationBody, { exact: true })).toHaveCount(0);
+    await exactNotice.click();
+    await expect(page).toHaveURL(`${exactPath(original)}#${anchor}`);
+    await expect(page.locator(`#${anchor}`).getByText(notificationBody, { exact: true })).toBeVisible();
+    expect(footprint()).toEqual(before);
+  });
+
+  await testInfo.attach("operator-message-inbox-pagination", {
+    contentType: "application/json",
+    body: JSON.stringify({ openTotal: open.length, openPageSizes, allTotal: scoped.length, historyTotal: closed.length,
+      tiedAcrossPages: true, offPropertyCursorDenied: true, exactClosedThread: true, notificationAnchorPreserved: true, readOnly: true }),
+  });
 });
