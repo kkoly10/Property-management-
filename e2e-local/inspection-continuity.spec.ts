@@ -39,7 +39,7 @@ async function inspectionSubmission(request: Request) {
 
 test("scanned inspection evidence supports distinct resident responses, a repair, and a private deposit notice", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3129");
-  const { admin, resident, coResident, password, org, episode, read, nonce } = await prepareLocalMaintenance({ withCoResident: true });
+  const { admin, resident, coResident, password, org, episode, read, command, nonce } = await prepareLocalMaintenance({ withCoResident: true });
   expect(coResident).toBeTruthy();
   const tenancyId = episode.tenancyId;
   const tenancy = quote(tenancyId);
@@ -53,6 +53,8 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     where t.organization_id=${org} and t.id=${tenancy};`);
   expect(moveInOn < localDate).toBe(true);
   const journalCount = () => read<number>(`select to_json(count(*)) from public.journal_transactions where organization_id=${org};`);
+  const depositEntries = () => read<Record<string, unknown>[]>(`select jsonb_agg(to_jsonb(e) order by e.version)
+    from private.tenancy_deposit_entries e where e.organization_id=${org} and e.tenancy_id=${tenancy};`);
   const deliveriesAccepted = () => read<number>(`select to_json(count(*)) from private.notification_deliveries d
     join private.notification_jobs j on j.id=d.notification_job_id where j.organization_id=${org} and d.status in ('accepted','delivered');`);
   const originalJournalCount = journalCount();
@@ -484,11 +486,9 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       return { receiptId, deductionId };
     });
 
-    await test.step("record the remainder refund after handback and share it with the exact former resident", async () => {
+    const refundId = await test.step("record the remainder refund after handback and share it with the exact former resident", async () => {
       const refundNotice = "The external deposit register records a $75 refund of the remaining deposit.";
-      const entries = () => read<Record<string, unknown>[]>(`select jsonb_agg(to_jsonb(e) order by e.version)
-        from private.tenancy_deposit_entries e where e.organization_id=${org} and e.tenancy_id=${tenancy};`);
-      const originalEntries = entries();
+      const originalEntries = depositEntries();
       expect(originalEntries).toHaveLength(3);
 
       await operator.goto(closeoutPath);
@@ -517,7 +517,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       const pinnedBytes = await operator.request.get(evidence.downloadPath);
       expect(pinnedBytes.status()).toBe(200);
       expect(createHash("sha256").update(await pinnedBytes.body()).digest("hex")).toBe(checksum);
-      const afterRefund = entries();
+      const afterRefund = depositEntries();
       expect(afterRefund).toHaveLength(4);
       expect(afterRefund.slice(0, 3)).toEqual(originalEntries);
       expect(afterRefund[3]).toMatchObject({ id: refundId, kind: "refund", target_id: deposit.receiptId,
@@ -565,6 +565,137 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await testInfo.attach("former resident external deposit refund", { body: JSON.stringify({ ...trace, refundMinor: 7500,
         remainingHeldMinor: 0, priorEntriesPreserved: true, otherRecipientDenied: true, originalDeductionEvidenceVerified: true }),
       contentType: "application/json" });
+      return refundId;
+    });
+
+    await test.step("recover the exact committed deduction correction and share the linked notice privately", async () => {
+      const correctionDetail = "Correct the original deduction after reviewing the recorded condition evidence.";
+      const correctionNotice = "The recorded $25 deduction was corrected. The register now shows $25 still held externally.";
+      const recipientDeliveryId = deliveries[resident.id];
+      const originalEntries = depositEntries();
+      expect(originalEntries).toHaveLength(4);
+      const noticeRecord = (entryId: string) => read<{ id: string; delivery_id: string }>(`select to_jsonb(n)
+        from private.inspection_deposit_notices n join private.condition_inspection_deliveries d on d.id=n.delivery_id
+        where d.inspection_id=${inspection} and n.entry_id=${quote(entryId)} and n.delivery_id=${quote(recipientDeliveryId)};`);
+      const originalNotice = noticeRecord(deposit.deductionId);
+      const ledgerFootprint = () => read<string>(`select to_json(encode(sha256(convert_to(jsonb_build_array(
+        (select jsonb_agg(to_jsonb(j) order by j.id) from public.journal_transactions j where j.organization_id=${org}),
+        (select jsonb_agg(to_jsonb(e) order by e.id) from public.journal_entries e where e.organization_id=${org}),
+        (select jsonb_agg(to_jsonb(p) order by p.id) from public.payments p where p.organization_id=${org}),
+        (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_attempts a where a.organization_id=${org}),
+        (select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a where a.organization_id=${org})
+        )::text,'UTF8')),'hex'));`);
+      const originalLedger = ledgerFootprint();
+      await operator.goto(closeoutPath);
+      const register = operator.locator("#tenancy-deposit");
+      const held = register.getByText("Still held externally", { exact: true }).locator("..").locator("dd");
+      await expect(held).toHaveText("$0.00");
+      await register.getByLabel("Entry type", { exact: true }).selectOption("correction");
+      const selectedEntry = register.getByLabel("Entry to correct", { exact: true });
+      await selectedEntry.selectOption(deposit.deductionId);
+      const reason = register.getByLabel("Correction reason", { exact: true });
+      await reason.fill(correctionDetail);
+
+      const depositEndpoint = (url: URL) => url.origin === baseURL && url.pathname === depositPath;
+      type Receipt = { tenancyId: string; entryId: string; version: number };
+      const attempts: { body: string | null; actorId: string | undefined; receipt: Receipt; receiptKey: string | null; status: number }[] = [];
+      const interceptCorrection = async (route: Route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.continue();
+        const response = await route.fetch({ maxRetries: 0 });
+        attempts.push({ body: request.postData(), actorId: request.headers()["x-crecy-expected-actor"],
+          receipt: await response.json() as Receipt, receiptKey: response.headers()["x-crecy-deposit-operation-key"] ?? null, status: response.status() });
+        if (attempts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after commit" } });
+        else await route.fulfill({ response });
+      };
+      await operator.route(depositEndpoint, interceptCorrection);
+      await register.getByRole("button", { name: "Save correction", exact: true }).click();
+      await expect(register.getByText("The result could not be confirmed. Retry the same request.", { exact: true })).toBeVisible();
+      await expect(register.getByRole("link", { name: "Check deposit register", exact: true })).toHaveAttribute("href", `${closeoutPath}#tenancy-deposit`);
+      await expect(selectedEntry).toBeDisabled();
+      await expect(selectedEntry).toHaveValue(deposit.deductionId);
+      await expect(reason).toBeDisabled();
+      await expect(reason).toHaveValue(correctionDetail);
+      expect(attempts).toHaveLength(1);
+      const first = attempts[0];
+      const submitted = JSON.parse(first.body!);
+      const organizationId = org.slice(1, -1);
+      expect(submitted).toEqual({ organizationId, operationKey: expect.stringMatching(/^[0-9a-f-]{36}$/), expectedVersion: 4,
+        entry: { kind: "correction", targetId: deposit.deductionId, detail: correctionDetail } });
+      expect(first).toMatchObject({ actorId: admin.id, receiptKey: submitted.operationKey, status: 200,
+        receipt: { tenancyId, entryId: expect.stringMatching(/^[0-9a-f-]{36}$/), version: 5 } });
+
+      const correctionId = first.receipt.entryId;
+      type CorrectionEffects = { audits: { actor: string; correlation: string; evidence: object }[];
+        outbox: { correlation: string; payload: object }[]; notices: number };
+      const correctionEffects = () => read<CorrectionEffects>(`select jsonb_build_object(
+        'audits',(select jsonb_agg(jsonb_build_object('actor',a.actor_user_id,'correlation',a.correlation_id,'evidence',a.after_data) order by a.id)
+          from audit.audit_events a where a.organization_id=${org} and a.resource_id=${quote(correctionId)} and a.action_code='tenancy.deposit_entry_corrected'),
+        'outbox',(select jsonb_agg(jsonb_build_object('correlation',o.correlation_id,'payload',o.payload) order by o.id)
+          from private.outbox_events o where o.organization_id=${org} and o.aggregate_id=${quote(correctionId)} and o.event_type='tenancy.deposit_entry_corrected'),
+        'notices',(select count(*) from private.inspection_deposit_notices n where n.entry_id=${quote(correctionId)}));`);
+      const posted = depositEntries();
+      expect(posted).toHaveLength(5);
+      expect(posted.slice(0, 4)).toEqual(originalEntries);
+      expect(posted[4]).toMatchObject({ id: correctionId, kind: "correction", target_id: deposit.deductionId, version: 5,
+        actor_user_id: admin.id, operation_key: submitted.operationKey, amount_minor: 0, currency_code: "USD", detail: correctionDetail });
+      const effects = correctionEffects();
+      expect(effects.audits).toEqual([{ actor: admin.id, correlation: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        evidence: { tenancyId, version: 5, kind: "correction", targetId: deposit.deductionId } }]);
+      expect(effects.outbox).toEqual([{ correlation: effects.audits[0].correlation, payload: { tenancyId, entryId: correctionId, version: 5 } }]);
+      expect(effects.notices).toBe(0);
+
+      await register.getByRole("button", { name: "Retry same request", exact: true }).click();
+      await expect(register.getByText("Deposit record saved.", { exact: true })).toBeVisible();
+      expect(attempts).toEqual([first, first]);
+      await operator.unroute(depositEndpoint, interceptCorrection);
+      await expect(held).toHaveText("$25.00");
+      const correctedDeduction = register.getByText(`External deduction · ${localDate} · Corrected`, { exact: true }).locator("xpath=ancestor::li");
+      await expect(correctedDeduction.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true })).toHaveAttribute("href", evidence.downloadPath);
+      expect(command(admin, `get_tenancy_deposit(${org},${tenancy})`)).toMatchObject({ tenancyId, version: 5,
+        receivedMinor: "10000", disposedMinor: "7500", heldMinor: "2500" });
+      expect(depositEntries()).toEqual(posted);
+      expect(correctionEffects()).toEqual(effects);
+
+      await operator.goto(reportPath);
+      await operator.getByLabel("Resident", { exact: true }).selectOption({ label: "Fixture Resident" });
+      await operator.getByLabel("Deposit entry", { exact: true }).selectOption(correctionId);
+      await operator.getByLabel("Explanation for the resident").fill(correctionNotice);
+      await operator.getByRole("button", { name: "Share deposit notice", exact: true }).click();
+      await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
+      const shared = noticeRecord(correctionId);
+      const afterShare = correctionEffects();
+      expect(shared).toMatchObject({ delivery_id: recipientDeliveryId, explanation: correctionNotice, shared_by: admin.id });
+      expect(afterShare).toEqual({ ...effects, notices: 1 });
+      expect(noticeRecord(deposit.deductionId)).toEqual(originalNotice);
+      await Promise.all([primary.reload(), secondary.goto(`${residentPath}?inspection=${deliveries[coResident.id]}`)]);
+      const updatedNotice = primary.locator(`#deposit-notice-${shared.id}`);
+      await expect(updatedNotice.getByText(correctionNotice, { exact: true })).toBeVisible();
+      const link = updatedNotice.getByRole("link", { name: "View original notice", exact: true });
+      const originalAnchor = `deposit-notice-${originalNotice.id}`;
+      await expect(link).toHaveAttribute("href", `#${originalAnchor}`);
+      await link.click();
+      await expect(primary).toHaveURL(`${residentPath}?inspection=${recipientDeliveryId}#${originalAnchor}`);
+      const prior = primary.locator(`#${originalAnchor}`);
+      await expect(prior.getByText(notice, { exact: true })).toBeVisible();
+      await expect(prior.getByText("A correction is recorded for this entry.", { exact: true })).toBeVisible();
+      await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
+      await expect(secondary.getByText(correctionNotice, { exact: true })).toHaveCount(0);
+      await secondary.goto(`${residentPath}?inspection=${recipientDeliveryId}#deposit-notice-${shared.id}`);
+      await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+      await expect(secondary.getByText(correctionNotice, { exact: true })).toHaveCount(0);
+      expect(await primary.content()).not.toContain(correctionDetail);
+      expect(ledgerFootprint()).toBe(originalLedger);
+      expect(depositEntries()).toEqual(posted);
+
+      await testInfo.attach("former resident deposit correction replay", { contentType: "application/json", body: JSON.stringify({
+        organizationId, tenancyId, actorId: first.actorId, deductionId: deposit.deductionId, refundId, correctionId,
+        operationKey: submitted.operationKey, expectedVersion: submitted.expectedVersion, receiptVersion: first.receipt.version,
+        confirmations: attempts.length, identicalRequestAndReceipt: true, correctionRows: posted.length - originalEntries.length,
+        correctionAudit: effects.audits.length, correctionOutbox: effects.outbox.length, remainingHeldMinor: 2500, refundMinor: 7500,
+        priorEntriesPreserved: true, ledgerUnchanged: true, originalNoticeId: originalNotice.id, correctionNoticeId: shared.id,
+        recipientDeliveryId, otherRecipientDenied: true, originalNoticeLinked: true,
+      }) });
     });
 
     expect(journalCount()).toBe(originalJournalCount);
