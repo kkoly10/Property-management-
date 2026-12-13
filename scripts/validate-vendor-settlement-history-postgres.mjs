@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
+import { postApprovedVendorCost } from "./vendor-settlement-postgres-fixture.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const database = "crecy_vendor_settlement_history";
@@ -11,30 +12,11 @@ const optionalId = (value) => value === null ? "null" : quote(value);
 await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
+  const fixture = prepareMaintenancePostgresFixture(psql, database);
   const { sql, actor, command, org, book, property, episode, periodStart, periodEnd, today, admin,
-    predecessor, successor, owners, createOrder, transition } = prepareMaintenancePostgresFixture(psql, database);
-
-  function postApprovedCost(label) {
-    const order = createOrder(predecessor, label, minor);
-    const workOrder = quote(order.workOrderId);
-    transition(predecessor, order.workOrderId, 1, "accept");
-    transition(predecessor, order.workOrderId, 2, "schedule");
-    transition(predecessor, order.workOrderId, 3, "start");
-    assert.equal(transition(predecessor, order.workOrderId, 4, "complete", String(minor)).status, "awaiting_approval");
-    let completed;
-    for (const owner of owners) {
-      const approval = JSON.parse(sql(`select jsonb_build_object('id',id,'version',version) from public.owner_approval_requests
-        where organization_id=${org} and work_order_id=${workOrder} and owner_entity_id=${quote(owner.ownerEntityId)} and status='pending';`));
-      completed = command(owner.who, `respond_to_owner_approval(${quote(approval.id)},'approved','Reviewed fixture vendor invoice',${approval.version},${key()})`);
-    }
-    assert.equal(completed?.workOrderStatus, "completed");
-    transition(predecessor, order.workOrderId, completed.workOrderVersion, "close");
-    const cost = command(admin, `record_work_order_cost(${org},${workOrder},${minor},'USD','Synthetic approved vendor invoice',${key()})`);
-    return { workOrder, costTransactionId: cost.journalTransactionId,
-      costDate: command(admin, `get_work_order_vendor_settlement(${org},${workOrder})`).costDate };
-  }
-  const first = postApprovedCost("many corrected receipts for one payable");
-  const sibling = postApprovedCost("separate payable in the same property and book");
+    predecessor, successor, owners } = fixture;
+  const first = postApprovedVendorCost(fixture, "many corrected receipts for one payable", minor);
+  const sibling = postApprovedVendorCost(fixture, "separate payable in the same property and book", minor);
   const occurrence = (payable, reference) => `select public.record_work_order_vendor_settlement(${org},${payable.workOrder},
     ${key()},${quote(payable.costDate)},'check',${quote(reference)});`;
   const correction = (payable, id, reason) => `select public.record_work_order_vendor_settlement(${org},${payable.workOrder},
