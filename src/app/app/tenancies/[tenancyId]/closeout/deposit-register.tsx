@@ -1,14 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DocumentUploadForm } from "@/app/app/documents/document-upload-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { exactMoneyMinor } from "@/lib/validation/homeowner-lease";
-import { depositEntry, depositReceipt, type DepositCommand, type DepositEntryKind, type TenancyDeposit } from "@/lib/validation/tenancy-deposit";
+import {
+  depositEntry, depositExpectedActorHeader, depositOperationReceiptHeader, depositRejection, depositRejectionHeader,
+  readDepositCommandReceipt, type DepositCommand, type DepositEntryKind, type TenancyDeposit,
+} from "@/lib/validation/tenancy-deposit";
 import { formatBalance } from "@/lib/tenancies/format-balance";
 
 const titles: Record<DepositEntryKind, string> = {
@@ -19,13 +23,18 @@ const titles: Record<DepositEntryKind, string> = {
   other: "Other external disposition",
   correction: "Correction",
 };
-export function DepositRegister({ register, organizationId, property }: {
-  register: TenancyDeposit; organizationId: string; property: { id: string; name: string };
+type DepositAttempt = { actorId: string; tenancyId: string; command: DepositCommand; body: string };
+
+const unconfirmedMessage = "The result could not be confirmed. Retry the same request.";
+
+export function DepositRegister({ register, organizationId, actorId, property }: {
+  register: TenancyDeposit; organizationId: string; actorId: string | null; property: { id: string; name: string };
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const [action, setAction] = useState<DepositEntryKind>("obligation");
-  const [pending, setPending] = useState<DepositCommand | null>(null);
+  const [pending, setPending] = useState<DepositAttempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [savedVersion, setSavedVersion] = useState(0);
   const [needsReload, setNeedsReload] = useState(false);
@@ -46,35 +55,49 @@ export function DepositRegister({ register, organizationId, property }: {
     || (isDisposition && receipts.length > 0 && (action !== "deduction" || register.evidenceOptions.length > 0))
     || (action === "correction" && corrections.length > 0);
 
-  async function send(command: DepositCommand) {
+  useEffect(() => {
+    if (pending && !busy) retryButton.current?.focus();
+  }, [pending, busy]);
+
+  async function send(attempt: DepositAttempt, retry = false) {
+    const { tenancyId, command, body } = attempt;
     if (inFlight.current) return;
+    if (actorId !== attempt.actorId || organizationId !== command.organizationId
+      || register.tenancyId !== tenancyId || !register.canManage) {
+      setMessage({ error: true, text: `${unconfirmedMessage} Reopen this register with the original operator account.` });
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
-    setPending(command);
+    setPending(attempt);
     setMessage(null);
     try {
-      const response = await fetch(`/api/v1/tenancies/${register.tenancyId}/deposit`, {
+      const response = await fetch(`/api/v1/tenancies/${tenancyId}/deposit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(command),
+        headers: { "Content-Type": "application/json", [depositExpectedActorHeader]: attempt.actorId },
+        body,
       });
-      const data = await response.json();
-      const result = depositReceipt.safeParse(data);
-      if (response.ok && result.success && result.data.tenancyId === register.tenancyId) {
-        setSavedVersion(result.data.version);
+      const data: unknown = await response.json().catch(() => null);
+      const receipt = response.status === 200 && response.headers.get(depositOperationReceiptHeader) === command.operationKey
+        ? readDepositCommandReceipt(data, tenancyId, command.expectedVersion) : null;
+      const rejected = response.status >= 400 && response.status < 500 && response.headers.get(depositRejectionHeader) === "true"
+        ? depositRejection.safeParse(data) : null;
+      if (receipt) {
+        setSavedVersion(receipt.version);
         setPending(null);
         setFormKey((previous) => previous + 1);
         setMessage({ error: false, text: "Deposit record saved." });
         router.refresh();
-      } else if (response.status >= 400 && response.status < 500) {
+      } else if (rejected?.success && !retry) {
         setPending(null);
         if ([401, 404, 409].includes(response.status)) setNeedsReload(true);
-        setMessage({ error: true, text: typeof data?.error === "string" ? data.error : "Check the deposit entry." });
+        setMessage({ error: true, text: rejected.data.error });
       } else {
-        setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+        setMessage({ error: true, text: rejected?.success
+          ? `${unconfirmedMessage} The latest retry was rejected. ${rejected.data.error}` : unconfirmedMessage });
       }
     } catch {
-      setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+      setMessage({ error: true, text: unconfirmedMessage });
     } finally {
       setBusy(false);
       inFlight.current = false;
@@ -83,6 +106,7 @@ export function DepositRegister({ register, organizationId, property }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!actorId || !register.canManage || pending || waiting || needsReload || inFlight.current) return;
     const fields = new FormData(event.currentTarget);
     const value = (field: string) => String(fields.get(field) ?? "");
     const amount = exactMoneyMinor(value("amount").trim());
@@ -102,7 +126,8 @@ export function DepositRegister({ register, organizationId, property }: {
       setMessage({ error: true, text: "Check the required fields. Use up to two decimal places for amounts." });
       return;
     }
-    void send({ organizationId, operationKey: crypto.randomUUID(), expectedVersion: register.version, entry: entry.data });
+    const command: DepositCommand = { organizationId, operationKey: crypto.randomUUID(), expectedVersion: register.version, entry: entry.data };
+    void send({ actorId, tenancyId: register.tenancyId, command, body: JSON.stringify(command) });
   }
 
   return <Card id="tenancy-deposit">
@@ -148,11 +173,26 @@ export function DepositRegister({ register, organizationId, property }: {
       </section>}
 
       {message && <p role={message.error ? "alert" : "status"} className={message.error ? "text-sm text-destructive" : "text-sm"}>{message.text}</p>}
-      {pending && <Button variant="outline" onClick={() => void send(pending)} disabled={busy}>{busy ? "Saving…" : "Retry same request"}</Button>}
+      {pending && <div className="space-y-2">
+        {!busy && <p className="text-sm text-muted-foreground">Keep this tab open to retain your submission.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button ref={retryButton} variant="outline" onClick={() => void send(pending, true)} disabled={busy}>
+            {busy ? "Saving…" : "Retry same request"}
+          </Button>
+          {!busy && <Button asChild variant="ghost">
+            <Link href={`/app/tenancies/${pending.tenancyId}/closeout#tenancy-deposit`} prefetch={false} target="_blank" rel="noreferrer">
+              Check deposit register
+            </Link>
+          </Button>}
+        </div>
+      </div>}
       {(needsReload || waiting) && <Button variant="outline" onClick={() => window.location.reload()}>Reload deposit register</Button>}
 
-      {register.canManage && <form key={formKey} onSubmit={submit} className="border-t pt-4">
-        <fieldset disabled={busy || !!pending || needsReload || waiting} className="space-y-3">
+      {register.canManage && !actorId && <p role="alert" className="text-sm">
+        The signed-in operator could not be verified. Reopen this closeout to record deposit evidence.
+      </p>}
+      {register.canManage && <form key={formKey} method="post" onSubmit={submit} className="border-t pt-4">
+        <fieldset disabled={busy || !!pending || needsReload || waiting || !actorId} className="space-y-3">
           <legend className="mb-2 text-base font-semibold">Record deposit evidence</legend>
           <label className="block space-y-1 text-sm">
             <span>Entry type</span>

@@ -59,17 +59,19 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
   }
 
   const organizationId = context.active.organizationId;
+  const register = tenancyDeposit.safeParse(deposit.data);
+  const mayManageDeposit = !deposit.error && register.success && register.data.tenancyId === closeout.data.tenancyId && register.data.canManage;
   const mayRecordHandback = closeout.data.canManage && closeout.data.state !== "returned"
     && closeout.data.tenancyStatus !== "closed" && closeout.data.tenancyStatus !== "scheduled";
-  const [lease, handbackAuth] = await Promise.all([
+  const [lease, auth] = await Promise.all([
     supabase.from("tenancies")
       .select("unit_id,leases!tenancies_lease_id_fkey!inner(signed_document_version_id)")
       .eq("organization_id", organizationId).eq("id", tenancyId.data).eq("property_id", closeout.data.propertyId)
       .eq("leases.organization_id", organizationId).eq("leases.source", "operator_supplied").is("leases.supersedes_lease_id", null)
       .maybeSingle(),
-    mayRecordHandback ? supabase.auth.getUser() : null,
+    mayRecordHandback || mayManageDeposit ? supabase.auth.getUser() : null,
   ]);
-  const handbackActorId = handbackAuth?.error ? null : handbackAuth?.data.user?.id ?? null;
+  const actorId = auth?.error ? null : auth?.data.user?.id ?? null;
   const pinned = directLease.safeParse(lease.error ? null : lease.data);
   const versionId = pinned.success ? pinned.data.leases.signed_document_version_id : null;
   const version = versionId ? await supabase.from("document_versions")
@@ -84,7 +86,6 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
     && (pdf.data.documents.unit_id === null || pdf.data.documents.unit_id === pinned.data.unit_id)
     ? `/api/v1/documents/${pdf.data.document_id}/download?versionId=${versionId}` : null;
 
-  const register = tenancyDeposit.safeParse(deposit.data);
   const releaseReceipt = reservationReleaseState.safeParse(release.data);
   return <div className="max-w-3xl space-y-6">
     <div className="flex flex-wrap gap-2">
@@ -93,9 +94,10 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
       {pdfHref && <Button asChild variant="outline"><a href={pdfHref}>Download recorded lease PDF</a></Button>}
     </div>
     <TenancyCloseoutView key={`${organizationId}/${closeout.data.tenancyId}`} closeout={closeout.data} organizationId={organizationId}
-      handbackActorId={handbackActorId} reservationReleased={releaseReceipt.success && Boolean(releaseReceipt.data.releasedAt)} />
+      handbackActorId={mayRecordHandback ? actorId : null} reservationReleased={releaseReceipt.success && Boolean(releaseReceipt.data.releasedAt)} />
     {!deposit.error && register.success && register.data.tenancyId === closeout.data.tenancyId
-      ? <DepositRegister key={register.data.tenancyId} register={register.data} organizationId={organizationId}
+      ? <DepositRegister key={`${organizationId}/${actorId ?? "read"}/${register.data.tenancyId}`}
+        register={register.data} organizationId={organizationId} actorId={actorId}
         property={{ id: closeout.data.propertyId, name: closeout.data.propertyName }} />
       : deposit.error?.code !== "P0002" && deposit.error?.code !== "42501" && closeout.data.accounting
         ? <p role="status" className="text-sm text-muted-foreground">The security deposit register is temporarily unavailable.</p>

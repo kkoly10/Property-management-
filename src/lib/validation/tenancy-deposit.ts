@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const depositExpectedActorHeader = "x-crecy-expected-actor";
+export const depositOperationReceiptHeader = "x-crecy-deposit-operation-key";
+export const depositRejectionHeader = "x-crecy-deposit-rejected";
+
 const kind = z.enum(["obligation", "receipt", "refund", "deduction", "other", "correction"]);
 const reference = z.string().trim().min(1).max(120);
 const detail = z.string().trim().min(1).max(500);
@@ -30,6 +34,14 @@ export const depositReceipt = z.object({
   entryId: z.uuid(),
   version: z.number().int().positive(),
 });
+export const depositRejection = z.object({ error: z.string().min(1) });
+
+export function readDepositCommandReceipt(value: unknown, tenancyId: string, expectedVersion: number) {
+  const receipt = depositReceipt.safeParse(value);
+  return receipt.success && receipt.data.tenancyId === tenancyId && receipt.data.version === expectedVersion + 1
+    ? receipt.data : null;
+}
+
 export const tenancyDeposit = z.object({
   tenancyId: z.uuid(),
   version: z.number().int().nonnegative(),

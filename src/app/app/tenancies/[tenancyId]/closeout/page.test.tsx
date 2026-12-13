@@ -98,3 +98,19 @@ it("verifies the operator for a current handback and keeps historical readback s
   expect(screen.getByLabelText("Actual handback date")).toBeEnabled();
   expect(screen.getByText("Possession and lease dates").closest("#returned-possession")).not.toBeNull();
 });
+
+it("verifies the operator for historical deposit management and leaves the register readable on auth failure", async () => {
+  const deposit = { tenancyId, version: 0, localToday: "2026-12-20", currency: "USD", canManage: true, canUploadEvidence: false,
+    obligationMinor: null, receivedMinor: "0", disposedMinor: "0", heldMinor: "0", entries: [], evidenceOptions: [] };
+  mocks.rpc.mockImplementation(async (name) => ({ data: name === "get_tenancy_closeout" ? returned
+    : name === "get_tenancy_deposit" ? deposit : null }));
+  mocks.maybeSingle.mockResolvedValue({ data: null });
+  mocks.getUser.mockResolvedValueOnce({ data: { user: null }, error: new Error("auth unavailable") })
+    .mockResolvedValueOnce({ data: { user: { id: documentId } }, error: null });
+  const { rerender } = render(await openCloseout());
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: "Security deposit" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save deposit record" })).toBeDisabled();
+  rerender(await openCloseout());
+  expect(screen.getByRole("button", { name: "Save deposit record" })).toBeEnabled();
+});
