@@ -119,7 +119,8 @@ it.each([
   }
   expect(screen.getByText(posted.publicReference, { exact: false })).toHaveTextContent(new Date(receivedAt).toLocaleDateString(lang));
   expect(screen.getByRole("link", { name: retry })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}`);
-  expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}`);
+  const language = lang === "es-MX" ? "&lang=es-MX" : "";
+  expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}?from=resident-home${language}`);
   expect(screen.getByRole("link", { name: lang === "es-MX" ? "Historial de recibos" : "Receipt history" }))
     .toHaveAttribute("href", lang === "es-MX" ? "/home/receipts?lang=es-MX" : "/home/receipts");
 });

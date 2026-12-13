@@ -393,11 +393,13 @@ test("three households use one unit in order while former residents retain their
         const payments = resident.getByRole("region", { name: "Recent payments" });
         const receipt = payments.getByRole("link", { name: "Receipt", exact: true });
         await expect(receipt).toHaveCount(1);
-        await expect(receipt).toHaveAttribute("href", `/receipts/${record.receiptDocumentId}`);
+        await expect(receipt).toHaveAttribute("href", `/receipts/${record.receiptDocumentId}?from=resident-home`);
         await receipt.click();
         await expect(resident.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
         await expect(resident.getByText(episode.person.household, { exact: true })).toBeVisible();
         await expect(resident.getByText(money(episode.paid), { exact: true }).first()).toBeVisible();
+        await resident.getByRole("link", { name: "Back", exact: true }).click();
+        await expect(resident).toHaveURL("/home");
         await resident.goto("/documents");
         const documents = resident.getByRole("region", { name: "Delivered documents" });
         await expect(documents.getByRole("heading", { name: episode.pdf.title, exact: true })).toBeVisible();

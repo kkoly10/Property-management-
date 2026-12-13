@@ -133,3 +133,13 @@ it("uses the localized denial without rendering another resident's receipt", asy
   expect(screen.getByText("Recibo no disponible")).toBeVisible();
   expect(screen.queryByText("PAY-FORMER")).not.toBeInTheDocument();
 });
+
+it.each([
+  { locale: "en-US", label: "Back", href: "/home" },
+  { locale: "es-MX", label: "Volver", href: "/home?lang=es-MX" },
+])("returns to the same resident home after opening a recent receipt in $locale", async ({ locale, label, href }) => {
+  rpc.mockResolvedValue({ data: { ...receipt, status: "succeeded" }, error: null });
+  await open("resident-home", locale);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_payment_receipt", { p_document_id: documentId });
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+});

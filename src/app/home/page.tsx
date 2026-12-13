@@ -293,7 +293,7 @@ export default async function ResidentHomePage({ searchParams }: {
                   <div className="flex items-center gap-2 sm:justify-end">
                     {payment.receiptDocumentId ? (
                       <Button asChild size="sm" variant="ghost">
-                        <Link href={`/receipts/${payment.receiptDocumentId}`}>
+                        <Link href={receiptLanguageHref(`/receipts/${payment.receiptDocumentId}`, locale, { from: "resident-home" })}>
                           {copy.receipt} <ArrowRight aria-hidden="true" className="h-4 w-4" />
                         </Link>
                       </Button>
