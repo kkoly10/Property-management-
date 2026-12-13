@@ -52,6 +52,8 @@ export const SCAN_SANDBOX_SESSION_TIMEOUT_MS = 45_000;
 export const RENTAL_EVIDENCE_SCAN_CONCURRENCY = 3;
 export const RENTAL_EVIDENCE_SCAN_BUDGET_MS = 52_000;
 export const RENTAL_EVIDENCE_SCAN_RPC_TIMEOUT_MS = 4_000;
+/** Telemetry shares the time reserved after a scheduled job finishes. */
+export const SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS = 4_000;
 
 /**
  * The worst case: every job in the batch stalls until its timeout, in `concurrency`-sized waves.

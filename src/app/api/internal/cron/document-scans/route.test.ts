@@ -5,7 +5,7 @@ const { rpc, createAdminClient, dispatch, evidenceScan } = vi.hoisted(() => {
   const rpc = vi.fn();
   return {
     rpc,
-    createAdminClient: vi.fn(() => ({ rpc })),
+    createAdminClient: vi.fn(() => ({ rpc: (name: string, args: unknown) => ({ abortSignal: () => rpc(name, args) }) })),
     dispatch: vi.fn(),
     evidenceScan: vi.fn(),
   };

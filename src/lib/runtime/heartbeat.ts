@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS } from "./budget";
 import type { RuntimeJob } from "./health";
 
 export async function recordScheduledRun(
@@ -23,12 +24,22 @@ export async function recordScheduledRun(
       p_started_at: startedAt,
       p_status: status,
     };
-    const write = deploymentRevision || deploymentId
-      ? supabase.rpc("record_runtime_deployment_heartbeat", {
-        ...heartbeat, p_deployment_revision: deploymentRevision, p_deployment_id: deploymentId,
-      })
-      : supabase.rpc("record_runtime_heartbeat", heartbeat);
-    const { error } = await write.then(result => result, () => ({ error: { code: "HEARTBEAT_REQUEST_FAILED" } }));
-    if (error) console.warn("Scheduled run heartbeat could not be recorded", { job, code: error.code });
+    const deadline = AbortSignal.timeout(SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS);
+    let failureCode: string | undefined;
+    try {
+      const write = deploymentRevision || deploymentId
+        ? supabase.rpc("record_runtime_deployment_heartbeat", {
+          ...heartbeat, p_deployment_revision: deploymentRevision, p_deployment_id: deploymentId,
+        })
+        : supabase.rpc("record_runtime_heartbeat", heartbeat);
+      const { error } = await write.abortSignal(deadline);
+      if (error) failureCode = /^(?:[A-Z0-9]{5}|PGRST\d{3})$/.test(error.code) ? error.code : "HEARTBEAT_REQUEST_FAILED";
+    } catch {
+      failureCode = "HEARTBEAT_REQUEST_FAILED";
+    }
+    if (failureCode) {
+      // A lost acknowledgement may hide a committed heartbeat. Preserve the worker's result and leave the row for observation.
+      console.warn("Scheduled run heartbeat could not be confirmed", { job, code: deadline.aborted ? "HEARTBEAT_TIMEOUT" : failureCode });
+    }
   }
 }

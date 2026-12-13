@@ -20,9 +20,17 @@ import {
   SCAN_WORKER_CONCURRENCY,
   SCAN_WORKER_MAX_DURATION_SECONDS,
   SCAN_WORKER_OVERHEAD_SECONDS,
+  SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS,
   scanBudgetMargin,
   worstCaseScanRunSeconds,
 } from "./budget";
+
+it("leaves room for the heartbeat after the scan and mail workers finish", () => {
+  expect(SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeGreaterThan(0);
+  expect(SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(SCAN_WORKER_OVERHEAD_SECONDS * 1000);
+  expect(SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(NOTIFICATION_WORKER_OVERHEAD_SECONDS * 1000);
+  expect(RENTAL_EVIDENCE_SCAN_BUDGET_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(SCAN_WORKER_MAX_DURATION_SECONDS * 1000);
+});
 
 it("bounds scheduled mail even when every relay call times out", () => {
   const route = readFileSync(resolve(__dirname, "../../app/api/internal/cron/notifications/route.ts"), "utf8");

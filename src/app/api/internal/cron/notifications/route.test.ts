@@ -4,7 +4,10 @@ import type { ClaimedNotificationJob } from "@/lib/validation/notification-worke
 import { GET } from "./route";
 
 const rpc = vi.hoisted(() => vi.fn<(name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: null }>>());
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: (...args: Parameters<typeof rpc>) => {
+  const result = rpc(...args);
+  return args[0] === "record_runtime_deployment_heartbeat" ? { abortSignal: () => result } : result;
+} }) }));
 
 const relayUrl = "https://mail-relay.example.invalid/send";
 const relaySecret = "synthetic-notification-relay-secret";
