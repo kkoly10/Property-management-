@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { renderNotification } from "@/lib/notifications/templates";
@@ -179,11 +180,25 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
         invitations: [{ ...portal.pending.invitations[0], status: "accepted" }],
         deliveries: [{ id: expect.any(String), userId: recipientId, versionId: pdf.versionId }],
         activationAudits: 1, activationEvents: 1 });
-      await home.getByRole("link", { name: "Documentos", exact: true }).click();
-      const delivered = resident.getByRole("region", { name: "Delivered documents" });
+      const documents = "/documents?lang=es-MX";
+      const homeDocuments = home.getByRole("link", { name: "Documentos", exact: true });
+      await expect(homeDocuments).toHaveAttribute("href", documents);
+      await homeDocuments.click();
+      await expect(resident).toHaveURL(documents);
+      await expect(resident.getByRole("main").getByRole("heading", { name: "Documentos", exact: true })).toBeVisible();
+      const delivered = resident.getByRole("region", { name: "Documentos entregados" });
+      const deliveryId = accepted.deliveries[0].id;
+      const exact = `/documents?delivery=${deliveryId}&lang=es-MX`;
+      const delivery = delivered.getByRole("link", { name: pdf.title, exact: true });
+      await expect(delivery).toHaveAttribute("href", exact);
+      await delivery.click();
+      await expect(resident).toHaveURL(exact);
       await expect(delivered.getByRole("heading", { name: pdf.title, exact: true })).toBeVisible();
-      const download = `/api/v1/document-deliveries/${accepted.deliveries[0].id}/download`;
-      await expect(delivered.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", download);
+      const download = `/api/v1/document-deliveries/${deliveryId}/download`;
+      await expect(delivered.getByRole("link", { name: "Descargar", exact: true })).toHaveAttribute("href", download);
+      const original = await resident.request.get(download);
+      expect(original.status()).toBe(200);
+      expect(sha256(await original.body())).toBe(pdf.digest);
       const pinned = `${download}?version=${pdf.versionId}`;
       const opened = await resident.request.get(pinned);
       expect(opened.status()).toBe(200);
@@ -191,13 +206,35 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
       const denied = await unrelated.request.get(pinned, { maxRedirects: 0 });
       expect(denied.status()).toBe(404);
       expect(denied.headers().location).toBeUndefined();
+      await unrelated.goto(exact);
+      await expect(unrelated.getByText("La entrega no está disponible", { exact: true })).toBeVisible();
+      await expect(unrelated.getByText(pdf.title, { exact: true })).toHaveCount(0);
+      await expect(unrelated.getByRole("link", { name: "Descargar", exact: true })).toHaveCount(0);
+
+      const back = resident.getByRole("link", { name: "Volver al registro de documentos", exact: true });
+      await expect(back).toHaveAttribute("href", documents);
+      await back.click();
+      await expect(resident).toHaveURL(documents);
+      await resident.goto(`${documents}&after=resident_person.${randomUUID()}`);
+      await expect(resident.getByText("Esta página de documentos no está disponible", { exact: true })).toBeVisible();
+      const recover = resident.getByRole("link", { name: "Volver a la primera página", exact: true });
+      await expect(recover).toHaveAttribute("href", documents);
+      await recover.click();
+      await expect(resident).toHaveURL(documents);
+      const participant = resident.getByRole("link", { name: "Contratos de renta para firmar", exact: true });
+      await expect(participant).toHaveAttribute("href", "/documents/agreements?lang=es-MX");
+      await participant.click();
+      await expect(resident).toHaveURL("/documents/agreements?lang=es-MX");
+      await expect(resident.getByRole("heading", { name: "Contratos de arrendamiento", exact: true })).toBeVisible();
       await unrelated.goto("/home?lang=es-MX");
       await expect(unrelated.getByRole("heading", { name: "Te damos la bienvenida a casa.", exact: true })).toBeVisible();
       await expect(unrelated.getByRole("region", { name: "Lista para la mudanza", exact: true })).toHaveCount(0);
       expect(fixture.readScope(activated.tenancyId)).toEqual(accepted);
       expect(fixture.readQueuedInvitation(portal.syntheticReceipt.invitationId).map(({ status }) => status)).toEqual(["queued"]);
       return { ...accepted, downloadStatus: opened.status(), unrelatedDownloadStatus: denied.status(),
-        moveInChecklist: { locale: "es-MX", tenancyStart: fixture.today, status: "unplanned", unrelatedVisible: false } };
+        moveInChecklist: { locale: "es-MX", tenancyStart: fixture.today, status: "unplanned", unrelatedVisible: false },
+        documents: { locale: "es-MX", deliveryId, versionId: pdf.versionId, sha256: pdf.digest, originalDownloadStatus: original.status(),
+          exactHistory: true, unrelatedHistoryDenied: true, staleCursorRecovered: true, participantAgreementLocale: "es-MX" } };
     });
 
     const providerAfter = fixture.providerCounts();

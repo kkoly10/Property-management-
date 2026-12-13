@@ -7,8 +7,11 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { participantAgreementPath } from "@/lib/auth/participant-agreement-path";
 import { getRecipientDocumentDeliveries } from "@/lib/data/documents";
 import { DocumentAcknowledgeForm } from "./document-acknowledge-form";
+import { residentDocumentsCopy, residentDocumentType } from "./resident-documents-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -17,37 +20,41 @@ const documentsPath = "/documents";
 export default async function ResidentDocumentsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const deliveries = await getRecipientDocumentDeliveries("resident_person", await searchParams);
+  const { after, delivery, lang } = await searchParams;
+  const locale = authEntryLocale(lang);
+  const copy = residentDocumentsCopy[locale];
+  const localeQuery = locale === "es-MX" ? { lang: locale } : {};
+  const deliveries = await getRecipientDocumentDeliveries("resident_person", { after, delivery });
   const { total } = deliveries;
 
   return (
-    <LivingShell maxWidth="max-w-5xl">
-      <div className="space-y-6">
+    <LivingShell maxWidth="max-w-5xl" locale={locale}>
+      <div lang={locale} className="space-y-6">
         <PageHeader
-          title="Documents"
-          description="Leases and notices shared by your property manager. Signed documents keep their electronic-signature certificate with the delivery record."
-          meta={total === null ? undefined : `${total} delivered document${total === 1 ? "" : "s"}`}
+          title={copy.title}
+          description={copy.description}
+          meta={total === null ? undefined : copy.total(total)}
         />
 
-        <Button asChild variant="outline"><Link href="/documents/agreements">Rental agreements to sign</Link></Button>
+        <Button asChild variant="outline"><Link href={participantAgreementPath(locale)}>{copy.agreements}</Link></Button>
 
         {deliveries.mode === "setup" ? (
           <Alert variant="info">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Documents preview</AlertTitle>
-            <AlertDescription>This sample shows delivered documents until Supabase is connected.</AlertDescription>
+            <AlertTitle>{copy.preview}</AlertTitle>
+            <AlertDescription>{copy.previewDescription}</AlertDescription>
           </Alert>
         ) : null}
         {deliveries.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Documents unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {deliveries.requestId}.</AlertDescription>
+            <AlertTitle>{copy.unavailable}</AlertTitle>
+            <AlertDescription>{copy.retry}{deliveries.requestId ? ` ${copy.request(deliveries.requestId)}` : null}</AlertDescription>
           </Alert>
         ) : null}
 
         {deliveries.items.length ? (
-          <section aria-label="Delivered documents" className="overflow-hidden rounded-[1.05rem] border bg-card">
+          <section aria-label={copy.delivered} className="overflow-hidden rounded-[1.05rem] border bg-card">
             <div className="divide-y">
               {deliveries.items.map((item) => {
                 const signed = Boolean(item.signature);
@@ -60,22 +67,22 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="truncate font-semibold tracking-[-0.01em]">
                           {deliveries.mode === "ready" && !deliveries.isExact ? (
-                            <Link className="hover:underline" href={{ pathname: documentsPath, query: { delivery: item.deliveryId } }}>
+                            <Link className="hover:underline" href={{ pathname: documentsPath, query: { delivery: item.deliveryId, ...localeQuery } }}>
                               {item.title}
                             </Link>
                           ) : item.title}
                         </h2>
                         {signed ? (
-                          <Badge variant="success" className="gap-1"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />Signed</Badge>
+                          <Badge variant="success" className="gap-1"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />{copy.signed}</Badge>
                         ) : acknowledged ? (
-                          <Badge variant="success" className="gap-1"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />Acknowledged</Badge>
+                          <Badge variant="success" className="gap-1"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge>
                         ) : (
-                          <Badge variant="warning">{item.signable ? "Signature requested" : item.signatureRequested ? "Signing unavailable" : "Awaiting your response"}</Badge>
+                          <Badge variant="warning">{item.signable ? copy.signatureRequested : item.signatureRequested ? copy.signingUnavailable : copy.awaitingResponse}</Badge>
                         )}
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {item.documentType.replaceAll("_", " ")}
-                        {item.deliveredAt ? ` · delivered ${new Date(item.deliveredAt).toLocaleDateString()}` : ""}
+                        {residentDocumentType(item.documentType, locale)}
+                        {item.deliveredAt ? <> · {copy.deliveredOn} <time dateTime={item.deliveredAt}>{new Date(item.deliveredAt).toLocaleDateString(locale)}</time></> : null}
                         {item.versionNumber ? ` · v${item.versionNumber}` : ""}
                       </p>
                     </div>
@@ -85,7 +92,7 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                         <Button asChild variant="outline" size="sm">
                           <Link href={`/api/v1/document-deliveries/${item.deliveryId}/download`}>
                             <Download aria-hidden="true" className="h-4 w-4" />
-                            Download
+                            {copy.download}
                           </Link>
                         </Button>
                       ) : null}
@@ -94,7 +101,7 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                         <Button asChild size="sm" variant="secondary">
                           <Link href={`/documents/${item.deliveryId}/certificate`}>
                             <BadgeCheck aria-hidden="true" className="h-4 w-4" />
-                            Certificate
+                            {copy.certificate}
                           </Link>
                         </Button>
                       ) : (
@@ -102,7 +109,7 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                           {item.signable ? <Button asChild size="sm">
                             <Link href={`/documents/${item.deliveryId}/sign`}>
                               <PenLine aria-hidden="true" className="h-4 w-4" />
-                              Review & sign
+                              {copy.sign}
                             </Link>
                           </Button> : null}
                           <DocumentAcknowledgeForm
@@ -111,6 +118,7 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                             evidenceHash={item.sha256Hex}
                             acknowledged={acknowledged}
                             disabled={deliveries.mode !== "ready"}
+                            locale={locale}
                           />
                         </>
                       )}
@@ -124,12 +132,12 @@ export default async function ResidentDocumentsPage({ searchParams }: {
           <div className="overflow-hidden rounded-[1.05rem] border bg-card">
             <EmptyState
               icon={FileText}
-              title="No documents yet"
-              description="Documents your property manager delivers will appear here."
+              title={copy.empty}
+              description={copy.emptyDescription}
             />
           </div>
         ) : null}
-        <RecipientDeliveryRegisterNavigation path={documentsPath} relationshipType="resident_person" deliveries={deliveries} />
+        <RecipientDeliveryRegisterNavigation path={documentsPath} relationshipType="resident_person" deliveries={deliveries} locale={locale} />
       </div>
     </LivingShell>
   );
