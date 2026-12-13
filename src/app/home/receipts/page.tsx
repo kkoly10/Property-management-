@@ -31,7 +31,7 @@ export default async function ResidentReceiptsPage({ searchParams }: {
     ? { mode: "cursorUnavailable" as const }
     : await getResidentPaymentReceipts(afterId);
 
-  return <LivingShell maxWidth="max-w-3xl">
+  return <LivingShell maxWidth="max-w-3xl" locale={locale}>
     <div lang={locale} className="space-y-6">
       <Button asChild size="sm" variant="ghost"><Link href={receiptLanguageHref("/home", locale)}><ArrowLeft aria-hidden="true" className="h-4 w-4" />{copy.backHome}</Link></Button>
       <PageHeader title={copy.history} description={copy.historyDescription} />

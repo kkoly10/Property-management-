@@ -61,7 +61,7 @@ export default async function OwnerHomePage({ searchParams }: {
   const requestId = approvals.requestId ?? statements.requestId;
 
   return (
-    <OwnerShell>
+    <OwnerShell chromeLocale={locale}>
       <div lang={locale} className="space-y-7">
         <PageHeader
           context={ownerName}

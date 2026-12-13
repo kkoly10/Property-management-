@@ -11,19 +11,21 @@ const ownerShellCopy = {
   "en-US": {
     ownership: "Private ownership", visibility: "Financial visibility", messages: "Owner messages",
     documents: "Owner documents", preferences: "Owner preferences",
+    defaultTitle: "Owner Dashboard", defaultDescription: "Statements, distributions, and approvals",
     description: "Statements and remittances reflect finalized records supplied by your property operator.",
   },
   "es-MX": {
     ownership: "Portal privado de propietarios", visibility: "Registros financieros", messages: "Mensajes del propietario",
     documents: "Documentos del propietario", preferences: "Preferencias del propietario",
+    defaultTitle: "Panel del propietario", defaultDescription: "Estados de cuenta, distribuciones y aprobaciones",
     description: "Los estados de cuenta y las distribuciones reflejan los registros finalizados por el administrador de tu propiedad.",
   },
 };
 
 export function OwnerShell({
   children,
-  chromeTitle = "Owner Dashboard",
-  chromeDescription = "Statements, distributions, and approvals",
+  chromeTitle,
+  chromeDescription,
   chromeLocale = "en-US",
   mainClassName,
 }: {
@@ -64,8 +66,8 @@ export function OwnerShell({
               </div>
 
               <div lang={chromeLocale} className="hidden min-w-0 flex-1 lg:block">
-                <p className="text-sm font-semibold tracking-[-0.01em] text-foreground">{chromeTitle}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{chromeDescription}</p>
+                <p className="text-sm font-semibold tracking-[-0.01em] text-foreground">{chromeTitle ?? copy.defaultTitle}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{chromeDescription ?? copy.defaultDescription}</p>
               </div>
 
               <div lang={chromeLocale} className="ml-auto flex items-center gap-1">

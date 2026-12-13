@@ -40,7 +40,7 @@ test("an owner finds exact older finalized versions and CSV through scoped state
   await historyRows(page).locator(`a[href="${earlierLink}"]`).click();
   await expect(page).toHaveURL(earlierLink);
   await expect(page.locator('article[lang="es-MX"]').getByRole("heading", { name: "Estado de cuenta del propietario de Handoff fixture primary", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Estados de cuenta", exact: true })).toHaveAttribute("href", spanishHistory);
+  await expect(page.locator('article[lang="es-MX"]').getByRole("link", { name: "Estados de cuenta", exact: true })).toHaveAttribute("href", spanishHistory);
   const summary = page.getByRole("region", { name: "Resumen financiero del estado de cuenta", exact: true });
   await expect(summary.locator("[data-financial-value]").first()).toHaveText(mexicanDollars.format(550));
   await expect(page.getByText(original.sha256Hex, { exact: true })).toBeVisible();

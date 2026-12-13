@@ -12,5 +12,6 @@ export default async function ClaimSigningAccessPage({ params, searchParams }: {
   const [{ agreementId }, { lang }] = await Promise.all([params, searchParams]);
   const id = z.uuid().safeParse(agreementId);
   if (!id.success) notFound();
-  return <LivingShell><AgreementClaim agreementId={id.data} initialLocale={authEntryLocale(lang)} /></LivingShell>;
+  const locale = authEntryLocale(lang);
+  return <LivingShell locale={locale}><AgreementClaim agreementId={id.data} initialLocale={locale} /></LivingShell>;
 }

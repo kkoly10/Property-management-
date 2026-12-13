@@ -8,5 +8,6 @@ export default async function ParticipantAgreementPage({ params, searchParams }:
   params: Promise<{ agreementId: string }>; searchParams: Promise<{ lang?: string | string[] }>;
 }) {
   const [{ agreementId }, { lang }] = await Promise.all([params, searchParams]);
-  return <LivingShell><AgreementDetail agreementId={agreementId} surface="participant" locale={authEntryLocale(lang)} /></LivingShell>;
+  const locale = authEntryLocale(lang);
+  return <LivingShell locale={locale}><AgreementDetail agreementId={agreementId} surface="participant" locale={locale} /></LivingShell>;
 }

@@ -6,5 +6,6 @@ export const dynamic = "force-dynamic";
 
 export default async function SigningInvitationPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
   const { lang } = await searchParams;
-  return <LivingShell><AgreementClaim initialLocale={authEntryLocale(lang)} /></LivingShell>;
+  const locale = authEntryLocale(lang);
+  return <LivingShell locale={locale}><AgreementClaim initialLocale={locale} /></LivingShell>;
 }

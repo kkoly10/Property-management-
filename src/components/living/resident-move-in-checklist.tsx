@@ -3,6 +3,7 @@ import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ResidentMoveIn } from "@/lib/data/resident-move-in";
+import { portalHref } from "@/lib/portal-href";
 
 const copyByLocale = {
   "en-US": {
@@ -89,7 +90,7 @@ export function ResidentMoveInChecklist({ moveIn, canMessage = false, locale = "
           {copy.tasks.map((task) => <li key={task}>{task}</li>)}
         </ol>
       )}
-      {canMessage ? <Button asChild size="sm" variant="outline"><Link href="/messages">{copy.message}</Link></Button> : null}
+      {canMessage ? <Button asChild size="sm" variant="outline"><Link href={portalHref("/messages", locale)}>{copy.message}</Link></Button> : null}
     </section>
   );
 }

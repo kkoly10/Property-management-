@@ -23,6 +23,7 @@ import { getResidentLivingCommunityPresentations } from "@/lib/data/living-commu
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { getConversationWorkspace } from "@/lib/data/messaging";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
+import { portalHref } from "@/lib/portal-href";
 import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
 import { receiptHistoryPath, receiptLanguageHref } from "./receipts/receipt-presentation";
 
@@ -64,7 +65,7 @@ export default async function ResidentHomePage({ searchParams }: {
   const openConversations = conversations.items.filter((item) => item.status === "open").length;
 
   return (
-    <LivingShell>
+    <LivingShell locale={locale}>
       <div lang={locale} className="space-y-6 sm:space-y-7">
         <header className="max-w-2xl">
           <h1 className="text-[2rem] font-semibold leading-[1.08] tracking-[-0.04em] text-foreground sm:text-[2.35rem]">
@@ -118,7 +119,7 @@ export default async function ResidentHomePage({ searchParams }: {
               badge={<Badge className="border-white/20 bg-black/15 text-white backdrop-blur-sm">{community?.isDemo ? copy.demoCommunity : copy.home}</Badge>}
               action={
                 <Button asChild variant="secondary" size="sm" className="bg-white text-[#05603e] hover:bg-white/90">
-                  <Link href="/documents">{copy.documents}</Link>
+                  <Link href={portalHref("/documents", locale)}>{copy.documents}</Link>
                 </Button>
               }
             />
@@ -202,7 +203,7 @@ export default async function ResidentHomePage({ searchParams }: {
                     : copy.noOpenRequests}
               />
               <ResidentTaskRow
-                href="/messages"
+                href={portalHref("/messages", locale)}
                 icon={MessageSquareText}
                 title={copy.messages}
                 detail={conversations.mode === "error"
@@ -212,7 +213,7 @@ export default async function ResidentHomePage({ searchParams }: {
                     : copy.contactTeam}
               />
               <ResidentTaskRow
-                href="/documents"
+                href={portalHref("/documents", locale)}
                 icon={FileText}
                 title={copy.documents}
                 detail={copy.documentsDetail}

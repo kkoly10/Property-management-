@@ -53,5 +53,5 @@ it("localizes move-in states without changing their dates or opening messaging t
   rerender(<ResidentMoveInChecklist moveIn={handedOver} locale="es-MX" canMessage />);
   expect(screen.getByText("Entrega registrada").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-07");
   expect(screen.queryByRole("list")).toBeNull();
-  expect(screen.getByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toHaveAttribute("href", "/messages");
+  expect(screen.getByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toHaveAttribute("href", "/messages?lang=es-MX");
 });
