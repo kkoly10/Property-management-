@@ -39,28 +39,29 @@ export async function getRentalQueue(
     if (!property.data) return { ...empty, mode: "not_found" as const };
 
     const statuses = visibleStatuses[table];
-    const verified = [...new Set([...statuses.open, ...statuses.history])];
     const scope = (selection: string, count?: { count: "exact"; head: true }) => supabase.from(table).select(selection, count)
       .eq("organization_id", organizationId).eq("unit_id", unitId);
     const base = { organizationId, unitName: String(unit.data.unit_code), property: property.data, professional,
       canPrepareApplication: !professional || access?.canPrepareApplication === true, total: 0, nextId: null };
     if (input.reference) {
+      const verified = [...new Set([...statuses.open, ...statuses.history])];
       const detail = await scope(columns).in("status", verified).eq("public_reference", input.reference).maybeSingle();
       if (detail.error) throw detail.error;
       if (!detail.data) return { ...empty, mode: "not_found" as const };
       return { ...base, mode: "ready" as const, rows: [detail.data as unknown as Record<string, unknown>], total: 1 };
     }
 
-    let count = scope("id", { count: "exact", head: true }).in("status", statuses[input.view]);
-    let page = scope(columns).in("status", statuses[input.view]);
-    if (table === "rental_tour_requests") {
-      count = input.view === "open" ? count.is("cancelled_at", null) : count.not("cancelled_at", "is", null);
-      page = input.view === "open" ? page.is("cancelled_at", null) : page.not("cancelled_at", "is", null);
-    }
+    const inView = (selection: string, count?: { count: "exact"; head: true }) => {
+      const query = scope(selection, count).in("status", statuses[input.view]);
+      if (table !== "rental_tour_requests") return query;
+      return input.view === "open" ? query.is("cancelled_at", null) : query.not("cancelled_at", "is", null);
+    };
+    const count = inView("id", { count: "exact", head: true });
+    let page = inView(columns);
     if (input.afterId) {
       const afterId = queueRecordId(input.afterId);
       if (!afterId) return { ...empty, mode: "error" as const };
-      const anchor = await scope("id,created_at").in("status", verified).eq("id", afterId).maybeSingle();
+      const anchor = await inView("id,created_at").eq("id", afterId).maybeSingle();
       if (anchor.error) throw anchor.error;
       const createdAt = String((anchor.data as unknown as { created_at?: string } | null)?.created_at ?? "");
       // PostgREST embeds this predicate in its filter grammar. Keep the database timestamp's precision.
