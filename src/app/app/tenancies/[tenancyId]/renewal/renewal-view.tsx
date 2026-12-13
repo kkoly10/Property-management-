@@ -217,7 +217,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       </CardContent>
     </Card>}
 
-    {scheduled && <Card>
+    {scheduled && <Card id={`scheduled-renewal-${scheduled.id}`} className="scroll-mt-24">
       <CardHeader><CardTitle>Scheduled renewal</CardTitle>
         <CardDescription>{scheduled.startOn} to {scheduled.endOn} · First charge {scheduled.firstChargeOn ?? "none"}.
           {scheduled.amendedRent ? ` Signed rent ${formatRent(scheduled.amendedRent.amountMinor, record.currency)} · ${record.cadence}.` : null}

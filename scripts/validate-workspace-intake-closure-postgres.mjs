@@ -39,7 +39,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", "create database " + db);
   const migrations = replayCurrentSchema(psql, db);
   const run = (sql) => psql(db, sql, { script: true });
-  const [owner, renter, org, entity, book, source, sourceVersion] = Array.from({ length: 7 }, key);
+  const [owner, renter, reviewer, org, entity, book, source, sourceVersion] = Array.from({ length: 8 }, key);
   const auth = `set role authenticated; set request.jwt.claim.sub=${owner}; set request.jwt.claim.aal='aal2';`;
   const asOwner = (call) => JSON.parse(run(auth + "select public." + call + ";"));
   const changeStatus = (status) => `update public.organizations set status=${quote(status)} where id=${org};`;
@@ -47,10 +47,11 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const page = () => run(`select count(*) from public.tenancies where organization_id=${org};`);
 
   run(`insert into auth.users(id,email,email_confirmed_at)
-      values (${owner},'intake-owner@example.invalid',now()),(${renter},'intake-renter@example.invalid',now());
+      values (${owner},'intake-owner@example.invalid',now()),(${renter},'intake-renter@example.invalid',now()),
+        (${reviewer},'intake-reviewer@example.invalid',now());
     insert into public.organizations(id,display_name,slug,headquarters_country_code,default_locale,default_time_zone,customer_path,created_by)
       values(${org},'Workspace intake fixture',${org},'US','en-US','UTC','property_manager',${owner});
-    insert into public.organization_memberships(organization_id,user_id,role_code,status) values(${org},${owner},'org_owner','active');
+    insert into public.organization_memberships(organization_id,user_id,role_code,status) values(${org},${owner},'org_owner','active'),(${org},${reviewer},'org_admin','active');
     insert into public.organization_subscriptions(organization_id,plan_code,country_price_book,status) values(${org},'growth','US','active');
     insert into public.operating_entities(id,organization_id,legal_name,display_name,country_code,entity_type,status,created_by)
       values(${entity},${org},'Fixture entity','Fixture entity','US','company','active',${owner});
@@ -88,7 +89,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
 
   const [signed, signedVersion] = addPdf("signed_lease", closeoutUnit);
   const [secondSigned, secondVersion] = addPdf("signed_lease", unit);
-  const [, renewalVersion] = addPdf("signed_lease", closeoutUnit);
+  const [renewalDocument, renewalVersion] = addPdf("signed_lease", closeoutUnit);
   const today = run("select (now() at time zone 'America/New_York')::date::text;");
   const initialEnd = run(`select (${quote(today)}::date+20)::text;`);
   const renewalEnd = run(`select (${quote(today)}::date+90)::text;`);
@@ -235,8 +236,43 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(renewalCount(), 1);
   const planned = asOwner(renewalCall);
   assert.equal(planned.state, "scheduled");
-  assert.equal(asOwner(`transition_tenancy_renewal(${org},${tenancy},'cancel',${key()},${quote(planned.renewalId)},null,null,null,null,false)`).state, "canceled");
+  const blockedRenewal = quote(planned.renewalId);
+  const renewalBlockers = (after = "null", limit = 25) =>
+    `get_workspace_closure_scheduled_renewal_blockers(${org},${after},${limit})`;
+  const renewalEvidence = () => run(`select jsonb_build_array(r.document_id,r.document_version_id,v.sha256_hex,r.prior_lease_id)
+    from private.tenancy_renewals r join public.document_versions v on v.organization_id=r.organization_id and v.id=r.document_version_id
+    where r.organization_id=${org} and r.id=${blockedRenewal};`);
+  const evidence = renewalEvidence();
+  assert.deepEqual(JSON.parse(evidence), [renewalDocument.slice(1, -1), renewalVersion.slice(1, -1), "b".repeat(64), existingTenancy.leaseId]);
+  const renewalsTrace = () => run(`select jsonb_build_array(
+    (select count(*) from audit.audit_events where organization_id=${org}),
+    (select count(*) from private.outbox_events where organization_id=${org}),
+    (select count(*) from private.tenancy_renewals where organization_id=${org}),
+    (select count(*) from public.journal_transactions where organization_id=${org}));`);
+  const beforeReads = renewalsTrace();
+  assert.deepEqual(asOwner(renewalBlockers()), { organizationId: org.slice(1, -1), total: 1, nextId: null, items: [{
+    renewalId: planned.renewalId, tenancyId: existingTenancy.tenancyId, propertyName: "Intake fixture property", unitCode: "C",
+    startOn: planned.startOn, endOn: planned.endOn,
+  }] });
+  const [exactRenewal] = asOwner(`get_tenancy_renewal(${org},${tenancy})`).renewals;
+  assert.equal(exactRenewal.id, planned.renewalId);
+  assert.deepEqual(exactRenewal.signedDocument, { documentId: renewalDocument.slice(1, -1), versionId: renewalVersion.slice(1, -1) });
+  assert.deepEqual(asOwner(renewalBlockers(blockedRenewal, 1)), { organizationId: org.slice(1, -1), total: 1, nextId: null, items: [] });
+  assert.throws(() => run(auth + `set request.jwt.claim.aal='aal1'; select public.${renewalBlockers()};`), /MFA_REQUIRED/);
+  assert.throws(() => run(auth + `set request.jwt.claim.sub=${reviewer}; select public.${renewalBlockers()};`), /WORKSPACE_OWNER_REQUIRED/);
+  assert.throws(() => run(auth + `set crecy.active_organization_id=${key()}; select public.${renewalBlockers()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => asOwner(renewalBlockers(key())), /CLOSURE_RENEWAL_CURSOR_UNAVAILABLE/);
+  assert.throws(() => asOwner(renewalBlockers("null", 26)), /INVALID_CLOSURE_RENEWAL_PAGE/);
+  assert.equal(renewalsTrace(), beforeReads);
+  assert.equal(renewalEvidence(), evidence);
+  assert.equal(asOwner(`transition_tenancy_renewal(${org},${tenancy},'cancel',${key()},${blockedRenewal},null,null,null,null,false)`).state, "canceled");
   assert.equal(renewalCount(), 0);
+  const afterCancel = renewalsTrace();
+  assert.deepEqual(asOwner(renewalBlockers()), { organizationId: org.slice(1, -1), total: 0, nextId: null, items: [] });
+  assert.throws(() => asOwner(renewalBlockers(blockedRenewal)), /CLOSURE_RENEWAL_CURSOR_UNAVAILABLE/);
+  assert.deepEqual(asOwner(`get_tenancy_renewal(${org},${tenancy})`).renewals, [{ ...exactRenewal, state: "canceled" }]);
+  assert.equal(renewalsTrace(), afterCancel);
+  assert.equal(renewalEvidence(), evidence);
   assert.throws(() => run(`update private.tenancy_renewals set state='scheduled',canceled_at=null where id=${quote(planned.renewalId)};`), denied);
   assert.throws(() => asOwner(scheduleRenewal()), denied);
   assert.equal(run(`select possession_end::text from public.tenancies where id=${tenancy};`), initialEnd);
@@ -365,6 +401,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     inventoryAndLeaseIntake: true, fiveImportCommitsFenced: true, importValidationRetained: true,
     agreementVoidRetained: true, historicalReplay: true, importCompatibleWithFkKeyShare: true,
     markerBeforeSubscription: true, resumedImport: true, newLeasePreparationDenied: true,
-    signedRenewalCountAndCancellation: true, tourAdmissionAndCancellation: true, renterRescheduleRollback: true,
+    signedRenewalCountAndCancellation: true, signedRenewalBlockersReadOnly: true, signedRenewalEvidenceRetained: true,
+    tourAdmissionAndCancellation: true, renterRescheduleRollback: true,
     staleImportCancellationDenied: true, cancellationOrCommitWins: true, closedImportCancellationRetainsSource: true }));
 });
