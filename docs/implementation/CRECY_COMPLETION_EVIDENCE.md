@@ -242,6 +242,19 @@ The read left the stored records unchanged. The native inbox and restore
 evidence seals have SHA-256 `8cde3e3b5bcffacfae95f591976613d9886af327c976820be32abb61f20c2cc0` and `f78ba3622b55f4d94aff2c97efdc589300db8ea36c87bb73b51db42aa71c632a`.
 [Operator inbox fixture](../../scripts/validate-operator-conversation-inbox-postgres.mjs) · [Connected inbox case](../../e2e-local/work-order-continuity.spec.ts)
 
+## Authenticated portfolio load
+
+Authenticated Chromium and HTTP samples at 150, 500 and 1,000 synthetic units
+confirmed the exact scoped repair page and owner statement response during a
+real PostgreSQL rent lock and after release. The 150-unit case used its
+ordinary entitlement. The larger fixtures restored their disposable capacity
+overrides after seeding. Each worker posted the expected charges and balanced
+journals, with zero provider calls and payment attempts. A separate native
+replay confirmed that a smaller workspace could finish its second cycle
+while the larger workspace remained blocked. Hosted throughput, ongoing
+worker lag and provider costs require representative observations.
+[Portfolio measurements](./PORTFOLIO_CONTENTION_208.md#authenticated-application-measurements-on-december-13-2026)
+
 ## Readiness layers
 
 | Layer | Evidence and open work |

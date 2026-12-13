@@ -101,3 +101,38 @@ PostgreSQL process memory on the shared Cloud executor. Hosted API latency,
 sustained throughput, and provider costs still require representative runs.
 The sealed evidence has SHA-256
 `b6bdba02e7eff3d0900919fb6234aeb5827089bb5a7f5685f6c47d06e206cfce`.
+
+## Authenticated application measurements on December 13, 2026
+
+The connected benchmark at `c6027f5` reused the sealed 269 application build
+and fresh disposable PostgreSQL 17.12 and Auth. Each size had its own synthetic
+workspace and users. The property-scoped operator opened the exact 25 repair
+rows in Chromium while a separate operator requested the exact owner statement
+draft through HTTP. The browser waited for the repair register and its links.
+The draft measurement included the response body. The scoped manager was
+denied the draft, and every authorized response retained the expected property,
+owner, accounting book, period, amounts and calculation hash.
+
+| Units | Read | p50 / p95 while rent was blocked | p50 / p95 after lock release |
+|---:|---|---:|---:|
+| 150 | Repair register navigation | 457.28 / 601.57 ms | 310.77 / 384.99 ms |
+| 150 | Owner draft HTTP | 86.10 / 204.50 ms | 74.30 / 125.20 ms |
+| 500 | Repair register navigation | 417.16 / 562.00 ms | 462.13 / 501.46 ms |
+| 500 | Owner draft HTTP | 65.80 / 191.70 ms | 73.90 / 104.10 ms |
+| 1,000 | Repair register navigation | 628.64 / 811.74 ms | 518.15 / 966.74 ms |
+| 1,000 | Owner draft HTTP | 108.60 / 497.10 ms | 748.30 / 1,293.40 ms |
+
+Each phase contains eight paired samples, so the nearest-rank p95 is the
+sample maximum. Draft response bodies were 865, 871 and 871 UTF-8 bytes.
+The confirmed lock waits lasted at least 3,838, 3,831 and 5,466 ms. The
+workers completed 285, 615 and 1,431 ms after release. After-release samples
+could overlap resumed rent processing, including the higher draft timings
+at 1,000 units. Each run posted exactly the expected second-cycle charges
+and balanced journals. The disposable capacity override was restored after
+each larger seed. All provider and payment-attempt counters stayed at zero.
+
+The timings describe these synthetic requests on the shared Cloud executor.
+Hosted throughput, ongoing worker lag and real provider costs still require
+representative observations. The connected evidence seal has SHA-256
+`88b7895a0a8efc3b1e3383546b3a20cb034155312aa402e2d4d05c20a120efe1`.
+[Connected benchmark fixture](../../e2e-local/professional-portfolio-performance.spec.ts)
