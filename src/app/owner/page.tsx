@@ -19,6 +19,7 @@ import { getRecipientAnnouncementWorkspace } from "@/lib/data/announcements";
 import { getOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getOwnerStatementWorkspace, type OwnerStatementSummary } from "@/lib/data/owner-statements";
 import { ownerOverviewCopy } from "./owner-overview-copy";
+import { ownerStatementHref } from "./statements/statement-paths";
 
 export const dynamic = "force-dynamic";
 
@@ -135,7 +136,7 @@ export default async function OwnerHomePage({ searchParams }: {
           <WorkspacePanel
             title={copy.finalizedStatements}
             description={copy.statementScope}
-            actions={<Link href="/owner/statements" className="text-sm font-semibold text-primary hover:underline">{copy.statementHistory}</Link>}
+            actions={<Link href={ownerStatementHref(locale)} className="text-sm font-semibold text-primary hover:underline">{copy.statementHistory}</Link>}
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
@@ -150,7 +151,7 @@ export default async function OwnerHomePage({ searchParams }: {
                     {recentStatements.map((item) => (
                       <Link
                         key={item.statementSnapshotId}
-                        href={"/owner/statements/" + item.statementSnapshotId}
+                        href={ownerStatementHref(locale, item.statementSnapshotId)}
                         data-mobile-record
                         className="group block px-5 py-4 transition-colors hover:bg-[var(--brand-subtle)] active:bg-[var(--brand-subtle)] sm:px-6"
                       >
@@ -197,7 +198,7 @@ export default async function OwnerHomePage({ searchParams }: {
                       {recentStatements.map((item) => (
                         <tr key={item.statementSnapshotId} className="group transition-colors hover:bg-[var(--brand-subtle)]">
                           <td className="px-5 py-4 sm:px-6">
-                            <Link href={`/owner/statements/${item.statementSnapshotId}`} className="font-semibold tracking-[-0.01em] group-hover:text-primary">
+                            <Link href={ownerStatementHref(locale, item.statementSnapshotId)} className="font-semibold tracking-[-0.01em] group-hover:text-primary">
                               {item.propertyName}
                             </Link>
                             <div className="mt-1 text-xs text-muted-foreground">
@@ -213,7 +214,7 @@ export default async function OwnerHomePage({ searchParams }: {
                           <td data-financial-value className="hidden px-4 py-4 font-semibold text-[var(--finance-accent)] @xl:table-cell">{money(item.netOwnerPositionMinor, item.currencyCode, locale)}</td>
                           <td data-financial-value className="px-4 py-4 font-medium">{money(item.ownerPayableMinor, item.currencyCode, locale)}</td>
                           <td className="px-4 py-4 text-right">
-                            <Link href={`/owner/statements/${item.statementSnapshotId}`} aria-label={copy.openStatement(item.propertyName)} className="inline-flex text-muted-foreground transition-colors hover:text-primary">
+                            <Link href={ownerStatementHref(locale, item.statementSnapshotId)} aria-label={copy.openStatement(item.propertyName)} className="inline-flex text-muted-foreground transition-colors hover:text-primary">
                               <ArrowRight aria-hidden="true" className="h-4 w-4" />
                             </Link>
                           </td>

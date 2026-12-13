@@ -119,10 +119,14 @@ test("a first-time owner activates the exact portal invitation in Mexican Spanis
     const heading = overview.getByRole("heading", { name: "Resumen del propietario", exact: true });
     await expect(heading).toBeVisible();
     await expect(overview.getByText("Todavía no hay un estado de cuenta finalizado.", { exact: true })).toBeVisible();
-    await expect(overview.getByRole("link", { name: "Ver historial de estados de cuenta", exact: true }))
-      .toHaveAttribute("href", "/owner/statements");
     await recipient.reload();
     await expect(heading).toBeVisible();
+    const statementHistory = overview.getByRole("link", { name: "Ver historial de estados de cuenta", exact: true });
+    await expect(statementHistory).toHaveAttribute("href", "/owner/statements?lang=es-MX");
+    await statementHistory.click();
+    await expect(recipient).toHaveURL("/owner/statements?lang=es-MX");
+    await expect(recipient.locator('[lang="es-MX"]').getByRole("heading", { name: "Historial de estados de cuenta", exact: true })).toBeVisible();
+    await expect(recipient.getByText("No hay estados de cuenta finalizados", { exact: true })).toBeVisible();
     const { recipientUserId, status, invitationStatus, relationshipStatus } = readInvite(receipt.invitationId);
     expect({ recipientUserId, status, invitationStatus, relationshipStatus }).toEqual({ recipientUserId: queued.recipientUserId,
       status: "queued", invitationStatus: "accepted", relationshipStatus: "active" });
@@ -130,6 +134,7 @@ test("a first-time owner activates the exact portal invitation in Mexican Spanis
     await testInfo.attach("owner invitation readback", { contentType: "application/json", body: JSON.stringify({
       invitationId: receipt.invitationId, ownerEntityId, locale: queued.locale, queued: true,
       unrelatedOwnerDenied: true, exactInvitedIdentityActivated: true, ownerLanding: true, ownerLandingInSpanishAfterReload: true,
+      ownerStatementHistoryInSpanish: true,
     }) });
   } finally {
     await Promise.all([invited.close(), unrelated.close()]);

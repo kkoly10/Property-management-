@@ -67,7 +67,7 @@ it("shows Spanish labels around the same named owner, finalized statement, exact
   );
   const recent = screen.getByRole("region", { name: "Estados de cuenta recientes" });
   expect(within(recent).getByLabelText("Abrir estado de cuenta de North Court")).toHaveAttribute(
-    "href", `/owner/statements/${statement.statementSnapshotId}`,
+    "href", `/owner/statements/${statement.statementSnapshotId}?lang=es-MX`,
   );
   expect(getStatements).toHaveBeenCalledExactlyOnceWith();
   expect(getApprovals).toHaveBeenCalledExactlyOnceWith("pending", null, 5);
@@ -78,7 +78,7 @@ it("shows the localized empty state for a connected owner with no finalized reco
 
   expect(screen.getByText("Todavía no hay un estado de cuenta finalizado.")).toBeVisible();
   expect(screen.getByText("No hay distribuciones registradas")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Ver historial de estados de cuenta" })).toHaveAttribute("href", "/owner/statements");
+  expect(screen.getByRole("link", { name: "Ver historial de estados de cuenta" })).toHaveAttribute("href", "/owner/statements?lang=es-MX");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 

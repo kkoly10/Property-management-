@@ -27,8 +27,8 @@ const corrected = {
 };
 const projectedOriginal = { ...original, versionHistory: { previous: null, latest: { statementSnapshotId: correctedId, versionNumber: 2 } } };
 
-async function open(statementId = originalId) {
-  return render(await OwnerStatementDetailPage({ params: Promise.resolve({ statementId }) }));
+async function open(statementId = originalId, lang?: string | string[]) {
+  return render(await OwnerStatementDetailPage({ params: Promise.resolve({ statementId }), searchParams: Promise.resolve({ lang }) }));
 }
 
 beforeEach(() => {
@@ -73,5 +73,23 @@ it("keeps CSV bytes identical and shows no guessed link for a prior response sha
 
 it("preserves exact not-found behavior for a denied snapshot", async () => {
   rpc.mockResolvedValue({ data: null, error: { code: "P0002", message: "OWNER_STATEMENT_NOT_FOUND" } });
-  await expect(open()).rejects.toThrow("NOT_FOUND");
+  await expect(open(originalId, "es-MX")).rejects.toThrow("NOT_FOUND");
+});
+
+it("localizes the exact original and its amount, versions and controls while keeping the original CSV link", async () => {
+  rpc.mockResolvedValue({ data: { ...projectedOriginal, snapshot: { ...original.snapshot, currencyCode: "CAD" } }, error: null });
+  await open(originalId, "es-MX");
+
+  const heading = screen.getByRole("heading", { name: "Estado de cuenta del propietario de Fixture court" });
+  expect(heading.closest("article")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByText("Fixture ownership · CAD")).toBeVisible();
+  expect(screen.getByText(original.sha256Hex)).toBeVisible();
+  const position = screen.getByText("Posición neta del propietario", { exact: true }).parentElement!;
+  const amount = new Intl.NumberFormat("es-MX", { style: "currency", currency: "CAD" }).format(550).replace(/\s/g, " ");
+  expect(within(position).getByText(amount, { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: /^Estados de cuenta$/ })).toHaveAttribute("href", "/owner/statements?lang=es-MX");
+  expect(screen.getByRole("link", { name: "Ver la versión más reciente (v2)" })).toHaveAttribute("href", `/owner/statements/${correctedId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Descargar CSV con encabezados en inglés" })).toHaveAttribute("href", `/api/v1/owner-statements/${originalId}/export`);
+  expect(screen.getByRole("button", { name: "Guardar como PDF" })).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_owner_statement_detail", { p_statement_snapshot_id: originalId });
 });

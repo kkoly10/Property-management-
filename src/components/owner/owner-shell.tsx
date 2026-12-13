@@ -3,17 +3,20 @@ import { Bell, FileText, MessageSquareText } from "lucide-react";
 import { Wordmark } from "@/components/brand/wordmark";
 import { SurfaceTheme } from "@/components/crecy/surface-theme";
 import { OwnerNavigation } from "@/components/owner/owner-navigation";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { cn } from "@/lib/utils";
 
 export function OwnerShell({
   children,
   chromeTitle = "Owner Dashboard",
   chromeDescription = "Statements, distributions, and approvals",
+  chromeLocale,
   mainClassName,
 }: {
   children: React.ReactNode;
   chromeTitle?: string;
   chromeDescription?: string;
+  chromeLocale?: AuthEntryLocale;
   mainClassName?: string;
 }) {
   return (
@@ -45,7 +48,7 @@ export function OwnerShell({
                 <Wordmark product="Owner" className="max-w-[8rem]" />
               </div>
 
-              <div className="hidden min-w-0 flex-1 lg:block">
+              <div lang={chromeLocale} className="hidden min-w-0 flex-1 lg:block">
                 <p className="text-sm font-semibold tracking-[-0.01em] text-foreground">{chromeTitle}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{chromeDescription}</p>
               </div>
