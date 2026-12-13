@@ -62,4 +62,7 @@ it("returns to the same Spanish existing-renter setup while keeping the rental t
   expect(screen.getByText("Registro privado de la renta · America/New_York")).toHaveAttribute("lang", "es-MX");
   expect(screen.getByRole("link", { name: "Agrega al inquilino que ya tienes" }))
     .toHaveAttribute("href", `/app/rentals/${unitId}/setup?lang=es-MX`);
+  const future = screen.getByRole("link", { name: "Registra un contrato de renta futuro" });
+  expect(future).toHaveAttribute("lang", "es-MX");
+  expect(future).toHaveAttribute("href", `/app/rentals/${unitId}/setup?new=1&lang=es-MX`);
 });

@@ -11,8 +11,8 @@ import { rentalListingPath } from "../listing-path";
 export const dynamic = "force-dynamic";
 
 const rentalActions = {
-  "en-US": { occupied: "Manage your rental", listing: "Prepare your rental listing", existing: "Do you already have a signed agreement?" },
-  "es-MX": { occupied: "Administra tu renta", listing: "Prepara el anuncio de tu renta", existing: "¿Ya tienes un contrato firmado?" },
+  "en-US": { occupied: "Manage your rental", listing: "Prepare your rental listing", existing: "Do you already have a signed agreement?", future: "Record a future lease" },
+  "es-MX": { occupied: "Administra tu renta", listing: "Prepara el anuncio de tu renta", existing: "¿Ya tienes un contrato firmado?", future: "Registra un contrato de renta futuro" },
 };
 
 function activityDateFormat(timeZone: string, country: string) {
@@ -87,7 +87,8 @@ export default async function RentalPage({ params, searchParams }: {
       <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>Connect your workspace to continue</Button><Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/listing`}>Preview shareable listing setup</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link lang={occupied ? "en" : locale}
         href={occupied ? "/app/residents" : rentalLeaseSetupPath(unit.id, locale)}>{occupied ? "View renters and invitations" : spanish ? "Agrega al inquilino que ya tienes" : "Add my existing renter"}</Link></Button>
         {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link lang={locale} href={rentalListingPath(unit.id, locale)}>{spanish ? "Prepara un anuncio para compartir" : "Create shareable listing"}</Link></Button> : null}
-        <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/setup?new=1`}>Record a future lease</Link></Button>
+        <Button variant="outline" asChild><Link lang={locale}
+          href={rentalLeaseSetupPath(unit.id, locale, { new: "1" })}>{rentalActions[locale].future}</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/applications`}>Verified applications</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/tours`}>Tour requests</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/inquiries`}>Rental questions</Link></Button>

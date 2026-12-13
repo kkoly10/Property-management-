@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { leaseFixture, leaseOrg, leaseUnit } from "@/lib/validation/homeowner-lease.fixture";
+import { activationFixture, leaseFixture, leaseOrg, leaseUnit } from "@/lib/validation/homeowner-lease.fixture";
 
 const services = vi.hoisted(() => ({ workspace: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: services.workspace }));
@@ -66,4 +66,22 @@ it("links the Spanish setup to the same rental history and preserves the exact p
     .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup/history?lang=es-MX`);
   expect(screen.getByRole("link", { name: /Otro hogar.*Cerrada/ }))
     .toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup?setupId=${previousId}&lang=es-MX`);
+});
+
+it.each([
+  { lang: "es-MX", label: "Registra otra renta con contrato firmado", query: "new=1&lang=es-MX" },
+  { lang: undefined, label: "Record another tenancy", query: "new=1" },
+])("opens an exact new signed setup from the receipt in $label", async ({ lang, label, query }) => {
+  services.rpc.mockResolvedValue({ data: { ...initial, status: "activated", result: activationFixture() }, error: null });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang, setupId: initial.setupId! }) }));
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", `/app/rentals/${leaseUnit}/setup?${query}`);
+});
+
+it("does not offer the landlord's repeat setup on a professional application receipt", async () => {
+  services.workspace.mockResolvedValue({ ...workspace, canPrepareApplication: true,
+    organization: { ...workspace.organization, customerPath: "property_manager" } });
+  services.rpc.mockResolvedValue({ data: { ...initial, status: "activated", result: activationFixture() }, error: null });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX", setupId: initial.setupId! }) }));
+  expect(screen.getByRole("link", { name: "Return to applications" })).toHaveAttribute("href", `/app/rentals/${leaseUnit}/applications`);
+  expect(screen.queryByRole("link", { name: /Record another tenancy|Registra otra renta/ })).toBeNull();
 });

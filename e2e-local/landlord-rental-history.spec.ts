@@ -110,6 +110,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
       join public.document_versions v
         on v.organization_id=s.organization_id and v.id=(s.draft->>'documentVersionId')::uuid
       where s.organization_id=${org} and s.unit_id=${unit} and s.status='activated'),
+    'allSetups',(select count(*) from private.homeowner_lease_setups where organization_id=${org} and unit_id=${unit}),
     'locale',(select default_locale from public.organizations where id=${org}),
     'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
     'audits',(select count(*) from audit.audit_events where organization_id=${org}),
@@ -121,7 +122,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   expect(prior).toMatchObject({
     setups: expect.arrayContaining([first, next].map((episode) => expect.objectContaining({
       setupId: episode.setupId, tenancyId: episode.tenancyId, version: episode.pdf.versionId, signedLeaseVersion: episode.pdf.versionId, checksum: episode.hash,
-    }))), locale: "en-US", invitations: 0, notifications: 0, providerAttempts: 0,
+    }))), allSetups: 2, locale: "en-US", invitations: 0, notifications: 0, providerAttempts: 0,
   });
 
   const setup = `/app/rentals/${unitId}/setup`;
@@ -170,6 +171,23 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     expect(checksum(await pdf.body())).toBe(episode.hash);
   }
 
+  const newSetup = `${setup}?new=1&lang=es-MX`;
+  async function openBlankSetup(label: string) {
+    const nextSetup = page.getByRole("link", { name: label });
+    await expect(nextSetup).toHaveAttribute("href", newSetup);
+    await nextSetup.press("Enter");
+    await expect(page).toHaveURL(`${baseURL}${newSetup}`);
+    const heading = page.getByRole("heading", { name: "Registra una renta con contrato firmado" });
+    await expect(heading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    await expect(page.getByLabel("Nombre del hogar")).toHaveValue("");
+    await expect(page.getByLabel("Nombre — inquilino 1")).toHaveValue("");
+    await expect(page.getByLabel("Monto de la renta (USD)")).toHaveValue("");
+  }
+  await openBlankSetup("Registra otra renta con contrato firmado");
+  await page.getByRole("link", { name: "Volver a mi renta", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}/app/rentals/${unitId}?lang=es-MX`);
+  await openBlankSetup("Registra un contrato de renta futuro");
+
   await page.goto(history);
   await expect(page.getByRole("heading", { name: "Rental history" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Hogar siguiente.*scheduled/ }))
@@ -189,6 +207,6 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   expect(snapshot()).toEqual(prior);
   await writeFile(testInfo.outputPath("landlord-rental-history-evidence.json"), JSON.stringify({
     postgres, locales: ["es-MX", "en-US"], keyboardOpenedExactCase: true, staleCursorRecovered: true, unrelatedWorkspaceDenied: true,
-    originalState: prior, unchangedAfterHistoryReads: true,
+    openedBlankSpanishSetupFromReceiptAndRental: true, originalState: prior, unchangedAfterHistoryReads: true,
   }, null, 2), { mode: 0o600 });
 });

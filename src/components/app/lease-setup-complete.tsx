@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { LeaseActivationResult } from "@/lib/homeowner/lease-state";
 import type { ResidentDirectoryRow } from "@/lib/data/leasing";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
-import { rentalDetailsPath } from "@/app/app/rentals/existing-renter-path";
+import { rentalDetailsPath, rentalLeaseSetupPath } from "@/app/app/rentals/existing-renter-path";
 
 const receiptCopy = {
   "en-US": {
@@ -13,14 +13,14 @@ const receiptCopy = {
     scheduledDetail: "The agreement and rent schedule are saved. Record the actual key handover separately when it takes place.",
     recordedDetail: "The agreement, renter records and rent schedule are saved together. No online payment was taken.",
     firstCharge: "First rent charge managed in Crecy", opening: "Opening position recorded at setup",
-    credit: " credit", owed: " owed", zero: " — nothing owed", back: "Return to my rental",
+    credit: " credit", owed: " owed", zero: " — nothing owed", back: "Return to my rental", another: "Record another tenancy",
   },
   "es-MX": {
     scheduled: "Tu renta con contrato firmado está programada", closed: "Configuración de una renta anterior", active: "Tu renta con contrato firmado está configurada",
     scheduledDetail: "Se guardaron el contrato y el calendario de cobros. Registra la entrega de llaves cuando ocurra.",
     recordedDetail: "Se guardaron el contrato, los registros de inquilinos y el calendario de cobros. No se hizo ningún pago en línea.",
     firstCharge: "Primer cargo de renta que se llevará en Crecy", opening: "Saldo inicial registrado",
-    credit: " a favor", owed: " pendiente", zero: " — sin saldo pendiente", back: "Volver a mi renta",
+    credit: " a favor", owed: " pendiente", zero: " — sin saldo pendiente", back: "Volver a mi renta", another: "Registra otra renta con contrato firmado",
   },
 };
 
@@ -52,7 +52,8 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
     </section> : null}
     <div lang="en" className="flex flex-wrap gap-3"><Button asChild><Link lang={applicationBound ? "en" : locale} href={applicationBound ? `/app/rentals/${unitId}/applications` : rentalDetailsPath(unitId, locale)}>{applicationBound ? "Return to applications" : copy.back}</Link></Button>
       <Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button>
-      {applicationBound ? null : <Button variant="outline" asChild><Link href={`/app/rentals/${unitId}/setup?new=1`}>Record another tenancy</Link></Button>}
+      {applicationBound ? null : <Button variant="outline" asChild><Link lang={locale}
+        href={rentalLeaseSetupPath(unitId, locale, { new: "1" })}>{copy.another}</Link></Button>}
       <Button variant="outline" asChild><Link href="/app/payments">Manage payments</Link></Button>
       <Button variant="outline" asChild><Link href="/app/maintenance">Maintenance</Link></Button>
       <Button variant="outline" asChild><Link href="/app/messages">Messages</Link></Button></div>
