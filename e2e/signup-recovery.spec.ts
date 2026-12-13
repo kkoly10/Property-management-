@@ -202,11 +202,20 @@ test("Mexican Spanish signup keeps the price preference and labels the English l
 });
 
 test("Mexican Spanish check-email carries only the typed continuation into recovery", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const storageKey = "crecy-signup-masked-email";
+  const originalMask = "o•••@original.example.invalid";
+  const replacementEmail = "new-address@replacement.example.invalid";
+  const replacementMask = "n•••@replacement.example.invalid";
+  await page.addInitScript(({ key, mask }) => {
+    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, mask);
+  }, { key: storageKey, mask: originalMask });
   const path = `/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intent}&auth_error=1`;
   await page.goto(`${path}&email=private%40example.invalid&token_hash=ignore&next=%2Fapp`);
   await page.getByRole("link", { name: "Español", exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname + url.search === `${path}&lang=es-MX`);
   await expect(page.getByRole("heading", { name: "Revisa tu correo electrónico" })).toBeVisible();
+  await expect(page.getByText(originalMask, { exact: false })).toBeVisible();
   await expect(page.getByText("No pudimos verificar el enlace")).toBeVisible();
   await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true }))
     .toHaveAttribute("href", `/login?next=${encodeURIComponent(resume)}&lang=es-MX`);
@@ -218,8 +227,28 @@ test("Mexican Spanish check-email carries only the typed continuation into recov
   await expect(email).toBeFocused();
   await expect(page.locator('input[name="next"]')).toHaveValue(resume);
   await email.fill("invalid-email");
-  await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).click();
+  await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).press("Enter");
   await expect(email).toHaveAccessibleDescription("Ingresa un correo electrónico válido.");
+  await expect(email).toBeFocused();
+  await expect(page.getByText(originalMask, { exact: false })).toBeVisible();
+
+  await email.fill(replacementEmail);
+  await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).press("Enter");
+  const confirmation = page.getByRole("status").filter({ hasText: "Si ese correo está asociado con una cuenta de Crecy" });
+  await expect(confirmation).toBeFocused();
+  await expect(page.getByText(replacementMask, { exact: false })).toBeVisible();
+  await expect(page.getByText(originalMask, { exact: false })).toHaveCount(0);
+  await expect(page.locator('input[name="next"]')).toHaveValue(resume);
+  await expect(page).toHaveURL((url) => url.pathname + url.search === `${path}&lang=es-MX`);
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), storageKey)).toBe(replacementMask);
+
+  await page.getByRole("link", { name: "English", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await expect(page.getByText(`If a Crecy link is available for ${replacementMask}`, { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true }))
+    .toHaveAttribute("href", `/login?next=${encodeURIComponent(resume)}`);
 });
 
 test("Spanish signup can review the same Canadian annual prices and choose another plan with the keyboard", async ({ page }) => {

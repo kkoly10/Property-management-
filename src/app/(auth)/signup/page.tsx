@@ -57,7 +57,7 @@ export default async function SignupPage({
           {authError ? <Alert variant="destructive"><AlertTitle>{entry.invalidLinkTitle}</AlertTitle><AlertDescription>{copy.invalidLinkDescription}</AlertDescription></Alert> : null}
           {checkEmail ? (
             <>
-              <SignupCheckEmail locale={locale} next={next ?? "/app"} />
+              <SignupCheckEmail key={next} locale={locale} next={next ?? "/app"} />
               <div className="flex flex-wrap gap-4 text-sm font-semibold text-primary">
                 <Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing } })} className="underline underline-offset-4">{copy.useDifferentEmail}</Link>
                 <Link href={signIn} className="underline underline-offset-4">{entry.signIn}</Link>

@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { initialActionState } from "@/lib/actions/state";
+import { initialActionState, type ActionState } from "@/lib/actions/state";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import { authEntryPath, signupSignInNext, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { AUTH_SIGNUP_COPY, signupFeedback } from "@/lib/auth/signup-copy";
@@ -20,21 +20,45 @@ import { customerPathFrom, type CustomerPath, type PricingIntent } from "@/lib/m
 const maskedEmailKey = "crecy-signup-masked-email";
 const noSubscribe = () => () => {};
 
+function maskEmail(email: FormDataEntryValue | null) {
+  const match = typeof email === "string" ? /^([^@\s])[^@\s]*@([^@\s]+\.[^@\s]+)$/.exec(email) : null;
+  return match ? `${match[1]}•••@${match[2]}` : null;
+}
+
+function saveMaskedEmail(masked: string | null) {
+  try {
+    if (masked === null) sessionStorage.removeItem(maskedEmailKey);
+    else sessionStorage.setItem(maskedEmailKey, masked);
+  } catch {
+    // Account recovery works when this browser disables session storage.
+  }
+}
+
 function maskedEmailSnapshot() {
   try {
-    return sessionStorage.getItem(maskedEmailKey);
+    const value = sessionStorage.getItem(maskedEmailKey);
+    return value === maskEmail(value) ? value : null;
   } catch {
     return null;
   }
 }
 
+type CheckEmailState = ActionState & { maskedEmail?: string | null };
+
+async function resendSignupLink(previous: CheckEmailState, formData: FormData): Promise<CheckEmailState> {
+  const submittedMask = maskEmail(formData.get("email"));
+  const result = await requestSignInLinkAction(initialActionState, formData);
+  return { ...result, maskedEmail: result.status === "success" ? submittedMask : previous.maskedEmail };
+}
+
 export function SignupCheckEmail({ locale, next }: { locale: AuthEntryLocale; next: string }) {
   const copy = AUTH_SIGNUP_COPY[locale];
   const entry = AUTH_ENTRY_COPY[locale];
-  const masked = useSyncExternalStore(noSubscribe, maskedEmailSnapshot, () => null);
+  const storedMask = useSyncExternalStore(noSubscribe, maskedEmailSnapshot, () => null);
   const [resending, setResending] = useState(false);
   const [email, setEmail] = useState("");
-  const [state, action] = useActionState(requestSignInLinkAction, initialActionState);
+  const [state, action] = useActionState<CheckEmailState, FormData>(resendSignupLink, initialActionState);
+  const masked = state.maskedEmail === undefined ? storedMask : state.maskedEmail;
   const input = useRef<HTMLInputElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const emailError = Boolean(state.fieldErrors?.email?.length);
@@ -42,7 +66,11 @@ export function SignupCheckEmail({ locale, next }: { locale: AuthEntryLocale; ne
   useEffect(() => {
     if (state.status === "idle" && resending) input.current?.focus();
     if (state.status === "error") input.current?.focus();
-    if (state.status === "success") status.current?.focus();
+    if (state.status === "success") {
+      // Persist only when the mounted check-email screen applies the result.
+      if (state.maskedEmail !== undefined) saveMaskedEmail(state.maskedEmail);
+      status.current?.focus();
+    }
   }, [resending, state]);
 
   return (
@@ -107,18 +135,8 @@ export function SignupForm({
     return () => form.removeEventListener("reset", resetPassword);
   }, []);
 
-  function rememberMaskedEmail() {
-    try {
-      sessionStorage.removeItem(maskedEmailKey);
-      const match = /^([^@\s])[^@\s]*@([^@\s]+\.[^@\s]+)$/.exec(email);
-      if (match) sessionStorage.setItem(maskedEmailKey, `${match[1]}•••@${match[2]}`);
-    } catch {
-      // Signup works when this browser disables session storage.
-    }
-  }
-
   return (
-    <form ref={preserveSignupChoices} action={action} onSubmit={rememberMaskedEmail} className="space-y-5" noValidate>
+    <form ref={preserveSignupChoices} action={action} onSubmit={() => saveMaskedEmail(maskEmail(email))} className="space-y-5" noValidate>
       <input type="hidden" name="lang" value={locale} />
       {pricing ? (
         <>
