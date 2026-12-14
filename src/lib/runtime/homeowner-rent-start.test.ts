@@ -1,35 +1,171 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { GET, maxDuration } from "@/app/api/internal/cron/recurring-charges/route";
+import { RECURRING_CHARGE_MAX_DURATION_SECONDS, RECURRING_CHARGE_WORK_BUDGET_MS, SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS } from "./budget";
 import { runRecurringChargeGeneration } from "./jobs";
-const rpc = vi.fn();
-const client = { rpc } as unknown as SupabaseClient;
-beforeEach(() => vi.clearAllMocks());
-describe("scheduled homeowner rental orchestration", () => {
-  it("starts eligible tenancies before evaluating charges with the same instant", async () => {
-    rpc.mockResolvedValueOnce({ data: { started: 1, limitReached: false }, error: null })
-      .mockResolvedValueOnce({ data: { evaluatedAt: "2026-09-26T12:00:00Z", batches: [{ timeZone: "America/New_York", localDate: "2026-09-26", workerRunId: "due-run", scheduleIds: ["schedule"] }] }, error: null })
-      .mockResolvedValueOnce({ data: { generatedCount: 1 }, error: null });
+
+type Args = Record<string, unknown>;
+const date = "2026-09-26";
+const start = "start_due_homeowner_tenancies";
+const list = "list_due_workspace_charge_batches";
+const generate = "generate_workspace_recurring_charges";
+const ok = (data: unknown) => ({ data, error: null, status: 200 });
+const failure = (code: string, status = 400) => ({ data: null, error: { code, message: "private server diagnostics" }, status });
+const batch = (organizationId = randomUUID(), timeZone = "America/New_York", scheduleCount = 1) => ({
+  organizationId, timeZone, localDate: date, workerRunId: `scoped-${randomUUID()}`, scheduleCount,
+  schedules: Array.from({ length: scheduleCount }, () => ({ scheduleId: randomUUID(), nextRunOn: "2026-08-26" })),
+});
+type Batch = ReturnType<typeof batch>;
+
+const respond = vi.fn<(name: string, args: Args, signal: AbortSignal) => unknown>();
+const client = { rpc: (name: string, args: Args) => ({ abortSignal: (signal: AbortSignal) => respond(name, args, signal) }) } as unknown as SupabaseClient;
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => client }));
+vi.mock("@/lib/runtime/worker-auth", () => ({ hasValidCronCredential: (request: Request) => request.headers.has("authorization") }));
+vi.mock("@/lib/runtime/heartbeat", () => ({
+  recordScheduledRun: (_client: SupabaseClient, _job: string, run: (target: SupabaseClient) => Promise<Response>) => run(client),
+}));
+
+const request = () => new Request("https://operator.example.invalid/api/internal/cron/recurring-charges", {
+  headers: { authorization: "test scheduler authorization" },
+});
+
+function receipt({ workerRunId, localDate }: Batch, generatedCount = 1, replayed = false, deferredClosureSchedules = 0) {
+  return ok({ workerRunId, runDate: localDate, generatedCount, replayed, deferredClosureSchedules,
+    chargeIds: Array.from({ length: generatedCount }, () => randomUUID()) });
+}
+
+function mockPlan(batches: Batch[], dispatch: (args: Args) => unknown, scheduleLimitReached = false) {
+  respond.mockImplementation((name, args) => {
+    if (name === start) return ok({ started: 1, limitReached: false });
+    if (name === list) return ok({ evaluatedAt: args.p_at, batches, scheduleLimitReached, invalidTimeZones: [], blockedSchedules: [] });
+    if (name === generate) return dispatch(args);
+    throw new Error(`Unexpected RPC ${name}`);
+  });
+}
+
+afterEach(() => {
+  respond.mockReset();
+  vi.restoreAllMocks();
+});
+
+describe("workspace recurring rent scheduler", () => {
+  it("starts eligible tenancies first and dispatches the exact recorded scope and periods at the same instant", async () => {
+    const due = batch();
+    mockPlan([due], () => receipt(due));
     const result = await runRecurringChargeGeneration(client, { limit: 500 });
-    expect(rpc.mock.calls.map(call => call[0])).toEqual(["start_due_homeowner_tenancies", "list_due_charge_schedule_batches", "generate_recurring_charges"]);
-    expect(rpc.mock.calls[0][1].p_at).toBe(rpc.mock.calls[1][1].p_at);
-    expect(result).toMatchObject({ ok: true, summary: { startedHomeownerTenancies: 1, generatedCharges: 1 } });
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list, generate]);
+    const instant = respond.mock.calls[0][1].p_at;
+    expect(respond.mock.calls[1][1]).toEqual({ p_at: instant, p_limit: 500 });
+    expect(respond.mock.calls[2][1]).toEqual({ p_at: instant, p_organization_id: due.organizationId, p_time_zone: due.timeZone,
+      p_local_date: due.localDate, p_schedules: due.schedules, p_worker_run_id: due.workerRunId });
+    expect(respond.mock.calls.every(([, , signal]) => signal instanceof AbortSignal && !signal.aborted)).toBe(true);
+    expect(result).toMatchObject({ ok: true, summary: { startedHomeownerTenancies: 1, zonesDue: 1, attemptedBatches: 1, generatedCharges: 1 } });
   });
-  it("reports a start failure instead of marking incomplete work successful", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "unavailable" } });
+
+  it("will neither select after unconfirmed starts nor fall back to the legacy global worker", async () => {
+    respond.mockRejectedValueOnce(new Error("interrupted"));
     expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({ ok: false, status: 502 });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start]);
+    respond.mockClear();
+    respond.mockReturnValueOnce(ok({ started: 0 })).mockReturnValueOnce(failure("PGRST202", 404));
+    expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({ ok: false, status: 502 });
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list]);
+    respond.mockClear();
+    respond.mockReturnValueOnce(ok({ started: 0 })).mockReturnValueOnce({ data: null, error: { error: "Bad gateway" }, status: 502 });
+    expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({ ok: false, status: 502 });
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list]);
   });
-  it("reports schedules deferred by a closure after selection without counting a replay twice", async () => {
-    rpc.mockResolvedValueOnce({ data: { started: 0 }, error: null })
-      .mockResolvedValueOnce({ data: { evaluatedAt: "2026-09-26T12:00:00Z", batches: [
-        { timeZone: "America/New_York", localDate: "2026-09-26", workerRunId: "mixed-batch", scheduleIds: ["a", "b"] },
-        { timeZone: "America/Chicago", localDate: "2026-09-26", workerRunId: "prior-batch", scheduleIds: ["c"] },
-      ] }, error: null })
-      .mockResolvedValueOnce({ data: { generatedCount: 1, deferredClosureSchedules: 1 }, error: null })
-      .mockResolvedValueOnce({ data: { generatedCount: 2, replayed: true, deferredClosureSchedules: 2 }, error: null });
-    expect(await runRecurringChargeGeneration(client, { limit: 500 })).toMatchObject({
-      ok: true,
-      summary: { generatedCharges: 1, deferredClosureSchedules: 1, replayedBatches: 1, failedBatches: [] },
+
+  it("runs four distinct workspaces and lets a quiet workspace complete while a different workspace is held", async () => {
+    const busy = batch();
+    const laterBusy = batch(busy.organizationId, "America/Chicago");
+    const quiet = batch();
+    const other = [batch(), batch(), batch()];
+    const initial = [busy, quiet, ...other];
+    const channels = new Map(initial.map((item) => [item.workerRunId, Promise.withResolvers<ReturnType<typeof receipt>>() ]));
+    const sent: string[] = [];
+    mockPlan([busy, laterBusy, quiet, ...other], ({ p_worker_run_id }) => {
+      const key = String(p_worker_run_id);
+      sent.push(key);
+      return channels.get(key)?.promise ?? receipt(laterBusy);
     });
+    const run = runRecurringChargeGeneration(client, { limit: 500 });
+    await vi.waitFor(() => expect(sent).toEqual(initial.slice(0, 4).map(({ workerRunId }) => workerRunId)));
+    channels.get(quiet.workerRunId)!.resolve(receipt(quiet));
+    await vi.waitFor(() => expect(sent).toContain(other[2].workerRunId));
+    expect(sent).not.toContain(laterBusy.workerRunId);
+    for (const item of [busy, ...other]) channels.get(item.workerRunId)!.resolve(receipt(item));
+    expect(await run).toMatchObject({ ok: true, summary: { zonesDue: 2, attemptedBatches: 6, generatedCharges: 6 } });
+    expect(sent.at(-1)).toBe(laterBusy.workerRunId);
+  });
+
+  it("reports narrow lock and stale deferrals, closure, and a replay without adding its old counts", async () => {
+    const [locked, strictLock, stale, closed, replay] = [batch(), batch(), batch(), batch(), batch()];
+    const results = new Map<string, unknown>([
+      [locked.workerRunId, ok({ deferredReason: "locked", deferredSchedules: 1 })],
+      [strictLock.workerRunId, failure("55P03", 500)],
+      [stale.workerRunId, ok({ deferredReason: "stale", deferredSchedules: 1 })],
+      [closed.workerRunId, receipt(closed, 0, false, 1)],
+      [replay.workerRunId, receipt(replay, 1, true)],
+    ]);
+    mockPlan([locked, strictLock, stale, closed, replay], ({ p_worker_run_id }) => results.get(String(p_worker_run_id)), true);
+    const response = await GET(request());
+    expect(response.status).toBe(207);
+    expect(await response.json()).toMatchObject({ attemptedBatches: 5, zonesDue: 1, generatedCharges: 0, replayedBatches: 1,
+      deferredLockedSchedules: 2, deferredStaleSchedules: 1, deferredClosureSchedules: 1, scheduleLimitReached: true,
+      failedBatches: [], unconfirmedBatches: [] });
+  });
+
+  it.each([["", 0], ["EPIPE", 502], ["ABORT", 502], ["08007", 500], ["40003", 500]] as const)(
+    "withholds the workspace's next batch after an unconfirmed response (%s)", async (code, status) => {
+    const lost = batch();
+    const withheld = batch(lost.organizationId, "America/Chicago", 2);
+    const wrong = batch();
+    const healthy = batch();
+    mockPlan([lost, withheld, wrong, healthy], ({ p_worker_run_id }) => {
+      if (p_worker_run_id === lost.workerRunId) return failure(code, status);
+      if (p_worker_run_id === wrong.workerRunId) return receipt(healthy);
+      return receipt(healthy);
+    });
+    const response = await GET(request());
+    expect(response.status).toBe(207);
+    const result = await response.json();
+    expect(result).toMatchObject({ attemptedBatches: 3, generatedCharges: 1, deferredUnconfirmedBatches: 1,
+      deferredUnconfirmedSchedules: 2, failedBatches: [], deferredBudgetBatches: 0 });
+    expect(result.unconfirmedBatches).toEqual([lost, wrong].map(({ organizationId, timeZone, workerRunId }) => ({
+      organizationId, timeZone, workerRunId, code: "GENERATION_UNCONFIRMED",
+    })));
+    expect(respond.mock.calls.some(([, args]) => args.p_worker_run_id === withheld.workerRunId)).toBe(false);
+    expect(result).not.toHaveProperty("error");
+    expect(JSON.stringify(result)).not.toContain("private server diagnostics");
+  });
+
+  it("uses attempted workspace batches for partial versus complete failures in one time zone", async () => {
+    const [a, b] = [batch(), batch()];
+    mockPlan([a, b], ({ p_worker_run_id }) => p_worker_run_id === a.workerRunId ? failure("23514") : receipt(b));
+    const partial = await GET(request());
+    expect(partial.status).toBe(207);
+    expect(await partial.json()).toMatchObject({ zonesDue: 1, attemptedBatches: 2, generatedCharges: 1,
+      failedBatches: [{ workerRunId: a.workerRunId, code: "23514" }] });
+    mockPlan([a, b], () => failure("23514"));
+    expect((await GET(request())).status).toBe(502);
+  });
+
+  it("stops admitting RPCs at the work deadline and reports each unattempted batch and schedule", async () => {
+    let elapsed = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+    const [first, later] = [batch(), batch(undefined, "America/New_York", 2)];
+    mockPlan([first, later], () => {
+      elapsed = RECURRING_CHARGE_WORK_BUDGET_MS;
+      return receipt(first);
+    });
+    const response = await GET(request());
+    expect(response.status).toBe(207);
+    expect(await response.json()).toMatchObject({ attemptedBatches: 1, generatedCharges: 1,
+      deferredBudgetBatches: 1, deferredBudgetSchedules: 2, unconfirmedBatches: [] });
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list, generate]);
+    expect(maxDuration).toBe(RECURRING_CHARGE_MAX_DURATION_SECONDS);
+    expect(RECURRING_CHARGE_WORK_BUDGET_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(maxDuration * 1000);
   });
 });

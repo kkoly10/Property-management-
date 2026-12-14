@@ -602,6 +602,21 @@ The operator owner directory and detail use authenticated projections for the se
 Request: `{ runDate:string; scheduleIds?:string[]; workerRunId:string }`.
 Authorization: internal worker identity only. Each generated charge uses idempotency key `charge:{scheduleId}:{dueDate}:{chargeType}`. The command locks the schedule, verifies active tenancy/book currency, creates one charge and balanced journal, advances `next_run_on`, and emits `charge.posted`. Duplicate execution returns prior charge IDs.
 
+#### Candidate scheduled workspace batches
+
+`list_due_workspace_charge_batches` and `generate_workspace_recurring_charges` are
+internal service-role RPCs for the hourly scheduled worker. The planner derives dates in each
+property's configured time zone and interleaves ranked workspace schedules within the existing
+500-schedule cap per zone. Each batch identifies one workspace, time zone, and local date,
+with a key that binds the exact schedule IDs and their due periods.
+
+The executor locks and rechecks that exact scope and period before calling the existing
+`generate_recurring_charges` command under the workspace closure fence. Busy or stale
+batches defer without posting or advancing schedules. An unchanged batch can retry its
+original key. An exact committed replay returns the original receipt. The existing posting
+rules, audit and outbox event, legacy planner, and explicit-date manual command remain in
+effect. [Scheduled worker and cutover](../implementation/RUNTIME_WORKER_RECOVERY.md#candidate-workspace-isolated-recurring-charges)
+
 ### 4.18 RefundPayment
 
 `POST /api/v1/payments/{id}/refunds`

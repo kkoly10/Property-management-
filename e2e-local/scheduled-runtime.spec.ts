@@ -37,11 +37,13 @@ test("scheduled routes record their exact result and settle local work once", as
   const heartbeats = () => read<Heartbeat[]>(`select coalesce(jsonb_agg(jsonb_build_object('job',job,'startedAt',started_at,
     'finishedAt',finished_at,'status',status,'revision',deployment_revision,'deployment',deployment_id) order by job),'[]')
     from private.runtime_heartbeats;`);
-  const charges = () => read<{ chargeId: string; journalId: string; dueOn: string; amount: number; balance: number }[]>(
+  const charges = () => read<{ chargeId: string; journalId: string; dueOn: string; amount: number; balance: number; workerRunId: string }[]>(
     `select coalesce(jsonb_agg(jsonb_build_object('chargeId',c.id,'journalId',c.journal_transaction_id,
-     'dueOn',c.due_date,'amount',c.amount_minor,'balance',(select sum(e.debit_minor-e.credit_minor) from public.journal_entries e
+     'dueOn',c.due_date,'amount',c.amount_minor,'workerRunId',j.metadata->>'workerRunId',
+     'balance',(select sum(e.debit_minor-e.credit_minor) from public.journal_entries e
        where e.organization_id=c.organization_id and e.journal_transaction_id=c.journal_transaction_id)) order by c.id),'[]')
-     from public.charges c where c.organization_id=${org} and c.charge_schedule_id=${chargeSchedule};`);
+     from public.charges c join public.journal_transactions j on j.id=c.journal_transaction_id and j.organization_id=c.organization_id
+     where c.organization_id=${org} and c.charge_schedule_id=${chargeSchedule};`);
   const grants = () => read<Record<string, string>>(`select jsonb_object_agg(original_filename,status)
     from private.upload_grants where organization_id=${org} and id in (${quote(control.grantId)},${expiryId});`);
   const providerEffects = () => read<Record<string, number>>(`select jsonb_build_object(
@@ -83,7 +85,10 @@ test("scheduled routes record their exact result and settle local work once", as
   const first = await invoke();
   const firstCharges = charges();
   expect(firstCharges).toHaveLength(1);
-  expect(firstCharges[0]).toMatchObject({ dueOn: dueDate, amount: 110000, balance: 0 });
+  expect(firstCharges[0]).toMatchObject({
+    dueOn: dueDate, amount: 110000, balance: 0,
+    workerRunId: expect.stringMatching(/^rent-workspace-[0-9a-f]{64}$/),
+  });
   expect(grants()).toEqual({ "control.pdf": "issued", "expiry.pdf": "expired" });
   const replay = await invoke();
   expect(charges()).toEqual(firstCharges);

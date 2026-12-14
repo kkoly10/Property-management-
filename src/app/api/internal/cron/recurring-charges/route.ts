@@ -7,6 +7,7 @@ import { recordScheduledRun } from "@/lib/runtime/heartbeat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Scheduled rent generation. Runs hourly and charges only the schedules whose OWN property-local date
@@ -19,14 +20,11 @@ export async function GET(request: Request) {
   return recordScheduledRun(createAdminClient(), "recurring-charges", async (supabase) => {
     const result = await runRecurringChargeGeneration(supabase, { limit: 500 });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-    const summary = result.summary as {
-      zonesDue: number;
-      failedBatches: unknown[];
-      invalidTimeZones: unknown[];
-      blockedSchedules: unknown[];
-    };
-    // Count blocked schedules and invalid zones so skipped work is visible in the response status.
-    const degraded = summary.invalidTimeZones.length + summary.blockedSchedules.length;
-    return NextResponse.json(summary, { status: scheduledRunStatus(summary.zonesDue, summary.failedBatches.length, degraded) });
+    const { summary } = result;
+    const failed = summary.failedBatches.length + summary.unconfirmedBatches.length;
+    const degraded = summary.invalidTimeZones.length + summary.blockedSchedules.length + summary.deferredClosureSchedules
+      + summary.deferredLockedSchedules + summary.deferredStaleSchedules + summary.deferredBudgetBatches
+      + Number(summary.scheduleLimitReached) + Number(summary.tenancyStartLimitReached);
+    return NextResponse.json(summary, { status: scheduledRunStatus(summary.attemptedBatches, failed, degraded) });
   });
 }

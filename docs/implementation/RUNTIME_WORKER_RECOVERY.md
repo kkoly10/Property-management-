@@ -87,6 +87,50 @@ The PostgreSQL fixture covers ordinary notification and document queue settlemen
 scheduler, live caller inventory and drain, provider delivery and attestations, payment recovery,
 alert delivery, and representative queue load require separate release evidence.
 
+## Candidate workspace-isolated recurring charges
+
+The candidate keeps the hourly recurring-charge route and its credential check. Each tick
+starts due homeowner tenancies before planning charges from the same evaluation instant.
+`list_due_workspace_charge_batches` and `generate_workspace_recurring_charges` are
+service-role RPCs for scheduled work. The planner keeps the 500-schedule cap per time zone
+and ranks due rows within each workspace by due date and schedule ID. It interleaves the
+workspace ranks before applying the cap, so one workspace can use the full cap when it is
+the only workspace with due work. Each planned batch is for one workspace, time zone,
+and property-local date and pins each schedule to its exact due period.
+
+The local candidate uses a 60-second route limit, a 44-second work deadline including tenancy
+start and planning, and an eight-second maximum wait per RPC. It runs at most four workspace
+workers, with one batch in flight per workspace. The posting RPC uses a 750 ms PostgreSQL
+`lock_timeout`. Busy or stale work is deferred. An unchanged scope can retry using the same
+key. A changed due period requires a fresh plan. An uncertain response defers further batches
+for that workspace for the rest of the tick. Reconcile the worker run ID against
+`private.charge_generation_runs` after its transaction settles. An exact retry returns the
+original committed receipt. When work remains due the next tick plans it again. The existing posting command and workspace
+closure fence still govern charges, journals, schedule advancement, audit, and outbox. Both
+the legacy scheduled planner and the explicitly dated manual generator remain available.
+
+### Expand, deploy, drain, and roll back
+
+1. Apply the approved additive migration first. Verify the ledger, exact RPC grants, and
+   compatibility of the legacy scheduled and manual callers against the expanded catalog.
+2. Verify the new code and caller settings on the intended deployment before promoting it.
+   Keep the legacy deployment available for rollback.
+3. Stop admitting legacy scheduled invocations, including manual triggers of that cron
+   route. Wait for all in-flight legacy invocations and their database transactions to finish
+   or reconcile their outcomes. Then switch the same hourly caller to the workspace planner.
+4. Verify that successive heartbeats belong to the intended deployment and started after
+   the switch. Observe per-workspace due age and backlog, generated and deferred work,
+   RPC and route duration, lock waits, and timeout outcomes. Measure the hosted execution
+   budget and capacity under representative load before setting hosted operating limits.
+5. To roll back, stop admitting workspace-planner invocations and wait for in-flight work
+   to finish or reconcile exact outcomes. Then re-enable the legacy caller against the
+   expanded schema and verify its deployment identity and due progress. Keep the additive
+   RPCs installed during rollback. Follow the approved release record for any later contract.
+
+The drain matters in both directions because the two planners use different batch keys.
+Period uniqueness protects a single posting, and overlapping plans can advance separate
+overdue periods in the same tick. [Deploy order and approvals](./LAUNCH_RUNBOOK.md#2-deploy-order)
+
 ## Identify the running deployment
 
 The scheduler captures the runtime values of `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID` when supplied by the host. The service-role RPC accepts validated identifiers and stores them with the same invocation result. The AAL2 platform overview returns both fields and shows a shortened build identifier. The legacy RPC remains available during a rolling deploy. A newer legacy invocation clears provenance so a previous build is never credited with the later job. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables) · [Heartbeat migration](../../supabase/migrations/20261204021980_bind_runtime_heartbeats_to_deployment.sql)
