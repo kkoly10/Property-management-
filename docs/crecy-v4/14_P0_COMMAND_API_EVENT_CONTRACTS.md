@@ -622,6 +622,11 @@ The operator form binds the reviewed request to the active workspace, actor and 
 
 Operational cleanup retains the original request mapping while its exact refund is requested or pending. Once that refund reaches a terminal outcome, the original expiration rule applies. A mapping deleted before this protection was introduced requires reconciliation by recorded refund ID.
 
+#### CheckRecordedProviderRefund
+
+`POST /api/v1/payments/{paymentId}/refunds/{refundId}/reconcile` takes `{ organizationId, expectedActorId }`.
+The initiating actor must have current `finance.manage` for the payment's actual property in the selected workspace. A terminal local result returns its recorded receipt. For an unresolved refund, the server reads the registered Stripe account and charge and verifies a unique refund by Crecy metadata, charge, amount and currency. A matching result enters the established refund completion transaction after authority is rechecked. A confirmed pending result returns HTTP 202, and a terminal receipt returns HTTP 200. A missing, ambiguous or mismatched provider result keeps the reservation unresolved.
+
 ### 4.19 ReverseOrCorrectPayment
 
 `POST /api/v1/payments/{id}/corrections`
