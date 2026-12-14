@@ -43,7 +43,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const authenticate = `set role authenticated; set request.jwt.claim.sub=${owner}; set request.jwt.claim.aal='aal2';`;
   const asOwner = (query) => run(`${authenticate} ${query}`);
   const asService = (query) => run(`set role service_role; ${query}`);
-  const rpc = (execute, call) => JSON.parse(execute(`select public.${call};`) || "null");
+  const rpc = (execute, call) => JSON.parse(execute(`select to_jsonb(public.${call});`) || "null");
   const workspace = (label, path = "self_managing") => quote(rpc(asService, `create_organization_as_actor(
     ${owner},${quote(label)},${quote(label)},${quote(path)},'US','en-US','America/New_York',${quote(binding)},${key()})`).organizationId);
   const home = (organization, kind, name, propertyId = null) => rpc(asOwner, `create_homeowner_rental(${organization},${json({
