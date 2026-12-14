@@ -17,7 +17,7 @@ afterEach(cleanup);
 it("offers a Spanish read-only retry when the selected professional entity draft cannot load", async () => {
   const organizationId = "ab000000-0000-4000-8000-000000000010";
   getContext.mockResolvedValueOnce({ state: "active", active: { organizationId, customerPath: "property_manager" } });
-  getSetup.mockResolvedValueOnce({ hasBook: false });
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: false });
   getDraft.mockResolvedValueOnce(null);
   render(await EntityOnboardingPage(spanish));
   expect(getDraft).toHaveBeenCalledExactlyOnceWith(organizationId);

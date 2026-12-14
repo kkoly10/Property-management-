@@ -31,20 +31,31 @@ export async function getSignupPricingIntent(intentId: unknown) {
 }
 
 export const getWorkspaceSetup = cache(async (organizationId: string, selfManaging: boolean) => {
-  const supabase = await createClient();
-  const [books, inventory, preference] = await Promise.all([
-    supabase.from("accounting_books").select("id").eq("organization_id", organizationId).eq("status", "open").limit(1),
-    selfManaging
-      ? supabase.from("units").select("id").eq("organization_id", organizationId).is("archived_at", null).neq("operational_status", "retired").limit(1)
-      : supabase.from("properties").select("id").eq("organization_id", organizationId).is("archived_at", null).limit(1),
-    supabase.rpc("get_workspace_setup_pricing", { p_organization_id: organizationId }),
-  ]);
-  if (books.error || inventory.error) return null;
-  const parsed = pricingResponse.safeParse(preference.data);
-  const pricing: PricingIntent | null = parsed.success
-    ? pricingIntentFrom(parsed.data.plan, parsed.data.country, parsed.data.period)
-    : null;
-  return { hasBook: Boolean(books.data?.length), hasInventory: Boolean(inventory.data?.length), pricing };
+  const unavailable = { mode: "unavailable" } as const;
+  try {
+    const supabase = await createClient();
+    const [books, inventory, preference] = await Promise.allSettled([
+      supabase.from("accounting_books").select("id").eq("organization_id", organizationId).eq("status", "open").limit(1),
+      selfManaging
+        ? supabase.from("units").select("id").eq("organization_id", organizationId).is("archived_at", null).neq("operational_status", "retired").limit(1)
+        : supabase.from("properties").select("id").eq("organization_id", organizationId).is("archived_at", null).limit(1),
+      supabase.rpc("get_workspace_setup_pricing", { p_organization_id: organizationId }),
+    ]);
+    if (books.status !== "fulfilled" || inventory.status !== "fulfilled") return unavailable;
+
+    const { data: bookRows, error: bookError } = books.value;
+    const { data: inventoryRows, error: inventoryError } = inventory.value;
+    if (bookError || inventoryError || !Array.isArray(bookRows) || !Array.isArray(inventoryRows)) return unavailable;
+
+    const parsed = pricingResponse.safeParse(preference.status === "fulfilled" && !preference.value.error
+      ? preference.value.data : null);
+    const pricing: PricingIntent | null = parsed.success
+      ? pricingIntentFrom(parsed.data.plan, parsed.data.country, parsed.data.period)
+      : null;
+    return { mode: "ready", hasBook: bookRows.length > 0, hasInventory: inventoryRows.length > 0, pricing } as const;
+  } catch {
+    return unavailable;
+  }
 });
 
 export async function getWorkspaceBookDraft(organizationId: string) {

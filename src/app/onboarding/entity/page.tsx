@@ -15,7 +15,8 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
   const copy = ENTITY_SETUP_COPY[locale];
   const active = context.state === "active" ? context.active : null;
   const setup = active ? await getWorkspaceSetup(active.organizationId, active.customerPath === "self_managing") : null;
-  const draft = active && active.customerPath !== "self_managing" && !setup?.hasBook
+  const hasBook = setup?.mode === "ready" && setup.hasBook;
+  const draft = active && active.customerPath !== "self_managing" && !hasBook
     ? await getWorkspaceBookDraft(active.organizationId) : null;
   return (
     <Card lang={locale}>
@@ -26,7 +27,7 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
       <CardContent className="space-y-6 pt-6">
         {active?.customerPath === "self_managing" ? (
           <Button asChild><Link href="/app/rentals/new">{copy.setUpRental}</Link></Button>
-        ) : setup?.hasBook ? (
+        ) : hasBook ? (
           <>
             <p className="text-sm text-muted-foreground">{copy.bookExists}</p>
             <Button asChild><Link href={locale === "es-MX" ? "/onboarding/property?lang=es-MX" : "/onboarding/property"}>{copy.continuePortfolio}</Link></Button>

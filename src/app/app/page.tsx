@@ -72,6 +72,14 @@ function recordedTenancyDates(totalUnits: number | null, unitsWithinDates: numbe
   };
 }
 
+function workspaceSetupRetryHref(filters: DashboardFilters, locale: AuthEntryLocale) {
+  const params = new URLSearchParams({ from: filters.fromDate, to: filters.toDate });
+  if (locale === "es-MX") params.set("lang", locale);
+  if (filters.propertyId) params.set("propertyId", filters.propertyId);
+  if (filters.accountingBookId) params.set("bookId", filters.accountingBookId);
+  return `/app?${params.toString()}`;
+}
+
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
   const locale = authEntryLocale(params.lang);
@@ -87,7 +95,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       ? getWorkspaceSetup(context.active.organizationId, false)
       : null,
   ]);
-  const importResume = context.active?.customerPath === "property_manager" && setup?.hasBook && !setup.hasInventory
+  const importResume = context.active?.customerPath === "property_manager" && setup?.mode === "ready" && setup.hasBook && !setup.hasInventory
     ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
   const filters = {
     ...parsed.filters,
@@ -146,7 +154,18 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         }
       />
 
-      {setup && !setup.hasInventory ? (
+      {setup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.setupProgressUnavailable}</AlertTitle>
+          <AlertDescription>
+            {/* A full navigation retries the read even when the filtered URL stays the same. */}
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retrySetupProgress}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : setup?.mode === "ready" && !setup.hasInventory ? (
         <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={locale} importResume={importResume} />
       ) : null}
 

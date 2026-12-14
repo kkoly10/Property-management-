@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getContext.mockResolvedValue({ state: "active", active });
   getDashboard.mockResolvedValue(dashboard);
-  getSetup.mockResolvedValue({ hasBook: true, hasInventory: false, pricing: { plan: "pro", country: "CA", period: "annual" } });
+  getSetup.mockResolvedValue({ mode: "ready", hasBook: true, hasInventory: false, pricing: { plan: "pro", country: "CA", period: "annual" } });
   getImportResume.mockResolvedValue({ mode: "none" });
 });
 afterEach(cleanup);
@@ -66,7 +66,7 @@ it("resumes professional setup in explicitly selected Spanish and preserves the 
 });
 
 it("defaults to the existing English workspace when language is absent or ambiguous", async () => {
-  getSetup.mockResolvedValueOnce({ hasBook: true, hasInventory: true, pricing: null });
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
   await open({ lang: ["es-MX", "en-US"] });
   expect(screen.getByRole("heading", { name: "Command center" })).toBeVisible();
   for (const name of ["Needs attention", "Portfolio performance", "Recent activity"]) {
@@ -79,6 +79,42 @@ it("defaults to the existing English workspace when language is absent or ambigu
   expect(getImportResume).not.toHaveBeenCalled();
 });
 
+it.each([
+  {
+    locale: "es-MX", roleCode: "org_owner", title: "No se pudo consultar el avance de la configuración",
+    retry: "Vuelve a cargar el avance de la configuración", financeHeading: "Pagos y conciliación",
+  },
+  {
+    locale: "en-US", roleCode: "org_admin", title: "Workspace setup progress is unavailable",
+    retry: "Reload setup progress", financeHeading: "Payments & reconciliation",
+  },
+])("keeps the $locale dashboard and its scope when the setup progress read fails", async ({ locale, roleCode, title, retry, financeHeading }) => {
+  const period = { from: "2026-11-01", to: "2026-11-30" };
+  getContext.mockResolvedValueOnce({ state: "active", active: { ...active, roleCode } });
+  getSetup.mockResolvedValueOnce({ mode: "unavailable" });
+  await open({ lang: locale, propertyId, bookId: accountingBookId, ...period });
+
+  expect(screen.getByRole("heading", { name: financeHeading })).toBeVisible();
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent(title);
+  const reload = new URL(within(alert).getByRole<HTMLAnchorElement>("link", { name: retry }).href);
+  expect(reload.pathname).toBe("/app");
+  expect(Object.fromEntries(reload.searchParams)).toEqual({
+    ...period, propertyId, bookId: accountingBookId, ...(locale === "es-MX" ? { lang: locale } : {}),
+  });
+  expect(getSetup).toHaveBeenCalledExactlyOnceWith(organizationId, false);
+  expect(getImportResume).not.toHaveBeenCalled();
+  expect(screen.queryByRole("link", { name: /set up portfolio|configura tu portafolio/i })).not.toBeInTheDocument();
+});
+
+it("only reads workspace setup progress for a workspace owner or administrator", async () => {
+  getContext.mockResolvedValueOnce({ state: "active", active: { ...active, roleCode: "property_staff" } });
+  await open();
+  expect(screen.getByRole("heading", { name: "Command center" })).toBeVisible();
+  expect(getSetup).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("offers the validated import in the selected professional workspace alongside ordinary setup", async () => {
   const jobId = "ab000000-0000-4000-8000-000000000013";
   getImportResume.mockResolvedValueOnce({ mode: "exact", jobId });
@@ -89,7 +125,7 @@ it("offers the validated import in the selected professional workspace alongside
 });
 
 it("keeps the open-book prerequisite and does not look for an import without it", async () => {
-  getSetup.mockResolvedValueOnce({ hasBook: false, hasInventory: false, pricing: null });
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: false, hasInventory: false, pricing: null });
   await open({ lang: "es-MX" });
   expect(getImportResume).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "Configura el libro contable" })).toHaveAttribute("href", "/onboarding/entity?lang=es-MX");
