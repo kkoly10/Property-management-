@@ -1,5 +1,43 @@
 # Connected browser verification
 
+## Workspace scheduler and cross-host qualification on 286 migrations
+
+The exact `eb09d26` application and schema passed all seven required T29
+PostgreSQL cases and three supplements on 286 expand and seven contract
+migrations. The supplements covered work-order recovery, the vendor directory
+and workspace isolation in the rent scheduler.
+
+Strict build `jMiAv8H154KXiRAr1D9TE` passed 25 local connected cases across 15
+files with zero failures or skips. It completed the connected, lease version,
+deposit, and inspection and support database readbacks. On that same build a
+separate browser case exercised the credentialed hourly routes, verified
+deployment-pinned heartbeat results, and found exactly one balanced rent charge
+with the new workspace run key after two recurring-charge invocations. It also
+verified expiry of the exact stale upload grant.
+
+The first scheduled test launch exceeded Chromium's socket length limit. The
+harness now uses a shorter path inside its isolated temporary filesystem. After
+the corrected run passed and stopped, the original evidence exporter tried to
+read a catalog field from the previous migration set. A read-only recovery
+verified both catalog captures, rechecked the browser results and existing
+database readbacks, and sealed the result separately. The raw run and its
+original exporter exit remain recorded.
+
+Configured HTTPS build `mX33lURIo217PS7slG--s` passed both the 390px and
+1,280px cases across the public, rentals, operator, owner, and Living hosts
+and the Living community subdomain. The browser kept operator, owner and
+resident Auth scoped, read the exact seeded owner statement and rejected
+cross-host access. It independently verified the archived strict runtime's
+build and static fingerprints. Both isolated stacks stopped. All five
+provider counters were zero at every readback.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Exact PostgreSQL T29 matrix | `95b211e28cf8c850624ffe1805150c97cbd6d07d8c602082a0f9149429363ebc` |
+| Strict, scheduler and read-only post-stop recovery | `91c7bbbea79117a9a81c29315ae88f974dae3017bcba787953d9c24d510e7e6b` |
+| Independently verified strict archive handoff | `a785b74b39badac8f3f21abf0901b13d31a9f39fb59146cb5d214be8a52c2736` |
+| Configured HTTPS and distinct-host browser tests | `cfed8aad20f751b49e864ad2785933ded5a4bdfa99338093ca92776f324783ac` |
+
 ## Exact imported lease review and work-order follow-up recovery
 
 Combined build `eQuG6pkFLmq4bdhzy6RMd` at `035fbce` passed the held-property

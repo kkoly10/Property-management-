@@ -369,6 +369,29 @@ existing command.
 
 ## Latest local qualification
 
+At `eb09d26`, the hourly rent worker used workspace and property-time-zone
+batches and pinned the exact due period before calling the shared posting
+command. In the same New York 150-versus-10 fixture, the smaller workspace
+committed ten balanced charges while the other workspace still held a rent
+schedule lock. The larger batch deferred without a posting or receipt and
+committed its 150 balanced charges after release. Exact replay returned
+both original receipts. [Portfolio and scheduler measurements](./PORTFOLIO_CONTENTION_208.md#workspace-isolated-scheduling-on-286-migrations)
+
+The exact 286 expand and seven contract migrations passed clean native
+replay, populated compatibility and independent PostgreSQL and private
+Storage restoration. All seven T29 cases and three supplements passed. The
+full unit suite passed 2,513 tests in 344 files, along with TypeScript,
+scoped lint and the schema, schedule and migration checks. The static seal
+is `02188d8baf9545ce46b408330af80f55d25b83e5201bdaa9944e1c12a083a6ef`.
+[Local migration and restore](./RESTORE_RUNBOOK.md#cloud-286-migration-backup-and-independent-restore-on-december-14-2026)
+
+The same application revision passed 25 strict local connected cases, the
+real local scheduler route, and both configured HTTPS cases at 390px and
+1,280px. The isolated stack comparison matched the effective schema and
+private Storage settings. Provider counters stayed at zero. Current hosted
+release and provider decisions are recorded below.
+[Exact connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#workspace-scheduler-and-cross-host-qualification-on-286-migrations)
+
 At `035fbce`, the connected imported-lease case reviewed the exact private
 PDFs before filing (T06). It verified that switching versions cleared the
 attestation, the previews preserved the tenancy and opening ledger, and

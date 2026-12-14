@@ -221,10 +221,35 @@ workspaces had zero visible new charges. The smaller workspace's charges
 were visible within 176 ms after lock release. PostgreSQL recorded 150 and
 10 exact balanced postings, safely replayed the original run and rejected
 reuse with a different schedule set. This establishes the scope of the
-current shared batch under contention. Hosted throughput, costs and
+285 shared batch under contention. Hosted throughput, costs and
 performance budgets still need representative measurements.
 
 | Evidence | Seal SHA-256 |
 |---|---|
 | Exact portfolio and independent workspace transactions | `840c5de3c6c1ad2acc69800a8edc47f3c7c74ff4340407fe8b3235edbf6096bb` |
 | Actual mixed scheduler batch in disposable PostgreSQL | `3e1f484eef5ec85cded6463e0e672a53bc735233c1b409ba60f20efa061cb4e4` |
+
+## Workspace-isolated scheduling on 286 migrations
+
+At `eb09d26`, the hourly planner divided the same January 1 New York fixture
+into two workspace batches of 150 and ten schedules. PostgreSQL observed the
+larger batch waiting on the held transaction. The smaller workspace's ten
+balanced postings were visible 71.79 ms after its dispatch and 688.13 ms before
+the held row was released. The larger dispatch returned a lock deferral for
+all 150 schedules after 782.22 ms. It had zero postings and no completed run
+receipt at that point. After release its exact batch posted 150 balanced
+charges. Both receipts replayed with the original charge IDs and both workspaces
+kept their original rent totals. The fixture recorded zero provider activity.
+
+The focused PostgreSQL fixture also verified that a competing legacy run could
+advance one overdue period and a stale workspace snapshot would defer until a
+fresh plan selected the next period. It observed concurrent same-key replay,
+closure and resume, service-only grants and foreign-scope rejection. All journals
+balanced and each original posting retained its audit and outbox event. The
+71.79 ms observation comes from one synthetic run. Hosted throughput and timing
+limits require representative measurements. [Native scheduler fixture](../../scripts/validate-workspace-recurring-charge-scheduler-postgres.mjs)
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Same 150-plus-10 New York workload on the workspace planner | `bc438da99f9be196f27736639c6bf85b6db44c0574629e7eb1329d577df1a8b6` |
+| Focused native scheduler and replay | `df7c27350e8a8c8831696c244620a977a7142c5a9f580d4b955b127851e4855a` |
