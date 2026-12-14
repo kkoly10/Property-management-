@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Wordmark } from "@/components/brand/wordmark";
-import { getActiveSupportSessions } from "@/lib/data/platform-support";
+import { getActiveSupportSessions, getPlatformSupportActorId } from "@/lib/data/platform-support";
 import { SupportSessionBanner } from "./support-session-banner";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
   const activeSessions = await getActiveSupportSessions();
+  const actorId = activeSessions.length ? await getPlatformSupportActorId() : null;
   return (
     <div className="min-h-screen bg-muted/30">
-      <SupportSessionBanner sessions={activeSessions} />
+      <SupportSessionBanner actorId={actorId} sessions={activeSessions} />
       <header className="border-b bg-card">
         {/* Wraps rather than fixing the height: the wordmark, the Platform badge and both tabs on one
             row need 365px, so at 320px the console pushed itself wider than the screen. */}
