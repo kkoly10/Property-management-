@@ -82,6 +82,28 @@ node scripts/reconcile-migration-ledger.mjs --sql-with-storage-buckets > observe
 
 This read-only query captures the settings of the two named buckets alongside the ledger and v2 catalog in one snapshot. Run the usual comparison against that observation. `storageBuckets` reports missing captures, missing and unexpected buckets, and changed fields. Absent or null observed values and changed settings fail the comparison. MIME order is immaterial. The requested Storage check contributes to the CLI exit status and to `matchesStrictRelease` when statement review is enabled. `matchesStage` continues to describe ledger and catalog structure.
 
+## Capture recorded statement counts
+
+The optional counts query records `statementCount` and
+`nonBlankStatementCount` for every ledger row in the same snapshot as its
+digest and the v2 catalog. An SQL `NULL` array reports two null counts. An
+empty array reports two zeros. Arrays containing null, empty or whitespace-only
+elements have a nonblank count lower than their total. The query returns the
+two counts and the existing aggregate digest for each row.
+
+```sh
+node scripts/reconcile-migration-ledger.mjs --sql-with-statement-counts > observe-migration-ledger.sql
+node scripts/reconcile-migration-ledger.mjs --sql-with-storage-buckets-and-statement-counts > observe-migration-ledger.sql
+```
+
+Use the second command when the release needs Storage bucket settings and
+statement counts from the same observation. The comparator requires both
+counts for every row when the capture supplies counts. It rejects invalid
+counts and any disagreement with the known SQL `NULL` or empty array. Strict
+review treats a zero nonblank count as missing statement evidence. The two
+existing capture commands and historical observations remain supported. Owner
+review still binds the stored digest to independently verified applied SQL.
+
 ## Check reviewed statement integrity
 
 Add `canonicalStatements` to the review plan to require an independently reviewed statement digest for every migration that matches by exact identity. Use the same command. This example adds one reviewed migration with synthetic values.
@@ -328,3 +350,20 @@ PostgreSQL 17.12 test observed both SQL `NULL` and an empty array through the
 normal capture query. All 21 ledger tests passed. The native evidence manifest
 has SHA-256 `ce2b812da0fb9501d866fd09522e23aa8fe930ad05a8de40688ad1d56a324e3d`.
 Owner-reviewed baseline reconciliation and approval remain open.
+
+### Owner review of the shared digest and routine bodies
+
+The 15 exact routine identities in the archived observation match the local
+routine attribute fingerprints. Their raw and edge-normalized body digests
+differ. An offline check reproduced the 17 saved Git source candidates and
+tested 306 whitespace representations. None reproduced either captured body
+digest.
+
+The release owner needs a fresh, same-snapshot ledger, catalog and private
+bucket capture with statement counts from the identified project. Review one
+stored array for the shared digest inside the approved environment to identify
+its contents, then obtain independent applied-source or restore evidence for
+each canonical companion. Obtain the 15 exact routine definitions on an
+approved representative restore and compare the scoped behaviors listed above.
+The captured hashes and counts support that review. Approval of historical
+entries and the cutover remains with the authorized release owner.

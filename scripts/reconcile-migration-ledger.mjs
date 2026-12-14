@@ -13,7 +13,9 @@ const validIdentity = (row) => matches(versionPattern, row?.version) && matches(
 const validStatementsDigest = (value) => value === null || matches(sha256Pattern, value);
 // PostgreSQL renders an empty statements array as the two JSON bytes `[]`.
 const emptyStatementsDigest = createHash("sha256").update("[]").digest("hex");
-const isMissingStatementsDigest = (value) => value === null || value === emptyStatementsDigest;
+const hasStatementCounts = (row) => Object.hasOwn(row, "statementCount") || Object.hasOwn(row, "nonBlankStatementCount");
+const hasRecordedStatements = (row) => row && row.statementsSha256 !== null
+  && row.statementsSha256 !== emptyStatementsDigest && row.nonBlankStatementCount !== 0;
 const hasReviewEvidence = (entry) => typeof entry.reviewEvidence === "string" && !!entry.reviewEvidence.trim();
 const identity = ({ version, name }) => `${version}_${name}`;
 const storageBucketMigrations = new Map([
@@ -26,9 +28,16 @@ const storageBucketSettingsQuery = `select coalesce(jsonb_agg(jsonb_build_object
   ) order by id collate "C"),'[]'::jsonb)
   from storage.buckets where id in (${[...storageBucketMigrations.keys()].map((id) => `'${id}'`).join(",")})`;
 
+const storageObservationFields = `,\n  'storageBuckets',(${storageBucketSettingsQuery})`;
+const statementCountFields = `,
+    'statementCount',cardinality(statements),
+    'nonBlankStatementCount',case when statements is null then null else (
+      select count(*) from unnest(statements) as recorded(statement) where statement ~ '[^[:space:]]'
+    ) end`;
+
 // One read-only statement keeps ledger rows and catalog definitions in the same MVCC snapshot.
 // Recorded SQL stays in the database. Compare its text[] digest to a reviewed observation only.
-function observationSql(extraFields = "") {
+function observationSql(extraFields = "", extraLedgerFields = "") {
   return `
 begin read only;
 set local search_path = pg_catalog;
@@ -36,7 +45,7 @@ select jsonb_build_object(
   'capturedAt',statement_timestamp(),
   'ledger',(select jsonb_build_object('formatVersion',1,'migrations',coalesce(jsonb_agg(jsonb_build_object(
     'version',version,'name',name,
-    'statementsSha256',encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex')
+    'statementsSha256',encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex')${extraLedgerFields}
   ) order by version collate "C",name collate "C"),'[]'::jsonb)) from supabase_migrations.schema_migrations),
   'inventory',(${inventoryQuery})${extraFields}
 ) as observation;
@@ -45,7 +54,17 @@ rollback;
 }
 
 export const migrationObservationSql = observationSql();
-export const migrationObservationWithStorageBucketsSql = observationSql(`,\n  'storageBuckets',(${storageBucketSettingsQuery})`);
+export const migrationObservationWithStorageBucketsSql = observationSql(storageObservationFields);
+export const migrationObservationWithStatementCountsSql = observationSql("", statementCountFields);
+export const migrationObservationWithStorageBucketsAndStatementCountsSql = observationSql(storageObservationFields, statementCountFields);
+
+function validStatementCounts({ statementsSha256, statementCount, nonBlankStatementCount }) {
+  if (statementsSha256 === null) return statementCount === null && nonBlankStatementCount === null;
+  return Number.isSafeInteger(statementCount) && statementCount >= 0
+    && Number.isSafeInteger(nonBlankStatementCount) && nonBlankStatementCount >= 0
+    && nonBlankStatementCount <= statementCount
+    && (statementCount === 0) === (statementsSha256 === emptyStatementsDigest);
+}
 
 function indexStorageBuckets(rows, label) {
   if (!Array.isArray(rows)) throw new Error(`${label} storageBuckets must be an array.`);
@@ -145,7 +164,7 @@ function indexCanonicalStatementReviews(reviews, selectedByVersion) {
   return expected;
 }
 
-function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObserved) {
+function checkStatementIntegrity(expected, exactRows, usedAliases) {
   const unused = new Set(expected.keys());
   const missingCanonicalStatements = [];
   const unreviewedCanonicalStatements = [];
@@ -155,7 +174,7 @@ function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObse
     const recorded = identity(row);
     const reviewedDigest = expected.get(recorded);
     unused.delete(recorded);
-    if (isMissingStatementsDigest(row.statementsSha256)) {
+    if (!hasRecordedStatements(row)) {
       missingCanonicalStatements.push(recorded);
     } else if (reviewedDigest === undefined) {
       unreviewedCanonicalStatements.push(recorded);
@@ -165,8 +184,7 @@ function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObse
       verifiedCanonicalCount += 1;
     }
   }
-  const aliasesWithoutStatements = [...usedAliases].filter((recorded) =>
-    isMissingStatementsDigest(aliasesByObserved.get(recorded).observed.statementsSha256));
+  const aliasesWithoutStatements = [...usedAliases.values()].filter((row) => !hasRecordedStatements(row)).map(identity);
   const unusedCanonicalReviews = [...unused].sort();
   const differences = { missingCanonicalStatements, unreviewedCanonicalStatements, changedCanonicalStatements,
     aliasesWithoutStatements, unusedCanonicalReviews };
@@ -223,14 +241,14 @@ function checkRetainedEntries(reviews, observedRows, exactRows, canonicalReviews
 
   for (const [recorded, { observed, canonical, reviewEvidence }] of reviews) {
     const row = observedRows.get(recorded);
-    const canonicalDigest = exactByVersion.get(canonical.version)?.statementsSha256;
+    const canonicalRow = exactByVersion.get(canonical.version);
     if (!row) {
       unusedRetainedEntries.push(recorded);
     } else if (row.statementsSha256 !== observed.statementsSha256) {
       changedRetainedStatements.push(recorded);
-    } else if (isMissingStatementsDigest(row.statementsSha256)) {
+    } else if (!hasRecordedStatements(row)) {
       retainedEntriesWithoutStatements.push(recorded);
-    } else if (isMissingStatementsDigest(canonicalDigest) || canonicalDigest !== canonicalReviews.get(identity(canonical))) {
+    } else if (!hasRecordedStatements(canonicalRow) || canonicalRow.statementsSha256 !== canonicalReviews.get(identity(canonical))) {
       unverifiedRetainedCanonical.push({ observed: recorded, canonical: identity(canonical) });
     } else {
       retainedEntries.push({ observed: recorded, canonical: identity(canonical), reviewEvidence });
@@ -262,6 +280,9 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
     !validIdentity(row) || !validStatementsDigest(row.statementsSha256))) {
     throw new Error("Observed ledger needs exact version/name pairs and captured statement digests or null.");
   }
+  if (rows.some(hasStatementCounts) && !rows.every(validStatementCounts)) {
+    throw new Error("Observed ledger statement counts must be present on every row and agree with the recorded digests.");
+  }
   const selectedByVersion = new Map(selected.map((row) => [row.version, row]));
   const checkoutByVersion = new Map([...selected, ...pending].map((row) => [row.version, row]));
   const storageBuckets = review.storageBuckets === undefined ? null
@@ -277,7 +298,7 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
 
   const seenVersions = new Set();
   const seenCanonical = new Set();
-  const usedAliases = new Set();
+  const usedAliases = new Map();
   const aliases = [];
   const unexpected = [];
   const duplicates = [];
@@ -312,7 +333,7 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
     }
     seenCanonical.add(target.version);
     if (alias) {
-      usedAliases.add(recorded);
+      usedAliases.set(recorded, row);
       aliases.push({ observed: recorded, canonical: identity(target), reviewEvidence: alias.reviewEvidence });
     } else {
       exactRows.push(row);
@@ -325,7 +346,7 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   const ledgerDifferences = { missing, unexpected, duplicates, changedAliasStatements, unusedAliases, ...retained?.differences };
   const matchesStage = catalog.matches && Object.values(ledgerDifferences).every((items) => items.length === 0);
   const statementIntegrity = canonicalReviews
-    ? checkStatementIntegrity(canonicalReviews, exactRows, usedAliases, aliasesByObserved) : null;
+    ? checkStatementIntegrity(canonicalReviews, exactRows, usedAliases) : null;
   return {
     matchesStage,
     phase,
@@ -353,12 +374,16 @@ function readJson(file, label) {
 if (isCliEntrypoint(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (args.length === 1 && args[0] === "--sql") {
-      process.stdout.write(migrationObservationSql);
-    } else if (args.length === 1 && args[0] === "--sql-with-storage-buckets") {
-      process.stdout.write(migrationObservationWithStorageBucketsSql);
+    const captureQueries = new Map([
+      ["--sql", migrationObservationSql],
+      ["--sql-with-storage-buckets", migrationObservationWithStorageBucketsSql],
+      ["--sql-with-statement-counts", migrationObservationWithStatementCountsSql],
+      ["--sql-with-storage-buckets-and-statement-counts", migrationObservationWithStorageBucketsAndStatementCountsSql],
+    ]);
+    if (args.length === 1 && captureQueries.has(args[0])) {
+      process.stdout.write(captureQueries.get(args[0]));
     } else {
-      if (args.length !== 3) throw new Error("Use node scripts/reconcile-migration-ledger.mjs <review-plan.json> <expected-catalog.json> <observed.json>, or use --sql or --sql-with-storage-buckets.");
+      if (args.length !== 3) throw new Error(`Use node scripts/reconcile-migration-ledger.mjs <review-plan.json> <expected-catalog.json> <observed.json>, or use one capture flag: ${[...captureQueries.keys()].join(", ")}.`);
       const report = reconcileMigrationLedger(readJson(args[0], "review plan"), readJson(args[1], "expected catalog"), readJson(args[2], "observation"));
       console.log(JSON.stringify(report, null, 2));
       if (!(report.matchesStrictRelease ?? report.matchesStage) || report.storageBuckets?.matches === false) process.exitCode = 1;

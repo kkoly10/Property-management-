@@ -4,7 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { migrationObservationSql, migrationObservationWithStorageBucketsSql, reconcileMigrationLedger } from "./reconcile-migration-ledger.mjs";
+import {
+  migrationObservationSql, migrationObservationWithStatementCountsSql, migrationObservationWithStorageBucketsSql,
+  migrationObservationWithStorageBucketsAndStatementCountsSql, reconcileMigrationLedger,
+} from "./reconcile-migration-ledger.mjs";
 import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 import { compareInventories, currentInventoryFormatVersion, inventorySql } from "./schema-inventory.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
@@ -287,6 +290,53 @@ test("empty statement arrays preserve structural identity and fail strict canoni
   assert.equal(structural.statementIntegrity, undefined);
 });
 
+test("strict review uses captured nonblank counts for canonical and aliased rows", () => {
+  const input = fixture({ canonicalStatements: [firstReview], aliases: [alias] });
+  input.observed.ledger.migrations = [
+    { ...exact(first), statementsSha256: firstReview.statementsSha256, statementCount: 2, nonBlankStatementCount: 0 },
+    { ...alias.observed, statementCount: 1, nonBlankStatementCount: 0 },
+  ];
+
+  const blank = compare(input);
+  assert.equal(blank.matchesStage, true);
+  assert.equal(blank.matchesStrictRelease, false);
+  assert.deepEqual(blank.statementIntegrity.differences.missingCanonicalStatements, [`${first.version}_${first.name}`]);
+  assert.deepEqual(blank.statementIntegrity.differences.aliasesWithoutStatements, [
+    `${alias.observed.version}_${alias.observed.name}`,
+  ]);
+
+  for (const row of input.observed.ledger.migrations) row.nonBlankStatementCount = 1;
+  assert.equal(compare(input).matchesStrictRelease, true);
+  for (const row of input.observed.ledger.migrations) {
+    delete row.statementCount;
+    delete row.nonBlankStatementCount;
+  }
+  assert.equal(compare(input).matchesStrictRelease, true);
+});
+
+test("validates complete statement counts and rejects contradictory observations", () => {
+  const input = fixture();
+  const [entry, secondEntry] = input.observed.ledger.migrations;
+  Object.assign(secondEntry, { statementCount: null, nonBlankStatementCount: null });
+  for (const counts of [
+    {},
+    { statementCount: null },
+    { statementCount: 0, nonBlankStatementCount: 0 },
+    { statementsSha256: firstReview.statementsSha256, statementCount: null, nonBlankStatementCount: null },
+    { statementsSha256: firstReview.statementsSha256, statementCount: 0, nonBlankStatementCount: 0 },
+    { statementsSha256: firstReview.statementsSha256, statementCount: 1, nonBlankStatementCount: 2 },
+    { statementsSha256: firstReview.statementsSha256, statementCount: 1, nonBlankStatementCount: -1 },
+    { statementsSha256: firstReview.statementsSha256, statementCount: 1.5, nonBlankStatementCount: 1 },
+    { statementsSha256: emptyStatementsSha256, statementCount: 1, nonBlankStatementCount: 1 },
+  ]) {
+    input.observed.ledger.migrations[0] = { ...entry, ...counts };
+    assert.throws(() => compare(input), /statement counts must be present on every row/);
+  }
+  input.observed.ledger.migrations[0] = { ...entry, statementsSha256: emptyStatementsSha256,
+    statementCount: 0, nonBlankStatementCount: 0 };
+  assert.equal(compare(input).matchesStage, true);
+});
+
 test("rejects malformed, stale, duplicate and out-of-phase canonical statement reviews", () => {
   assert.throws(() => compare(fixture({ canonicalStatements: null })), /must be an array/);
   assert.throws(() => compare(fixture({ canonicalStatements: [{ ...firstReview, statementsSha256: null }] })),
@@ -398,6 +448,27 @@ test("empty statement arrays fail evidence for retained rows and their canonical
     observed: historicalIdentity, canonical: canonicalIdentity,
   }]);
   assert.deepEqual(missingCanonicalStatements.retainedEntries, []);
+});
+
+test("counted all-blank statements invalidate retained history and companion evidence", () => {
+  const input = retainedFixture();
+  for (const row of input.observed.ledger.migrations) Object.assign(row, { statementCount: 2, nonBlankStatementCount: 1 });
+  assert.equal(compare(input).matchesStrictRelease, true);
+
+  input.observed.ledger.migrations[2].nonBlankStatementCount = 0;
+  const missingHistory = compare(input);
+  assert.equal(missingHistory.matchesStrictRelease, false);
+  const historicalIdentity = `${retained.observed.version}_${retained.observed.name}`;
+  assert.deepEqual(missingHistory.ledgerDifferences.retainedEntriesWithoutStatements, [historicalIdentity]);
+
+  input.observed.ledger.migrations[2].nonBlankStatementCount = 1;
+  input.observed.ledger.migrations[0].nonBlankStatementCount = 0;
+  const missingCompanion = compare(input);
+  assert.equal(missingCompanion.matchesStrictRelease, false);
+  assert.deepEqual(missingCompanion.ledgerDifferences.unverifiedRetainedCanonical, [{
+    observed: historicalIdentity, canonical: `${first.version}_${first.name}`,
+  }]);
+  assert.deepEqual(missingCompanion.retainedEntries, []);
 });
 
 test("reports exact historical row drift, duplicated observations and an unused retained review", () => {
@@ -515,6 +586,18 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
       [resolve(import.meta.dirname, "reconcile-migration-ledger.mjs"), "--sql-with-storage-buckets"], { encoding: "utf8" });
     assert.equal(bucketSql.status, 0, bucketSql.stderr);
     assert.equal(bucketSql.stdout, migrationObservationWithStorageBucketsSql);
+    for (const [flag, query] of [
+      ["--sql-with-statement-counts", migrationObservationWithStatementCountsSql],
+      ["--sql-with-storage-buckets-and-statement-counts", migrationObservationWithStorageBucketsAndStatementCountsSql],
+    ]) {
+      const capture = spawnSync(process.execPath,
+        [resolve(import.meta.dirname, "reconcile-migration-ledger.mjs"), flag], { encoding: "utf8" });
+      assert.equal(capture.status, 0, capture.stderr);
+      assert.equal(capture.stdout, query);
+      assert.match(query, /'nonBlankStatementCount',case when statements is null then null/);
+    }
+    assert.doesNotMatch(migrationObservationSql, /'statementCount'/);
+    assert.doesNotMatch(migrationObservationWithStorageBucketsSql, /'statementCount'/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -548,9 +631,21 @@ test("captures a synthetic alias and catalog drift in the same native PostgreSQL
     assert.equal(result.matchesStage, true);
     assert.equal(result.migrations.exactCount, staged.selected.length - 1);
     assert.equal(observed.ledger.migrations.find(({ version }) => version === first.version).statementsSha256, null);
+    const captureCounts = () => JSON.parse(psql(database, migrationObservationWithStatementCountsSql, { script: true }));
+    const counts = captureCounts();
+    const row = (capture, version) => capture.ledger.migrations.find((entry) => entry.version === version);
+    assert.deepEqual(row(counts, first.version), { ...exact(first), statementCount: null, nonBlankStatementCount: null });
+    assert.deepEqual(row(counts, alias.observed.version), { ...synthetic, statementCount: 1, nonBlankStatementCount: 1 });
+    assert.doesNotMatch(JSON.stringify(counts), /synthetic history/);
+    assert.deepEqual(counts.inventory, observed.inventory);
     psql(database, `update supabase_migrations.schema_migrations set statements='{}'::text[] where version='${first.version}'`);
-    const empty = capture().ledger.migrations.find(({ version }) => version === first.version);
-    assert.equal(empty.statementsSha256, emptyStatementsSha256);
+    const empty = row(captureCounts(), first.version);
+    assert.deepEqual(empty, { ...exact(first), statementsSha256: emptyStatementsSha256, statementCount: 0, nonBlankStatementCount: 0 });
+    psql(database, `update supabase_migrations.schema_migrations set statements=array[null::text, '', ' '||chr(9)||chr(10)] where version='${first.version}'`);
+    const blank = row(captureCounts(), first.version);
+    assert.match(blank.statementsSha256, /^[a-f0-9]{64}$/);
+    assert.equal(blank.statementCount, 3);
+    assert.equal(blank.nonBlankStatementCount, 0);
     psql(database, "create table public.synthetic_catalog_drift(id integer)");
     assert.equal(reconcileMigrationLedger(review, expected, capture()).matchesStage, false);
     console.log(JSON.stringify({ postgres, expand: staged.selected.length, contracts: 0, sha256: migrations.sha256, aliases: result.aliases.length }));
