@@ -297,6 +297,8 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     await expect(page.locator("main time")).toHaveAttribute("datetime", saved.checkedAt);
     expect(archiveReviews()).toBe(1);
     expect(countExportEvents()).toBe(2);
+    await page.getByRole("link", { name: "Back to archive history", exact: true }).click();
+    await expect(page).toHaveURL(historyPath);
 
     await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
       snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true, archiveReviewId: receipt.reviewId,
@@ -349,7 +351,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
       generation_audit_id: reviewed.generationAuditId, snapshot_audit_id: reviewed.snapshotAuditId, manifest_sha256: reviewed.manifestSha256 });
     expect(before.originalVersion).toMatchObject({ id: versionId, sha256: hash(source), sizeBytes: source.length, status: "clean" });
     const ordered = [reviewed, ...earlier];
-    await page.getByRole("link", { name: "View archive review history", exact: true }).click();
+    await page.reload();
     await expect(page).toHaveURL(historyPath);
     await expectArchiveHistory(page, ordered.slice(0, 25));
     await expect(page.getByText("Current pause and review", { exact: false })).toHaveCount(0);
