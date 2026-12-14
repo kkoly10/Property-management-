@@ -33,7 +33,9 @@ test("records an external owner remittance on a selected earlier finalized serie
   const newest = finalize(today, today);
   expect(newest.netOwnerPositionMinor).toBe(0);
   const path = `/app/owner-statements/${ownerEntityId}?propertyId=${primaryProperty}`;
-  await signIn(page, admin.email, password, path);
+  await signIn(page, admin.email, password, "/app/documents");
+  await page.goto(path);
+  await expect(page).toHaveURL((url) => url.pathname + url.search === path);
   const earlier = await test.step("finalize a changed older period without replacing the newest statement", async () => {
     const reason = "Include the second posted rent charge";
     const originalCsvs = await Promise.all([prior, newest].map(async (snapshot) => {
