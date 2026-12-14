@@ -439,6 +439,32 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(exactImport).toHaveCount(0);
     });
 
+    await test.step("review optional team access for the first imported property and return without inviting anyone", async () => {
+      const switcher = first.getByTestId("organization-switcher");
+      const organizationId = await switcher.getAttribute("data-active-organization-id");
+      if (!organizationId) throw new Error("Could not identify the selected professional workspace.");
+      const teamSetup = first.getByRole("link", { name: "Abre la configuración del equipo (en inglés)", exact: true });
+      const teamPath = `/settings/team?workspace=${organizationId}&lang=es-MX`;
+      await expect(first.getByText("Configura tu equipo (opcional)", { exact: true })).toBeVisible();
+      await expect(teamSetup).toHaveAttribute("href", teamPath);
+      await expectNarrow(first);
+      await teamSetup.press("Enter");
+      await expect(first).toHaveURL(`${baseURL}${teamPath}`);
+      await expect(first.getByRole("heading", { name: "Team and property access", exact: true })).toBeVisible();
+      const propertyAccess = first.getByRole("group", { name: "Property access", exact: true });
+      await expect(propertyAccess.getByRole("checkbox", { name: propertyName, exact: true })).toBeEnabled();
+      await first.getByRole("link", { name: "Back to command center", exact: true }).press("Enter");
+      await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await expect(switcher).toHaveAttribute("data-active-organization-id", organizationId);
+      await expect(teamSetup).toBeVisible();
+      await expect(first.getByRole("link", { name: "Configura tu portafolio", exact: true })).toHaveCount(0);
+      await testInfo.attach("professional team setup after first import", {
+        contentType: "application/json",
+        body: JSON.stringify({ organizationId, locale: "es-MX", firstPropertyScopeAvailable: true,
+          optional: true, inventorySetupFinished: true }),
+      });
+    });
+
     await test.step("retry unavailable setup progress without losing the live dashboard scope", async () => {
       const scopes = first.getByRole("region", { name: "Filtros del centro de operaciones" });
       const property = scopes.getByRole("combobox", { name: "Propiedad", exact: true });

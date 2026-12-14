@@ -2,11 +2,12 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardState } from "@/lib/data/dashboard";
 
-const { getDashboard, getContext, getSetup, getRental, getImportResume } = vi.hoisted(() => ({
-  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(), getImportResume: vi.fn(),
+const { getDashboard, getContext, getSetup, getRental, getImportResume, getTeamSetup } = vi.hoisted(() => ({
+  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(), getImportResume: vi.fn(), getTeamSetup: vi.fn(),
 }));
 vi.mock("@/lib/data/dashboard", () => ({ getDashboardState: getDashboard }));
 vi.mock("@/lib/data/imports", () => ({ getFirstPortfolioImportResume: getImportResume }));
+vi.mock("@/lib/data/staff", () => ({ getFirstTeamSetup: getTeamSetup }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: getRental }));
 vi.mock("@/components/app/rental-overview", () => ({ RentalOverview: ({ locale }: { locale: string }) => <h1 lang={locale}>Rental workspace fixture</h1> }));
 vi.mock("@/lib/organization/context", () => ({
@@ -44,6 +45,7 @@ beforeEach(() => {
   getDashboard.mockResolvedValue(dashboard);
   getSetup.mockResolvedValue({ mode: "ready", hasBook: true, hasInventory: false, pricing: { plan: "pro", country: "CA", period: "annual" } });
   getImportResume.mockResolvedValue({ mode: "none" });
+  getTeamSetup.mockResolvedValue("none");
 });
 afterEach(cleanup);
 
@@ -112,7 +114,44 @@ it("only reads workspace setup progress for a workspace owner or administrator",
   await open();
   expect(screen.getByRole("heading", { name: "Command center" })).toBeVisible();
   expect(getSetup).not.toHaveBeenCalled();
+  expect(getTeamSetup).not.toHaveBeenCalled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each(["org_owner", "org_admin"])("offers optional team setup to the selected %s after inventory is ready", async (roleCode) => {
+  getContext.mockResolvedValueOnce({ state: "active", active: { ...active, roleCode } });
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+  getTeamSetup.mockResolvedValueOnce("available");
+  await open({ lang: "es-MX" });
+
+  expect(getTeamSetup).toHaveBeenCalledExactlyOnceWith(organizationId);
+  expect(screen.getByText("Configura tu equipo (opcional)")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abre la configuración del equipo (en inglés)" })).toHaveAttribute(
+    "href", `/settings/team?workspace=${organizationId}&lang=es-MX`,
+  );
+  expect(screen.getByRole("heading", { name: "Pagos y conciliación" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Configura tu portafolio" })).not.toBeInTheDocument();
+});
+
+it("offers a scoped retry when the team setup read is unavailable", async () => {
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+  getTeamSetup.mockResolvedValueOnce("unavailable");
+  await open({ propertyId, bookId: accountingBookId });
+
+  expect(screen.getByText("Team setup status is unavailable")).toBeVisible();
+  const retry = screen.getByRole<HTMLAnchorElement>("link", { name: "Reload team setup status" });
+  expect(new URL(retry.href).searchParams.get("propertyId")).toBe(propertyId);
+  expect(new URL(retry.href).searchParams.get("bookId")).toBe(accountingBookId);
+  expect(screen.queryByRole("link", { name: "Open team settings" })).not.toBeInTheDocument();
+});
+
+it("does not read team setup for a mismatched dashboard workspace", async () => {
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+  getDashboard.mockResolvedValueOnce({ ...dashboard, scope: { ...dashboard.scope, organizationId: propertyId } });
+  await open();
+
+  expect(getTeamSetup).not.toHaveBeenCalled();
+  expect(screen.queryByRole("link", { name: "Open team settings" })).not.toBeInTheDocument();
 });
 
 it("offers the validated import in the selected professional workspace alongside ordinary setup", async () => {
@@ -120,6 +159,7 @@ it("offers the validated import in the selected professional workspace alongside
   getImportResume.mockResolvedValueOnce({ mode: "exact", jobId });
   await open({ lang: "es-MX" });
   expect(getImportResume).toHaveBeenCalledExactlyOnceWith(organizationId);
+  expect(getTeamSetup).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "Revisa la importación validada" })).toHaveAttribute("href", `/app/imports/${jobId}?lang=es-MX`);
   expect(screen.getByRole("link", { name: "Configura tu portafolio" })).toHaveAttribute("href", "/onboarding/property?lang=es-MX");
 });

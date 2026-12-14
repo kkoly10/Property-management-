@@ -9,6 +9,7 @@ import {
   CircleCheckBig,
   Filter,
   Settings2,
+  UsersRound,
 } from "lucide-react";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
@@ -25,6 +26,7 @@ import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
 import { getFirstPortfolioImportResume } from "@/lib/data/imports";
+import { getFirstTeamSetup } from "@/lib/data/staff";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
@@ -97,6 +99,11 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   ]);
   const importResume = context.active?.customerPath === "property_manager" && setup?.mode === "ready" && setup.hasBook && !setup.hasInventory
     ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
+  const teamSetup = organizationId && context.active?.organizationId === organizationId
+    && context.active.customerPath === "property_manager" && dashboard.mode === "ready"
+    && dashboard.scope.organizationId === organizationId && setup?.mode === "ready" && setup.hasBook && setup.hasInventory
+    ? await getFirstTeamSetup(organizationId) : "none";
+  const teamSettingsParams = new URLSearchParams({ workspace: organizationId ?? "", ...(locale === "es-MX" ? { lang: locale } : {}) });
   const filters = {
     ...parsed.filters,
     propertyId: dashboard.scope.propertyId ?? parsed.filters.propertyId,
@@ -167,6 +174,29 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         </Alert>
       ) : setup?.mode === "ready" && !setup.hasInventory ? (
         <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={locale} importResume={importResume} />
+      ) : null}
+
+      {teamSetup === "available" ? (
+        <Alert variant="info">
+          <UsersRound aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.teamSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.teamSetupHelp}</p>
+            <a href={`/settings/team?${teamSettingsParams}`} hrefLang="en" className="font-semibold underline underline-offset-4">
+              {copy.teamSetupLink}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : teamSetup === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.teamSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryTeamSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {dashboard.mode === "setup" ? (
