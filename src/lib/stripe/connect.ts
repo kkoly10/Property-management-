@@ -2,7 +2,9 @@ import "server-only";
 
 import Stripe from "stripe";
 import { buildDirectChargeCheckoutRequest, type DirectChargeCheckoutInput } from "@/lib/stripe/checkout";
-import { buildDirectChargeRefundRequest, normalizeStripeRefundStatus, type DirectChargeRefundInput } from "@/lib/stripe/refund";
+import { buildDirectChargeRefundRequest, hasExactDirectChargeRefundScope, inspectStripeRefund,
+  isStripeRefundReference, normalizeStripeRefundStatus, type DirectChargeRefundInput,
+  type DirectChargeRefundInspectionInput, type StripeRefundInspection } from "@/lib/stripe/refund";
 import { listStripePayoutBalanceTransactions, sanitizeStripePayout } from "@/lib/stripe/settlement";
 import { snapshotStripeAccount } from "@/lib/stripe/snapshot";
 
@@ -105,6 +107,41 @@ export async function createDirectChargeRefund(input: DirectChargeRefundInput) {
     }
     throw error;
   }
+}
+
+export async function inspectExistingDirectChargeRefund(input: DirectChargeRefundInspectionInput): Promise<StripeRefundInspection | null> {
+  if (!/^acct_[A-Za-z0-9_]{1,250}$/.test(input.providerAccountId) || !input.providerChargeId.trim()) return null;
+  const { refunds } = getStripeClient();
+  const options: Stripe.RequestOptions = { stripeAccount: input.providerAccountId, timeout: 5_000, maxNetworkRetries: 0 };
+  if (input.providerRefundId !== null) {
+    const refund = await refunds.retrieve(input.providerRefundId, {}, options).catch((error: unknown) => {
+      const stripeError = error as Stripe.errors.StripeError | null;
+      if (stripeError?.type === "StripeInvalidRequestError" && stripeError.statusCode === 404 && stripeError.code === "resource_missing") return null;
+      throw error;
+    });
+    return refund?.id === input.providerRefundId && hasExactDirectChargeRefundScope(refund, input) ? inspectStripeRefund(refund) : null;
+  }
+
+  const limit = 100;
+  const seen = new Set<string>();
+  let startingAfter: string | undefined;
+  let match: StripeRefundInspection | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const page = await refunds.list({ charge: input.providerChargeId, limit, starting_after: startingAfter }, options);
+    if (page?.object !== "list" || typeof page.has_more !== "boolean" || !Array.isArray(page.data) || page.data.length > limit) return null;
+    if (!page.data.length && (page.has_more || startingAfter)) return null;
+    for (const refund of page.data) {
+      if (!isStripeRefundReference(refund) || seen.has(refund.id)) return null;
+      seen.add(refund.id);
+      if (!hasExactDirectChargeRefundScope(refund, input)) continue;
+      if (match) return null;
+      match = inspectStripeRefund(refund);
+      if (!match) return null;
+    }
+    if (!page.has_more) return match;
+    startingAfter = page.data.at(-1)?.id;
+  }
+  return null;
 }
 
 export async function importStripeSettlementEvent(
