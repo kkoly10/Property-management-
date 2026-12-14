@@ -42,8 +42,14 @@ export const SCAN_WORKER_BATCH_SIZE = 3;
  */
 export const SCAN_WORKER_CONCURRENCY = 3;
 
-/** Wall clock reserved for claiming, recording outcomes, and the stall sweep around the scans. */
-export const SCAN_WORKER_OVERHEAD_SECONDS = 10;
+/** Each general scan queue RPC has a deadline, including settlement after a definite verdict refusal. */
+export const DOCUMENT_SCAN_RPC_TIMEOUT_MS = 2_500;
+
+/** Telemetry shares the time reserved after a scheduled job finishes. */
+export const SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS = 4_000;
+
+/** The stall sweep, claim, verdict, possible failure settlement, and the scheduled heartbeat. */
+export const SCAN_WORKER_OVERHEAD_SECONDS = (4 * DOCUMENT_SCAN_RPC_TIMEOUT_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS) / 1000;
 
 export const SCAN_SANDBOX_WORKER_BATCH_SIZE = 1;
 export const SCAN_SANDBOX_ATTEMPT_TIMEOUT_MS = 40_000;
@@ -52,8 +58,6 @@ export const SCAN_SANDBOX_SESSION_TIMEOUT_MS = 45_000;
 export const RENTAL_EVIDENCE_SCAN_CONCURRENCY = 3;
 export const RENTAL_EVIDENCE_SCAN_BUDGET_MS = 52_000;
 export const RENTAL_EVIDENCE_SCAN_RPC_TIMEOUT_MS = 4_000;
-/** Telemetry shares the time reserved after a scheduled job finishes. */
-export const SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS = 4_000;
 
 /**
  * The worst case: every job in the batch stalls until its timeout, in `concurrency`-sized waves.

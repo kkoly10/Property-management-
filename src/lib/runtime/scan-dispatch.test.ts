@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runDocumentScanDispatch } from "./jobs";
-import { SCAN_RELAY_TIMEOUT_MS, SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
+import { DOCUMENT_SCAN_RPC_TIMEOUT_MS, SCAN_RELAY_TIMEOUT_MS, SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS, SCAN_WORKER_CONCURRENCY, worstCaseScanRunSeconds } from "./budget";
 
 /**
  * Partial transport stalls: one job in a batch hangs while the others answer.
@@ -18,16 +18,23 @@ function supabaseDouble(jobs: unknown[], calls: Rpc[], options: {
   download?: (path: string, signal?: AbortSignal) => Promise<void>;
   readBlob?: (path: string) => Promise<ArrayBuffer>;
   missingSettlementResponseFor?: string;
+  awaitCompletion?: (jobId: unknown, signal: AbortSignal) => Promise<void>;
 } = {}) {
   return {
-    rpc: async (name: string, args: Record<string, unknown> = {}) => {
+    rpc: (name: string, args: Record<string, unknown> = {}) => ({ async abortSignal(signal: AbortSignal) {
       calls.push({ name, args });
       if (name === "claim_document_scan_jobs") return { data: { jobs }, error: null };
-      if (name === "complete_document_scan_attempt" && args.p_document_scan_job_id === options.missingSettlementResponseFor) {
-        throw new Error("Settlement response ended unexpectedly");
+      if (name === "complete_document_scan_attempt") {
+        if (args.p_document_scan_job_id === options.missingSettlementResponseFor) throw new Error("Settlement response ended unexpectedly");
+        try {
+          await options.awaitCompletion?.(args.p_document_scan_job_id, signal);
+        } catch (error) {
+          if (!signal.aborted) throw error;
+          return { data: null, error: { message: "Timed out awaiting completion" }, status: 0 };
+        }
       }
       return { data: {}, error: null };
-    },
+    } }),
     storage: {
       from: () => ({
         async download(path: string, _transformation: undefined, { signal }: { signal?: AbortSignal }) {
@@ -101,6 +108,10 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
 
     vi.useFakeTimers();
     const run = runDocumentScanDispatch(supabaseDouble(jobs, calls), { limit: 3, workerRunId: "stall-run-0001", stallMinutes: 30 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
+      .toEqual(jobs.filter((_, index) => index !== 1).map(({ documentScanJobId }) => documentScanJobId));
+    expect(calls.some(({ name }) => name === "fail_document_scan_attempt")).toBe(false);
     await vi.runAllTimersAsync();
     const result = await run;
     vi.useRealTimers();
@@ -279,6 +290,41 @@ describe("runDocumentScanDispatch under a partial transport stall", () => {
     expect(calls.filter(({ name }) => name === "complete_document_scan_attempt").map(({ args }) => args.p_document_scan_job_id))
       .toEqual(jobs.map(({ documentScanJobId }) => documentScanJobId));
     expect(calls.some(({ name }) => name === "fail_document_scan_attempt")).toBe(false);
+  });
+
+  it("bounds an unacknowledged settlement while confirming an independent verdict", async () => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), milliseconds);
+      return controller.signal;
+    });
+    try {
+      const calls: Rpc[] = [];
+      const [stalled, healthy] = [jobFixture(0), jobFixture(1)];
+      const confirmed: unknown[] = [];
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ verdict: "clean", reference: "ok" })));
+      const client = supabaseDouble([stalled, healthy], calls, {
+        async awaitCompletion(id, signal) {
+          if (id === stalled.documentScanJobId) {
+            await new Promise<void>((_resolve, reject) => {
+              signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          }
+          confirmed.push(id);
+        },
+      });
+      const run = runDocumentScanDispatch(client, { limit: 2, workerRunId: "unacknowledged-verdict", stallMinutes: 30 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(confirmed).toEqual([healthy.documentScanJobId]);
+      expect(timeout.mock.calls.filter(([deadline]) => deadline === DOCUMENT_SCAN_RPC_TIMEOUT_MS)).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(DOCUMENT_SCAN_RPC_TIMEOUT_MS);
+      expect(await run).toMatchObject({ ok: true, summary: { claimed: 2, cleaned: 1, failed: 1, unsettled: 1 } });
+      expect(calls.filter(({ name }) => name === "complete_document_scan_attempt")).toHaveLength(2);
+      expect(calls.some(({ name }) => name === "fail_document_scan_attempt")).toBe(false);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("leaves the claim unsettled when the SDK returns a lost response and records definite verdict refusals", async () => {

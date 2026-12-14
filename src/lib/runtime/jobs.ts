@@ -3,13 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getNotificationTransport, type TransportResult } from "@/lib/notifications/transport";
 import { hasTemplate, renderNotification } from "@/lib/notifications/templates";
 import { secureLinkUrl } from "@/lib/notifications/secure-link";
-import { getDocumentScanner, type DocumentObjectSource } from "@/lib/documents/scanner";
+import { getDocumentScanner, type DocumentObjectSource, type ScanResult } from "@/lib/documents/scanner";
 import { VERCEL_SCAN_PROVIDER_CODE } from "@/lib/documents/scanner-vercel";
 import { resolveVercelScannerSnapshot } from "@/lib/documents/scanner-snapshot";
 import { claimedNotificationJobSchema, type ClaimedNotificationJob } from "@/lib/validation/notification-worker";
 import { audienceForRelationshipType } from "@/lib/notifications/sender";
 import { claimedDocumentScanJobSchema } from "@/lib/validation/document-scan-worker";
-import { NOTIFICATION_WORKER_CONCURRENCY, SCAN_SANDBOX_WORKER_BATCH_SIZE, SCAN_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
+import { DOCUMENT_SCAN_RPC_TIMEOUT_MS, NOTIFICATION_WORKER_CONCURRENCY, SCAN_SANDBOX_WORKER_BATCH_SIZE, SCAN_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
 
 /**
  * The bodies of the scheduled workers, extracted so the manual POST routes and the cron GET routes run
@@ -240,14 +240,18 @@ export async function runDocumentScanDispatch(
     };
   }
 
-  const { error: sweepError } = await supabase.rpc("requeue_stalled_document_scans", { p_stall_minutes: input.stallMinutes });
+  function scanRpc(name: string, args: Record<string, unknown>, signal = AbortSignal.timeout(DOCUMENT_SCAN_RPC_TIMEOUT_MS)) {
+    return supabase.rpc(name, args).abortSignal(signal);
+  }
+
+  const { error: sweepError } = await scanRpc("requeue_stalled_document_scans", { p_stall_minutes: input.stallMinutes });
   if (sweepError) return { ok: false, status: 422, error: "Stalled document scans could not be swept." };
 
   const limit = scanner.providerCode === VERCEL_SCAN_PROVIDER_CODE
     ? Math.min(input.limit, SCAN_SANDBOX_WORKER_BATCH_SIZE)
     : input.limit;
   const claimRunId = crypto.randomUUID();
-  const { data: claim, error: claimError } = await supabase.rpc("claim_document_scan_jobs", {
+  const { data: claim, error: claimError } = await scanRpc("claim_document_scan_jobs", {
     p_limit: limit,
     p_worker_run_id: claimRunId,
   });
@@ -274,40 +278,22 @@ export async function runDocumentScanDispatch(
   let failed = 0;
   let unsettled = 0;
 
-  // Scanned with BOUNDED parallelism, then recorded sequentially. Sequential scanning made the run's
-  // worst case (batch size x relay timeout) exceed any serverless duration budget, and a function
-  // killed mid-run leaves every claimed job in 'scanning' until the stall sweep — so one timeout
-  // stranded the whole batch. Bounded rather than unbounded because the relay is someone else's
-  // service, and a cron that fans out arbitrarily wide causes the outage it was meant to survive.
-  const scanned: { job: (typeof jobs.data)[number]; result: Awaited<ReturnType<typeof scanner.scan>> }[] = [];
-  for (let offset = 0; offset < jobs.data.length; offset += SCAN_WORKER_CONCURRENCY) {
-    const wave = jobs.data.slice(offset, offset + SCAN_WORKER_CONCURRENCY);
-    const results = await Promise.allSettled(wave.map((job) => scanner.scan(
-      { documentScanJobId: job.documentScanJobId, storageBucket: job.storageBucket, storagePath: job.storagePath },
-      source,
-    )));
-    results.forEach((result, index) => scanned.push({
-      job: wave[index],
-      result: result.status === "fulfilled" ? result.value
-        : { ok: false, errorCode: "SCAN_ATTEMPT_INTERRUPTED", retryable: true },
-    }));
-  }
-
-  async function settleScan({ job, result }: (typeof scanned)[number]) {
+  async function settleScan(job: (typeof jobs.data)[number], result: ScanResult) {
     if (result.ok) {
       // The digest travels with the verdict. complete_document_scan re-proves it against the job AND
       // the live version, so a scanner that read a different object cannot clean this one.
-      const { error, status } = await supabase.rpc("complete_document_scan_attempt", {
+      const deadline = AbortSignal.timeout(DOCUMENT_SCAN_RPC_TIMEOUT_MS);
+      const { error, status } = await scanRpc("complete_document_scan_attempt", {
         p_document_scan_job_id: job.documentScanJobId,
         p_worker_run_id: claimRunId,
         p_verdict: result.verdict,
         p_observed_sha256_hex: result.observedSha256Hex,
         p_provider_code: result.providerCode,
         p_provider_reference: result.providerReference,
-      });
+      }, deadline);
       if (error) {
         // The SDK's status 0 can hide a committed verdict. Leave the claim for normal recovery.
-        if (status === 0 || error.message.includes("QUEUE_ATTEMPT_STALE")) {
+        if (deadline.aborted || status === 0 || error.message.includes("QUEUE_ATTEMPT_STALE")) {
           unsettled += 1;
           failed += 1;
           return;
@@ -316,7 +302,7 @@ export async function runDocumentScanDispatch(
         // ATTEMPT, not a verdict: report it so the job leaves 'scanning' and the document stays
         // quarantined. A mismatch will not fix itself, so it is not retryable.
         const mismatch = error.message.includes("SCAN_TARGET_MISMATCH") || error.message.includes("DOCUMENT_VERSION_NOT_SCANNABLE");
-        const { error: settlementError } = await supabase.rpc("fail_document_scan_attempt", {
+        const { error: settlementError } = await scanRpc("fail_document_scan_attempt", {
           p_document_scan_job_id: job.documentScanJobId,
           p_worker_run_id: claimRunId,
           p_error_code: mismatch ? "SCAN_TARGET_MISMATCH" : "VERDICT_NOT_APPLIED",
@@ -330,7 +316,7 @@ export async function runDocumentScanDispatch(
         rejected += 1;
       }
     } else {
-      const { error } = await supabase.rpc("fail_document_scan_attempt", {
+      const { error } = await scanRpc("fail_document_scan_attempt", {
         p_document_scan_job_id: job.documentScanJobId,
         p_worker_run_id: claimRunId,
         p_error_code: result.errorCode,
@@ -341,14 +327,23 @@ export async function runDocumentScanDispatch(
     }
   }
 
-  for (const attempt of scanned) {
-    try {
-      await settleScan(attempt);
-    } catch {
-      // The settlement may have committed before its response was lost. Keep that claim fenced.
-      unsettled += 1;
-      failed += 1;
-    }
+  for (let offset = 0; offset < jobs.data.length; offset += SCAN_WORKER_CONCURRENCY) {
+    const wave = jobs.data.slice(offset, offset + SCAN_WORKER_CONCURRENCY);
+    // Each ready verdict can settle while other scans are still waiting on storage or the scanner.
+    const results = await Promise.allSettled(wave.map(async (job) => {
+      let result: ScanResult;
+      try {
+        result = await scanner.scan({ documentScanJobId: job.documentScanJobId,
+          storageBucket: job.storageBucket, storagePath: job.storagePath }, source);
+      } catch {
+        result = { ok: false, errorCode: "SCAN_ATTEMPT_INTERRUPTED", retryable: true };
+      }
+      await settleScan(job, result);
+    }));
+    const interrupted = results.filter(({ status }) => status === "rejected").length;
+    // A rejected settlement may have committed before the response was lost. Keep its claim fenced.
+    unsettled += interrupted;
+    failed += interrupted;
   }
 
   return {

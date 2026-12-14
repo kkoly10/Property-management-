@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DOCUMENT_SCAN_RPC_TIMEOUT_MS,
   NOTIFICATION_RELAY_TIMEOUT_MS,
   NOTIFICATION_WORKER_BATCH_SIZE,
   NOTIFICATION_WORKER_CONCURRENCY,
@@ -42,6 +43,10 @@ it("bounds scheduled mail even when every relay call times out", () => {
 });
 
 describe("the scan worker's execution budget", () => {
+  it("includes queue RPC deadlines and heartbeat time in the configured scan budget", () => {
+    expect(SCAN_WORKER_OVERHEAD_SECONDS * 1000)
+      .toBeGreaterThanOrEqual(4 * DOCUMENT_SCAN_RPC_TIMEOUT_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS);
+  });
   it("reserves time for claim, scan, cleanup, and settlement inside both evidence routes", () => {
     const upload = readFileSync(resolve(__dirname, "../../app/api/v1/rental-applications/evidence/route.ts"), "utf8");
     const cron = readFileSync(resolve(__dirname, "../../app/api/internal/cron/document-scans/route.ts"), "utf8");
