@@ -87,7 +87,8 @@ it("localizes the exact original and its amount, versions and controls while kee
   const position = screen.getByText("Posición neta del propietario", { exact: true }).parentElement!;
   const amount = new Intl.NumberFormat("es-MX", { style: "currency", currency: "CAD" }).format(550).replace(/\s/g, " ");
   expect(within(position).getByText(amount, { exact: true })).toBeVisible();
-  expect(screen.getByRole("link", { name: /^Estados de cuenta$/ })).toHaveAttribute("href", "/owner/statements?lang=es-MX");
+  expect(within(screen.getByRole("article")).getByRole("link", { name: /^Estados de cuenta$/ }))
+    .toHaveAttribute("href", "/owner/statements?lang=es-MX");
   expect(screen.getByRole("link", { name: "Ver la versión más reciente (v2)" })).toHaveAttribute("href", `/owner/statements/${correctedId}?lang=es-MX`);
   expect(screen.getByRole("link", { name: "Descargar CSV con encabezados en inglés" })).toHaveAttribute("href", `/api/v1/owner-statements/${originalId}/export`);
   expect(screen.getByRole("button", { name: "Guardar como PDF" })).toBeVisible();
