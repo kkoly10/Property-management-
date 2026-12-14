@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { TenancyRenewal } from "@/lib/validation/tenancy-renewal";
+import {
+  renewalExpectedActorHeader, renewalOperationReceiptHeader, renewalRejectionHeader, type TenancyRenewal,
+} from "@/lib/validation/tenancy-renewal";
 import { RenewalView } from "./renewal-view";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
+const actorId = "10000000-0000-4000-8000-000000000001";
 const tenancyId = "20000000-0000-4000-8000-000000000002";
 const versionId = "30000000-0000-4000-8000-000000000003";
 const organizationId = "40000000-0000-4000-8000-000000000004";
@@ -29,6 +32,11 @@ const signedScheduled: TenancyRenewal = {
   }],
 };
 
+const receiptFor = (body: object) => (_url: string, request: RequestInit) =>
+  Response.json(body, { headers: { [renewalOperationReceiptHeader]: JSON.parse(String(request.body)).operationKey } });
+const refused = (body: object, status: number) =>
+  Response.json(body, { status, headers: { [renewalRejectionHeader]: "true" } });
+
 afterEach(() => {
   cleanup();
   refresh.mockClear();
@@ -36,12 +44,12 @@ afterEach(() => {
 });
 
 it("lets an MFA-verified owner review and submit the already signed amount", async () => {
-  const fetchRenewal = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+  const fetchRenewal = vi.fn().mockImplementation(receiptFor({
     tenancyId, renewalId, leaseId: null, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30",
     amendedRent: { amountMinor: "137500", approvalRevision },
-  }), { status: 200 }));
+  }));
   vi.stubGlobal("fetch", fetchRenewal);
-  render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  render(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
 
   fireEvent.change(screen.getByLabelText("Renewed term ends"), { target: { value: "2027-04-30" } });
   fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
@@ -59,12 +67,12 @@ it("lets an MFA-verified owner review and submit the already signed amount", asy
 });
 
 it("requires fresh confirmation after changing renewal mode, rent, or end date", async () => {
-  const fetchRenewal = vi.fn().mockResolvedValue(Response.json({
+  const fetchRenewal = vi.fn().mockImplementation(receiptFor({
     tenancyId, renewalId, leaseId: null, state: "scheduled", startOn: "2026-12-07", endOn: "2027-05-31",
     amendedRent: { amountMinor: "140000", approvalRevision },
   }));
   vi.stubGlobal("fetch", fetchRenewal);
-  const { container } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const { container } = render(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
   const end = screen.getByLabelText("Renewed term ends");
   fireEvent.change(end, { target: { value: "2027-04-30" } });
   fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
@@ -101,7 +109,7 @@ it.each([
   ["first charge date", { firstContinuingChargeOn: "2026-12-14" }],
   ["current shown amount", { rentMinor: "130000" }],
 ] as const)("clears confirmation when the %s changes while preserving the existing draft", (_field, change) => {
-  const { rerender } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const { rerender } = render(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
   fireEvent.change(screen.getByLabelText("Renewed term ends"), { target: { value: "2027-04-30" } });
   fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
   fireEvent.click(screen.getByLabelText("Record a different rent from the signed renewal"));
@@ -109,23 +117,23 @@ it.each([
   const confirmation = screen.getByLabelText(/I reviewed the externally signed renewal/);
   fireEvent.click(confirmation);
 
-  rerender(<RenewalView record={{ ...signedTerm }} organizationId={organizationId} />);
+  rerender(<RenewalView actorId={actorId} record={{ ...signedTerm }} organizationId={organizationId} />);
   expect(confirmation).toBeChecked();
-  rerender(<RenewalView record={{ ...signedTerm, ...change }} organizationId={organizationId} />);
+  rerender(<RenewalView actorId={actorId} record={{ ...signedTerm, ...change }} organizationId={organizationId} />);
   expect(confirmation).not.toBeChecked();
   expect(screen.getByRole("button", { name: "Schedule renewal" })).toBeDisabled();
   expect(screen.getByLabelText("Signed renewal PDF")).toHaveValue(versionId);
   expect(screen.getByLabelText("Renewed term ends")).toHaveValue("2027-04-30");
   expect(screen.getByLabelText("New signed rent (USD)")).toHaveValue("1375.00");
 
-  rerender(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  rerender(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
   expect(confirmation).not.toBeChecked();
 });
 
 it("declines to send dates that differ from the reviewed form even without an input change event", () => {
   const fetchRenewal = vi.fn();
   vi.stubGlobal("fetch", fetchRenewal);
-  const { container } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const { container } = render(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
   const end = screen.getByLabelText<HTMLInputElement>("Renewed term ends");
   fireEvent.change(end, { target: { value: "2027-04-30" } });
   fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
@@ -142,13 +150,13 @@ it("declines to send dates that differ from the reviewed form even without an in
 it("refreshes unavailable PDF choices and requires a new review without dropping the draft dates and rent", async () => {
   const replacementVersionId = "80000000-0000-4000-8000-000000000008";
   const fetchRenewal = vi.fn()
-    .mockResolvedValueOnce(Response.json({ code: "RENEWAL_SOURCE_CHANGED", error: "Choose a current clean PDF and confirm your review again." }, { status: 422 }))
-    .mockResolvedValueOnce(Response.json({
+    .mockResolvedValueOnce(refused({ code: "RENEWAL_SOURCE_CHANGED", error: "Choose a current clean PDF and confirm your review again." }, 422))
+    .mockImplementationOnce(receiptFor({
       tenancyId, renewalId, leaseId: null, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30",
       amendedRent: { amountMinor: "137500", approvalRevision },
     }));
   vi.stubGlobal("fetch", fetchRenewal);
-  const { rerender } = render(<RenewalView record={signedTerm} organizationId={organizationId} />);
+  const { rerender } = render(<RenewalView actorId={actorId} record={signedTerm} organizationId={organizationId} />);
 
   fireEvent.change(screen.getByLabelText("Renewed term ends"), { target: { value: "2027-04-30" } });
   fireEvent.change(screen.getByLabelText("Signed renewal PDF"), { target: { value: versionId } });
@@ -165,7 +173,7 @@ it("refreshes unavailable PDF choices and requires a new review without dropping
   expect(screen.queryByRole("button", { name: "Retry same request" })).not.toBeInTheDocument();
 
   const refreshed = { ...signedTerm, documents: [{ id: replacementVersionId, documentId, label: "Renewal · version 3" }] };
-  rerender(<RenewalView record={refreshed} organizationId={organizationId} />);
+  rerender(<RenewalView actorId={actorId} record={refreshed} organizationId={organizationId} />);
   expect(screen.getByLabelText("Renewed term ends")).toHaveValue("2027-04-30");
   expect(screen.getByLabelText("New signed rent (USD)")).toHaveValue("1375.00");
   expect(screen.getByLabelText("Signed renewal PDF")).toHaveValue("");
@@ -186,13 +194,13 @@ it("refreshes unavailable PDF choices and requires a new review without dropping
 });
 
 it("shows the pinned scheduled evidence and requires the property-local date", () => {
-  const { rerender } = render(<RenewalView organizationId={organizationId} record={signedScheduled} />);
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={signedScheduled} />);
   expect(screen.getByText(/Signed rent \$1,375.00/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Apply dated renewal" })).toBeNull();
   expect(screen.getByText(/Apply the recorded rent change on 2026-12-07/)).toBeVisible();
 
-  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-07" }} />);
+  rerender(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-07" }} />);
   expect(screen.getByText("The reviewed effective date is today in the property's local time.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Apply dated renewal" })).toBeEnabled();
 });
@@ -202,7 +210,7 @@ it.each([
   { tenancyStatus: "notice_given", localToday: "2026-12-07", message: /tenancy status changed/ },
   { tenancyStatus: "closed", localToday: "2026-12-07", message: /tenancy is closed/ },
 ] as const)("explains the blocked scheduled change for $tenancyStatus on $localToday", ({ tenancyStatus, localToday, message }) => {
-  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, tenancyStatus, localToday }} />);
+  render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, tenancyStatus, localToday }} />);
   expect(screen.getByText(message)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Apply dated renewal" })).not.toBeInTheDocument();
   expect(screen.getByText("Cancel the scheduled record to release its reserved PDF.")).toBeVisible();
@@ -210,14 +218,14 @@ it.each([
 });
 
 it("keeps signed apply and cancellation behind the exact owner MFA gate", () => {
-  const { rerender } = render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled,
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled,
     localToday: "2026-12-07", rentChange: { revision: null, mfaVerified: false },
   }} />);
   expect(screen.queryByRole("button", { name: "Apply dated renewal" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Verify with MFA to update this signed rent change" })).toBeVisible();
 
-  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-08", rentChange: null }} />);
+  rerender(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-08", rentChange: null }} />);
   expect(screen.queryByRole("button", { name: "Cancel scheduled renewal" })).not.toBeInTheDocument();
   expect(screen.queryByText("Cancel the scheduled record to release its reserved PDF.")).not.toBeInTheDocument();
 });
@@ -225,12 +233,12 @@ it("keeps signed apply and cancellation behind the exact owner MFA gate", () => 
 it("keeps the unavailable scheduled pin and permits only the existing exact cancellation", async () => {
   const approved = signedScheduled.renewals[0];
   const fetchRenewal = vi.fn()
-    .mockResolvedValueOnce(Response.json({ code: "RENEWAL_PIN_UNAVAILABLE", error: "Cancel the scheduled renewal before reviewing a current clean PDF." }, { status: 422 }))
-    .mockResolvedValueOnce(Response.json({
+    .mockResolvedValueOnce(refused({ code: "RENEWAL_PIN_UNAVAILABLE", error: "Cancel the scheduled renewal before reviewing a current clean PDF." }, 422))
+    .mockImplementationOnce(receiptFor({
       tenancyId, renewalId, leaseId: null, state: "canceled", startOn: approved.startOn, endOn: approved.endOn, amendedRent: approved.amendedRent,
     }));
   vi.stubGlobal("fetch", fetchRenewal);
-  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, localToday: approved.startOn }} />);
+  render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, localToday: approved.startOn }} />);
 
   fireEvent.click(screen.getByRole("button", { name: "Apply dated renewal" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cancel the scheduled renewal before reviewing a current clean PDF.");
@@ -251,12 +259,12 @@ it("keeps the unavailable scheduled pin and permits only the existing exact canc
 it("submits the exact signed renewal approval when canceling and retains the canceled history", async () => {
   const record = { ...signedScheduled, localToday: "2026-12-08" };
   const approved = signedScheduled.renewals[0];
-  const fetchRenewal = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+  const fetchRenewal = vi.fn().mockImplementation(receiptFor({
     tenancyId, renewalId, leaseId: null, state: "canceled", startOn: approved.startOn, endOn: approved.endOn,
     amendedRent: approved.amendedRent,
-  })));
+  }));
   vi.stubGlobal("fetch", fetchRenewal);
-  const { rerender } = render(<RenewalView organizationId={organizationId} record={record} />);
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={record} />);
 
   fireEvent.click(screen.getByRole("button", { name: "Cancel scheduled renewal" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Scheduled renewal canceled.");
@@ -265,7 +273,7 @@ it("submits the exact signed renewal approval when canceling and retains the can
     organizationId, action: "cancel", renewalId, approvalRevision, operationKey: expect.any(String),
   });
 
-  rerender(<RenewalView organizationId={organizationId} record={{ ...record, renewals: [{ ...approved, state: "canceled" }] }} />);
+  rerender(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...record, renewals: [{ ...approved, state: "canceled" }] }} />);
   expect(screen.getByText("Renewal history")).toBeVisible();
   expect(screen.getByText("canceled", { exact: true })).toBeVisible();
   expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
@@ -275,11 +283,11 @@ it("submits the exact signed renewal approval when canceling and retains the can
 
 it("opens exact effective evidence only when the historical read includes it", () => {
   const effective = { ...signedScheduled.renewals[0], state: "effective" as const };
-  const { rerender } = render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, renewals: [effective] }} />);
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, renewals: [effective] }} />);
   expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
     .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
 
-  rerender(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, canManage: false,
+  rerender(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, canManage: false,
     renewals: [{ ...effective, signedDocument: null }], rentChange: null }} />);
   expect(screen.getByText("effective", { exact: true })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Download reviewed renewal PDF" })).toBeNull();
@@ -287,9 +295,82 @@ it("opens exact effective evidence only when the historical read includes it", (
 
 it.each(["scheduled", "effective", "canceled"] as const)("links the exact reviewed PDF for a %s same-rate renewal", (state) => {
   const sameRate = { ...signedScheduled.renewals[0], state, amendedRent: undefined };
-  render(<RenewalView organizationId={organizationId} record={{ ...signedScheduled, renewals: [sameRate] }} />);
+  render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, renewals: [sameRate] }} />);
 
   expect(screen.getByRole("link", { name: "Download reviewed renewal PDF" }))
     .toHaveAttribute("href", `/api/v1/documents/${documentId}/download?versionId=${versionId}`);
   expect(screen.queryByText(/Signed rent \$1,375\.00/)).not.toBeInTheDocument();
+});
+
+const effectiveReceipt = {
+  tenancyId, renewalId, leaseId: documentId, state: "effective", startOn: "2026-12-07", endOn: "2027-04-30",
+  amendedRent: { amountMinor: "137500", approvalRevision },
+};
+
+it("holds exact signed apply after a lost response and a later MFA refusal until the original receipt arrives", async () => {
+  const fetchRenewal = vi.fn()
+    .mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce(refused({ code: "MFA_REQUIRED", error: "Verify with your authenticator." }, 403))
+    .mockImplementationOnce(receiptFor(effectiveReceipt));
+  vi.stubGlobal("fetch", fetchRenewal);
+  const record = { ...signedScheduled, localToday: "2026-12-07" };
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={record} />);
+  fireEvent.click(screen.getByRole("button", { name: "Apply dated renewal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The result could not be confirmed.");
+  const retry = screen.getByRole("button", { name: "Retry same request" });
+  expect(retry).toBeEnabled();
+  await waitFor(() => expect(retry).toHaveFocus());
+  expect(screen.getByRole("link", { name: /Check recorded renewal/ })).toHaveAttribute("href",
+    `/app/tenancies/${tenancyId}/renewal#scheduled-renewal-${renewalId}`);
+  expect(screen.getByRole("link", { name: /Check recorded renewal/ })).toHaveAttribute("target", "_blank");
+  expect(screen.getByRole("button", { name: "Cancel scheduled renewal" })).toBeDisabled();
+  expect(fetchRenewal.mock.calls[0][1].headers[renewalExpectedActorHeader]).toBe(actorId);
+
+  fireEvent.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The latest retry was rejected. Verify with your authenticator.");
+  expect(screen.getByRole("link", { name: /Verify with MFA \(opens/ })).toHaveAttribute("target", "_blank");
+  expect(screen.queryByRole("button", { name: "Reload renewal" })).not.toBeInTheDocument();
+  rerender(<RenewalView actorId={actorId} organizationId={organizationId} record={{
+    ...record, renewals: [{ ...record.renewals[0], state: "effective" }],
+  }} />);
+  expect(screen.getByText("effective", { exact: true }).closest("li")).toHaveAttribute("id", `scheduled-renewal-${renewalId}`);
+  expect(retry).toBeEnabled();
+
+  fireEvent.click(retry);
+  expect(await screen.findByRole("status")).toHaveTextContent("Renewal effective.");
+  expect(fetchRenewal.mock.calls).toEqual(Array(3).fill(fetchRenewal.mock.calls[0]));
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["operation key", effectiveReceipt, false],
+  ["approval", { ...effectiveReceipt, amendedRent: { ...effectiveReceipt.amendedRent, approvalRevision: revision } }, true],
+  ["amount", { ...effectiveReceipt, amendedRent: { ...effectiveReceipt.amendedRent, amountMinor: "140000" } }, true],
+  ["start date", { ...effectiveReceipt, startOn: "2026-12-06" }, true],
+  ["end date", { ...effectiveReceipt, endOn: "2027-05-31" }, true],
+  ["lease", { ...effectiveReceipt, leaseId: null }, true],
+  ["renewal", { ...effectiveReceipt, renewalId: currentLeaseId }, true],
+])("keeps a different %s in a successful response unconfirmed", async (_field, body, correctKey) => {
+  const fetchRenewal = vi.fn().mockImplementation(correctKey ? receiptFor(body)
+    : () => Response.json(body, { headers: { [renewalOperationReceiptHeader]: currentLeaseId } }));
+  vi.stubGlobal("fetch", fetchRenewal);
+  render(<RenewalView actorId={actorId} organizationId={organizationId} record={{ ...signedScheduled, localToday: "2026-12-07" }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Apply dated renewal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The result could not be confirmed.");
+  expect(screen.getByRole("button", { name: "Retry same request" })).toBeEnabled();
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it("does not replay an attempt after its actor changes", async () => {
+  const fetchRenewal = vi.fn().mockRejectedValue(new TypeError("Connection lost"));
+  vi.stubGlobal("fetch", fetchRenewal);
+  const record = { ...signedScheduled, localToday: "2026-12-07" };
+  const { rerender } = render(<RenewalView actorId={actorId} organizationId={organizationId} record={record} />);
+  fireEvent.click(screen.getByRole("button", { name: "Apply dated renewal" }));
+  await screen.findByRole("alert");
+  rerender(<RenewalView actorId={documentId} organizationId={organizationId} record={record} />);
+  expect(screen.queryByRole("button", { name: "Retry same request" })).not.toBeInTheDocument();
+  expect(screen.getByText("Reopen the renewal with the original operator account.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Apply dated renewal" })).toBeDisabled();
+  expect(fetchRenewal).toHaveBeenCalledOnce();
 });

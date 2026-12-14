@@ -18,9 +18,11 @@ export default async function TenancyRenewalPage({ params }: { params: Promise<{
   </div>;
 
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("get_tenancy_renewal", {
-    p_organization_id: context.active.organizationId, p_tenancy_id: id.data,
-  });
+  const organizationId = context.active.organizationId;
+  const [{ data, error }, auth] = await Promise.all([
+    supabase.rpc("get_tenancy_renewal", { p_organization_id: organizationId, p_tenancy_id: id.data }),
+    supabase.auth.getUser(),
+  ]);
   if (error?.code === "P0002" || error?.code === "42501") notFound();
   const renewal = tenancyRenewal.safeParse(data);
   if (error || !renewal.success || renewal.data.tenancyId !== id.data) return <div className="max-w-2xl space-y-4">
@@ -28,5 +30,7 @@ export default async function TenancyRenewalPage({ params }: { params: Promise<{
     <p role="alert" className="text-muted-foreground">The renewal record is temporarily unavailable.</p>
     <Button asChild variant="outline"><Link href={`/app/tenancies/${id.data}/closeout`}>Return to tenancy</Link></Button>
   </div>;
-  return <RenewalView key={id.data} record={renewal.data} organizationId={context.active.organizationId} />;
+  const actorId = !auth.error && auth.data.user ? auth.data.user.id : null;
+  return <RenewalView key={`${actorId}/${organizationId}/${id.data}`}
+    record={renewal.data} organizationId={organizationId} actorId={actorId} />;
 }

@@ -1,10 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
+import { renewalExpectedActorHeader, renewalOperationReceiptHeader, renewalRejectionHeader } from "@/lib/validation/tenancy-renewal";
 
-const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ context: vi.fn(), rpc: vi.fn(), getUser: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: mocks.context }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc, auth: { getUser: mocks.getUser } }) }));
 
+const actorId = "70000000-0000-4000-8000-000000000007";
+const signedLeaseId = "80000000-0000-4000-8000-000000000008";
 const organizationId = "10000000-0000-4000-8000-000000000001";
 const tenancyId = "20000000-0000-4000-8000-000000000002";
 const documentVersionId = "30000000-0000-4000-8000-000000000003";
@@ -18,9 +21,11 @@ const request = { organizationId, action: "schedule", operationKey, priorLeaseId
 const baseReceipt = { tenancyId, renewalId, state: "scheduled", startOn: "2026-12-07", endOn: "2027-04-30", leaseId: null };
 const changed = { amountMinor: "137500", approvalRevision };
 
-function post(body: object) {
+function post(body: object, expectedActorId?: string) {
   return POST(new Request("https://app.crecyos.com/api/v1/tenancies/" + tenancyId + "/renewal", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: {
+      "Content-Type": "application/json", ...(expectedActorId === undefined ? {} : { [renewalExpectedActorHeader]: expectedActorId }),
+    }, body: JSON.stringify(body),
   }), { params: Promise.resolve({ tenancyId }) });
 }
 
@@ -28,6 +33,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.context.mockResolvedValue({ state: "active", active: { organizationId } });
   mocks.rpc.mockResolvedValue({ data: { ...baseReceipt, amendedRent: changed } });
+  mocks.getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
 });
 
 it("forwards the explicit signed amount, prior term revision and exact PDF", async () => {
@@ -42,12 +48,16 @@ it("forwards the explicit signed amount, prior term revision and exact PDF", asy
 
 it("keeps the legacy same-rent RPC signature", async () => {
   mocks.rpc.mockResolvedValueOnce({ data: baseReceipt });
-  expect((await post(request)).status).toBe(200);
+  const response = await post(request);
+  expect(response.status).toBe(200);
+  expect(response.headers.get(renewalOperationReceiptHeader)).toBeNull();
+  expect(await response.json()).toEqual(baseReceipt);
+  expect(mocks.getUser).not.toHaveBeenCalled();
   expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("p_expected_revision");
 });
 
 it("refuses a response to applying a different approval", async () => {
-  mocks.rpc.mockResolvedValueOnce({ data: { ...baseReceipt, state: "effective", amendedRent: changed } });
+  mocks.rpc.mockResolvedValueOnce({ data: { ...baseReceipt, state: "effective", leaseId: signedLeaseId, amendedRent: changed } });
   const response = await post({ organizationId, operationKey, action: "apply", renewalId, approvalRevision: "c".repeat(64) });
   expect(response.status).toBe(502);
 });
@@ -114,4 +124,45 @@ it("rejects changed-rent requests with an unreviewed amount or workspace mismatc
   mocks.context.mockResolvedValueOnce({ state: "active", active: { organizationId: tenancyId } });
   expect((await post({ ...request, amendedRent: { amountMinor: 137500, expectedRevision } })).status).toBe(409);
   expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it("returns the original operation header only after the verified actor and exact signed result match", async () => {
+  const applied = { ...baseReceipt, state: "effective", leaseId: signedLeaseId, amendedRent: changed };
+  mocks.rpc.mockResolvedValueOnce({ data: applied });
+  const response = await post({ organizationId, operationKey, action: "apply", renewalId, approvalRevision }, actorId);
+  expect(response.status).toBe(200);
+  expect(response.headers.get(renewalOperationReceiptHeader)).toBe(operationKey);
+  expect(await response.json()).toEqual(applied);
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("transition_tenancy_renewal", expect.objectContaining({
+    p_tenancy_id: tenancyId, p_action: "apply", p_operation_key: operationKey, p_renewal_id: renewalId,
+    p_expected_revision: approvalRevision,
+  }));
+});
+
+it("blocks the previous actor’s attempt before the command and distinguishes auth transport uncertainty", async () => {
+  mocks.getUser.mockResolvedValueOnce({ data: { user: { id: signedLeaseId } }, error: null })
+    .mockResolvedValueOnce({ error: { name: "AuthRetryableFetchError" } });
+  const wrongActor = await post(request, actorId);
+  expect(wrongActor.status).toBe(401);
+  expect(wrongActor.headers.get(renewalRejectionHeader)).toBe("true");
+  expect(wrongActor.headers.get(renewalOperationReceiptHeader)).toBeNull();
+  const unknown = await post(request, actorId);
+  expect(unknown.status).toBe(502);
+  expect(unknown.headers.get(renewalRejectionHeader)).toBeNull();
+  expect(unknown.headers.get(renewalOperationReceiptHeader)).toBeNull();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+});
+
+it("does not acknowledge a different end date or a failed signed approval", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { ...baseReceipt, endOn: "2027-05-31" } })
+    .mockResolvedValueOnce({ error: { code: "42501", message: "MFA_REQUIRED" } });
+  const wrongPeriod = await post(request, actorId);
+  expect(wrongPeriod.status).toBe(502);
+  expect(wrongPeriod.headers.get(renewalOperationReceiptHeader)).toBeNull();
+  const refused = await post({ ...request, amendedRent: { amountMinor: 137500, expectedRevision } }, actorId);
+  expect(refused.status).toBe(403);
+  expect(refused.headers.get(renewalRejectionHeader)).toBe("true");
+  expect(await refused.json()).toMatchObject({ code: "MFA_REQUIRED" });
+  expect(refused.headers.get(renewalOperationReceiptHeader)).toBeNull();
 });

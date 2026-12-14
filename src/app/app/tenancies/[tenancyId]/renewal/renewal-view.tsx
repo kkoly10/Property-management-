@@ -2,12 +2,25 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { renewalReceipt, type RenewalCommand, type TenancyRenewal } from "@/lib/validation/tenancy-renewal";
+import {
+  readRenewalCommandReceipt, renewalExpectedActorHeader, renewalOperationReceiptHeader, renewalRejectionHeader,
+  type RenewalCommand, type TenancyRenewal,
+} from "@/lib/validation/tenancy-renewal";
+
+type RenewalAttempt = {
+  command: RenewalCommand;
+  actorId: string;
+  tenancyId: string;
+  startOn: string;
+  endOn: string;
+  amountMinor?: string;
+};
+const unconfirmed = "The result could not be confirmed. Retry the same request.";
 
 function formatRent(minor: string, currency: TenancyRenewal["currency"]) {
   const amount = BigInt(minor);
@@ -37,10 +50,16 @@ function signedRentTiming({ tenancyStatus, localToday }: TenancyRenewal, effecti
   return "The reviewed effective date is today in the property's local time.";
 }
 
-export function RenewalView({ record, organizationId }: { record: TenancyRenewal; organizationId: string }) {
+export function RenewalView({ record, organizationId, actorId }: {
+  record: TenancyRenewal;
+  organizationId: string;
+  actorId: string | null;
+}) {
   const router = useRouter();
   const inFlight = useRef(false);
-  const [pending, setPending] = useState<RenewalCommand | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState<RenewalAttempt | null>(null);
+  const [retryNeedsMfa, setRetryNeedsMfa] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(false);
   const [change, setChange] = useState<{ id: string; state: string } | null>(null);
@@ -68,50 +87,70 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
     revision: record.rentChange?.revision, mfaVerified: record.rentChange?.mfaVerified,
   });
   const confirmed = reviewedTerms?.scope === reviewScope;
-  const canSchedule = record.canManage && !scheduled && record.canSchedule;
+  const canSchedule = !!actorId && record.canManage && !scheduled && record.canSchedule;
   if (reviewedTerms && (!confirmed || !canSchedule)) setReviewedTerms(null);
-  const mfaHref = "/settings/security/mfa?returnTo=" + encodeURIComponent(`/app/tenancies/${record.tenancyId}/renewal`);
-  const canTransition = record.canManage && (!scheduled?.amendedRent || record.rentChange?.mfaVerified);
+  const renewalPath = `/app/tenancies/${record.tenancyId}/renewal`;
+  const mfaHref = "/settings/security/mfa?returnTo=" + encodeURIComponent(renewalPath);
+  const canTransition = !!actorId && record.canManage && (!scheduled?.amendedRent || record.rentChange?.mfaVerified);
 
-  async function send(command: RenewalCommand) {
-    if (inFlight.current) return;
+  const pendingInScope = pending && pending.actorId === actorId && pending.command.organizationId === organizationId
+    && pending.tenancyId === record.tenancyId;
+
+  useEffect(() => {
+    if (pendingInScope && !busy) retryButton.current?.focus();
+  }, [pendingInScope, busy]);
+
+  async function send(attempt: RenewalAttempt, retry = false) {
+    if (inFlight.current || actorId !== attempt.actorId || organizationId !== attempt.command.organizationId
+      || record.tenancyId !== attempt.tenancyId) return;
     inFlight.current = true;
-    setPending(command);
+    setPending(attempt);
     setBusy(true);
     setMessage(null);
+    setRetryNeedsMfa(false);
+    const { command } = attempt;
     try {
-      const response = await fetch(`/api/v1/tenancies/${record.tenancyId}/renewal`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
+      const response = await fetch(`/api/v1/tenancies/${attempt.tenancyId}/renewal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", [renewalExpectedActorHeader]: attempt.actorId },
+        body: JSON.stringify(command),
       });
-      const data = await response.json();
-      const result = renewalReceipt.safeParse(data);
-      if (response.ok && result.success && result.data.tenancyId === record.tenancyId) {
-        setChange({ id: result.data.renewalId, state: result.data.state });
+      const data = await response.json().catch(() => null);
+      const result = readRenewalCommandReceipt(data, attempt.tenancyId, command);
+      if (response.ok && result && response.headers.get(renewalOperationReceiptHeader) === command.operationKey
+        && result.startOn === attempt.startOn && result.endOn === attempt.endOn && result.amendedRent?.amountMinor === attempt.amountMinor) {
+        setChange({ id: result.renewalId, state: result.state });
         setPending(null);
-        const text = result.data.state === "canceled" && result.data.amendedRent
-          ? "Scheduled renewal canceled." : `Renewal ${result.data.state}.`;
+        const text = result.state === "canceled" && result.amendedRent
+          ? "Scheduled renewal canceled." : `Renewal ${result.state}.`;
         setMessage({ error: false, text });
         router.refresh();
-      } else if (response.status >= 400 && response.status < 500) {
+      } else if (response.status >= 400 && response.status < 500 && response.headers.get(renewalRejectionHeader) === "true"
+        && typeof data?.error === "string") {
+        if (retry) {
+          setMessage({ error: true, text: `${unconfirmed} The latest retry was rejected. ${data.error}` });
+          setRetryNeedsMfa(data.code === "MFA_REQUIRED");
+          return;
+        }
         setPending(null);
         if (response.status === 422) {
-          if (command.action === "schedule" && data?.code === "RENEWAL_SOURCE_CHANGED") {
+          if (command.action === "schedule" && data.code === "RENEWAL_SOURCE_CHANGED") {
             setIneligibleVersions((versions) => [...versions, command.documentVersionId]);
             setDocumentVersionId("");
             setReviewedTerms(null);
             router.refresh();
           }
-          if (command.action === "apply" && data?.code === "RENEWAL_PIN_UNAVAILABLE") {
+          if (command.action === "apply" && data.code === "RENEWAL_PIN_UNAVAILABLE") {
             setUnavailableRenewalId(command.renewalId);
           }
         }
         if ([401, 404, 409].includes(response.status)) setReload(true);
-        setMessage({ error: true, text: typeof data?.error === "string" ? data.error : "Check the renewal details." });
+        setMessage({ error: true, text: data.error });
       } else {
-        setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+        setMessage({ error: true, text: unconfirmed });
       }
     } catch {
-      setMessage({ error: true, text: "The result could not be confirmed. Retry the same request." });
+      setMessage({ error: true, text: unconfirmed });
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -126,7 +165,7 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
 
   function schedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || !canSchedule || !selectedDocument || !confirmed) return;
+    if (locked || !actorId || !record.renewalStart || !canSchedule || !selectedDocument || !confirmed) return;
     const fields = new FormData(event.currentTarget);
     const { endOn, signedRent } = readRenewalInput(fields, changeRent);
     if (fields.get("confirmed") !== "on" || endOn !== reviewedTerms.endOn || signedRent !== reviewedTerms.signedRent) {
@@ -140,11 +179,25 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       setMessage({ error: true, text: "Enter the different positive rent amount from the signed renewal." });
       return;
     }
-    void send({ ...scope(), action: "schedule", priorLeaseId: record.currentLeaseId, endOn,
+    const command: RenewalCommand = { ...scope(), action: "schedule", priorLeaseId: record.currentLeaseId, endOn,
       firstChargeOn: record.firstContinuingChargeOn, documentVersionId: selectedDocument.id, confirmed: true,
       ...(changeRent && reviewedRevision && amountMinor !== null
-        ? { amendedRent: { amountMinor, expectedRevision: reviewedRevision } } : {}) });
+        ? { amendedRent: { amountMinor, expectedRevision: reviewedRevision } } : {}) };
+    void send({ command, actorId, tenancyId: record.tenancyId, startOn: record.renewalStart, endOn,
+      amountMinor: command.amendedRent?.amountMinor.toString() });
   }
+
+  function transition(action: "apply" | "cancel") {
+    if (locked || !actorId || !scheduled || !canTransition || (action === "apply" && (!canApply || unavailableRenewalId === scheduled.id))) return;
+    void send({
+      command: { ...scope(), action, renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision },
+      actorId, tenancyId: record.tenancyId, startOn: scheduled.startOn, endOn: scheduled.endOn,
+      amountMinor: scheduled.amendedRent?.amountMinor,
+    });
+  }
+
+  const recoveryHref = pending && pending.command.action !== "schedule"
+    ? `${renewalPath}#scheduled-renewal-${pending.command.renewalId}` : renewalPath;
 
   return <div className="max-w-3xl space-y-6">
     <header className="space-y-3">
@@ -163,7 +216,19 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
     </Card>
 
     {message && <p role={message.error ? "alert" : "status"} className={message.error ? "text-sm text-destructive" : "text-sm"}>{message.text}</p>}
-    {pending && <Button variant="outline" disabled={busy} onClick={() => void send(pending)}>{busy ? "Saving…" : "Retry same request"}</Button>}
+    {record.canManage && !actorId && <p role="alert" className="text-sm">Sign in again to record a renewal.</p>}
+    {pending && pendingInScope && <div className="flex flex-wrap items-center gap-3">
+      <Button ref={retryButton} variant="outline" disabled={busy} onClick={() => void send(pending, true)}>
+        {busy ? "Saving…" : "Retry same request"}
+      </Button>
+      {!busy && <a href={recoveryHref} target="_blank" rel="noreferrer" className="text-sm underline">
+        Check recorded renewal (opens in a new tab)
+      </a>}
+      {!busy && retryNeedsMfa && <a href={mfaHref} target="_blank" rel="noreferrer" className="text-sm underline">
+        Verify with MFA (opens in a new tab)
+      </a>}
+    </div>}
+    {pending && !pendingInScope && <p role="alert" className="text-sm">Reopen the renewal with the original operator account.</p>}
     {(reload || waiting) && <Button variant="outline" onClick={() => window.location.reload()}>Reload renewal</Button>}
     {canSchedule && <Card>
       <CardHeader>
@@ -230,24 +295,24 @@ export function RenewalView({ record, organizationId }: { record: TenancyRenewal
       </CardHeader>
       {canTransition ? <CardContent className="flex flex-wrap gap-3">
         {canApply ? <Button disabled={locked || unavailableRenewalId === scheduled.id}
-          onClick={() => void send({ ...scope(), action: "apply", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
+          onClick={() => transition("apply")}>
           Apply dated renewal
         </Button> : !scheduled.amendedRent && <p className="basis-full text-sm text-muted-foreground">
           Apply during the renewal term while the same household holds possession and before the first recurring charge date has passed.
         </p>}
         {signedChangeBlocked && <p className="basis-full text-sm text-muted-foreground">Cancel the scheduled record to release its reserved PDF.</p>}
         <Button type="button" variant="outline" disabled={locked}
-          onClick={() => void send({ ...scope(), action: "cancel", renewalId: scheduled.id, approvalRevision: scheduled.amendedRent?.approvalRevision })}>
+          onClick={() => transition("cancel")}>
           Cancel scheduled renewal
         </Button>
-      </CardContent> : scheduled.amendedRent && record.rentChange && <CardContent>
+      </CardContent> : actorId && scheduled.amendedRent && record.rentChange && <CardContent>
         <Link href={mfaHref} className="text-sm underline">Verify with MFA to update this signed rent change</Link>
       </CardContent>}
     </Card>}
     {record.renewals.some((renewal) => renewal.state !== "scheduled") && <Card>
       <CardHeader><CardTitle>Renewal history</CardTitle></CardHeader>
       <CardContent><ul className="divide-y text-sm">
-        {record.renewals.filter((renewal) => renewal.state !== "scheduled").map((renewal) => <li key={renewal.id} className="flex flex-wrap justify-between gap-2 py-3">
+        {record.renewals.filter((renewal) => renewal.state !== "scheduled").map((renewal) => <li key={renewal.id} id={`scheduled-renewal-${renewal.id}`} className="flex scroll-mt-24 flex-wrap justify-between gap-2 py-3">
           <div><p>{renewal.startOn} to {renewal.endOn}</p>
             {renewal.amendedRent && <p className="text-muted-foreground">Signed rent {formatRent(renewal.amendedRent.amountMinor, record.currency)}</p>}
             <p className="text-muted-foreground">Previous term {renewal.priorStart} to {renewal.priorEnd}</p>

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { signIn } from "./maintenance-fixture";
@@ -296,14 +296,82 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     localSql(`update public.properties set time_zone=${quote(effectiveZone)} where organization_id=${org} and id=${property};`);
     await page.reload();
     await expect(page.getByText(/Signed rent \$1,375\.00/)).toBeVisible();
+    const endpoint = (url: URL) => url.origin === baseURL && url.pathname === apiPath;
+    let committed: { body: string; operationKey: string; receipt: Receipt } | undefined;
+    const dropCommitted = async (route: Route) => {
+      const browserRequest = route.request();
+      if (committed || browserRequest.method() !== "POST") return route.fallback();
+      try {
+        const request = browserRequest.postDataJSON();
+        expect(request).toMatchObject({
+          action: "apply", renewalId: scheduled.renewalId, approvalRevision: scheduled.amendedRent.approvalRevision,
+          operationKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        });
+        expect(browserRequest.headers()["x-crecy-expected-actor"]).toBe(owner);
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.status(), await response.text()).toBe(200);
+        expect(response.headers()["x-crecy-renewal-operation-key"]).toBe(request.operationKey);
+        committed = { body: browserRequest.postData()!, operationKey: request.operationKey, receipt: await response.json() };
+      } finally {
+        await route.abort("connectionreset");
+      }
+    };
+    await page.route(endpoint, dropCommitted);
+    const retry = page.getByRole("button", { name: "Retry same request", exact: true });
+    try {
+      await page.getByRole("button", { name: "Apply dated renewal" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "The result could not be confirmed." })).toBeVisible();
+      await expect(retry).toBeFocused();
+      await expect(page.getByText("Renewal effective.", { exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Cancel scheduled renewal" })).toBeDisabled();
+    } finally {
+      await page.unroute(endpoint, dropCommitted);
+    }
+    if (!committed) throw new Error("The renewal was not committed before the response was interrupted.");
+    const operation = quote(committed.operationKey);
+    const renewalRecord = quote(scheduled.renewalId);
+    const effectCounts = () => read<{ receipts: number; audits: number; events: number }>(`begin read only;
+      select jsonb_build_object(
+        'receipts',(select count(*) from private.idempotency_records i where i.organization_id=${org}
+          and i.actor_user_id=${quote(owner)} and i.route='TransitionTenancyRenewal' and i.idempotency_key=${operation}
+          and i.resource_id=${renewalRecord} and i.response_body->>'state'='effective'),
+        'audits',(select count(*) from audit.audit_events a where a.organization_id=${org}
+          and a.resource_id=${renewalRecord} and a.correlation_id=${operation} and a.action_code='tenancy.renewal_effective'),
+        'events',(select count(*) from private.outbox_events e where e.organization_id=${org}
+          and e.aggregate_id=${renewalRecord} and e.correlation_id=${operation} and e.event_type='tenancy.renewal_effective'));
+      commit;`);
+    const counts = effectCounts();
+    expect(counts).toEqual({ receipts: 1, audits: 1, events: 1 });
+    expect(readClosureRenewal()).toMatchObject({ count: 0, tenancyLeaseId: committed.receipt.leaseId,
+      renewal: { id: scheduled.renewalId, document_version_id: renewal.versionId, state: "effective" } });
+    const readback = page.getByRole("link", { name: "Check recorded renewal (opens in a new tab)", exact: true });
+    await expect(readback).toHaveAttribute("href", scheduledReviewHref);
+    const [history] = await Promise.all([page.context().waitForEvent("page"), readback.click()]);
+    try {
+      await expect(history).toHaveURL(scheduledReviewHref);
+      await expect(history.locator(`#scheduled-renewal-${scheduled.renewalId}`)).toContainText("effective");
+      await expect(history.getByRole("link", { name: "Download reviewed renewal PDF" })).toHaveAttribute("href", download);
+      expect(effectCounts()).toEqual(counts);
+    } finally {
+      await history.close();
+    }
+
     const pending = capture();
-    await page.getByRole("button", { name: "Apply dated renewal" }).click();
+    await retry.click();
     const response = await pending;
     expect(response.status(), await response.text()).toBe(200);
-    expect(response.request().postDataJSON()).toMatchObject({
-      action: "apply", renewalId: scheduled.renewalId, approvalRevision: scheduled.amendedRent.approvalRevision,
-    });
+    expect(response.headers()["x-crecy-renewal-operation-key"]).toBe(committed.operationKey);
+    expect(response.request().headers()["x-crecy-expected-actor"]).toBe(owner);
+    expect(response.request().postData()).toBe(committed.body);
     const receipt: Receipt = await response.json();
+    expect(receipt).toEqual(committed.receipt);
+    expect(effectCounts()).toEqual(counts);
+    await testInfo.attach("signed-renewal-apply-recovery", {
+      contentType: "application/json",
+      body: JSON.stringify({ tenancyId: active.tenancyId, renewalId: receipt.renewalId, leaseId: receipt.leaseId,
+        operationKey: committed.operationKey, versionId: renewal.versionId, receiptState: receipt.state,
+        ...counts, committedBeforeResponseLoss: true, identicalRequestAndReceipt: true, exactHistoryReadback: true }),
+    });
     expect(receipt).toMatchObject({ state: "effective", tenancyId: active.tenancyId,
       renewalId: scheduled.renewalId, amendedRent: scheduled.amendedRent });
     expect(receipt.leaseId).toMatch(/^[0-9a-f-]{36}$/);
