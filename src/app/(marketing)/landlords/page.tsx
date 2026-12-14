@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ArrowRight, FileCheck2, House, KeyRound, Wrench } from "lucide-react";
 import { Section } from "@/components/marketing/sections";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
 export const metadata: Metadata = marketingMetadata({
@@ -18,7 +19,13 @@ const steps = [
   ["03", "Choose where Crecy starts", "Confirm the first rent charge Crecy should manage and any opening balance instead of recreating old history."],
   ["04", "Invite the resident", "The renter enters Crecy Living for the agreement, payments, maintenance, messages and documents tied to that tenancy."],
 ] as const;
-export default function LandlordsPage() {
+export default async function LandlordsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const locale = authEntryLocale((await searchParams).lang);
+  const signup = authEntryPath("/signup", locale, { signup: { path: "self_managing", pricing: null } });
+  const signupLabel = locale === "es-MX" ? "Configurar mi renta" : "Set up my rental";
+
   return (
     <>
       <Section className="!pb-16 !pt-14 sm:!pt-20 lg:!pb-24 lg:!pt-24">
@@ -34,7 +41,7 @@ export default function LandlordsPage() {
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <Button asChild size="lg">
-                <Link href="/signup?path=self_managing">Set up my rental</Link>
+                <Link href={signup} lang={locale}>{signupLabel}</Link>
               </Button>
               <Button asChild size="lg" variant="outline">
                 <Link href="/product">See the full platform</Link>
@@ -188,8 +195,8 @@ export default function LandlordsPage() {
             </p>
           </div>
           <Button asChild size="lg">
-            <Link href="/signup?path=self_managing">
-              Set up my rental <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            <Link href={signup} lang={locale}>
+              {signupLabel} <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </Button>
         </div>

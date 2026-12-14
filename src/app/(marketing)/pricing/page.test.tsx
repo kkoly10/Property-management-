@@ -13,6 +13,7 @@ it("opens public pricing with the existing English US monthly choices", async ()
   expect(within(billing()).getByRole("button", { name: "Monthly" })).toHaveAttribute("aria-pressed", "true");
   expect(within(countries()).getByRole("button", { name: "United States" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("link", { name: "Start with Pro" })).toHaveAttribute("href", "/signup?plan=pro&country=US&period=monthly");
+  expect(screen.getByRole("link", { name: "See the landlord workflow" })).toHaveAttribute("href", "/landlords");
 });
 
 it("restores the Canadian annual selection and carries Spanish into the newly selected plan without an old intent", async () => {
@@ -26,6 +27,9 @@ it("restores the Canadian annual selection and carries Spanish into the newly se
   expect(within(spanishCountries).getByRole("button", { name: "Canadá" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText("Los precios se muestran en CAD según la lista de precios de Canadá.")).toBeVisible();
   expect(screen.getByText(formatPrice(PRICE_BOOKS.CA, PRICE_BOOKS.CA.plans.starter.annualMinor), { exact: true })).toBeVisible();
+  const workflow = screen.getByRole("link", { name: "Ver cómo funciona para arrendadores" });
+  expect(workflow).toHaveAttribute("href", "/landlords?lang=es-MX");
+  expect(workflow).toHaveAttribute("lang", "es-MX");
   expect(screen.getAllByText("/ año")).toHaveLength(4);
   const starter = screen.getByRole("link", { name: "Comenzar con Starter" });
   expect(starter).toHaveAttribute("href", "/signup?path=property_manager&plan=starter&country=CA&period=annual&lang=es-MX");
@@ -60,4 +64,5 @@ it.each([
   expect(within(billing()).getByRole("button", { name: "Monthly" })).toHaveAttribute("aria-pressed", "true");
   expect(within(countries()).getByRole("button", { name: "United States" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("link", { name: "Start with Pro" })).toHaveAttribute("href", "/signup?plan=pro&country=US&period=monthly");
+  expect(screen.getByRole("link", { name: "See the landlord workflow" })).toHaveAttribute("href", "/landlords");
 });

@@ -31,6 +31,7 @@ export default async function PricingPage({ searchParams }: {
 }) {
   const params = await searchParams;
   const locale = authEntryLocale(params.lang);
+  const copy = PRICING_ENTRY_COPY[locale];
   const book = priceBookFrom(params.country) ?? "US";
   const period = billingPeriodFrom(params.period) ?? "monthly";
   const customerPath = customerPathFrom(params.path);
@@ -62,7 +63,12 @@ export default async function PricingPage({ searchParams }: {
             <p className="text-base leading-7 text-muted-foreground">
               The Free plan includes one active unit. A self-managing landlord can use the simpler rental workspace, bring an existing renter or publish a listing, and keep the resident relationship in Crecy Living after move-in.
             </p>
-            <p className="mt-4"><Link href="/landlords" className="text-sm font-semibold text-primary hover:underline">See the landlord workflow →</Link></p>
+            <p className="mt-4">
+              <Link lang={locale} href={locale === "es-MX" ? "/landlords?lang=es-MX" : "/landlords"}
+                className="text-sm font-semibold text-primary hover:underline">
+                {copy.landlordWorkflow}{" "}<span aria-hidden="true">→</span>
+              </Link>
+            </p>
           </div>
         </div>
       </Section>
@@ -139,7 +145,7 @@ export default async function PricingPage({ searchParams }: {
           </div>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg"><Link lang={locale} href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: null } })}>
-              {PRICING_ENTRY_COPY[locale].startFree}
+              {copy.startFree}
             </Link></Button>
             <Button asChild size="lg" variant="outline"><Link href="/pilot">Join the pilot</Link></Button>
           </div>

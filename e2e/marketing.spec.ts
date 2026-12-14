@@ -90,6 +90,33 @@ test.describe("public marketing surface", () => {
     );
   });
 
+  test("320px Spanish pricing opens the landlord workflow and an unpriced Spanish signup", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.goto("/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
+    await expect(page.getByRole("button", { name: "Canadá", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Anual", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("link", { name: "Ver cómo funciona para arrendadores", exact: true }).press("Enter");
+    await expect(page).toHaveURL("/landlords?lang=es-MX");
+
+    const landlordSignup = page.getByRole("link", { name: "Configurar mi renta", exact: true });
+    await expect(landlordSignup).toHaveCount(2);
+    for (const link of await landlordSignup.all()) {
+      await expect(link).toHaveAttribute("href", "/signup?path=self_managing&lang=es-MX");
+      await expect(link).toHaveAttribute("lang", "es-MX");
+    }
+    await landlordSignup.first().press("Enter");
+    await expect(page).toHaveURL("/signup?path=self_managing&lang=es-MX");
+    await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador", exact: true })).toBeVisible();
+    await expect(page.locator('input[name="customerPath"]')).toHaveValue("self_managing");
+    await expect(page.locator('input[name="plan"], input[name="country"], input[name="period"]')).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true }))
+      .toHaveAttribute("href", "/login?next=%2Fonboarding%2Flandlord&lang=es-MX");
+
+    await page.goto("/landlords?lang=es-MX&lang=en-US");
+    await expect(page.getByRole("link", { name: "Set up my rental", exact: true }).first())
+      .toHaveAttribute("href", "/signup?path=self_managing");
+  });
+
   test("pricing carries country and interval into an accessible signup form", async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto("/pricing");
