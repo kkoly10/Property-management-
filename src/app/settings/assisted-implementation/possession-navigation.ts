@@ -1,4 +1,12 @@
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+
 export const assistedImplementationPath = "/settings/assisted-implementation";
+
+export function canceledImportStageReceiptHref(importJobId: string, locale: AuthEntryLocale) {
+  const search = new URLSearchParams({ stageReceipt: importJobId });
+  if (locale === "es-MX") search.set("lang", locale);
+  return `${assistedImplementationPath}?${search}`;
+}
 
 export function possessionRecoveryHref(propertyId: string, importJobId?: string, after?: string) {
   const search = new URLSearchParams({ possessionProperty: propertyId });

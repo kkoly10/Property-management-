@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { z } from "zod";
 import { redirect } from "next/navigation";
+import { IMPORT_COPY } from "@/app/app/imports/import-copy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionPropertyPage, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
@@ -13,7 +15,7 @@ import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
-import { assistedImplementationPath as path, possessionPropertiesHref, possessionRecoveryHref } from "./possession-navigation";
+import { assistedImplementationPath as path, canceledImportStageReceiptHref, possessionPropertiesHref, possessionRecoveryHref } from "./possession-navigation";
 import { PossessionRecovery } from "./possession-recovery";
 
 const queryUuid = z.uuid().transform((id) => id.toLowerCase());
@@ -21,11 +23,22 @@ type QueryValue = string | string[];
 
 export default async function AssistedImplementationPage({
   searchParams,
-}: { searchParams: Promise<{ importJob?: QueryValue; possessionProperty?: QueryValue; possessionAfter?: QueryValue; possessionPropertyAfter?: QueryValue }> }) {
+}: { searchParams: Promise<{
+  importJob?: QueryValue;
+  possessionProperty?: QueryValue;
+  possessionAfter?: QueryValue;
+  possessionPropertyAfter?: QueryValue;
+  stageReceipt?: QueryValue;
+  lang?: QueryValue;
+}> }) {
   const context = await getOrganizationContext();
   if (context.state !== "active") redirect("/app");
   const workspace = context.active;
   const query = await searchParams;
+  const locale = authEntryLocale(query.lang);
+  const receiptCopy = IMPORT_COPY[locale].stageReceipt;
+  const requestsStageReceipt = query.stageReceipt !== undefined;
+  const receiptJob = queryUuid.safeParse(query.stageReceipt).data;
   const importJob = queryUuid.safeParse(query.importJob).data;
   const propertyId = queryUuid.safeParse(query.possessionProperty).data;
   const after = queryUuid.safeParse(query.possessionAfter).data;
@@ -34,13 +47,52 @@ export default async function AssistedImplementationPage({
   const requestsPropertyPage = query.possessionPropertyAfter !== undefined;
   const requestsPossession = requestsTenancies || requestsPropertyPage;
   // Keep invalid scope invalid through MFA, without echoing its supplied value.
-  const recoveryHref = requestsTenancies
-    ? possessionRecoveryHref(requestsPropertyPage ? "" : propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
+  const recoveryHref = requestsStageReceipt
+    ? canceledImportStageReceiptHref(receiptJob ?? "", locale)
+    : requestsTenancies ? possessionRecoveryHref(requestsPropertyPage ? "" : propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
       query.possessionAfter === undefined ? undefined : after ?? "")
     : requestsPropertyPage ? possessionPropertiesHref(importJob ?? "", propertyAfter ?? "")
       : path + (importJob ? `?importJob=${importJob}` : "");
   const state = await getAssistedWorkspaceCase(workspace.organizationId);
   const item = state.mode === "ready" ? state.workspaceCase : null;
+  const accessNotice = state.mode === "mfa" ? (
+    <Alert variant="info"><AlertTitle>Verify your authenticator</AlertTitle>
+      <AlertDescription>
+        <Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(recoveryHref)}`}>
+          Continue to security check
+        </Link>
+      </AlertDescription>
+    </Alert>
+  ) : state.mode === "forbidden"
+    ? <Alert variant="destructive"><AlertTitle>Workspace ownership required</AlertTitle></Alert>
+    : state.mode === "error"
+      ? <Alert variant="destructive"><AlertTitle>Implementation settings unavailable</AlertTitle></Alert>
+      : null;
+
+  if (requestsStageReceipt) {
+    const stage = item && receiptJob ? await getAssistedImportStage(workspace.organizationId, receiptJob) : null;
+    const receipt = stage?.importStatus === "canceled" && stage.latest?.state === "canceled" ? stage.latest : null;
+    const importsHref = locale === "es-MX" ? "/app/imports?lang=es-MX" : "/app/imports";
+    return <main lang={locale} className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
+      <PageHeader title={receiptCopy.title} description={workspace.displayName}
+        actions={<Button asChild variant="outline"><Link href={importsHref}>{IMPORT_COPY[locale].center}</Link></Button>} />
+      {accessNotice ? <div lang="en-US">{accessNotice}</div> : null}
+      {receipt ? (
+        <Card><CardContent className="space-y-4 pt-6">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt>{receiptCopy.receiptId}</dt><dd className="break-all font-mono text-xs">{receipt.actionId}</dd></div>
+            <div><dt>{receiptCopy.version}</dt><dd>{receipt.version}</dd></div>
+            <div><dt>{receiptCopy.proof}</dt><dd className="break-all font-mono text-xs">{receipt.proofHash}</dd></div>
+            <div><dt>{receiptCopy.recordedAt}</dt><dd><time dateTime={receipt.recordedAt}>{new Date(receipt.recordedAt).toISOString()}</time></dd></div>
+          </dl>
+          <Link className="block text-sm underline" href={`/app/imports/${receiptJob}${locale === "es-MX" ? "?lang=es-MX" : ""}`}>{receiptCopy.openImport}</Link>
+        </CardContent></Card>
+      ) : state.mode === "ready" ? (
+        <Alert variant="info"><AlertTitle>{receiptCopy.unavailable}</AlertTitle></Alert>
+      ) : null}
+    </main>;
+  }
+
   const latestValidation = item?.latestValidation;
   const currentJobId = latestValidation?.importJobId;
   const currentPossessionHref = currentJobId ? possessionPropertiesHref(currentJobId) : path;
@@ -94,17 +146,7 @@ export default async function AssistedImplementationPage({
   return (
     <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
       {header}
-      {state.mode === "mfa" ? (
-        <Alert variant="info"><AlertTitle>Verify your authenticator</AlertTitle>
-          <AlertDescription>
-            <Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(recoveryHref)}`}>
-              Continue to security check
-            </Link>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {state.mode === "forbidden" ? <Alert variant="destructive"><AlertTitle>Workspace ownership required</AlertTitle></Alert> : null}
-      {state.mode === "error" ? <Alert variant="destructive"><AlertTitle>Implementation settings unavailable</AlertTitle></Alert> : null}
+      {accessNotice}
       {item && stageJobId && !actorId ? <Alert variant="info"><AlertDescription>
         Sign in again to record import or possession stages.
       </AlertDescription></Alert> : null}

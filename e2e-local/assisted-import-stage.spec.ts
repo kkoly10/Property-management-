@@ -1015,6 +1015,29 @@ test("an owner cancels an exact held import after a platform administrator close
     expect(canceled).toMatchObject({ state: "canceled", version: 2, assessmentId, actor: owner.id, proofHash: held[0].proofHash,
       proof: held[0].proof, outboxCount: 1, audit: { actor: owner.id, receipt: { actionId: canceled.id, state: "canceled", version: 2,
         importJobId: target.importJobId, proofHash: held[0].proofHash, recordedAt: canceled.recordedAt } } });
+
+    await test.step("an MFA owner reopens the recorded cancellation without any stage controls", async () => {
+      const receiptPath = `/settings/assisted-implementation?stageReceipt=${target.importJobId}`;
+      const receiptLink = page.getByRole("link", { name: "View staged import receipt", exact: true });
+      await expect(receiptLink).toHaveAttribute("href", receiptPath);
+      await receiptLink.click();
+      await expect(page).toHaveURL(receiptPath);
+      await expect(page.getByRole("heading", { name: "Canceled staged import receipt", exact: true })).toBeVisible();
+      const receipt = page.getByRole("main");
+      await expect(receipt.getByText(canceled.id, { exact: true })).toBeVisible();
+      await expect(receipt.getByText(canceled.proofHash, { exact: true })).toBeVisible();
+      await expect(receipt.locator("time")).toHaveText(new Date(canceled.recordedAt).toISOString());
+      await expect(receipt.getByRole("button")).toHaveCount(0);
+      await page.getByRole("link", { name: "Return to this import", exact: true }).click();
+      await expect(page).toHaveURL(jobPath);
+
+      await page.goto(`/settings/assisted-implementation?stageReceipt=${sibling.importJobId}`);
+      await expect(page.getByText("This staged import receipt is unavailable", { exact: true })).toBeVisible();
+      await expect(page.getByText(canceled.id, { exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Return to this import", exact: true })).toHaveCount(0);
+      expect(readActions()).toEqual(actions);
+    });
+
     const jobAfter = readJob(target);
     expect(jobAfter).toEqual({ ...jobBefore, status: "canceled" });
     expect(readValidation()).toEqual(validation);
@@ -1025,7 +1048,8 @@ test("an owner cancels an exact held import after a platform administrator close
     await testInfo.attach("assisted-import-cancellation-native-readback", { contentType: "application/json",
       body: JSON.stringify({ organizationId, targetBefore: jobBefore, targetAfter: jobAfter, sibling: siblingBefore,
         assessment: caseAfter, validation, actions, originalSha256: checksum, staleApprovalDenied: true,
-        terminalRevalidationAndCommitDenied: true, before, after }, null, 2) });
+        terminalRevalidationAndCommitDenied: true, canceledStageReceiptRecovered: true, siblingStageReceiptDenied: true,
+        before, after }, null, 2) });
   } finally {
     await platformContext.close();
   }

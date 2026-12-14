@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { canceledImportStageReceiptHref } from "@/app/settings/assisted-implementation/possession-navigation";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCancellation, getImportJobDetail } from "@/lib/data/imports";
 import { getOrganizationContext } from "@/lib/organization/context";
@@ -122,8 +123,10 @@ export default async function ImportDetailPage({ params, searchParams }: {
           {new Date(cancellationReview.canceledAt).toISOString().slice(0, 10)}
         </time></AlertDescription> : null}
       </Alert> : null}
-      {job.status !== "canceled" && cancellationReview?.assisted ? <Button asChild variant="outline" size="sm">
-        <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>{copy.manageStage}</Link>
+      {cancellationReview?.assisted ? <Button asChild variant="outline" size="sm">
+        {job.status === "canceled"
+          ? <Link href={canceledImportStageReceiptHref(job.id, locale)}>{copy.stageReceipt.view}</Link>
+          : <Link href={`/settings/assisted-implementation?importJob=${job.id}`}>{copy.manageStage}</Link>}
       </Button> : null}
       {job.status !== "canceled" && cancellation?.mode === "mfa" ? <Button asChild variant="outline" size="sm">
         <Link href={`/settings/security/mfa?returnTo=${encodeURIComponent(`/app/imports/${job.id}`)}`}>{copy.verifyCancel}</Link>

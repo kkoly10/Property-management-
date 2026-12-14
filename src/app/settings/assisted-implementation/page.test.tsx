@@ -115,6 +115,56 @@ it("keeps a historical review receipt distinct from the current proof and releas
   expect(screen.queryByRole("button", { name: "Release possession hold" })).not.toBeInTheDocument();
 });
 
+it("only reads the exact saved cancellation receipt even when another import has a current cutover", async () => {
+  api.getAssistedImportStage.mockResolvedValueOnce({ importStatus: "canceled", proof: null, latest: {
+    actionId: earlierReceipt, state: "canceled", current: false, version: 2, proofHash: historicalHash, recordedAt: cutoff,
+  } });
+  await readPage(`${path}?stageReceipt=${alternateJob.toUpperCase()}&importJob=${job}&possessionProperty=${property}&lang=es-MX`);
+  expect(api.getAssistedImportStage).toHaveBeenCalledExactlyOnceWith(org, alternateJob);
+  expect(screen.getByRole("heading", { name: "Comprobante de importación en revisión cancelada" })).toBeVisible();
+  expect(screen.getByText(earlierReceipt, { exact: true })).toBeVisible();
+  expect(screen.getByText(historicalHash, { exact: true })).toBeVisible();
+  expect(screen.getByText("2026-12-10T08:00:00.000Z")).toHaveAttribute("datetime", cutoff);
+  expect(screen.getByRole("link", { name: "Volver a esta importación" })).toHaveAttribute("href", `/app/imports/${alternateJob}?lang=es-MX`);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(api.getAssistedStageActorId).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+});
+
+it.each([undefined, { importStatus: "canceled", proof: null, latest: null }, {
+  importStatus: "ready", proof: null,
+  latest: { actionId: earlierReceipt, state: "held", current: false, version: 2, proofHash: historicalHash, recordedAt: cutoff },
+}])("does not substitute current workspace evidence when the exact cancellation receipt is unavailable", async (stage) => {
+  api.getAssistedImportStage.mockResolvedValueOnce(stage);
+  await readPage(`${path}?stageReceipt=${alternateJob}&importJob=${job}`);
+  expect(screen.getByText("This staged import receipt is unavailable")).toBeVisible();
+  expect(screen.queryByText(earlierReceipt, { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Return to this import" })).not.toBeInTheDocument();
+  expect(api.getAssistedImportStage).toHaveBeenCalledExactlyOnceWith(org, alternateJob);
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+});
+
+it("keeps a malformed stage receipt link unavailable instead of reading the current import", async () => {
+  await readPage(`${path}?stageReceipt=bad-id&importJob=${job}`);
+  expect(screen.getByText("This staged import receipt is unavailable")).toBeVisible();
+  expect(api.getAssistedImportStage).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+});
+
+it("carries the exact receipt through MFA and withholds all receipt reads from an unverified or unauthorized owner", async () => {
+  const href = `${path}?stageReceipt=${alternateJob}&lang=es-MX`;
+  api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "mfa" }).mockResolvedValueOnce({ mode: "forbidden" });
+  await readPage(href);
+  expect(screen.getByRole("link", { name: "Continue to security check" })).toHaveAttribute("href", `/settings/security/mfa?returnTo=${encodeURIComponent(href)}`);
+  cleanup();
+  await readPage(href);
+  expect(screen.getByText("Workspace ownership required")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Volver a esta importación" })).not.toBeInTheDocument();
+  expect(api.getAssistedImportStage).not.toHaveBeenCalled();
+});
+
 it("carries a valid recovery cursor only on the selected property's form", async () => {
   api.getAssistedPossessionPropertyPage.mockImplementation(stagePage([
     { ...heldStage, cleanAgreements: 1 },
