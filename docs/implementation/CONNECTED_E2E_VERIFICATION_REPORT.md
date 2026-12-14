@@ -1,8 +1,49 @@
 # Connected browser verification
 
+## Qualified portal actions preview on December 14, 2026
+
+The Cloud preview serves `e8e3dc8` with build `SUetCrEM2rFfoIjzQ_QmE`.
+All 378 standalone Chromium cases passed. The additional 320px case used a
+keyboard to open the Spanish landlord workflow from pricing and continue into
+unpriced Spanish self-managing signup. The live proxy passed the prior 121
+checks and seven additional GET checks across maintenance, payments, owner
+approvals, both preference pages, pricing and landlord signup. The standalone
+and live seals have SHA-256 `ef2c3171a71f9d81b7559928a0d0814d64426883d0064208e5bdbdd1ff2b1e23`
+and `ebf8b59baef83d5b54446aecaee461e072482ac1be24e158fba74560653e3fa4`.
+
+The connected build and preview use identical application source. The
+`1ce86d2` source passed 2,055 unit tests, lint, TypeScript, scheduler and
+migration checks. The static seal has SHA-256
+`9b88cb29dba6cf6f1d66d61332468a79ec19c51a6c02368bd57b33689d77e6a7`. The physical restore and native
+concurrency records for the previous checkpoint still apply to this exact
+270 plus seven ordered migration set. The retry changed one browser fixture
+and the disposable test environment alias.
+
+## Spanish portal actions on December 14, 2026
+
+The exact managed application `1ce86d2` passed all 25 required connected
+cases in 15 files and all eight PostgreSQL readbacks. Five focused cases
+passed against the same compiled build. The initial preferences fixture
+lacked a qualifying ownership interest, and the landlord launcher lacked
+its fixture-specific database alias. Both cases were rerun successfully
+on a fresh disposable stack using the same read-only build and the test
+revision `e8e3dc8`. Both stacks stopped normally. All five provider counters
+stayed zero. The integrated evidence seal has SHA-256
+`b37e43e4fe56a3c28276a6babb5b50b24ba89de5fba8bcea6c4dc8b776641caf`.
+
+| Plan case | Connected result |
+|---|---|
+| T06, T14 | The landlord reopened the exact active and future move-in records from signed rental setup in Spanish. The active record exposed the eligible confirmation with its actual date and an unchecked attestation. The future record showed its scheduled state. The readback preserved both lease files and recorded zero physical handover events. |
+| T12, T20 | Living reopened the former resident's eligible USD receivable and older posted check receipt in Spanish. Returned and canceled payment notices preserved their exact state. The connected check retained the ledger and issued zero checkout requests. The English payment authorization text remains available in the payment form. |
+| T16, T17 | A resident reached the Spanish maintenance composer from Home, filed an exact report and recovered it in closed history. Closure recorded one receipt, audit and event on the authorized property. The resident saw the original report and the allowed status. Internal disposition details stayed scoped to operators. |
+| T18, T30 | The same verified account with resident and owner relationships saved Spanish portal preferences via the ordinary route. A stale tab got a 409, both portal entry points read the same version, and another account retained its prior record. PostgreSQL kept 20 preference rows, one version increment, one audit and one event for the saved account. |
+| T17, T23 | The scoped owner opened the exact Spanish approval, submitted the decision with the expected version, and recovered it from history. The decision advanced one version. The history read retained the original owner, amount, quote, decision and evidence. |
+
+[Maintenance fixture](../../e2e-local/maintenance-closure.spec.ts) · [Payment and receipt fixture](../../e2e-local/resident-receipt-history.spec.ts) · [Owner decision fixture](../../e2e-local/work-order-estimate.spec.ts) · [Preference fixture](../../e2e-local/portal-preferences.spec.ts) · [Landlord history fixture](../../e2e-local/landlord-rental-history.spec.ts)
+
 ## Qualified document and signup preview on December 14, 2026
 
-The Cloud preview serves `8c8f306` with build `wOucP2NZxS_WYPG6pinEy`.
+That checkpoint served `8c8f306` with build `wOucP2NZxS_WYPG6pinEy`.
 All 377 standalone Chromium cases passed, including the 320px Mexican
 Spanish and 1440px English keyboard cases for signup legal review. Each case
 opened both canonical published documents in separate tabs, checked the

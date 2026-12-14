@@ -162,3 +162,17 @@ Mexican Spanish. The operator can return to the original signup form.
 The landlord can reopen blank setup from a completed rental and its overview
 using the selected language.
 [Scope and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-documents-messages-and-rental-continuity-on-december-14-2026)
+
+## Portal actions on December 14, 2026
+
+Spanish remains selected through Living maintenance reports and closure
+history, eligible payment review and original posted receipt navigation, Owner
+approval and decision history, and the exact operator move-in record.
+The payment authorization and associated disclosure retain their original
+English wording. Resident and owner preference screens render Spanish and
+continue to read and save one record for the signed-in account. The Spanish
+pricing link opens the landlord workflow and its unpriced Spanish signup
+entry. Further Spanish coverage includes the dedicated Owner distributions
+and account security screens, along with reviewed commercial copy on the
+public site.
+[Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-portal-actions-on-december-14-2026)
