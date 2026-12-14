@@ -8,7 +8,7 @@ const { getBalance } = vi.hoisted(() => ({ getBalance: vi.fn() }));
 
 vi.mock("@/lib/data/finance", () => ({ getResidentBalance: getBalance }));
 vi.mock("@/lib/data/announcements", () => ({
-  getRecipientAnnouncementWorkspace: async () => ({ mode: "ready", items: [] }),
+  getRecipientAnnouncementPreview: async () => ({ mode: "ready", items: [], total: 0 }),
 }));
 vi.mock("@/lib/data/living-community", () => ({
   getResidentLivingCommunityPresentations: async () => ({ items: [] }),

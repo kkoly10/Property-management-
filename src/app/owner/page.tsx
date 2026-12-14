@@ -15,10 +15,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
-import { getRecipientAnnouncementWorkspace } from "@/lib/data/announcements";
+import { getRecipientAnnouncementPreview } from "@/lib/data/announcements";
 import { getOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getOwnerStatementWorkspace, type OwnerStatementSummary } from "@/lib/data/owner-statements";
 import { portalHref } from "@/lib/portal-href";
+import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
 import { ownerOverviewCopy } from "./owner-overview-copy";
 import { ownerStatementHref } from "./statements/statement-paths";
 
@@ -41,7 +42,7 @@ export default async function OwnerHomePage({ searchParams }: {
     searchParams,
     getOwnerApprovalWorkspace("pending", null, 5),
     getOwnerStatementWorkspace(),
-    getRecipientAnnouncementWorkspace(),
+    getRecipientAnnouncementPreview("owner_entity", 4),
   ]);
 
   const locale = authEntryLocale(params.lang);
@@ -339,6 +340,9 @@ export default async function OwnerHomePage({ searchParams }: {
           <WorkspacePanel
             title={copy.propertyTeam}
             description={copy.propertyTeamDetail}
+            actions={<Link href={recipientAnnouncementHref("owner", locale)} className="text-sm font-semibold text-primary hover:underline">
+              {recipientAnnouncementCopy[locale].history}
+            </Link>}
             bodyClassName="p-0"
           >
             {announcements.mode === "error" ? (
@@ -348,14 +352,18 @@ export default async function OwnerHomePage({ searchParams }: {
               </div>
             ) : announcements.items.length ? (
               <div className="divide-y">
-                {announcements.items.slice(0, 4).map((item) => (
+                {announcements.items.map((item) => (
                   <article key={item.deliveryId} className="px-5 py-4">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-medium text-primary">{item.propertyName ?? copy.management}</p>
-                      <time className="text-[11px] text-muted-foreground">{new Date(item.publishedAt).toLocaleDateString(locale)}</time>
+                      {item.publishedAt && <time dateTime={item.publishedAt} className="text-[11px] text-muted-foreground">
+                        {new Date(item.publishedAt).toLocaleDateString(locale, { timeZone: "UTC" })}
+                      </time>}
                     </div>
-                    <h3 className="mt-2 text-sm font-semibold">{item.title}</h3>
-                    <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.bodyText}</p>
+                    <h3 className="mt-2 text-sm font-semibold">
+                      <Link href={recipientAnnouncementHref("owner", locale, item.deliveryId)} prefetch={false} className="hover:underline" lang={item.locale}>{item.title}</Link>
+                    </h3>
+                    <p lang={item.locale} className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.bodyText}</p>
                   </article>
                 ))}
               </div>

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { issueAgreementAction, issueApplicationAgreementAction, signAgreementAction } from "./actions";
 
-const dependencies = vi.hoisted(() => ({ session: vi.fn(), read: vi.fn(), rpc: vi.fn(), signingRpc: vi.fn(), fastMail: vi.fn(), revalidate: vi.fn() }));
+const dependencies = vi.hoisted(() => ({
+  session: vi.fn(), read: vi.fn(), rpc: vi.fn(), signingRpc: vi.fn(), fastMail: vi.fn(), revalidate: vi.fn(), getClaims: vi.fn(),
+}));
 vi.mock("@/lib/data/rental-agreements", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/data/rental-agreements")>(), getAgreementSession: dependencies.session, getRentalAgreement: dependencies.read,
 }));
@@ -19,7 +21,8 @@ const outsiderId = "10000000-0000-4000-8000-000000000006";
 const applicationId = "10000000-0000-4000-8000-000000000007";
 const setupId = "10000000-0000-4000-8000-000000000008";
 
-const session = { mode: "ready", organizationId, user: { id: actorId }, supabase: { rpc: dependencies.rpc } };
+const session = { mode: "ready", organizationId, user: { id: actorId },
+  supabase: { rpc: dependencies.rpc, auth: { getClaims: dependencies.getClaims } } };
 const expected = { p_organization_id: organizationId, p_agreement_id: agreementId, p_document_version_id: versionId,
   p_valid_days: 9, p_landlord_authority_confirmed: true };
 const cases = [
@@ -37,7 +40,7 @@ beforeEach(() => {
   dependencies.session.mockResolvedValue(session);
 });
 
-describe("final participant signature", () => {
+describe("final agreement signature", () => {
   const sha256 = "a".repeat(64);
   const participant = { ...session, organizationId: null };
   const agreement = { agreementId, sourceVersionId: versionId, myCapacity: "lessee" };
@@ -70,6 +73,7 @@ describe("final participant signature", () => {
       p_source_sha256: sha256, p_signed_name: "Fixture Renter", p_consent_version: "test-disclosure", p_agreed: true, p_intent_confirmed: true };
     expect(dependencies.signingRpc.mock.calls).toEqual([["sign_rental_agreement", args], ["sign_rental_agreement", args]]);
     expect(dependencies.revalidate).toHaveBeenCalledWith(`/documents/agreements/${agreementId}`);
+    expect(dependencies.getClaims).not.toHaveBeenCalled();
   });
 
   it("rejects a changed session actor or disclosure before using the signing command", async () => {
@@ -87,6 +91,45 @@ describe("final participant signature", () => {
     expect(await signAgreementAction(null, form())).toEqual({ status: "uncertain" });
     expect(await signAgreementAction(null, form())).toEqual({ status: "uncertain" });
     expect(dependencies.revalidate).not.toHaveBeenCalled();
+  });
+
+  describe("landlord assurance", () => {
+    const claims = { sub: actorId, role: "authenticated", aal: "aal2" };
+    const landlordAgreement = { ...agreement, myCapacity: "landlord" };
+
+    beforeEach(() => {
+      dependencies.session.mockResolvedValue(session);
+      dependencies.read.mockResolvedValue({ ...ready, organizationId, agreement: landlordAgreement });
+    });
+
+    function landlordForm() {
+      const fields = form();
+      fields.set("surface", "operator");
+      fields.set("organizationId", organizationId);
+      return fields;
+    }
+
+    it("accepts verified AAL2 for the authenticated landlord", async () => {
+      dependencies.getClaims.mockResolvedValue({ data: { claims }, error: null });
+      dependencies.signingRpc.mockResolvedValue({ data: { ...receipt, capacity: "landlord" }, error: null });
+
+      expect(await signAgreementAction(null, landlordForm())).toMatchObject({ status: "success", actorId });
+      expect(dependencies.signingRpc).toHaveBeenCalledExactlyOnceWith("sign_rental_agreement",
+        expect.objectContaining({ p_verified_actor_id: actorId, p_agreement_id: agreementId }));
+    });
+
+    it.each([
+      ["the actor has AAL1", { data: { claims: { ...claims, aal: "aal1" } }, error: null }],
+      ["the claims identify a different actor", { data: { claims: { ...claims, sub: outsiderId } }, error: null }],
+      ["the claim verifier rejects the session", { data: null, error: { status: 401 } }],
+    ])("requires MFA when %s", async (_reason, result) => {
+      dependencies.getClaims.mockResolvedValue(result);
+
+      expect(await signAgreementAction(null, landlordForm())).toMatchObject({
+        status: "error", message: expect.stringContaining("Verify with your authenticator"),
+      });
+      expect(dependencies.signingRpc).not.toHaveBeenCalled();
+    });
   });
 });
 

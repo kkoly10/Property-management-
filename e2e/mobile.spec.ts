@@ -32,6 +32,9 @@ const NARROW = { width: 320, height: 720 };  // The floor: iPhone SE 1st gen, an
 const previewStatementOwner = "d1000000-0000-4000-8000-000000000001";
 const previewStatementProperty = "e2000000-0000-4000-8000-000000000001";
 const ROUTE_FIXTURES: Record<string, { id: string; search?: Record<string, string> }> = {
+  "/app/announcements/[announcementId]": { id: "a0000000-0000-4000-8000-000000000001" },
+  "/home/announcements/[deliveryId]": { id: "b0000000-0000-4000-8000-000000000001" },
+  "/owner/announcements/[deliveryId]": { id: "b0000000-0000-4000-8000-000000000001" },
   "/app/owner-statements/[ownerEntityId]": { id: previewStatementOwner },
   "/app/owner-statements/[ownerEntityId]/history": { id: previewStatementOwner, search: {
     propertyId: previewStatementProperty, bookId: "d2000000-0000-4000-8000-000000000001",

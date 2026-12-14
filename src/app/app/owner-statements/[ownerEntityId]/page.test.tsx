@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OperatorOwnerStatementContext, OwnerRemittanceStatement } from "@/lib/data/owner-statements";
 import { ownerRemittanceActorHeader } from "@/lib/validation/owner-remittances";
+import { ownerPayableBelowRemittedCode } from "@/lib/validation/owner-statements";
 import { OwnerRemittanceForm } from "./owner-remittance-form";
 import OwnerStatementPreparationPage from "./page";
 
@@ -239,4 +240,47 @@ test("withholds posting when the exact finalized version information is missing"
   calculateOlderPeriod();
   expect(await screen.findByText("The finalized version for this period could not be checked. Recalculate to try again.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Finalize immutable snapshot" })).not.toBeInTheDocument();
+});
+
+
+test("keeps the refused correction and links only to its scoped statement and remittances", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
+  const reason = "Include the vendor expense already on the ledger";
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...draftForOlderPeriod, finalizedVersion: {
+    statementSnapshotId: older.statementSnapshotId, versionNumber: older.versionNumber, matchesCalculation: false,
+  } })).mockResolvedValueOnce(Response.json({ code: ownerPayableBelowRemittedCode,
+    error: "Recorded remittances leave too little owner payable for this correction." }, { status: 409 }));
+  vi.stubGlobal("fetch", request);
+  await open();
+  calculateOlderPeriod();
+  await screen.findByText("Correcting version 2 for this period");
+  fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: reason } });
+  fireEvent.click(screen.getByRole("button", { name: "Finalize immutable snapshot" }));
+  const blocked = await screen.findByText("Correction blocked by recorded remittances");
+  expect(within(blocked.closest('[role="alert"]')!).getByRole("link", { name: /^Review recorded remittances$/ }))
+    .toHaveAttribute("href", `/app/owner-statements/${owner.ownerEntityId}/remittances?propertyId=${owner.propertyId}`);
+  expect(screen.getByRole("link", { name: "Download finalized version 2 CSV" })).toHaveAttribute("href",
+    `/api/v1/owner-statements/${older.statementSnapshotId}/export`);
+  expect(screen.getByText(`SHA-256 ${draftHash}`)).toBeVisible();
+  expect(screen.getByLabelText("Correction reason")).toHaveValue(reason);
+  expect(screen.queryByText("Statement finalized", { exact: true })).not.toBeInTheDocument();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByLabelText("Period end"), { target: { value: newest.periodEnd } });
+  expect(screen.queryByRole("link", { name: /^Review recorded remittances$/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Download finalized version 2 CSV" })).not.toBeInTheDocument();
+});
+
+test("withholds correction links when the rejected calculation has no exact prior version", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...draftForOlderPeriod, finalizedVersion: null }))
+    .mockResolvedValueOnce(Response.json({ code: ownerPayableBelowRemittedCode,
+      error: "Recorded remittances leave too little owner payable for this correction." }, { status: 409 }));
+  vi.stubGlobal("fetch", request);
+  await open();
+  calculateOlderPeriod();
+  fireEvent.click(await screen.findByRole("button", { name: "Finalize immutable snapshot" }));
+  expect(await screen.findByText("Statement not ready", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /^Review recorded remittances$/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Download finalized version/ })).not.toBeInTheDocument();
 });

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
+import { hasVerifiedAal2 } from "@/lib/auth/verified-assurance";
 import { normalizeStandaloneAgreementRoster } from "./standalone-roster";
 import { getAgreementSession, getRentalAgreement, issuedAgreementSchema, signedAgreementReceiptSchema } from "@/lib/data/rental-agreements";
 import { resolveEsignConsent } from "@/lib/data/signatures";
@@ -253,9 +254,8 @@ export async function signAgreementAction(_previous: AgreementSignatureResult | 
     || !agreement.agreement.myCapacity) {
     return actionError("This verified account is not named as a signer on this agreement.");
   }
-  if (agreement.agreement.myCapacity === "landlord") {
-    const assurance = await session.supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (assurance.error || assurance.data.currentLevel !== "aal2") return agreementError("MFA_REQUIRED");
+  if (agreement.agreement.myCapacity === "landlord" && !await hasVerifiedAal2(session.supabase, session.user.id)) {
+    return agreementError("MFA_REQUIRED");
   }
 
   let confirmed;
