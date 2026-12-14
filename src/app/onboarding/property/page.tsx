@@ -106,7 +106,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
             <AlertCircle aria-hidden="true" className="h-5 w-5" />
             <AlertTitle>{setup.mode === "error" ? copy.bookUnavailable : copy.bookRequired}</AlertTitle>
             <AlertDescription>{setup.mode === "error" ? (
-              <><Link href={professional ? workspaceHomePath(locale) : "/app"} className="font-semibold underline">{copy.workspace}</Link> {copy.checkWorkspace}</>
+              <><Link href={workspaceHomePath(locale)} className="font-semibold underline">{copy.workspace}</Link> {copy.checkWorkspace}</>
             ) : (
               <><Link href={locale === "es-MX" ? "/onboarding/entity?lang=es-MX" : "/onboarding/entity"} className="font-semibold underline">{copy.setUpBook}</Link> {copy.bookPurpose}</>
             )}</AlertDescription>

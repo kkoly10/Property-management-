@@ -56,6 +56,7 @@ it("preserves Spanish separately from the actor's verified preference and geogra
   render(await ContinueSignupPage({ searchParams: Promise.resolve({ intent: intentId, path: "self_managing", lang: "es-MX" }) }));
   expect(screen.getByRole("heading", { name: "Continúa la configuración de tu espacio de trabajo" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
   expect(screen.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abre tus espacios de trabajo" })).toHaveAttribute("href", "/app?lang=es-MX");
   expect(screen.getByRole("link", { name: "Crea un espacio de trabajo separado" })).toHaveAttribute(
     "href", `/onboarding/organization?path=property_manager&intent=${intentId}&lang=es-MX`,
   );

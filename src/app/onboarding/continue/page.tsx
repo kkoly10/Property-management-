@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { authEntryLocale, onboardingEntryPath, pricingReviewPath } from "@/lib/auth/entry-locale";
 import { customerPathFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
-import { setupPricingLabel, WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
+import { setupPricingLabel, WORKSPACE_SETUP_COPY, workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { getSetupOrganization, getSignupPricingIntent } from "@/lib/organization/setup";
 
 export const dynamic = "force-dynamic";
@@ -27,10 +27,10 @@ export default async function ContinueSignupPage({
   if (intent) createParams.set("intent", intent.id);
   if (locale === "es-MX") createParams.set("lang", locale);
   const createPath = `/onboarding/organization?${createParams}`;
-  const workspacesPath = selfManaging ? onboardingEntryPath("/onboarding/landlord", locale) ?? "/onboarding/landlord" : "/app";
+  const workspacesPath = selfManaging ? onboardingEntryPath("/onboarding/landlord", locale) ?? "/onboarding/landlord" : workspaceHomePath(locale);
 
   if (intent?.organizationId || ((intent || professionalSignIn) && context.state === "none")) redirect(createPath);
-  if (professionalSignIn && context.state !== "error") redirect(locale === "es-MX" ? "/app?lang=es-MX" : "/app");
+  if (professionalSignIn && context.state !== "error") redirect(workspaceHomePath(locale));
 
   return (
     <Card lang={locale}>
