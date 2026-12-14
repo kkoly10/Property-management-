@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { attachInspectionEvidence, shareInspectionDepositNotice } from "./delivery-action";
+import { attachInspectionEvidence, createInspectionRepair, shareInspectionDepositNotice } from "./delivery-action";
 
 const { getOrganization, getUser, rpc, revalidate } = vi.hoisted(() => ({
   getOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(),
@@ -83,6 +83,78 @@ it("treats loss of the command or the scoped persisted read as uncertain", async
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
   rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+const requestId = "a0000000-0000-4000-8000-000000000010";
+const title = "Repair the window latch";
+const description = "Replace the latch and check that the window closes.";
+const repair = { organizationId, tenancyId, inspectionId, expectedActorId: actorId, itemIndex: 1, title, description };
+const repairLink = { requestId, itemIndex: repair.itemIndex, reference: "MR-123" };
+
+function repairForm(index = "1") {
+  const fields = new FormData();
+  for (const [name, value] of Object.entries({ ...repair, itemIndex: index, title: ` ${title} `, description: ` ${description} ` })) {
+    fields.set(name, value);
+  }
+  return fields;
+}
+
+it("checks the exact existing link after repair creation and replay, then revalidates the ordinary routes", async () => {
+  rpc.mockImplementation(async (procedure) => ({
+    error: null, data: procedure === "list_condition_inspection_repairs" ? [repairLink] : requestId,
+  }));
+  const attempt = repairForm();
+  const expected = { status: "success", receipt: { ...repair, requestId } };
+  expect(await createInspectionRepair(attempt)).toEqual(expected);
+  expect(await createInspectionRepair(attempt)).toEqual(expected);
+  const calls = [
+    ["create_condition_inspection_repair", { ...scope, p_item_index: 1, p_title: title, p_description: description }],
+    ["list_condition_inspection_repairs", scope],
+  ];
+  expect(rpc.mock.calls).toEqual([...calls, ...calls]);
+  const paths = [[`/app/tenancies/${tenancyId}/inspections`], ["/app/maintenance"]];
+  expect(revalidate.mock.calls).toEqual([...paths, ...paths]);
+  expect(revalidate.mock.invocationCallOrder[0]).toBeGreaterThan(rpc.mock.invocationCallOrder[1]);
+});
+
+it("stops invalid finding, changed workspace or changed operator before the repair command", async () => {
+  expect(await createInspectionRepair(repairForm("30"))).toMatchObject({ status: "error" });
+  expect(getOrganization).not.toHaveBeenCalled();
+  getOrganization.mockResolvedValueOnce({ state: "active", active: { organizationId: tenancyId } });
+  expect(await createInspectionRepair(repairForm())).toMatchObject({ status: "error", message: expect.stringContaining("workspace changed") });
+  expect(getUser).not.toHaveBeenCalled();
+  getUser.mockResolvedValueOnce({ data: { user: { id: documentId } }, error: null });
+  expect(await createInspectionRepair(repairForm())).toMatchObject({ status: "error", message: expect.stringContaining("original operator") });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+it.each([
+  { code: "42501", message: "ORGANIZATION_SCOPE_DENIED" },
+  { code: "P0002", message: "INSPECTION_NOT_FOUND" },
+  { code: "22023", message: "INSPECTION_REPAIR_INVALID" },
+  { code: "23505", message: "INSPECTION_REPAIR_ALREADY_CREATED" },
+  { code: "23514", message: "INSPECTION_UNIT_UNAVAILABLE" },
+])("returns the existing business refusal for $message", async (error) => {
+  rpc.mockResolvedValueOnce({ data: null, error });
+  expect(await createInspectionRepair(repairForm())).toMatchObject({ status: "error", message:
+    error.code === "23505" ? expect.stringContaining("already has a maintenance request") : expect.any(String) });
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+it("keeps invalid receipts, a missing exact link and dropped reads or writes uncertain", async () => {
+  rpc.mockRejectedValueOnce(new TypeError("Disconnected"))
+    .mockResolvedValueOnce({ data: "not-a-uuid", error: null })
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST000" } })
+    .mockResolvedValueOnce({ data: requestId, error: null })
+    .mockResolvedValueOnce({ data: [{ ...repairLink, itemIndex: 2 }, { ...repairLink, requestId: versionId }], error: null })
+    .mockResolvedValueOnce({ data: requestId, error: null })
+    .mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
+  for (let i = 0; i < 5; i++) {
+    expect(await createInspectionRepair(repairForm())).toEqual({ status: "uncertain" });
+  }
   expect(revalidate).not.toHaveBeenCalled();
 });
 

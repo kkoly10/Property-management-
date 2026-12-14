@@ -91,7 +91,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     return { inspectionId, reportPath: `${inspectionPath}${url.search}` };
   }
 
-  function readMoveInInspection(id: string) {
+  function readInspection(id: string) {
     return read<{ report: Record<string, unknown>; deliveries: { id: string; recipient_user_id: string }[]; responses: Record<string, unknown>[] }>(`
       select jsonb_build_object('report',to_jsonb(i),
         'deliveries',(select coalesce(jsonb_agg(to_jsonb(d) order by d.id),'[]'::jsonb)
@@ -126,7 +126,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await operator.getByRole("button", { name: "Share report", exact: true }).click();
       await expect(operator.getByText("Awaiting response", { exact: true })).toBeVisible();
 
-      const shared = readMoveInInspection(earlier.inspectionId);
+      const shared = readInspection(earlier.inspectionId);
       expect(shared.report).toMatchObject({ id: earlier.inspectionId, tenancy_id: tenancyId, purpose: "move_in", observed_on: moveInOn,
         finalized_by: admin.id, finalized_at: expect.any(String), version: 2, notes: moveInObservations.report,
         checklist: [{ label: finding, condition: "worn", notes: moveInObservations.item }] });
@@ -237,7 +237,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
           .toBeLessThanOrEqual(1);
         await primary.setViewportSize({ width: 390, height: 844 });
       });
-      const original = readMoveInInspection(earlier.inspectionId);
+      const original = readInspection(earlier.inspectionId);
       expect(original).toEqual({ ...shared, responses: [expect.objectContaining({ delivery_id: deliveryId, decision: "disagreed",
         comment: moveInObservations.disagreement, recorded_at: expect.any(String), operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) })] });
       await operator.reload();
@@ -370,7 +370,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await expect(operator.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
       await expect(operator.getByText(moveInObservations.disagreement, { exact: true })).toBeVisible();
       await expect(operator.getByRole("button", { name: "Finalize inspection", exact: true })).toHaveCount(0);
-      expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
+      expect(readInspection(moveIn.inspectionId)).toEqual(moveIn.original);
 
       await Promise.all([primary.goto(moveIn.deliveredPath), secondary.goto(residentReport(moveIn.deliveryId))]);
       for (const text of [moveInObservations.item, moveInObservations.report, moveInObservations.disagreement]) {
@@ -424,24 +424,108 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await operator.reload();
       await expect(operator.getByText(comments.disagreed, { exact: true })).toBeVisible();
       await expect(operator.getByText(comments.acknowledged, { exact: true })).toBeVisible();
-      await operator.getByLabel("Finding", { exact: true }).selectOption({ label: finding });
-      await operator.getByLabel("Title", { exact: true }).fill(repairTitle);
-      await operator.getByLabel("Repair instructions").fill(repairInstructions);
-      await operator.getByRole("button", { name: "Create maintenance request", exact: true }).click();
+      const originalReport = readInspection(inspectionId);
+      type RepairCommit = {
+        requests: { requestId: string; item: number; unitId: string; tenancyId: string | null; title: string; description: string; actorId: string }[];
+        audits: { requestId: string; actorId: string; correlationId: string; evidence: object }[];
+        events: { requestId: string; correlationId: string; payload: object }[];
+        workspaceRequests: number;
+      };
+      const repairCommit = () => read<RepairCommit>(`select jsonb_build_object(
+        'requests',coalesce((select jsonb_agg(jsonb_build_object('requestId',r.maintenance_request_id,'item',r.item_index,
+          'unitId',m.unit_id,'tenancyId',m.tenancy_id,'title',m.title,'description',m.description,'actorId',r.submitted_by) order by m.id)
+          from private.condition_inspection_repairs r join public.maintenance_requests m on m.id=r.maintenance_request_id
+          where r.inspection_id=i.id and m.organization_id=i.organization_id),'[]'::jsonb),
+        'audits',coalesce((select jsonb_agg(jsonb_build_object('requestId',a.resource_id,'actorId',a.actor_user_id,
+          'correlationId',a.correlation_id,'evidence',a.after_data) order by a.id)
+          from audit.audit_events a where a.organization_id=i.organization_id and a.action_code='condition_inspection.repair_requested'
+          and a.after_data->>'inspectionId'=i.id::text),'[]'::jsonb),
+        'events',coalesce((select jsonb_agg(jsonb_build_object('requestId',o.aggregate_id,'correlationId',o.correlation_id,
+          'payload',o.payload) order by o.id)
+          from private.outbox_events o join private.condition_inspection_repairs r on r.maintenance_request_id=o.aggregate_id
+          where o.organization_id=i.organization_id and o.event_type='condition_inspection.repair_requested'
+          and r.inspection_id=i.id),'[]'::jsonb),
+        'workspaceRequests',(select count(*) from public.maintenance_requests m where m.organization_id=i.organization_id))
+        from private.tenancy_condition_inspections i where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${inspection};`);
+      const before = repairCommit();
+      expect(before).toEqual({ requests: [], audits: [], events: [], workspaceRequests: before.workspaceRequests });
+      const unitId = read<string>(`select to_json(unit_id) from public.tenancies where organization_id=${org} and id=${tenancy};`);
+      const organizationId = org.slice(1, -1);
+      const repairFinding = operator.getByLabel("Finding", { exact: true });
+      const title = operator.getByLabel("Title", { exact: true });
+      const instructions = operator.getByLabel("Repair instructions", { exact: true });
+      const create = operator.getByRole("button", { name: "Create maintenance request", exact: true });
+      const retryRepair = operator.getByRole("button", { name: "Retry same repair request", exact: true });
+      const repairActionUrl = (url: URL) => url.origin === baseURL && url.pathname === inspectionPath
+        && url.searchParams.get("inspection") === inspectionId;
+      const wireAttempts: { action: string; fields: Record<string, string> }[] = [];
+      const expectedFields = { organizationId, expectedActorId: admin.id, tenancyId, inspectionId, itemIndex: "0",
+        title: repairTitle, description: repairInstructions };
+      let committed: RepairCommit | undefined;
+      const loseCommittedRepair = async (route: Route) => {
+        const request = route.request();
+        const action = request.headers()["next-action"];
+        if (request.method() !== "POST" || !action) return route.fallback();
+        const fields = await submittedNextActionFields(request);
+        wireAttempts.push({ action, fields });
+        expect(fields).toEqual(expectedFields);
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.status()).toBe(200);
+        if (wireAttempts.length === 1) {
+          try {
+            committed = repairCommit();
+            expect(committed.requests).toEqual([{ requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), item: 0,
+              unitId, tenancyId: null, title: repairTitle, description: repairInstructions, actorId: admin.id }]);
+          } finally {
+            await route.abort("connectionreset");
+          }
+        } else {
+          await route.fulfill({ response });
+        }
+      };
+      await operator.route(repairActionUrl, loseCommittedRepair);
+      try {
+        await repairFinding.selectOption({ label: finding });
+        await title.fill(repairTitle);
+        await instructions.fill(repairInstructions);
+        await create.click();
+        await expect(operator.getByText("The repair request could not be confirmed. Retry the same request.", { exact: true })).toBeVisible();
+        await expect(retryRepair).toBeFocused();
+        await expect(repairFinding).toHaveValue("0");
+        await expect(title).toHaveValue(repairTitle);
+        await expect(instructions).toHaveValue(repairInstructions);
+        for (const control of [repairFinding, title, instructions, create]) await expect(control).toBeDisabled();
+        await expect(operator.getByText("Maintenance request created.", { exact: true })).toHaveCount(0);
+        await retryRepair.click();
+        await expect(operator.getByText("Maintenance request created.", { exact: true })).toBeVisible();
+        expect(wireAttempts).toEqual([wireAttempts[0], wireAttempts[0]]);
+      } finally {
+        await operator.unroute(repairActionUrl, loseCommittedRepair);
+      }
+      const persisted = repairCommit();
+      expect(persisted).toEqual(committed);
+      expect(persisted.workspaceRequests - before.workspaceRequests).toBe(1);
+      const requestId = persisted.requests[0].requestId;
+      expect(persisted.audits).toEqual([{ requestId, actorId: admin.id, correlationId: requestId, evidence: { inspectionId, itemIndex: 0 } }]);
+      expect(persisted.events).toEqual([{ requestId, correlationId: requestId, payload: { requestId } }]);
       const repair = operator.getByRole("link", { name: new RegExp(`^${finding} · MR-`) });
       await expect(repair).toBeVisible();
-      const repairPath = (await repair.getAttribute("href"))!;
-      const requestId = repairPath.split("/").at(-1)!;
+      const repairPath = `/app/maintenance/${requestId}`;
+      await expect(repair).toHaveAttribute("href", repairPath);
+      await expect(repairFinding).toHaveCount(0);
       await repair.click();
+      await expect(operator).toHaveURL(repairPath);
       await expect(operator.getByRole("heading", { name: repairTitle, exact: true })).toBeVisible();
       await expect(operator.getByText(repairInstructions, { exact: true })).toBeVisible();
       await expect(operator.getByText(comments.disagreed, { exact: true })).toHaveCount(0);
-      const linked = read<Record<string, unknown>>(`select jsonb_build_object('requestId',r.maintenance_request_id,'item',r.item_index,
-        'unitId',m.unit_id,'tenancyId',m.tenancy_id,'title',m.title,'description',m.description)
-        from private.condition_inspection_repairs r join public.maintenance_requests m on m.id=r.maintenance_request_id
-        where r.inspection_id=${inspection};`);
-      const unitId = read<string>(`select to_json(unit_id) from public.tenancies where id=${tenancy};`);
-      expect(linked).toEqual({ requestId, item: 0, unitId, tenancyId: null, title: repairTitle, description: repairInstructions });
+      await expect(operator.getByText(comments.acknowledged, { exact: true })).toHaveCount(0);
+      expect(readInspection(inspectionId)).toEqual(originalReport);
+      await testInfo.attach("inspection repair replay", { contentType: "application/json", body: JSON.stringify({
+        organizationId, tenancyId, inspectionId, unitId, requestId, actorId: admin.id, itemIndex: 0,
+        attempts: wireAttempts.length, matchedSubmittedFields: true, committedBeforeResponseLoss: true,
+        repairRows: persisted.requests.length, repairAudit: persisted.audits.length, repairOutbox: persisted.events.length,
+        originalReportUnchanged: true, exactMaintenanceLink: true, linkedFindingUnselectable: true,
+      }) });
     });
 
     const privateReference = `fixture-deposit-${nonce}`;
@@ -792,7 +876,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
 
     expect(journalCount()).toBe(originalJournalCount);
     expect(deliveriesAccepted()).toBe(originalDeliveriesAccepted);
-    expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
+    expect(readInspection(moveIn.inspectionId)).toEqual(moveIn.original);
     await testInfo.attach("resident-inspection-language-continuity", { contentType: "application/json", body: JSON.stringify({
       locale: "es-MX", narrowViewport: 320, homeToExactDelivery: true, exactDisagreementReplay: true,
       localizedAcknowledgment: true, englishAcknowledgmentReadback: true, wrongRecipientDenied: true,

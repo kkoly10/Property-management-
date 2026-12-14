@@ -6,7 +6,8 @@ import type { ActionState } from "@/lib/actions/state";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { depositNoticeId, depositNoticeSubmission, inspectionEvidence, inspectionEvidenceAttachment,
-  type DepositNoticeReceipt, type InspectionEvidenceAttachment } from "@/lib/tenancies/condition-inspection";
+  inspectionRepairLinks, inspectionRepairRequestId, inspectionRepairSubmission,
+  type DepositNoticeReceipt, type InspectionEvidenceAttachment, type InspectionRepairReceipt } from "@/lib/tenancies/condition-inspection";
 
 const delivery = z.object({ organizationId: z.uuid(), tenancyId: z.uuid(), inspectionId: z.uuid(), relationshipId: z.uuid() });
 
@@ -73,27 +74,49 @@ export async function attachInspectionEvidence(form: FormData): Promise<Inspecti
   }
 }
 
-export async function createInspectionRepair(_state: ActionState, form: FormData): Promise<ActionState> {
-  const input = delivery.omit({ relationshipId: true }).extend({
-    itemIndex: z.string().regex(/^\d{1,2}$/).transform(Number),
-    title: z.string().trim().min(3).max(160),
-    description: z.string().trim().min(10).max(4000),
-  }).safeParse(Object.fromEntries(form));
+export type InspectionRepairResult = { status: "success"; receipt: InspectionRepairReceipt }
+  | { status: "error"; message: string } | { status: "uncertain" };
+
+export async function createInspectionRepair(form: FormData): Promise<InspectionRepairResult> {
+  const input = inspectionRepairSubmission.safeParse(Object.fromEntries(form));
   if (!input.success) return { status: "error", message: "Select a finding and enter a title and repair description." };
-  const { organizationId, tenancyId, inspectionId, itemIndex, title, description } = input.data;
-  if (await getActiveOrganizationId() !== organizationId) {
-    return { status: "error", message: "The workspace changed. Reopen the inspection in its workspace." };
+  const { organizationId, tenancyId, inspectionId, itemIndex, title, description, expectedActorId } = input.data;
+  try {
+    const context = await getOrganizationContext();
+    if (context.state === "error") return { status: "uncertain" };
+    if (context.state !== "active" || context.active.organizationId !== organizationId) {
+      return { status: "error", message: "The workspace changed. Reopen the inspection in its workspace." };
+    }
+    const client = await createClient();
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError?.name === "AuthRetryableFetchError") return { status: "uncertain" };
+    if (authError || auth.user?.id !== expectedActorId) {
+      return { status: "error", message: "Sign in as the original operator to create this repair request." };
+    }
+    const scope = { p_organization_id: organizationId, p_tenancy_id: tenancyId, p_inspection_id: inspectionId };
+    const { data, error } = await client.rpc("create_condition_inspection_repair", {
+      ...scope, p_item_index: itemIndex, p_title: title, p_description: description,
+    });
+    if (error?.code === "23505" && error.message === "INSPECTION_REPAIR_ALREADY_CREATED") {
+      return { status: "error", message: "This finding already has a maintenance request. Reload to open it." };
+    }
+    if (error?.code === "42501" || error?.code === "P0002" || error?.code === "22023"
+      || (error?.code === "23514" && error.message === "INSPECTION_UNIT_UNAVAILABLE")) {
+      return { status: "error", message: "The request could not be created. Check the finding and your access." };
+    }
+    const requestId = inspectionRepairRequestId.safeParse(data);
+    if (error || !requestId.success) return { status: "uncertain" };
+    const linked = await client.rpc("list_condition_inspection_repairs", scope);
+    const links = inspectionRepairLinks.safeParse(linked.data);
+    if (linked.error || !links.success || !links.data.some((repair) => repair.itemIndex === itemIndex && repair.requestId === requestId.data)) {
+      return { status: "uncertain" };
+    }
+    revalidatePath(`/app/tenancies/${tenancyId}/inspections`);
+    revalidatePath("/app/maintenance");
+    return { status: "success", receipt: { ...input.data, requestId: requestId.data } };
+  } catch {
+    return { status: "uncertain" };
   }
-  const client = await createClient();
-  const { error } = await client.rpc("create_condition_inspection_repair", {
-    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_inspection_id: inspectionId,
-    p_item_index: itemIndex, p_title: title, p_description: description,
-  });
-  if (error) return { status: "error", message: error.message === "INSPECTION_REPAIR_ALREADY_CREATED"
-    ? "This finding already has a maintenance request. Reload to open it." : "The request could not be created. Check the finding and your access." };
-  revalidatePath(`/app/tenancies/${tenancyId}/inspections`);
-  revalidatePath("/app/maintenance");
-  return { status: "success", message: "Maintenance request created." };
 }
 
 export type DepositNoticeShareResult = { status: "success"; receipt: DepositNoticeReceipt }

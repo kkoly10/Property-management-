@@ -7,7 +7,8 @@ import { getInspectionEvidenceOptionsPage } from "@/lib/data/inspection-evidence
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { conditionChecklistTemplates, depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail, inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
+import { conditionChecklistTemplates, depositNoticeOptions, inspectionConditionLabel, inspectionCursor, inspectionDetail,
+  inspectionDeliveryOptions, inspectionEvidence, inspectionPurposeLabel, inspectionRepairLinks, inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
 import { inspectionAppointments } from "@/lib/tenancies/inspection-appointments";
 import { InspectionAppointmentPanel } from "./appointment-panel";
 import { InspectionDepositNoticeForm } from "./deposit-notice-form";
@@ -75,7 +76,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
     noticeRecord ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: noticeRecord.id }) : null,
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
-    editing || noticeRecord || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
+    editing || record?.finalizedAt || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
   ]);
   const actorId = auth?.error ? null : auth?.data.user?.id;
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
@@ -85,7 +86,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const previous = inspectionDetail.safeParse(previousRecord?.data);
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
-  const repairs = z.array(z.object({ itemIndex: z.number().int(), requestId: z.uuid(), reference: z.string() })).safeParse(repairOptions?.data);
+  const repairs = inspectionRepairLinks.safeParse(repairOptions?.data);
   const findings = record && repairs.success ? record.checklist.flatMap((item, index) =>
     item.condition === "needs_attention" && !repairs.data.some((repair) => repair.itemIndex === index)
       ? [{ index, label: item.label }] : []) : [];
@@ -174,8 +175,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
             </Link>
           </li>)}
         </ul> : null}
-        {findings.length ? <InspectionRepairForm organizationId={organizationId} tenancyId={tenancyId.data}
-          inspectionId={record.id} findings={findings} /> : null}
+        {actorId ? <InspectionRepairForm organizationId={organizationId} actorId={actorId} tenancyId={tenancyId.data}
+          inspectionId={record.id} findings={findings} />
+          : findings.length ? <p role="alert" className="text-sm">Sign in again to create a repair request.</p> : null}
       </section>
     ) : null}
     {record && notices.success && notices.data.recipients.length && notices.data.entries.length ? (

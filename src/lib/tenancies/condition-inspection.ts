@@ -129,6 +129,35 @@ export function matchesInspectionEvidenceAttachment(value: unknown, expected: In
     && receipt.data.expectedActorId === expected.expectedActorId;
 }
 
+const repairItemIndex = z.number().int().min(0).max(29);
+const repairTitle = z.string().min(3).max(160);
+const repairDescription = z.string().min(10).max(4000);
+export const inspectionRepairRequestId = z.uuid();
+export const inspectionRepairLinks = z.array(z.object({
+  itemIndex: repairItemIndex, requestId: inspectionRepairRequestId, reference: z.string(),
+}));
+export const inspectionRepairSubmission = z.object({
+  organizationId: z.uuid(), tenancyId: z.uuid(), inspectionId: z.uuid(), expectedActorId: z.uuid(),
+  itemIndex: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(repairItemIndex),
+  title: z.string().trim().pipe(repairTitle),
+  description: z.string().trim().pipe(repairDescription),
+});
+export type InspectionRepairSubmission = z.infer<typeof inspectionRepairSubmission>;
+const inspectionRepairReceipt = inspectionRepairSubmission.extend({
+  itemIndex: repairItemIndex, requestId: inspectionRepairRequestId, title: repairTitle, description: repairDescription,
+}).strict();
+export type InspectionRepairReceipt = z.infer<typeof inspectionRepairReceipt>;
+
+export function readInspectionRepairReceipt(value: unknown, expected: InspectionRepairSubmission) {
+  const parsed = inspectionRepairReceipt.safeParse(value);
+  if (!parsed.success) return null;
+  const receipt = parsed.data;
+  return receipt.organizationId === expected.organizationId && receipt.tenancyId === expected.tenancyId
+    && receipt.inspectionId === expected.inspectionId && receipt.expectedActorId === expected.expectedActorId
+    && receipt.itemIndex === expected.itemIndex && receipt.title === expected.title && receipt.description === expected.description
+    ? receipt : null;
+}
+
 const depositNoticeEntry = z.object({
   kind: z.enum(["deduction", "refund", "correction"]),
   amountMinor: z.string().regex(/^\d+$/),
