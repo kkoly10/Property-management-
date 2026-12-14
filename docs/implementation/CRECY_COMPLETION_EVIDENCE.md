@@ -369,6 +369,13 @@ existing command.
 
 ## Latest local qualification
 
+At `4013a8a`, a connected owner-statement correction preserved the reviewed
+actor and workspace through workspace switches and a lost success reply.
+The exact replay recovered one statement and balanced correction journal
+with one receipt and matching events. The older history, CSV evidence and
+external remittance also passed. The unrelated-property denial exposed no
+statement or export data. [Owner-statement correction qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#reviewed-owner-statement-correction-and-receipt-recovery)
+
 At `6cae644`, the full disconnected demo passed all 387 cases in 21 files
 and 41 route probes. All 25 required connected cases and their four database
 readbacks passed on the same revision, alongside the scheduler, inspection

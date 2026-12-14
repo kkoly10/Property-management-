@@ -1,5 +1,32 @@
 # Connected browser verification
 
+## Reviewed owner-statement correction and receipt recovery
+
+At `4013a8a`, build `5RpDE1Q0CH9kQZgsPASgL` passed the connected owner
+statement and remittance series on the 286 expand and seven contract schema.
+The operator prepared a correction in the original workspace, then switched
+to another authorized workspace in a second tab. The first stale submission
+returned HTTP 409 with zero statement, journal, audit, outbox or receipt
+effects. The original workspace returned HTTP 201 and the browser fixture
+discarded the reply. An intervening retry in the other workspace returned
+409 and preserved the pending request. The original workspace returned the
+same 201 receipt for the same actor, key and request body.
+
+PostgreSQL retained one new immutable version, one balanced correction
+journal, one audit, one finalization outbox event, one notification outbox
+event and one completed receipt. The earlier finalized statements, their
+CSV evidence and the selected $1,100 external remittance passed the existing
+checks. An unrelated property rendered the not-found page without statement
+information or CSV controls. The response also excluded the seeded statement
+identifiers and digests. The managed stack stopped with all five provider
+counters at zero. [Focused browser case](../../e2e-local/owner-remittance-series.spec.ts)
+
+The passing manifest is
+`63095032fd5136547fdf4104fa64d298ee10185229c92ab322fc88c4cc04d070`.
+The preceding run passed the correction step and failed the earlier
+HTTP-status-only assertion for the streamed history denial. Its distinct
+manifest is `0a35507f60c8e28a044bc7d4a8e0346f548e24be61743af5cd1e6bb5cb421380`.
+
 ## Current local qualification including the demo suite
 
 Exact revision `6cae6441d2c798e247a263527c2bd6393ea3278c` passed the
