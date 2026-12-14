@@ -108,7 +108,7 @@ test("historical settlement and resident receipts survive canceled and recovered
   const priorPayment = command(admin, `record_manual_payment(${org},${quote(episode.tenancyId)},'check',${rentAmountMinor},'USD',now(),
     'Synthetic prior resident check',${quote(rentEvidence.documentId)},${quote(JSON.stringify([{ chargeId, amountMinor: rentAmountMinor }]))}::jsonb,
     ${quote(rentReference)},${quote(randomUUID())})`);
-  const residentReceiptPath = `/receipts/${priorPayment.receiptDocumentId}`;
+  const residentReceiptPath = `/receipts/${priorPayment.receiptDocumentId}?from=resident-home`;
   const residentReceipt = () => command(resident, `get_payment_receipt(${quote(priorPayment.receiptDocumentId)})`);
   const originalResidentReceipt = residentReceipt();
   expect(originalResidentReceipt).toMatchObject({ paymentId: priorPayment.paymentId, externalReference: rentReference,
@@ -346,6 +346,7 @@ test("historical settlement and resident receipts survive canceled and recovered
         const receiptLink = paymentHistory.locator(`a[href="${residentReceiptPath}"]`);
         await expect(receiptLink).toBeVisible();
         await receiptLink.click();
+        await expect(residentPage).toHaveURL(residentReceiptPath);
         await expect(residentPage.getByRole("heading", { name: "Payment receipt", exact: true })).toBeVisible();
         await expect(residentPage.getByText(rentReference, { exact: true })).toBeVisible();
         expect(residentReceipt()).toEqual(originalResidentReceipt);
