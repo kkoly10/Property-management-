@@ -642,3 +642,12 @@ five new announcement pages at 390px.
   scanning runs. Hosted release also needs reconciliation of the observed migration history,
   an approved representative restore target, worker drain, and explicit rollout approval.
   [Release and recovery](./LAUNCH_RUNBOOK.md) · [Provider requirements](../crecy-v4/27_LAUNCH_LAYER_AND_RUNTIME_READINESS_SPEC.md#9-stripe-activation)
+
+On December 14, read-only provider records showed two Stripe test-mode
+contexts available for selection. Resend listed `mail.crecyos.com` and
+`mail.crecyliving.com` as verified for sending. Real Checkout, webhook and
+mail delivery evidence remain open. Vercel listed `2255ceed` as the latest
+ready production deployment and verified domain assignments for the five
+public, rental, operator, owner and resident surfaces. The refreshed
+Supabase ledger and catalog matched the December 10 fingerprints.
+[Hosted migration recheck](./MIGRATION_LEDGER_PREFLIGHT.md#december-14-hosted-recheck)

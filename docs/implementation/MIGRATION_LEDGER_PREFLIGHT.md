@@ -38,6 +38,26 @@ heartbeat commands all passed this comparison. The earlier CLI could exit
 successfully from a linked checkout before running the comparison.
 [CLI regression](../../scripts/release-evidence-cli.test.mjs)
 
+## December 14 hosted recheck
+
+A single read-only PostgreSQL snapshot at 07:28 UTC matched the December 10
+ledger and v2 catalog fingerprints exactly. It recorded 179 migration rows
+and 438 scoped routines. The current statement counts showed 171 rows with a
+nonblank statement, five null arrays and three empty arrays. The verified
+previous bytes and current per-row counts reproduced the new aggregate digest.
+
+Both hosted document buckets were private and matched the locally restored
+280-migration candidate's size limits and MIME settings. The snapshot recorded
+the owners, RLS flags and table grants for both managed Storage relations.
+Those tuples remain subject to independent release review. The comparison
+against the deployed baseline phase still reports one missing canonical
+identity and 53 unexpected identities, with zero approved aliases. The
+unchanged catalog preserves the previous result of 15 routine body
+differences after normalization.
+
+The capture, exact query and comparator result have manifest SHA-256
+`e2e1087edd9b1b1b162974fe4ff46fecc25659be52e36b63b749093ce2462660`.
+
 ## Review exceptions
 
 Investigate unexpected historical entries with the release reviewer. Approval for a logical alias must cover the precise recorded row, the precise repository migration, and their equivalence at the staged catalog breakpoint. Record the approval and its evidence reference in the plan. The example hashes and identities below are synthetic.
