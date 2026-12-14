@@ -216,6 +216,9 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     expect(verified.headers().location).toBe(`${baseURL}/onboarding/landlord?lang=es-MX`);
     await first.goto("/onboarding/landlord?lang=es-MX");
     await expect(first.getByRole("heading", { name: "Crea tu espacio de trabajo de rentas" })).toBeVisible();
+    const progress = first.getByRole("complementary", { name: "Avance de la configuración" });
+    await expect(progress.getByRole("listitem")).toHaveCount(1);
+    await expect(progress.locator('[aria-current="step"]')).toContainText("Espacio para rentas");
     await first.getByLabel("Nombre del espacio de trabajo", { exact: true }).fill(`Mis rentas de prueba ${nonce}`);
     await first.locator("#headquartersCountryCode").selectOption("CA");
     await first.locator("#defaultLocale").selectOption("fr-CA");
