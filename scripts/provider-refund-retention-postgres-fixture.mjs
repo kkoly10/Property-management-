@@ -4,13 +4,13 @@ import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres
 
 const asJson = (value) => `${quote(JSON.stringify(value))}::jsonb`;
 
-export function prepareRefundRetentionFixture(psql, database) {
-  const { sql, command, org, admin, predecessor, resident, episode, book, property, today } = prepareMaintenancePostgresFixture(psql, database);
+export function seedSyntheticRefundPayment({ sql, org, resident, episode, book, property, today }) {
   const service = (call) => JSON.parse(sql(`set role service_role; select public.${call};`));
   const namespace = `RefundRetention${randomUUID().replaceAll("-", "")}`;
   const account = `acct_${namespace}`;
   const intent = `pi_${namespace}`;
   const providerCharge = `ch_${namespace}`;
+  const publicReference = `PAY-${namespace}`;
   const [paymentId, attemptId, connectionId] = Array.from({ length: 3 }, randomUUID);
   const payment = quote(paymentId);
   const tenancy = quote(episode.tenancyId);
@@ -26,7 +26,7 @@ export function prepareRefundRetentionFixture(psql, database) {
     insert into public.payments(id,organization_id,operating_entity_id,accounting_book_id,receivable_account_id,tenancy_id,
       public_reference,payment_source,amount_minor,currency_code,status,created_by)
     select ${payment},t.organization_id,p.operating_entity_id,${book},t.receivable_account_id,t.id,
-      ${quote(`PAY-${namespace}`)},'provider',10000,'USD','pending',${quote(resident.id)}
+      ${quote(publicReference)},'provider',10000,'USD','pending',${quote(resident.id)}
     from public.tenancies t join public.properties p on p.organization_id=t.organization_id and p.id=t.property_id
     where t.organization_id=${org} and t.id=${tenancy};
     insert into public.payment_attempts(id,organization_id,payment_id,provider_connection_id,method_code,provider_payment_intent_id,
@@ -36,10 +36,19 @@ export function prepareRefundRetentionFixture(psql, database) {
   const event = { organizationId: org.slice(1, -1), paymentId, paymentAttemptId: attemptId, paymentIntentId: intent,
     providerStatus: "succeeded", chargeId: providerCharge, amountMinor: 10000, currencyCode: "USD" };
   const digest = createHash("sha256").update(JSON.stringify(event)).digest("hex");
-  const paid = service(`process_stripe_webhook(${quote(`evt_${namespace}`)},${quote(account)},${quote(digest)},
+  const paymentEventId = `evt_${namespace}`;
+  const paid = service(`process_stripe_webhook(${quote(paymentEventId)},${quote(account)},${quote(digest)},
     'payment_intent.succeeded',now(),false,${asJson(event)})`);
   assert.equal(paid.paymentStatus, "succeeded");
   assert.ok(paid.journalTransactionId && paid.receiptDocumentId);
+  return { service, namespace, account, paymentId, paymentEventId, publicReference, paid };
+}
+
+export function prepareRefundRetentionFixture(psql, database) {
+  const fixture = prepareMaintenancePostgresFixture(psql, database);
+  const { sql, command, org, admin, predecessor } = fixture;
+  const { service, namespace, paymentId, paid } = seedSyntheticRefundPayment(fixture);
+  const payment = quote(paymentId);
 
   const version = sql(`select version from public.payments where organization_id=${org} and id=${payment};`);
   const request = (operationKey, amountMinor) =>
