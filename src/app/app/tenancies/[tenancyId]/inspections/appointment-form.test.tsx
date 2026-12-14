@@ -26,7 +26,7 @@ const appointment: InspectionAppointment = {
 function form() {
   render(<InspectionAppointmentForm command="change" organizationId={organizationId} actorId={actorId} tenancyId={tenancyId}
     appointment={appointment} operationId={operationId} timeZone={timeZone} candidates={[{ membershipId: assigneeMembershipId, label: "Staff operator" }]} />);
-  return screen.getByRole("button", { name: "Save appointment changes", exact: true });
+  return screen.getByRole("button", { name: "Save appointment changes" });
 }
 
 afterEach(() => {
