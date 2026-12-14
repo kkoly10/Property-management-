@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -560,6 +560,88 @@ test("a professional operator resumes setup and imports the first portfolio in S
           interestCount: persisted.interests.length, invitations: persisted.invitations,
           portalRelationships: persisted.portalRelationships, notificationJobs: persisted.notificationJobs }),
       });
+    });
+
+    await test.step("review payment availability for the exact imported book without calling Stripe", async () => {
+      const { organizationId, bookId, operatingEntityId, entityName, currency } = nativeSql<{
+        organizationId: string; bookId: string; operatingEntityId: string; entityName: string; currency: string;
+      }>(`select jsonb_build_object('organizationId',o.id,'bookId',b.id,'operatingEntityId',e.id,
+          'entityName',e.display_name,'currency',b.functional_currency_code)
+        from public.organizations o join public.properties p on p.organization_id=o.id
+        join public.accounting_books b on b.organization_id=o.id and b.id=p.accounting_book_id and b.operating_entity_id=p.operating_entity_id
+        join public.operating_entities e on e.organization_id=o.id and e.id=b.operating_entity_id
+        where o.slug=${literal(slug)} and p.name=${literal(propertyName)};`);
+      expect(entityName).toBe("Synthetic Operations");
+      expect(currency).toBe("CAD");
+
+      const readEffects = () => nativeSql<{ connections: number; payments: number; attempts: number; webhooks: number }>(`
+        select jsonb_build_object(
+          'connections',(select count(*) from public.provider_connections c where c.organization_id=o.id),
+          'payments',(select count(*) from public.payments p where p.organization_id=o.id),
+          'attempts',(select count(*) from public.payment_attempts a where a.organization_id=o.id),
+          'webhooks',(select count(*) from private.provider_webhook_events w where w.organization_id=o.id))
+        from public.organizations o where o.id=${literal(organizationId)}::uuid and o.slug=${literal(slug)};`);
+      const before = readEffects();
+      expect(before).toEqual({ connections: 0, payments: 0, attempts: 0, webhooks: 0 });
+
+      let providerRequests = 0;
+      const trackProviderRequest = (request: Request) => {
+        const url = new URL(request.url());
+        if (url.hostname === "stripe.com" || url.hostname.endsWith(".stripe.com")
+          || url.pathname.startsWith("/api/v1/payment-connections/stripe/")) providerRequests += 1;
+      };
+      phone.on("request", trackProviderRequest);
+      tablet.on("request", trackProviderRequest);
+      try {
+        const switcher = first.getByTestId("organization-switcher");
+        const payments = first.getByRole("link", { name: "Abre la configuración de pagos", exact: true });
+        const query = new URLSearchParams({ workspace: organizationId, entity: operatingEntityId, lang: "es-MX" });
+        const paymentPath = `/settings/payments?${query}`;
+        await expect(switcher).toHaveAttribute("data-active-organization-id", organizationId);
+        await expect(payments).toHaveAttribute("href", paymentPath);
+        await payments.press("Enter");
+        await expect(first).toHaveURL(`${baseURL}${paymentPath}`);
+        await expect(first.getByRole("heading", { name: "Conexión de pagos", exact: true })).toBeVisible();
+        await expect(first.getByText(entityName, { exact: true })).toBeVisible();
+        await expect(first.getByText("Sin conectar", { exact: true })).toBeVisible();
+        await expect(first.getByText("Stripe no está configurado en este entorno", { exact: true })).toBeVisible();
+        await expect(first.getByRole("button", { name: /Conecta Stripe|Actualiza el estado de Stripe/ })).toHaveCount(0);
+        await expect(first.getByRole("link", { name: "Verifica con MFA", exact: true })).toHaveCount(0);
+        await expectNarrow(first);
+
+        const unavailable = new URLSearchParams(query);
+        unavailable.set("entity", randomUUID());
+        await second.goto(`/settings/payments?${unavailable}`);
+        await expect(second).toHaveURL(`${baseURL}/settings/payments?${unavailable}`);
+        await expect(second.getByText("Esta conexión de pagos no está disponible", { exact: true })).toBeVisible();
+        await expect(second.getByText("Stripe Connect", { exact: true })).toHaveCount(0);
+        await expect(second.getByText(entityName, { exact: true })).toHaveCount(0);
+
+        const stale = new URLSearchParams(query);
+        stale.set("workspace", randomUUID());
+        await second.goto(`/settings/payments?${stale}`);
+        await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
+        await expect(second.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", organizationId);
+
+        const back = first.getByRole("link", { name: "Vuelve al centro de operaciones", exact: true });
+        await expect(back).toHaveAttribute("href", "/app?lang=es-MX");
+        await back.press("Enter");
+        await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+        await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+        await expect(switcher).toHaveAttribute("data-active-organization-id", organizationId);
+        await expect(payments).toHaveAttribute("href", paymentPath);
+        expect(providerRequests).toBe(0);
+        expect(readEffects()).toEqual(before);
+        await testInfo.attach("professional payment setup after first import", {
+          contentType: "application/json",
+          body: JSON.stringify({ organizationId, bookId, operatingEntityId, locale: "es-MX", exactImportedBookEntity: true,
+            disconnectedStatusShown: true, unconfiguredStripeShown: true, providerActionsUnavailable: true, fakeEntityUnavailable: true,
+            staleWorkspaceRejected: true, returnedToSameWorkspace: true, providerRequests, providerStateUnchanged: true }),
+        });
+      } finally {
+        phone.off("request", trackProviderRequest);
+        tablet.off("request", trackProviderRequest);
+      }
     });
 
     await test.step("retry unavailable setup progress without losing the live dashboard scope", async () => {
