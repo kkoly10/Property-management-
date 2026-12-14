@@ -86,6 +86,25 @@ separately governed restricted evidence scanner remain release checks.
 | Browser, native scan records and teardown | `1a7240a14f067ffffcb43976a55814d1bd90d3b6fed4ef6b218c6f46d9c296de` |
 | Independent fixture digest and receipt verification | `c298a2bf56862b8420b6b54f4ae67ccde532565728953a4acc8a37ba98f3853b` |
 
+## Spanish landlord entity recovery on 279 migrations
+
+The canonical landlord recovery link from `/onboarding/entity?lang=es-MX`
+now opens `/app/rentals/new?lang=es-MX`. When no language is specified,
+the link opens the default English rental setup. The route test also
+verified that the selected landlord workspace bypasses the entity book draft.
+
+Fresh managed build `GmtNakK0dvPBc5tPp_UVk` at `3c9b997` passed both
+authenticated Spanish first-action cases at 320px. Each browser captured
+the exact source, target and Mexican Spanish language on the rental setup.
+The cases continued through the saved Canadian draft and the unpublished
+listing using the existing tenant authorization. The disposable stack
+stopped and reported zero effects in all five provider counters.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| 23 focused unit tests, TypeScript and lint | `01d7f143e31ae63e95ff5f4fc1920cefb16bafd11a8d687940320d6cf8d4d06d` |
+| Two managed Chromium cases and language readback | `fe51f3e0ddee9ee4d59c50eeba20e00541ad3328ac74bd788d152bf30dcecb16` |
+
 ## Retained receipts and vendor correction on 277 migrations
 
 The private Cloud preview served `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`

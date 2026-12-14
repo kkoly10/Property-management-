@@ -383,6 +383,12 @@ downloaded the exact PDF, other roles were denied, and a second drain
 created no additional scan effects.
 [Ordinary scanner evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
 
+The landlord entity recovery link now carries Mexican Spanish to the
+rental setup form. A fresh connected build passed both Spanish first-action
+journeys and captured the exact language at 320px. The default English
+destination passed a focused unit check.
+[Landlord recovery evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-landlord-entity-recovery-on-279-migrations)
+
 The private Cloud preview previously served `cd33d388` on the 277-expand and seven-contract
 schema. Connected cases reopened the exact assisted possession receipt after
 a later validation and recovered the original vendor correction after a lost
