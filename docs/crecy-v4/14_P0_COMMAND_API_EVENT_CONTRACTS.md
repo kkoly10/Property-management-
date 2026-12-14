@@ -620,6 +620,8 @@ Permission: property-scoped `finance.manage`. The transaction first inserts `pub
 
 The operator form binds the reviewed request to the active workspace, actor and payment. An uncertain response keeps the original request available for retry while the form remains open. A recorded pending or terminal outcome is returned without another provider submission. An unresolved reservation that reaches the provider's 24-hour key window, or whose age cannot be verified, requires reconciliation from its recorded history. [Stripe idempotency](https://docs.stripe.com/error-low-level#idempotency)
 
+Operational cleanup retains the original request mapping while its exact refund is requested or pending. Once that refund reaches a terminal outcome, the original expiration rule applies. A mapping deleted before this protection was introduced requires reconciliation by recorded refund ID.
+
 ### 4.19 ReverseOrCorrectPayment
 
 `POST /api/v1/payments/{id}/corrections`
