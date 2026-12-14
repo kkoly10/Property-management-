@@ -73,6 +73,10 @@ decisions still need separate evidence.
 
 The singleton comparison and exact Git witnesses have manifest SHA-256
 `f101d051346f0b113f087396540e2536fc5df579d1b0f1d7cbca24e16528dea8`.
+An offline search compared all 321 reachable Git SQL blobs, including tested
+line-ending and trailing-whitespace representations. None matched the eight
+remaining hashes or the 49-byte shared statement. The search manifest is
+`1a10a6bb5950914c9276433b009344c1d161d3a5d87a531c4dd6bbb7885f874e`.
 
 ## Review exceptions
 

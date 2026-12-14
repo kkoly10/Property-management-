@@ -43,6 +43,11 @@ passed routing and Auth at 390px and 1280px, with host-only sessions for
 Operator, Owner and Living. The configured stack stopped with all five
 provider counters at zero.
 
+Disconnected build `OKZ7DF9pktP_sZeR7KX6W` at the same revision passed all 385
+standalone Chromium cases and the route probes, with zero skips or retries.
+The exact build is retained in Cloud. The private preview currently serves
+the 279-migration `df40785` checkpoint.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Managed build and the two focused connected cases | `fb2e3e14a8786e2854964668b47797d0cdc1fc3b0444d2a6a650c9a0cc11af82` |
@@ -55,6 +60,7 @@ provider counters at zero.
 | Required connected suite on the same managed build | `7be9b15f4e56329e32819cb67dd91ac7faf809a9e04496eaaf28d164b08623d9` |
 | Exact native concurrency matrix and supplementary cases | `23f7cb7b3d06db02789d7997128aae1f5be9ee35c0e267d612b1d347476efb3e` |
 | Configured local HTTPS and scoped Auth at both widths | `5d0ca731db569f6cbc6ea806b1ed3b47e2859120d3df0ec0ba6524a26885c14d` |
+| Disconnected build, 385 standalone cases and route probes | `b79139138a37ef2a6be8aca5251662aff71f8062908f073ebf95fe28fb409c79` |
 
 ## Rental conversations and dated ownership on 280 migrations
 
