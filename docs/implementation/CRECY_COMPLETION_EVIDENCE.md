@@ -378,10 +378,12 @@ Stripe and actual local PostgreSQL. The two new expand migrations passed
 the populated upgrade and archive reopen. The 25 required connected cases,
 seven native concurrency cases, two supplementary cases and both configured
 HTTPS viewports passed. The fresh disconnected build passed all 385
-standalone Chromium cases and the route probes.
+standalone Chromium cases and the route probes. The private Cloud preview
+now serves that exact build. Gateway checks verified its build asset and
+route responses, with `df40785` retained for immediate rollback.
 [Exact 282 evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#signed-activation-renewal-pdfs-and-stripe-eligibility-on-282-migrations)
 
-The private Cloud preview serves `df40785` on the 279-expand and seven-contract
+The previous private Cloud preview checkpoint served `df40785` on the 279-expand and seven-contract
 schema. Recipient notice history and exact delivery reads passed in the
 browser and PostgreSQL. The owner statement correction preserves the draft
 and the recorded remittance when the accounting rule refuses the correction.

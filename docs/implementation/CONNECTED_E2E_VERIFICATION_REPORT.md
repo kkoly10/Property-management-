@@ -45,8 +45,10 @@ provider counters at zero.
 
 Disconnected build `OKZ7DF9pktP_sZeR7KX6W` at the same revision passed all 385
 standalone Chromium cases and the route probes, with zero skips or retries.
-The exact build is retained in Cloud. The private preview currently serves
-the 279-migration `df40785` checkpoint.
+The private Cloud preview now serves this build with its disconnected
+configuration. The existing gateway returned the exact build asset and passed
+the six focused and 25 broader route checks. The immediate rollback is the
+verified `df40785` build.
 
 | Evidence | Seal SHA-256 |
 |---|---|
@@ -61,6 +63,7 @@ the 279-migration `df40785` checkpoint.
 | Exact native concurrency matrix and supplementary cases | `23f7cb7b3d06db02789d7997128aae1f5be9ee35c0e267d612b1d347476efb3e` |
 | Configured local HTTPS and scoped Auth at both widths | `5d0ca731db569f6cbc6ea806b1ed3b47e2859120d3df0ec0ba6524a26885c14d` |
 | Disconnected build, 385 standalone cases and route probes | `b79139138a37ef2a6be8aca5251662aff71f8062908f073ebf95fe28fb409c79` |
+| Private Cloud preview and rollback binding | `4afbbcbd48b4ba73c8e842b1ceecee02359e8bb52aa5e94fd1fe25b2800fc8d6` |
 
 ## Rental conversations and dated ownership on 280 migrations
 
@@ -77,7 +80,8 @@ seven contract migrations. Clean replay and the reopened archive agreed on the
 catalog. Two existing RPC bodies changed and one private helper was added.
 The existing routines kept their identities, owners and grants. Thirty linked
 record sets, three Storage objects and two queued notifications survived the
-upgrade and reopen. The private preview still serves the previous 279 schema.
+upgrade and reopen. The private preview served the 279 checkpoint during
+this qualification.
 The 280 expand migration precedes deployment of the application that reads the
 new fields.
 
@@ -118,7 +122,8 @@ host. The disposable stack stopped with all five provider counters at zero.
 A fresh disconnected build `YtSu1fyIkcJ6eiPiCqOql` passed all 385 standalone
 Chromium cases, including the three rental conversation cases, with zero
 retries or skips. The route probes passed. The verified 280 build is retained
-in Cloud and the private preview currently serves `df40785` on 279 migrations.
+in Cloud. At this checkpoint, the private preview served `df40785` with the
+279-migration qualification.
 
 | Evidence | Seal SHA-256 |
 |---|---|
@@ -137,9 +142,9 @@ in Cloud and the private preview currently serves `df40785` on 279 migrations.
 
 ## Announcement history and statement recovery on 279 migrations
 
-The private Cloud preview serves `df40785` with build `1iIpJdHrn7USZ1FajLfVU`
-on 279 expand and seven contract migrations. `cd33d388` remains available
-for rollback. The gateway returned HTTP 200 for the home page and the
+The private Cloud preview served `df40785` with build `1iIpJdHrn7USZ1FajLfVU`
+after qualification on 279 expand and seven contract migrations. `cd33d388`
+was its immediate rollback. The gateway returned HTTP 200 for the home page and the
 announcement registers and exact detail routes in Operator, Living and Owner.
 
 On the same application source, managed build `Q6Fnlr05l08w2_ghG75Dk` passed
