@@ -257,7 +257,7 @@ test("keeps the refused correction and links only to its scoped statement and re
   fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: reason } });
   fireEvent.click(screen.getByRole("button", { name: "Finalize immutable snapshot" }));
   const blocked = await screen.findByText("Correction blocked by recorded remittances");
-  expect(within(blocked.closest('[role="alert"]')!).getByRole("link", { name: "Review recorded remittances", exact: true }))
+  expect(within(blocked.closest('[role="alert"]')!).getByRole("link", { name: /^Review recorded remittances$/ }))
     .toHaveAttribute("href", `/app/owner-statements/${owner.ownerEntityId}/remittances?propertyId=${owner.propertyId}`);
   expect(screen.getByRole("link", { name: "Download finalized version 2 CSV" })).toHaveAttribute("href",
     `/api/v1/owner-statements/${older.statementSnapshotId}/export`);
@@ -267,7 +267,7 @@ test("keeps the refused correction and links only to its scoped statement and re
   expect(refresh).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledTimes(2);
   fireEvent.change(screen.getByLabelText("Period end"), { target: { value: newest.periodEnd } });
-  expect(screen.queryByRole("link", { name: "Review recorded remittances", exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /^Review recorded remittances$/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Download finalized version 2 CSV" })).not.toBeInTheDocument();
 });
 
@@ -281,6 +281,6 @@ test("withholds correction links when the rejected calculation has no exact prio
   calculateOlderPeriod();
   fireEvent.click(await screen.findByRole("button", { name: "Finalize immutable snapshot" }));
   expect(await screen.findByText("Statement not ready", { exact: true })).toBeVisible();
-  expect(screen.queryByRole("link", { name: "Review recorded remittances", exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /^Review recorded remittances$/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: /Download finalized version/ })).not.toBeInTheDocument();
 });
