@@ -369,6 +369,30 @@ existing command.
 
 ## Latest local qualification
 
+At `e621fa6`, local integrated qualification passed on 286 expand and seven
+contract migrations. The Git schema tree and ordered migration digest match
+the clean install, populated upgrade and independently reopened PostgreSQL and
+private Storage backups. The current application also passed all ten real
+PostgreSQL concurrency cases. The required cases cover signing, lease
+activation, application closure, physical handback, payment reservations,
+staff accounting authority and worker claims. The supplements cover work
+order recovery, the vendor directory and workspace-isolated rent scheduling.
+[Native and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-of-the-current-cloud-build)
+
+Both production builds passed on the same application revision. The strict
+build completed all 25 connected cases in 15 files, four database readbacks,
+the scheduled rent caller and the focused inspection case. The configured
+HTTPS build passed at 390px and 1280px. The test stacks stopped normally and
+all provider counters stayed at zero. Hosted certification and approval are
+tracked under [Decisions and external evidence still required](#decisions-and-external-evidence-still-required).
+
+The default Vitest process exited zero with 2,574 passing tests across 349
+files. TypeScript, changed-path lint, migration inventory and schedule checks
+also exited zero. The static receipt records the initial config-loader
+failure, the successful default-loader result and the separately reported
+outer command exit. Its seal is
+`7707d3b4c55e45b9c5896709eb73d93aa8900cf985c939d71a3b99263df1ff01`.
+
 At `9e26425`, a connected operator retried a committed deposit correction
 notice after the response was lost. The retry preserved the exact reviewed
 recipient, entry and explanation. PostgreSQL recorded one notice, one audit

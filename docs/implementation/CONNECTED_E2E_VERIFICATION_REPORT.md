@@ -1,5 +1,51 @@
 # Connected browser verification
 
+## Integrated local qualification of the current Cloud build
+
+Exact application revision `e621fa67751e73aa5858d708a0456dbff9c32499`
+passed against PostgreSQL 17.12, local Supabase Auth and private Storage on
+286 expand and seven contract migrations. The T28 restore used the same Git
+schema tree and migration digest. T29 reran all ten native cases from the
+exact application revision. The isolated databases stopped cleanly with the
+protected backup and preview checks intact.
+
+Strict build `tWMZ1oU1GL8oOBZdBs3PQ` passed 25 cases in 15 files with zero
+failures, skips or flaky cases. It passed the four database readbacks and two
+additional stages for the actual scheduled rent caller and the focused
+inspection journey on the same build.
+
+- The September write-off returned HTTP 409 after the operator selected the
+  other workspace. PostgreSQL confirmed zero effects. The write-off in the
+  original workspace committed and Chromium dropped its reply. An intervening
+  retry in the other workspace returned 409 while the original review stayed
+  pending. The final retry returned the existing HTTP 201 receipt. All four
+  attempts kept the same actor, request body and key. PostgreSQL found one
+  receipt, one audit and one outbox event and one balanced journal with the
+  original expense debit and receivable credit.
+  [Write-off case](../../e2e-connected/financial-reversals.spec.ts)
+- The inspection case dropped the response after the original repair
+  committed. The exact retry recovered the same maintenance link. Readback
+  found one repair, one audit and one outbox event and an intact finalized
+  report, with resident comments kept out of the maintenance request. The
+  same case also replayed the exact recipient-specific deposit correction
+  notice and kept the original financial records intact.
+  [Inspection case](../../e2e-local/inspection-continuity.spec.ts)
+
+The configured HTTPS build `7R3NC54S4OAbjonQKd1aN` passed both Chromium
+cases at 390px and 1280px. It exercised public and rental routing, separate
+operator, owner and resident sign-ins with host-only cookies, an exact
+scoped statement, and the separate Living community host. Both managed
+stages recorded five zero provider counters and verified normal shutdown.
+[Configured host case](../../e2e-local/distinct-host-auth.spec.ts)
+
+| Local evidence | Seal SHA-256 |
+| --- | --- |
+| T28 clean, populated and physical restore on the matching schema | `a1877e4c57c897ecdef25ce254e0c8146da534582cc5e8437b9eec9e4187947d` |
+| T29 current native concurrency matrix | `9fef4fe2a4d129acca0a3f46d00d6bc80a64b5b1f46ff40e6032f9572db00809` |
+| T30 strict browser, scheduler and inspection | `0d6f38cd39075d09aecf95798892afe6c7636a41fed2365e579a97650936b459` |
+| Stopped strict build and archive reopen | `f28cd75c5ae0ee786f097654b0cb13212d8328f761ddc1412b10286eb35a9c92` |
+| T30 configured HTTPS | `9d3b71d19d081b8b42b9bfb0b9fbee52f8a71a915fbd0a9bca94dc2a4a9bea70` |
+
 ## Deposit notice and manual payment recovery
 
 Production build `B_Op3x6cWvNwOd4OGmCQT` at `9e26425` passed two focused

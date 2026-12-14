@@ -9,6 +9,21 @@ This local qualification drives one finalized move-out report through operator u
 
 Use a disposable loopback Supabase stack with private Storage enabled and the same local database and API variables as the maintenance estimate qualification. Build the application with those variables, then run `pnpm exec playwright test --config=playwright.inspection-continuity-local.config.ts`. The app runs on port 3129. The scanner outcome and external deposit activity are synthetic, and the test uses no external transport. [Local configuration](../../playwright.inspection-continuity-local.config.ts) · [Shared environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
 
+## Recovering an unconfirmed repair request
+
+With the form open, the operator can retry the same finding, title and
+instructions after an interrupted response. The action checks the original
+operator and workspace and confirms that the authorized inspection list
+links the returned maintenance request to the exact finding.
+
+At `e621fa6`, Chromium dropped the reply after PostgreSQL committed the
+repair. The exact retry returned the original request. The operator opened
+its maintenance page from the inspection and saw the original instructions.
+The linked finding left the new request choices. PostgreSQL retained one
+repair, one audit and one outbox event, and the finalized report and both
+resident responses matched the originals.
+[Connected qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-of-the-current-cloud-build)
+
 ## Recovering an unconfirmed deposit correction notice
 
 The operator can retry a deposit notice after its confirmation is interrupted.
