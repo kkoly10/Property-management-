@@ -369,6 +369,28 @@ existing command.
 
 ## Latest local qualification
 
+At `0e636a1`, all 2,611 unit tests in 352 files passed, along with TypeScript,
+changed-path lint, migration and schedule checks. The embedded database suite
+passed all seven groups. It retained an explicit **Prepare for later** choice
+through rental draft and receipt recovery, preserved the legacy blank-choice
+receipt and withheld the deferred guidance when publication was recorded.
+The static and embedded evidence manifests are
+`8ce59aff046b7e4f798c743a1ba2c6902f7a8d6ccc19986fbfdb7ededeb5748e` and
+`ebef76bc6085d62631813d76e60850c3516fa5db81610de4c0a0acc2d4f31698`.
+
+The same revision passed all ten real PostgreSQL concurrency cases, a clean
+install of all 289 expand and seven contract migrations, a populated forward
+upgrade from 286 and an independent physical restore. The concurrency
+manifest is `17b6db927712f902c078ee1a994e26fafa5e83722ff4a4d35925aed3256e9bb3`.
+[Migration and restore evidence](./RESTORE_RUNBOOK.md#cloud-289-migration-backup-and-independent-restore-on-december-14-2026)
+
+At `3a2d36f`, the focused W1 native fixture on 288 expand migrations
+confirmed the Rental Activity boundary at 15, 16 and 31 events. It recovered an
+older entry after paging across matching timestamps, preserved the earlier
+preview and denied stale or foreign keys and professional callers. These
+scoped reads wrote zero records. The focused manifest is
+`e08a7161b9b0d7b44ca6c8e77859b08c4601832113bef73033ebe70163cba78d`.
+
 At `cc793eb`, a populated native PostgreSQL 17.12 fixture advanced from 286 to
 287 expand migrations with seven contract migrations. Concurrent room and
 whole-home declarations for one self-managed property serialized at the

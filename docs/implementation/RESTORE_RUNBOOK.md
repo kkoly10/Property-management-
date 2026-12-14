@@ -28,6 +28,29 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 289-migration backup and independent restore on December 14, 2026
+
+PostgreSQL 17.12 independently replayed `0e636a1` from clean and upgraded the
+sealed populated 286 backup through the three reviewed migrations. The result
+contains 289 expand and seven contract migrations. The ordered migration
+SHA-256 is `3ce53231f9720e2c2bc32d438ff5f7fe6f077e8cc5d9a3284b744c737bd5fe0c`.
+All 158 populated relation fingerprints, 30 linked record sets, prior
+ownership evidence and three balanced journals matched. The drill verified
+the authorized reads, cross-workspace denial and restricted-evidence MFA,
+and recovered the original committed receipt.
+
+An independent PostgreSQL cluster reopened the stopped backup on a private
+Unix socket. It matched the populated catalog and named routine grants. All
+three detached objects matched their original bytes and both private bucket
+settings. The database and Storage archives were retained, copied to the
+Cloud workspace and reverified. This drill used synthetic local data.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Local restore evidence manifest | `79d040e18c30891937b1f5d023119c5f0f510569a612c46c7a8024c499377c68` |
+| Stopped 289 database archive | `4c45e54477ca11c2e249677c225b362d970e5fc7e137c993420f550a5137c659` |
+| Detached Storage archive | `f2042d7f8a7fb827d29e0c19470ec3c0cb383f7bb63032ce443fefe66a4407e6` |
+
 ## Cloud 286-migration backup and independent restore on December 14, 2026
 
 PostgreSQL 17.12 applied the exact `eb09d26` migration to the sealed 285
