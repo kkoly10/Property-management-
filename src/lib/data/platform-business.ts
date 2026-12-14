@@ -189,7 +189,8 @@ export async function getBusinessOverview(): Promise<BusinessOverviewState> {
     if (error) {
       // The database is the authority on both gates; these only decide which explanation to render.
       if (error.message.includes("MFA_STEP_UP_REQUIRED")) return { mode: "mfa_required" };
-      if (error.message.includes("NOT_PLATFORM_ADMIN") || error.message.includes("AUTHENTICATION_REQUIRED")) return { mode: "forbidden" };
+      if (error.code === "42501" || error.message.includes("NOT_PLATFORM_ADMIN")
+        || error.message.includes("AUTHENTICATION_REQUIRED")) return { mode: "forbidden" };
       throw error;
     }
     return { mode: "ready", overview: normalize(data) };

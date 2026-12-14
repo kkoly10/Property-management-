@@ -20,6 +20,17 @@ async function load(scheduledEmail?: object) {
 
 beforeEach(() => vi.resetAllMocks());
 
+it.each([
+  ["42501", "permission denied for function platform_business_overview_with_runtime", "forbidden"],
+  ["42501", "MFA_STEP_UP_REQUIRED", "mfa_required"],
+  ["XX000", "Internal database error", "error"],
+])("maps overview RPC error %s (%s) to %s", async (code, message, mode) => {
+  mocks.rpc.mockResolvedValueOnce({ data: null, error: { code, message } });
+
+  await expect(getBusinessOverview()).resolves.toMatchObject({ mode });
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("platform_business_overview_with_runtime");
+});
+
 it("keeps the exact scheduled email measurement distinct from existing all-channel aggregates", async () => {
   const email = { readyCount: 2, oldestReadyAt, failedCount: 1 };
   const operations = await load(email);
