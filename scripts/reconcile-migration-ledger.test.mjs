@@ -547,6 +547,10 @@ test("captures a synthetic alias and catalog drift in the same native PostgreSQL
     const result = reconcileMigrationLedger(review, expected, observed);
     assert.equal(result.matchesStage, true);
     assert.equal(result.migrations.exactCount, staged.selected.length - 1);
+    assert.equal(observed.ledger.migrations.find(({ version }) => version === first.version).statementsSha256, null);
+    psql(database, `update supabase_migrations.schema_migrations set statements='{}'::text[] where version='${first.version}'`);
+    const empty = capture().ledger.migrations.find(({ version }) => version === first.version);
+    assert.equal(empty.statementsSha256, emptyStatementsSha256);
     psql(database, "create table public.synthetic_catalog_drift(id integer)");
     assert.equal(reconcileMigrationLedger(review, expected, capture()).matchesStage, false);
     console.log(JSON.stringify({ postgres, expand: staged.selected.length, contracts: 0, sha256: migrations.sha256, aliases: result.aliases.length }));
