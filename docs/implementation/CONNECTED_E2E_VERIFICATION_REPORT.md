@@ -1,8 +1,53 @@
 # Connected browser verification
 
+## Expanded workflow recovery on 272 migrations
+
+The managed build `IHQkFtVGhkuizu-mJNqiB` and Cloud preview build `8v5B7_Urg2Lvq8Qse8nha` share
+application revision `7cc78eb`. Test-only revision `eb36726` pins the
+preview and the runtime observation retry. Exact 272 expand migrations and seven reviewed
+contracts are unchanged. The existing populated upgrade, independent restore,
+and current T29 concurrency evidence apply to the same schema tree.
+The protected preceding preview is `0dbacac`.
+
+| Plan area | Local evidence |
+|---|---|
+| W0, T18 | A real local AAL2 support actor opened and ended the same time-boxed, read-only session. The browser discarded each first committed response, withheld confirmation after an incorrect workspace receipt, and reused the same request. PostgreSQL matched the browser's exact session and found one completed receipt, audit and outbox event for each command. |
+| W2, W6 | An already booked synthetic $10 rent payment moved from $10 unapplied to zero and back. Each replay recovered its own journal and version. PostgreSQL found one allocation and exactly two command, audit and outbox records. The original receipt, payment attempt and journal remained intact. The open payment form retains the exact operation during refresh even when fresh posting options disappear. |
+| W3, T03, UX-06, UX-08 | The professional operator resumed the exact validated portfolio import from a separate Spanish browser context. The original source, mapping and validation hash survived. One job and zero properties existed immediately before the explicit commit. |
+| W4, T13 | The operator recovered the exact inspection evidence version after losing a committed response. Both the independent report view and the refreshed original report showed the same linked file. PostgreSQL found one binding, attachment and audit. Finalization kept the original file bytes and refused a new attachment. |
+| W5, T17 | An authorized successor retained the exact assignment, due date, dependency and operation when the request lost its response. Native readback found one saved revision, receipt, audit and outbox event, and the case remained accessible under the active queue scope. |
+| W7, T24 | An MFA-verified owner reopened the exact canceled stage after the assessment closed. The receipt returned the stored action ID, stage version and proof checksum. The sibling job stayed unavailable through that receipt link. |
+| W8 | Anonymous and tenant requests and a platform account before MFA received a refusal. The verified administrator downloaded the unmodified observations. The CLI matched native heartbeat rows and rejected the wrong deployment and the disabled delivery jobs. Manual worker access used a separate credential. |
+
+The managed run passed 25 required cases in 15 files and five additional
+focused cases. All five external provider counters remained zero. The
+disposable managed stacks stopped normally. An earlier run found a stale
+inspection view and a runtime observation permission error. The
+inspection action now invalidates the exact page after it confirms the
+attached row, and the runtime reader maps insufficient privilege to a
+forbidden response. The final runtime browser fixture suppresses the known
+Node loader warning and still checks the actual CLI exit, stderr, raw response
+and reconciliation results.
+
+The exact revision passed 2,189 unit tests, type checking, lint, migration and
+scheduler checks, 379 standalone Chromium cases and 137 live
+preview checks. Hosted certification and the plan's decision and release
+gates remain open.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed connected and PostgreSQL readbacks | `89c31a74b364abcf686cee39ec2657d2827abc068deddd5935bc66da72ea188c` |
+| Native cash allocation and reversal | `96e07ead45b1ce291e04c693636647ce924f860f47e46c307cbdd9181681443f` |
+| Static and unit tests | `4f7cb40bfd82598b184b6b3112d513c5b75ca69e35ff4b5b220a3f4491b88ab5` |
+| Standalone browser and route checks | `66ab8f5ef43b0d0a35c464af1c8191bfcbb417abd5ae43ee643a16455a5836e4` |
+| Live preview checks | `b0c559a27e1580a0249c06086017af53c134555c99f49dbd22f601e0c14c327b` |
+| Preserved first attempt | `19ccd4a7ea32436dfd29a1844f4d91683d7ae9bd6a16d99a136c13b9519eae4d` |
+
+[Plan evidence and remaining decisions](./CRECY_COMPLETION_EVIDENCE.md#decisions-and-external-evidence-still-required)
+
 ## Connected workflow recovery on 272 migrations
 
-The Cloud preview serves `0dbacac` with build `r1yce1HUEaLokRFeGELpq`.
+That checkpoint served `0dbacac` with build `r1yce1HUEaLokRFeGELpq`.
 All 379 standalone Chromium cases passed, including the new archive detail
 at 390px. The live proxy passed the previous 133 checks and four additional
 checks of the Spanish session, MFA and preferences paths and the privacy
