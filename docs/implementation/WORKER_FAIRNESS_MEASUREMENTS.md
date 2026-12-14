@@ -12,7 +12,7 @@ node scripts/validate-worker-fairness-postgres.mjs --scanner sandbox
 node scripts/validate-worker-fairness-postgres.mjs --backlog-ticks 3 --busy-arrival-delta=-1
 ```
 
-Set `CRECY_TEST_POSTGRES_BIN` to the PostgreSQL 17 binary directory when needed. The sandbox option uses the checked-in one-slot batch size. Scanner verdicts and mail receipts are synthetic in all runs. Claim round trips include starting `psql` and local contention. Modeled lag counts simulated cron intervals from eligibility to claim. Provider time, settlement retries, and capacity from overlapping workers are outside this load measurement. [Separate overlapping-claim and recovery proof](../../scripts/validate-worker-cutover-postgres.mjs)
+Set `CRECY_TEST_POSTGRES_BIN` to the PostgreSQL 17 binary directory when needed. The sandbox option uses the checked-in one-slot batch size. Scanner verdicts and mail receipts are synthetic in all runs. Claim round trips include starting `psql` and local contention. Modeled lag counts simulated cron intervals from eligibility to claim. The default workload uses one worker. The two-worker workload below measures overlapping claims. Provider times and settlement retries are outside these load measurements. [Separate claim and recovery proof](../../scripts/validate-worker-cutover-postgres.mjs)
 
 ## Measurements
 
@@ -95,3 +95,22 @@ node scripts/validate-worker-fairness-postgres.mjs --ticks 24 --backlog-ticks 12
 ```
 
 Repeat both with `--scanner sandbox` to use the one-slot scan profile.
+
+## Two overlapping workers on the 274-migration schema
+
+PostgreSQL 17.12 replayed 274 expand and seven contract migrations with ordered digest `cb5d04d8aff41aeb4c59e10d7dcc80dacdc876f73670e37fa6e7648c6d334467`. The workload used one busy workspace, eight quiet workspaces and 24 sustained ticks per queue. At each tick, one PostgreSQL session held its claimed rows in an open transaction while a second session acquired and committed a separate batch. The harness confirmed the different database session IDs, the held transaction, disjoint job IDs, exact scope and claim fences. All jobs settled once, both workers filled their available slots during sustained load and all scans applied their exact synthetic verdict. [Qualification harness](../../scripts/validate-worker-fairness-postgres.mjs)
+
+| Queue and slots per worker | Quiet claims during load, FIFO → local rotation | Maximum quiet lag through drain, FIFO → local rotation | Database claim p95, FIFO → local rotation |
+|---|---:|---:|---:|
+| Email, six slots, relay run | 18 of 48 → 48 of 48 | 180 → 0 min | 33.09 → 105.20 ms |
+| Relay scan, three slots | 16 of 48 → 48 of 48 | 240 → 0 min | 67.92 → 31.99 ms |
+| Sandbox scan, one slot | 9 of 48 → 40 of 48 | 480 → 80 min | 16.33 → 19.98 ms |
+
+Both one-slot runs drained in 48 ticks. Local rotation served all eight quieter workspaces during peak load, while sustained claims for the busiest workspace went from 39 to eight. The test establishes concurrent claim behavior with synthetic arrivals and finishes. Hosted runs still need real traffic and provider throughput data, a queue-age budget and a decision on turn-history retention. Scheduled handlers continue to use FIFO.
+
+```sh
+node scripts/validate-worker-fairness-postgres.mjs --ticks 24 --backlog-ticks 12 --quiet-workspaces 8 --workers 2 --selection fifo
+node scripts/validate-worker-fairness-postgres.mjs --ticks 24 --backlog-ticks 12 --quiet-workspaces 8 --workers 2 --selection fair
+```
+
+Repeat both commands with `--scanner sandbox` for the one-slot comparison. The four paired workload runs and the single-worker safety check are recorded in a manifest with SHA-256 `15cea4793e11e45abc7feaf800c73970017a97fe33447fb437ea6ccb53285a87`.
