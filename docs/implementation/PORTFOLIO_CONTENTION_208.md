@@ -189,3 +189,42 @@ Each blocked phase used 12 PostgreSQL wall-clock samples on the shared local
 executor. Hosted performance budgets and provider costs remain release
 decisions. The evidence seal is
 `6d58d222aafb223045fd2691287535875dafe94e1748b87a3da6c5b1a40018b4`.
+
+## Exact 285-migration portfolio and scheduling measurements
+
+Four disposable PostgreSQL 17.12 runs at `ae2930e` used 285 expand and seven
+contract migrations with ordered SHA-256
+`49e92423203bd9908ac5db925dd69ed1ad320292f459c5e728483f8f77a69352`.
+The 150-unit first cycle used the normal Pro limit. The 500- and 1,000-unit
+cases used local entitlement overrides. Each finalized five statements,
+reconciled the expected opening and first-cycle amounts, and recorded zero
+unbalanced journals and zero provider calls. The larger workspaces kept
+their exact scoped repair and statement reads available while PostgreSQL
+waited on a held rent schedule.
+
+| Units | First portfolio repair page | Scoped repair p50 / p95 while rent waited | Exact owner draft p50 / p95 while rent waited |
+|---:|---:|---:|---:|
+| 150 | 31 ms | First-cycle fixture | First-cycle fixture |
+| 500 | 72 ms | 73.15 / 81.82 ms | 14.91 / 25.28 ms |
+| 1,000 | 144 ms | 161.08 / 249.08 ms | 38.45 / 61.31 ms |
+
+Each blocked phase used 12 samples. The nearest-rank p95 is the largest
+observation at that sample size. In a separate-transaction 150-versus-10
+case, the smaller workspace finished its 10 charges while the larger
+transaction remained blocked. Both cross-workspace reads were denied. All
+160 journals balanced after the larger workspace finished.
+
+A second 150-versus-10 case used the actual due-schedule RPC and its
+generation command. Both New York workspaces were selected in a single
+160-schedule batch. During the controlled 12.25-second lock window, both
+workspaces had zero visible new charges. The smaller workspace's charges
+were visible within 176 ms after lock release. PostgreSQL recorded 150 and
+10 exact balanced postings, safely replayed the original run and rejected
+reuse with a different schedule set. This establishes the scope of the
+current shared batch under contention. Hosted throughput, costs and
+performance budgets still need representative measurements.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Exact portfolio and independent workspace transactions | `840c5de3c6c1ad2acc69800a8edc47f3c7c74ff4340407fe8b3235edbf6096bb` |
+| Actual mixed scheduler batch in disposable PostgreSQL | `3e1f484eef5ec85cded6463e0e672a53bc735233c1b409ba60f20efa061cb4e4` |

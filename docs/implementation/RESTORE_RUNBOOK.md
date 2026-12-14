@@ -28,6 +28,29 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 285-migration backup and independent restore on December 14, 2026
+
+PostgreSQL 17.12 used exact source `ae2930e` and ordered migration SHA-256
+`49e92423203bd9908ac5db925dd69ed1ad320292f459c5e728483f8f77a69352`.
+The populated upgrade reopened the verified 282 backup, applied three exact
+forward migrations, and matched the clean catalog on 285 expand and seven
+contract migrations. The upgraded database stopped before a new backup was
+taken. An independent cluster reopened that backup and matched the catalog,
+routine ownership and grants. The rehearsal repeated authorized and denied
+reads, preserved 30 linked record sets and three balanced journals, and
+matched all three separately restored Storage objects across two private
+buckets. Both disposable clusters stopped and the backup archives were
+retained.
+
+| Evidence | SHA-256 |
+|---|---|
+| Local restore evidence manifest | `ec992fac57fb734c88d6f3cf7899c68b7ae0f61ac663b34f0b030427611c258f` |
+| New stopped 285 database archive | `4029a6006343024853a9e27dd7aebbdcbba23e71cd802ef82e729dc4872d8c61` |
+| Detached Storage archive | `78690b38e7d85f2087db0a0b391e5917961ebe5798b7928f36c1127f209319ef` |
+
+The representative hosted restore, current hosted backup inventory and
+hosted recovery authority remain separate gates.
+
 ## Cloud 254-migration upgrade and restore on December 11, 2026
 
 PostgreSQL 17.12 replayed product revision `5f2c825` with 254 expand and seven

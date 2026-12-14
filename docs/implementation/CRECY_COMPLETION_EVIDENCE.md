@@ -369,6 +369,16 @@ existing command.
 
 ## Latest local qualification
 
+At `ae2930e`, the exact 285-expand T28 drill upgraded the sealed 282
+fixture, archived the stopped database and detached Storage, and reopened
+both independently. The restored catalog, grants, scoped authority, three
+balanced journals, 30 linked row sets and all three Storage objects matched.
+The 150-, 500- and 1,000-unit W6 replays and separate workspace contention
+case passed on the same schema. In the actual scheduler case, a lock on
+one schedule held both workspaces' postings until their shared batch could
+commit. Replay preserved all 160 balanced postings.
+[Exact restore drill](./RESTORE_RUNBOOK.md#cloud-285-migration-backup-and-independent-restore-on-december-14-2026) · [Exact portfolio and scheduler measurements](./PORTFOLIO_CONTENTION_208.md#exact-285-migration-portfolio-and-scheduling-measurements)
+
 The exact `180994a` candidate passed the full current-schema PostgreSQL
 concurrency matrix (T29) and both local connected browser phases (T30) on
 285 expand and seven contract migrations. All seven required concurrency
