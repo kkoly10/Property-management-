@@ -1,13 +1,40 @@
 # Connected browser verification
 
+## Listing publication recovery after a reservation pause
+
+Exact build `ylWI3ZOmSdpQn8dG_HLj6` at `bdc4b5f` passed the T09 listing
+case on 285 expand and seven contract migrations. At 390px, the operator
+published a listing and lost the committed reply. A second authenticated tab
+recorded a future tenancy for the unit. The application paused the listing
+and both the anonymous listing and its media returned HTTP 404.
+
+The original browser retried the same request and idempotency key. The
+published response matched the original receipt. A separate scoped read
+returned the next version as paused. The editor displayed that status,
+withheld sharing controls and reopened the exact listing on reload.
+PostgreSQL found one publication receipt, one corresponding audit and one
+automatic pause for the reserved tenancy. Republication on the successor's
+final day was refused. The same public URL and photo worked again on the day
+after the reservation. The effective catalog matched before and after, all
+five provider counters were zero, and the disposable stack stopped normally.
+All 2,482 unit tests, TypeScript, scoped lint and the migration check passed.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed build, two-tab browser, database readbacks and shutdown | `14f454d2ecf5439d4a006bddfe26dedcca86255a7ac56eec69afbe49dbff3672` |
+| Full unit suite, TypeScript, scoped lint and migration check | `d1889d4babeb086f9d5c5fc7299d80afdd3a3397d33f5f1367d73272c09b8263` |
+
+[Connected future-listing case](../../e2e-local/future-listing-reservation.spec.ts) · [Status and scope tests](../../src/app/api/v1/rental-listings/status/route.test.ts)
+
 ## Recorded refund recovery after reload
 
 Exact build `TZhkL3e0k-CFQtewfG2MX` at `4b1fdd7` passed the T12 refund
 recovery case on 285 expand and seven contract migrations. At 390px, the
 original operator reopened the $25 pending refund after handback, on the
 same $100 payment. A second accountant with finance management for the same
-property could see the recorded refund but could neither launch nor request
-its status check. The original operator kept the page open while the local
+property could see the recorded refund. The page withheld the status check
+for that accountant and the route denied their separate request. The
+original operator kept the page open while the local
 processor applied the matching terminal event. The keyboard action returned
 the exact recorded refund and corrective journal through the authenticated
 route. The original resident reopened the same Spanish receipt from the

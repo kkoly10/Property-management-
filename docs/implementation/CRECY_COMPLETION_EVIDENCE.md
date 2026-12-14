@@ -369,6 +369,17 @@ existing command.
 
 ## Latest local qualification
 
+At `bdc4b5f`, the T09 connected browser lost a committed publication
+response, then a second tab recorded the future reservation and paused the
+listing (D02, W4). The original request replayed the original receipt. An
+independent read showed the current paused version and the editor withheld
+sharing until the operator reopened the exact listing. PostgreSQL confirmed
+one publication audit and receipt and one automatic pause. The public page
+and media returned HTTP 404 during the pause. The original link and photo
+returned on the next eligible date. The 285-expand catalog matched before
+and after, and all provider counters were zero. All 2,482 unit tests passed.
+[Listing publication qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#listing-publication-recovery-after-a-reservation-pause)
+
 At `4b1fdd7`, connected Chromium recovered the exact recorded $25 refund
 after the initiating operator reloaded the payment after handback (T12).
 Another accountant with finance access to the same property was denied the
