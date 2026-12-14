@@ -1,6 +1,6 @@
 # Crecy completion evidence
 
-The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `e8e3dc8` passed 378 standalone browser cases, 25 required connected cases, five focused cases and 128 live checks. The preceding `8c8f306` qualified exact document, acknowledgement and signup review flows on the same 270-migration schema. [Portal actions qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-portal-actions-preview-on-december-14-2026) The preceding `367ae8f` qualified bilingual signup, receipts, statements and move-in on the same 270-migration schema. [Document and signup qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-document-and-signup-preview-on-december-14-2026) The preceding `0b21afb` qualified scoped operator inbox pagination and exact notifications on the same 270-migration schema. [Bilingual qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026) The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
+The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview is `c4fe712`. [Rental and approval recovery qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-rental-and-approval-recovery-preview-on-december-14-2026) The preceding `e8e3dc8` qualified Spanish portal actions. The preceding `8c8f306` qualified exact document, acknowledgement and signup review flows on the same 270-migration schema. [Portal actions qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-portal-actions-preview-on-december-14-2026) The preceding `367ae8f` qualified bilingual signup, receipts, statements and move-in on the same 270-migration schema. [Document and signup qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-document-and-signup-preview-on-december-14-2026) The preceding `0b21afb` qualified scoped operator inbox pagination and exact notifications on the same 270-migration schema. [Bilingual qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026) The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
 
 ## Defects and scope extensions
 
@@ -291,6 +291,19 @@ Owner and Living. A stale tab received a version conflict. Standalone
 pricing sent the landlord to unpriced Spanish signup without carrying the
 previous plan or term.
 [Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-portal-actions-on-december-14-2026)
+
+## Rental, inspection and owner decision recovery
+
+The active Cloud preview `c4fe712` passed 378 standalone browser cases and 133
+live checks. The shared application passed 25 required connected cases, eight
+PostgreSQL readbacks and five focused cases. The focused evidence covers a
+recoverable Spanish owner approval after a committed response was lost, exact
+recipient inspection review and deposit evidence, the original signed PDFs
+from two landlord receipts, a persistent first-rental checklist and the
+original owner distribution and statement during billing restriction.
+The earlier physical restore and PostgreSQL races apply to the same 270 plus
+seven migration set. Hosted and provider qualification remain open.
+[Connected and live results](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-rental-and-approval-recovery-preview-on-december-14-2026)
 
 ## Readiness layers
 

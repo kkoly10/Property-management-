@@ -1,8 +1,51 @@
 # Connected browser verification
 
+## Qualified rental and approval recovery preview on December 14, 2026
+
+The Cloud preview serves `c4fe712` with build `vdDkHY5H73gtwiZUgni4b`.
+All 378 standalone Chromium cases passed. The live proxy passed the previous
+128 checks and five additional GET checks across Living Home, Living inspections,
+the Owner overview, distribution history and distribution cursor recovery.
+The standalone and live seals have SHA-256
+`42a726b0413d0f380e1caee7990d2d8af8769eb8ddc46ae358f10eb27df049ee` and
+`6ee159cbd7914a7b3cf565ebb34db8286b55aef6cee94f817a892d21ac9d9cda`.
+
+The managed build `XTPogXa5s1PAbWaxJlkf0` at `538b4e4` passed the four focused
+cases below, all 25 required connected cases across 15 files, four database
+readbacks and four replay readbacks. The exact Spanish Messaging witness passed.
+All five provider counters were zero and the disposable stack stopped normally.
+The managed seal has SHA-256
+`15b1219af83494ca71397b3f79c4ae554736255a7253b6727bb4be6e7a9646d8`.
+
+| Plan case | Connected result |
+|---|---|
+| T01, UX-05 | A landlord resumed the Canadian first rental on another mobile browser, opened the chosen existing-renter setup and returned to the exact rental. The optional checklist showed the recorded payment connection status, personal notification preferences and the missing tenancy prerequisite for inspection. Reload and the preferences return link recovered the same Spanish rental. PostgreSQL recorded zero payment connections and kept the original preferences revision. |
+| T06, T14 | The landlord opened the exact active and scheduled receipts from rental history and downloaded both original signed PDFs. The bytes matched their retained checksums. An unrelated workspace was denied history access. The original signed setups, financial records and physical handover state were retained. |
+| T13, T18 | The resident reached the exact inspection from Spanish Home at 320px, replayed an interrupted disagreement, and reopened the recorded acknowledgment and private deposit correction. A separate English readback showed the recorded response. The original authored text, evidence checksum, currency and recipient boundary were verified. |
+| T17, T23 | The original owner decision committed before a synthetic JSON 502. The form kept the comment and retried the identical decision, version and key under the same verified actor. PostgreSQL retained one decision, receipt, audit and outbox event, and the journal readback matched. |
+| T21, T25 | The owner opened the exact $125.25 USD distribution and its original finalized statement in Spanish during billing restriction and in English after recovery. Both downloads matched the original CSV bytes. The same-property sibling owner was denied the private statement. Resident balance and receipt, the original ledger and the recorded payable remained intact. |
+
+The isolated T21/T25 retry used fixture revision `7ed7528` on the same read-only
+managed build. The first attempt stopped normally after an old receipt selector
+omitted the resident Home return query. The corrected case passed with exactly
+four processed synthetic subscription events and zero other provider counters.
+Its isolated stack stopped normally. The retry seal has SHA-256
+`d619a4b0d0adbc122c3f862cff38e0e3d426cc151f13de3ce2eceb0e26a0bab3`.
+
+The preview, managed build and final test revision use identical application
+source. `7ed7528` passed lint, TypeScript, migration and scheduler checks and
+verified 2,096 unit cases. One unchanged payment-register test timed out during
+the full run. All 23 cases in that file passed on its isolated recheck under the
+default timeout. The static seal has SHA-256
+`c1125929bb8e766025928cf94f0b4417ce5a01dfd6a1f15c793416e8161e326b`.
+The 270 expand plus seven contract migrations retain the previous physical
+restore and real PostgreSQL concurrency evidence.
+
+[First rental fixture](../../e2e-local/landlord-first-use.spec.ts) · [Signed receipt fixture](../../e2e-local/landlord-rental-history.spec.ts) · [Inspection fixture](../../e2e-local/inspection-continuity.spec.ts) · [Owner decision fixture](../../e2e-local/work-order-estimate.spec.ts) · [Owner distribution fixture](../../e2e-local/owner-settlement.spec.ts)
+
 ## Qualified portal actions preview on December 14, 2026
 
-The Cloud preview serves `e8e3dc8` with build `SUetCrEM2rFfoIjzQ_QmE`.
+That checkpoint served `e8e3dc8` with build `SUetCrEM2rFfoIjzQ_QmE`.
 All 378 standalone Chromium cases passed. The additional 320px case used a
 keyboard to open the Spanish landlord workflow from pricing and continue into
 unpriced Spanish self-managing signup. The live proxy passed the prior 121

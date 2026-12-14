@@ -176,3 +176,14 @@ entry. Further Spanish coverage includes the dedicated Owner distributions
 and account security screens, along with reviewed commercial copy on the
 public site.
 [Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-portal-actions-on-december-14-2026)
+
+## Exact rental and portal history on December 14, 2026
+
+Living Home preserves Spanish through the exact inspection review and responses,
+including the recovery links and recipient's private deposit correction. Owner
+overview leads to Spanish distribution history with original currencies,
+references and statement versions. The operator's exact rental displays optional
+setup status in Spanish or English. A signed rental receipt can reopen the
+original readable PDF. The localized controls preserve the original authored
+evidence and issued artifacts.
+[Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-rental-and-approval-recovery-preview-on-december-14-2026)
