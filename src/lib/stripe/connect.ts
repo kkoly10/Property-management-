@@ -15,9 +15,18 @@ export class StripeRefundDefinitiveError extends Error {
   constructor(public readonly code: string, message: string) { super(message); }
 }
 
+function stripeConnectSecretKey() {
+  const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+  return secretKey && !secretKey.includes("replace_me") ? secretKey : null;
+}
+
+export function hasStripeConnectConfiguration() {
+  return stripeConnectSecretKey() !== null;
+}
+
 function getStripeClient() {
-  const secretKey = process.env.STRIPE_SECRET_KEY;
-  if (!secretKey || secretKey.includes("replace_me")) {
+  const secretKey = stripeConnectSecretKey();
+  if (!secretKey) {
     throw new StripeConnectConfigurationError("STRIPE_SECRET_KEY is not configured.");
   }
   client ??= new Stripe(secretKey, { appInfo: { name: "Crecy", version: "0.1.0" } });

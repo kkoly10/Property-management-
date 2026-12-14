@@ -7,6 +7,7 @@ import {
   Building2,
   CircleAlert,
   CircleCheckBig,
+  CreditCard,
   Filter,
   Landmark,
   Settings2,
@@ -28,10 +29,12 @@ import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-fi
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
 import { getFirstPortfolioImportResume } from "@/lib/data/imports";
 import { getFirstPropertyOwnershipSetup } from "@/lib/data/ownership-setup";
+import { getProfessionalPaymentSetup } from "@/lib/data/payment-setup";
 import { getFirstTeamSetup } from "@/lib/data/staff";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
+import { paymentSetupHref } from "@/lib/organization/payment-setup";
 import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
 import { getWorkspaceSetup } from "@/lib/organization/setup";
 
@@ -85,6 +88,19 @@ function workspaceSetupRetryHref(filters: DashboardFilters, locale: AuthEntryLoc
   return `/app?${params.toString()}`;
 }
 
+function paymentSetupBook(dashboard: DashboardState) {
+  const { accountingBookId, propertyId, propertyCount } = dashboard.scope;
+  const { properties, books } = dashboard.filters;
+  if (propertyId) {
+    const book = properties.find((property) => property.propertyId === propertyId)?.accountingBookId;
+    return book && (!accountingBookId || accountingBookId === book) ? book : null;
+  }
+  if (accountingBookId) return books.some((book) => book.accountingBookId === accountingBookId) ? accountingBookId : null;
+  if (propertyCount === 0 || properties.length !== propertyCount) return null;
+  const portfolioBooks = new Set(properties.map((property) => property.accountingBookId));
+  return portfolioBooks.size === 1 ? properties[0].accountingBookId : null;
+}
+
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
   const locale = authEntryLocale(params.lang);
@@ -103,16 +119,21 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const importResume = context.active?.customerPath === "property_manager" && setup?.mode === "ready" && setup.hasBook && !setup.hasInventory
     ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
   const scopedProperty = dashboard.scope.propertyId;
-  const canUseOwnershipScope = (params.propertyId === undefined
-    || Boolean(scopedProperty && parsed.filters.propertyId?.toLowerCase() === scopedProperty.toLowerCase()))
-    && (Boolean(scopedProperty) || !parsed.filters.accountingBookId);
-  const [teamSetup, ownershipSetup] = organizationId && context.active?.organizationId === organizationId
+  const scopedBook = dashboard.scope.accountingBookId;
+  const setupScopeMatches = (params.propertyId === undefined || (typeof params.propertyId === "string"
+    && Boolean(scopedProperty && parsed.filters.propertyId?.toLowerCase() === scopedProperty.toLowerCase())))
+    && (params.bookId === undefined || (typeof params.bookId === "string"
+      && Boolean(scopedBook && parsed.filters.accountingBookId?.toLowerCase() === scopedBook.toLowerCase())));
+  const canUseOwnershipScope = setupScopeMatches && (Boolean(scopedProperty) || !scopedBook);
+  const paymentBookId = setupScopeMatches ? paymentSetupBook(dashboard) : null;
+  const [teamSetup, ownershipSetup, paymentSetup] = organizationId && context.active?.organizationId === organizationId
     && context.active.customerPath === "property_manager" && dashboard.mode === "ready"
     && dashboard.scope.organizationId === organizationId && setup?.mode === "ready" && setup.hasBook && setup.hasInventory
     ? await Promise.all([
       getFirstTeamSetup(organizationId),
       canUseOwnershipScope ? getFirstPropertyOwnershipSetup(organizationId, scopedProperty) : null,
-    ]) : ["none", null] as const;
+      paymentBookId ? getProfessionalPaymentSetup(organizationId, paymentBookId) : null,
+    ]) : ["none", null, null] as const;
   const teamSettingsParams = new URLSearchParams({ workspace: organizationId ?? "", ...(locale === "es-MX" ? { lang: locale } : {}) });
   const filters = {
     ...parsed.filters,
@@ -226,6 +247,30 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           <AlertDescription>
             <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
               {copy.retryOwnershipSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {paymentSetup?.mode === "ready" ? (
+        <Alert variant="info">
+          <CreditCard aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.paymentSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.paymentSetupStatus(paymentSetup.target.entityDisplayName, paymentSetup.target.status)}</p>
+            {!paymentSetup.target.stripeConfigured ? <p>{copy.paymentSetupConfiguration}</p> : null}
+            <a href={paymentSetupHref(paymentSetup.target, locale)} className="font-semibold underline underline-offset-4">
+              {copy.paymentSetupLink}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : paymentSetup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.paymentSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryPaymentSetup}
             </a>
           </AlertDescription>
         </Alert>

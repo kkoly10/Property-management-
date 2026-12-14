@@ -1,3 +1,24 @@
+import type { PaymentSetupStatus } from "@/lib/data/payment-setup";
+
+const paymentStatus = {
+  "en-US": {
+    not_connected: "Stripe is not connected",
+    pending: "Stripe verification is pending",
+    requirements_due: "Stripe requires more information",
+    restricted: "Stripe has restricted this account",
+    disabled: "Online checkout is disabled",
+    review: "Review charges and payouts",
+  },
+  "es-MX": {
+    not_connected: "Stripe no está conectado",
+    pending: "La verificación de Stripe está pendiente",
+    requirements_due: "Stripe requiere más información",
+    restricted: "Stripe restringió esta cuenta",
+    disabled: "El cobro en línea está deshabilitado",
+    review: "Revisa los cobros y los depósitos",
+  },
+} satisfies Record<string, Record<PaymentSetupStatus, string>>;
+
 export const DASHBOARD_COPY = {
   "en-US": {
     title: "Command center",
@@ -33,6 +54,12 @@ export const DASHBOARD_COPY = {
     ownershipSetupLink: "Open owner setup",
     ownershipSetupUnavailable: "Property ownership setup is unavailable",
     retryOwnershipSetup: "Reload ownership setup status",
+    paymentSetup: "Online payments (optional)",
+    paymentSetupStatus: (entity: string, status: PaymentSetupStatus) => `${entity} · ${paymentStatus["en-US"][status]}`,
+    paymentSetupLink: "Open payment settings",
+    paymentSetupConfiguration: "Stripe is not configured in this environment.",
+    paymentSetupUnavailable: "Payment setup status is unavailable",
+    retryPaymentSetup: "Reload payment setup status",
     unavailable: "Command center unavailable",
     retry: "Refresh and try again.",
     request: "Request",
@@ -117,6 +144,12 @@ export const DASHBOARD_COPY = {
     ownershipSetupLink: "Abre la configuración de propietarios (en inglés)",
     ownershipSetupUnavailable: "No se pudo consultar la configuración de la titularidad",
     retryOwnershipSetup: "Vuelve a consultar la configuración de la titularidad",
+    paymentSetup: "Pagos en línea (opcional)",
+    paymentSetupStatus: (entity: string, status: PaymentSetupStatus) => `${entity} · ${paymentStatus["es-MX"][status]}`,
+    paymentSetupLink: "Abre la configuración de pagos",
+    paymentSetupConfiguration: "Stripe no está configurado en este entorno.",
+    paymentSetupUnavailable: "No pudimos consultar el estado de la configuración de pagos",
+    retryPaymentSetup: "Vuelve a consultar el estado de los pagos",
     unavailable: "El centro de operaciones no está disponible",
     retry: "Vuelve a cargar la página e inténtalo de nuevo.",
     request: "Solicitud",
