@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getOrganizationSetupDraft, getWorkspaceSetup } from "./setup";
+import { getOrganizationSetupDraft, getRentalSetupFirstAction, getWorkspaceSetup } from "./setup";
 
 const { config, createClient, from, rpc } = vi.hoisted(() => ({
   config: vi.fn(), createClient: vi.fn(), from: vi.fn(), rpc: vi.fn(),
@@ -10,6 +10,25 @@ vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: vi.fn() }
 
 const intentId = "30000000-0000-4000-8000-000000000001";
 const organizationId = "30000000-0000-4000-8000-000000000002";
+const unitId = "30000000-0000-4000-8000-000000000003";
+
+it.each([
+  { data: "later", error: null, expected: { mode: "ready", action: "later" } },
+  { data: null, error: null, expected: { mode: "none" } },
+  { data: "unexpected", error: null, expected: { mode: "unavailable" } },
+  { data: null, error: { code: "fixture-error" }, expected: { mode: "unavailable" } },
+])("interprets the exact rental choice response $expected", async ({ data, error, expected }) => {
+  rpc.mockResolvedValueOnce({ data, error });
+  await expect(getRentalSetupFirstAction(organizationId, unitId)).resolves.toEqual(expected);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_rental_setup_first_action", {
+    p_organization_id: organizationId, p_unit_id: unitId,
+  });
+});
+
+it("keeps the rental page recoverable when the next-step request throws", async () => {
+  rpc.mockRejectedValueOnce(new Error("Fixture interrupted read"));
+  await expect(getRentalSetupFirstAction(organizationId, unitId)).resolves.toEqual({ mode: "unavailable" });
+});
 
 function setupQuery(data: unknown = [], error: unknown = null) {
   return {

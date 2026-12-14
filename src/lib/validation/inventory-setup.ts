@@ -18,6 +18,8 @@ export const propertyDraftSchema = z.object({
   timeZone: onboardingTimeZone,
 }).partial();
 
+export const rentalSetupFirstActions = ["existing_renter", "find_renter", "later"] as const;
+
 export const rentalDraftSchema = z.object({
   propertyId: z.uuid().or(z.literal("")),
   bookId: z.uuid().or(z.literal("")),
@@ -41,7 +43,7 @@ export const rentalDraftSchema = z.object({
   laundry: z.enum(spaceAccess).or(z.literal("")),
   utilitiesNotes: text(500),
   parkingNotes: text(500),
-  firstAction: z.enum(["existing_renter", "find_renter", ""]),
+  firstAction: z.enum([...rentalSetupFirstActions, ""]),
 }).partial();
 
 export const inventorySetupContextSchema = z.object({

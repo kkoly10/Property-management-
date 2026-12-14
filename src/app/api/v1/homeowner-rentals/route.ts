@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { homeownerRentalSchema, rentalOperationKeySchema } from "@/lib/validation/homeowner-rental";
+import { rentalSetupFirstActions } from "@/lib/validation/inventory-setup";
 import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { z } from "zod";
 
 const setupHeader = z.object({
   revision: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().max(2147483646)),
-  firstAction: z.enum(["existing_renter", "find_renter"]).nullable(),
+  firstAction: z.enum(rentalSetupFirstActions).nullable(),
 });
 
 const reply = (body: unknown, status: number) => NextResponse.json(body, {

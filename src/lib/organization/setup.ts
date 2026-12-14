@@ -6,7 +6,7 @@ import { getOrganizationContext } from "@/lib/organization/context";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { entityBookDraftSchema, organizationDraftSchema } from "@/lib/validation/onboarding";
-import { propertyDraftSchema, rentalDraftSchema } from "@/lib/validation/inventory-setup";
+import { propertyDraftSchema, rentalDraftSchema, rentalSetupFirstActions } from "@/lib/validation/inventory-setup";
 
 export const getSetupOrganization = cache(getOrganizationContext);
 
@@ -101,8 +101,16 @@ export async function getInventorySetupDraft(organizationId: string, kind: "prop
 }
 
 export async function getRentalSetupFirstAction(organizationId: string, unitId: string) {
-  if (!getPublicSupabaseConfig()) return null;
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("get_rental_setup_first_action", { p_organization_id: organizationId, p_unit_id: unitId });
-  return !error && (data === "existing_renter" || data === "find_renter") ? data : null;
+  if (!getPublicSupabaseConfig()) return { mode: "none" } as const;
+  const unavailable = { mode: "unavailable" } as const;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_rental_setup_first_action", { p_organization_id: organizationId, p_unit_id: unitId });
+    if (error) return unavailable;
+    if (data === null) return { mode: "none" } as const;
+    const action = rentalSetupFirstActions.find((value) => value === data);
+    return action ? { mode: "ready", action } as const : unavailable;
+  } catch {
+    return unavailable;
+  }
 }

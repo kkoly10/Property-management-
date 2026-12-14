@@ -6551,6 +6551,7 @@ async function validateRecurringCharges() {
     "20261204020320_record_assisted_cutover_review.sql",
     "20261204020400_resume_organization_setup.sql",
     "20261204020410_resume_inventory_setup.sql",
+    "20261214141000_record_deferred_rental_setup_choice.sql",
     "20261204020510_record_work_order_visit_recovery.sql",
     "20261204020670_order_resident_visit_updates_by_work_order_version.sql",
     "20261214064500_page_rental_conversation_initial_summary.sql",

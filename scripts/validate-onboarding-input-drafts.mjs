@@ -88,17 +88,54 @@ export async function validateOnboardingInputDrafts(db) {
     assert.equal(await result("select public.get_rental_setup_first_action($1,$2) as result", [landlord.organizationId, rental.unitId]), "find_renter");
     await expectError(completeInventory, [...completeRental.slice(0, 5), "existing_renter"], /IDEMPOTENCY_CONFLICT/);
 
+    const deferredRentalOperation = randomUUID();
+    const deferredFields = { firstAction: "later" };
+    assert.deepEqual(await result(saveInventory, [landlord.organizationId, "rental", 0, deferredRentalOperation, body(deferredFields)]), { revision: 1 });
+    assert.deepEqual(await result(readInventory, [landlord.organizationId, "rental"]), {
+      revision: 1, fields: deferredFields, operationKey: deferredRentalOperation,
+    });
+    const additionalRoom = (name) => body({
+      property: { kind: "existing", propertyId: rental.propertyId }, space: { ...rentalDetails.space, name, type: "room" },
+    });
+    const laterArgs = [landlord.organizationId, "rental", 1, deferredRentalOperation, additionalRoom("Deferred room"), "later"];
+    const deferredRental = await result(completeInventory, laterArgs);
+    assert.equal(deferredRental.firstAction, "later");
+    const readFirstAction = "select public.get_rental_setup_first_action($1,$2) as result";
+    assert.equal(await result(readFirstAction, [landlord.organizationId, deferredRental.unitId]), "later");
+    await expectError(completeInventory, [...laterArgs.slice(0, 5), null], /IDEMPOTENCY_CONFLICT/);
+    await expectError(completeInventory, [...completeProperty.slice(0, 5), "later"], /INVALID_INVENTORY_SETUP_DRAFT/);
+
+    const legacyArgs = [landlord.organizationId, "rental", 0, randomUUID(), additionalRoom("Unselected next step"), null];
+    const legacyRental = await result(completeInventory, legacyArgs);
+    assert.equal(Object.hasOwn(legacyRental, "firstAction"), false);
+    await expectError(completeInventory, [...legacyArgs.slice(0, 5), "later"], /IDEMPOTENCY_CONFLICT/);
+    assert.equal(await result(readFirstAction, [landlord.organizationId, legacyRental.unitId]), null);
+
     await db.exec("reset role");
     await db.query("delete from private.idempotency_records where organization_id in ($1,$2)", [professional.organizationId, landlord.organizationId]);
     await setFixtureActor(actor);
     assert.deepEqual(await result(completeInventory, completeProperty), property);
     assert.deepEqual(await result(completeInventory, completeRental), rental);
+    assert.deepEqual(await result(completeInventory, laterArgs), deferredRental);
+    assert.deepEqual(await result(completeInventory, legacyArgs), legacyRental);
     await setFixtureActor(outsider);
     await expectError(readInventory, [landlord.organizationId, "rental"], /INVENTORY_SETUP_UNAVAILABLE/);
     assert.equal(await result("select public.get_rental_setup_first_action($1,$2) as result", [landlord.organizationId, rental.unitId]), null);
+    assert.equal(await result(readFirstAction, [landlord.organizationId, deferredRental.unitId]), null);
     await db.exec("reset role");
+    assert.equal(await result("select count(*)::integer as result from public.units where organization_id=$1", [landlord.organizationId]), 3);
+    assert.equal(await result("select count(*)::integer as result from audit.audit_events where organization_id=$1 and action_code='homeowner_rental.created' and resource_id=$2",
+      [landlord.organizationId, deferredRental.unitId]), 1);
     assert.equal(await result("select count(*)::integer as result from public.rental_listings where organization_id=$1", [landlord.organizationId]), 0);
     assert.equal(await result("select count(*)::integer as result from public.tenancies where organization_id=$1", [landlord.organizationId]), 0);
+    // Seed established publication evidence separately from the private-rental no-effects assertions.
+    await db.query(`insert into public.rental_listings(organization_id,property_id,unit_id,title,rent_amount_minor,
+      currency_code,available_on,country_code,status,published_at)
+      values($1,$2,$3,'Previously published fixture',100000,'CAD',current_date,'CA','published',now())`,
+      [landlord.organizationId, deferredRental.propertyId, deferredRental.unitId]);
+    await setFixtureActor(actor);
+    assert.equal(await result(readFirstAction, [landlord.organizationId, deferredRental.unitId]), null);
+    assert.equal((await result(completeInventory, laterArgs)).firstAction, "later");
     return { organizationConsentReused: true, actorScopedDrafts: true, staleRevisionsBlocked: true, durableInventoryReceipts: true, rentalGoalPersisted: true };
   } finally {
     await db.exec("reset role; rollback");

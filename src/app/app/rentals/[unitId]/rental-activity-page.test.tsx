@@ -186,9 +186,47 @@ it("returns to the same Spanish existing-renter setup while keeping the rental t
   expect(services.payment).not.toHaveBeenCalled();
 });
 
+it.each([
+  { label: "explicit deferral", mode: { mode: "ready", action: "later" }, heading: "Renta preparada para después" },
+  { label: "an established rental without a choice", mode: { mode: "none" }, heading: "¿Ya tienes un contrato firmado?" },
+  { label: "a failed choice query", mode: { mode: "unavailable" }, heading: "El siguiente paso de la renta no está disponible" },
+])("renders $label independently from the rental record", async ({ mode, heading }) => {
+  landlordWorkspace();
+  services.firstAction.mockResolvedValue(mode);
+  services.payment.mockResolvedValue({ mode: "ready", items: [] });
+  services.notification.mockResolvedValue({ mode: "ready", profile: { version: 1 } });
+  render(await RentalPage(spanishRoute));
+
+  expect(screen.getByRole("heading", { name: heading })).toBeVisible();
+  const existing = screen.getByRole("link", { name: "Agrega al inquilino que ya tienes" });
+  const listing = screen.getByRole("link", { name: "Prepara un anuncio para compartir" });
+  expect(existing).toHaveAttribute("href", `/app/rentals/${unitId}/setup?lang=es-MX`);
+  expect(listing).toHaveAttribute("href", `/app/rentals/${unitId}/listing?lang=es-MX`);
+  expect(existing.classList.contains("bg-primary")).toBe(mode.mode === "none");
+  expect(listing).not.toHaveClass("bg-primary");
+  if (mode.mode === "unavailable") {
+    const recovery = within(screen.getByRole("alert")).getByRole("link", { name: "Vuelve a cargar el siguiente paso" });
+    expect(recovery).toHaveAttribute("href", `/app/rentals/${unitId}?lang=es-MX`);
+  } else {
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  }
+});
+
+it("prioritizes the live rental relationship over an earlier deferral", async () => {
+  landlordWorkspace([tenancy]);
+  services.firstAction.mockResolvedValue({ mode: "ready", action: "later" });
+  services.payment.mockResolvedValue({ mode: "ready", items: [] });
+  services.notification.mockResolvedValue({ mode: "ready", profile: { version: 1 } });
+  services.inspections.mockResolvedValue({ data: { canManage: true, items: [], nextCursor: null } });
+  render(await RentalPage(route));
+
+  expect(screen.getByRole("heading", { name: "Manage your rental" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Rental prepared for later" })).not.toBeInTheDocument();
+});
+
 it("shows the actual first-rental prerequisites independently of the primary first action", async () => {
   landlordWorkspace();
-  services.firstAction.mockResolvedValue("find_renter");
+  services.firstAction.mockResolvedValue({ mode: "ready", action: "find_renter" });
   services.payment.mockResolvedValue({ mode: "ready", items: [
     { organizationId, operatingEntityId: propertyId, status: "enabled", providerConnectionId: eventId },
     { organizationId, operatingEntityId: entityId, status: "not_connected" },

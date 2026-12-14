@@ -42,6 +42,20 @@ describe("homeowner creation API", () => {
       p_first_action: "find_renter",
     });
   });
+  it.each(["later", null])("passes a saved %s next step into the existing create command", async (firstAction) => {
+    const input = request();
+    input.headers.set("x-crecy-setup-revision", "4");
+    if (firstAction) input.headers.set("x-crecy-first-action", firstAction);
+    const receipt = { unitId: key, ...(firstAction ? { firstAction } : {}) };
+    rpc.mockResolvedValueOnce({ data: receipt, error: null });
+
+    const response = await POST(input);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(receipt);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("complete_inventory_setup", expect.objectContaining({
+      p_operation_key: key, p_expected_revision: 4, p_first_action: firstAction,
+    }));
+  });
   it("refuses unauthenticated creation", async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect((await POST(request())).status).toBe(401); expect(rpc).not.toHaveBeenCalled();

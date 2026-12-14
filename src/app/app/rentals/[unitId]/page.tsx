@@ -6,7 +6,7 @@ import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getRentalUnitActivity, rentalActivityHref } from "@/lib/data/rental-activity";
 import { getRentalSetupFirstAction } from "@/lib/organization/setup";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
-import { rentalLeaseSetupPath } from "../existing-renter-path";
+import { rentalDetailsPath, rentalLeaseSetupPath } from "../existing-renter-path";
 import { rentalListingPath } from "../listing-path";
 import { OptionalRentalSetup, readOptionalRentalSetup } from "./optional-rental-setup";
 import { rentalFacilities, rentalWorkspaceCopy, spanishRentalActivityLabel } from "./rental-workspace-copy";
@@ -81,8 +81,11 @@ export default async function RentalPage({ params, searchParams }: {
       "accounting_book_id" in property ? workspace.books.find(({ id }) => id === property.accounting_book_id)?.operating_entity_id : undefined,
       tenancies) : null,
   ]) : [null, null, null];
-  const findRenter = firstAction === "find_renter";
-  const mainAction = occupied ? "occupied" : findRenter ? "listing" : "existing";
+  const savedAction = firstAction?.mode === "ready" ? firstAction.action : null;
+  const mainAction = occupied ? "occupied"
+    : firstAction?.mode === "unavailable" ? "unavailable"
+    : savedAction === "later" ? "deferred"
+    : savedAction === "find_renter" ? "listing" : "existing";
   const formatActivityDate = activityDateFormat(property.time_zone, property.country_code, locale);
   const isHistory = query.activityAfter !== undefined || query.activityEvent !== undefined;
   const activityList = activity?.mode === "ready" ? activity : null;
@@ -98,17 +101,20 @@ export default async function RentalPage({ params, searchParams }: {
       <p className="mt-3 break-words text-muted-foreground">{property.address_line1} · {property.locality}</p>
       <p lang={locale} className="mt-2 text-sm text-muted-foreground">{copy.privateRecord} · {property.time_zone}</p></header>
     <section className="rounded-xl border bg-card p-6"><h2 lang={locale} className="text-xl font-semibold">{copy.title[mainAction]}</h2>
-      <p className="mt-3 leading-7 text-muted-foreground">{copy.description[mainAction]}</p>
-      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>{copy.connect}</Button><Button variant="outline" asChild><Link href={rentalListingPath(unit.id, locale)}>{copy.previewListing}</Link></Button></> : <><Button asChild variant={findRenter ? "outline" : "default"}><Link lang={locale}
+      {mainAction === "unavailable" ? <p role="alert" className="mt-3 leading-7 text-muted-foreground">
+        {copy.description.unavailable}{" "}
+        <a href={rentalDetailsPath(unit.id, locale)} className="font-semibold underline underline-offset-4">{copy.reloadNextStep}</a>
+      </p> : <p className="mt-3 leading-7 text-muted-foreground">{copy.description[mainAction]}</p>}
+      <div className="mt-5 flex flex-wrap gap-3">{preview ? <><Button disabled>{copy.connect}</Button><Button variant="outline" asChild><Link href={rentalListingPath(unit.id, locale)}>{copy.previewListing}</Link></Button></> : <><Button asChild variant={mainAction === "existing" || mainAction === "occupied" ? "default" : "outline"}><Link lang={locale}
         href={occupied ? "/app/residents" : rentalLeaseSetupPath(unit.id, locale)}>{occupied ? copy.renters : copy.existingRenter}</Link></Button>
-        {!occupied ? <Button variant={findRenter ? "default" : "outline"} asChild><Link lang={locale} href={rentalListingPath(unit.id, locale)}>{copy.shareableListing}</Link></Button> : null}
+        {!occupied ? <Button variant={mainAction === "listing" ? "default" : "outline"} asChild><Link lang={locale} href={rentalListingPath(unit.id, locale)}>{copy.shareableListing}</Link></Button> : null}
         <Button variant="outline" asChild><Link lang={locale}
           href={rentalLeaseSetupPath(unit.id, locale, { new: "1" })}>{copy.futureLease}</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/applications`}>{copy.applications}</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/tours`}>{copy.tours}</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/rentals/${unit.id}/inquiries`}>{copy.questions}</Link></Button>
         <Button variant="outline" asChild><Link href={`/app/properties/${property.id}`}>{copy.propertyDetails}</Link></Button></>}</div>
-      {!occupied && <p className="mt-4 text-sm text-muted-foreground">{copy.unsigned}</p>}
+      {(mainAction === "existing" || mainAction === "listing") && <p className="mt-4 text-sm text-muted-foreground">{copy.unsigned}</p>}
       {scheduled.length > 0 ? <div className="mt-5 border-t pt-4">
         <h3 className="font-medium">{copy.scheduledPossession}</h3>
         <ul className="mt-2 space-y-1 text-sm text-muted-foreground">

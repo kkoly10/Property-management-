@@ -10,20 +10,20 @@ import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { homeownerRentalSchema, rentalOperationKeySchema, spaceTypes, type HomeownerRentalInput } from "@/lib/validation/homeowner-rental";
 import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { suggestedPropertyTimeZone } from "@/lib/organization/operating-geography";
-import type { RentalSetupDraft } from "@/lib/validation/inventory-setup";
+import { rentalSetupFirstActions, type RentalSetupDraft } from "@/lib/validation/inventory-setup";
 import type { ZodIssue } from "zod";
 import { saveRentalSetupDraft } from "./draft-action";
 import { RENTAL_SETUP_COPY, SPANISH_RENTAL_SUBMIT_ERRORS } from "./rental-setup-copy";
 import { rentalDetailsPath, rentalLeaseSetupPath } from "../existing-renter-path";
 import { rentalListingPath } from "../listing-path";
 
-type FirstAction = "existing_renter" | "find_renter";
+type FirstAction = typeof rentalSetupFirstActions[number];
 type Attempt = { key: string; payload: HomeownerRentalInput; firstAction?: FirstAction; draftRevision?: number };
 type FieldFeedback = { "aria-invalid"?: true; "aria-describedby"?: string };
 const accessFields = ["entrance", "kitchen", "bathroom", "laundry"] as const;
 
 function firstActionFrom(value: unknown): FirstAction | undefined {
-  return value === "existing_renter" || value === "find_renter" ? value : undefined;
+  return rentalSetupFirstActions.find((action) => action === value);
 }
 function Field({ name, label, required = false, defaultValue, maxLength = 200, feedback }: {
   name: string; label: string; required?: boolean; defaultValue?: string; maxLength?: number; feedback?: FieldFeedback;
@@ -213,7 +213,8 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
         <section className="space-y-2 rounded-xl border bg-card p-5 sm:p-6">
           <Label htmlFor="first-action">{copy.nextLabel}</Label>
           <NativeSelect id="first-action" name="firstAction" defaultValue={fields?.firstAction ?? ""}>
-            <option value="">{copy.nextChoices.later}</option>
+            <option value="">{copy.chooseNext}</option>
+            <option value="later">{copy.nextChoices.later}</option>
             <option value="existing_renter">{copy.nextChoices.existing_renter}</option>
             <option value="find_renter">{copy.nextChoices.find_renter}</option>
           </NativeSelect>

@@ -88,6 +88,7 @@ describe("guided homeowner setup", () => {
   it.each([
     ["existing_renter", "Abre la configuración para agregar al inquilino que ya tienes.", "/setup?lang=es-MX"],
     ["find_renter", "Abre el editor para preparar el anuncio.", "/listing?lang=es-MX"],
+    ["later", "Abre el registro privado de la renta.", "?lang=es-MX"],
     [undefined, "Abre el registro privado de la renta.", "?lang=es-MX"],
   ] as const)("shows the actual Spanish next step for %s and keeps the same replay key", async (firstAction, nextLabel, route) => {
     const attempt = { key, payload: rentalFixture, firstAction, draftRevision: 3 };

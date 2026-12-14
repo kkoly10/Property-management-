@@ -190,6 +190,8 @@ const spanishFirstActions = [
     step: "setup", heading: "Registra una renta con contrato firmado", returnLabel: "Agrega al inquilino que ya tienes" },
   { action: "find_renter", title: "Spanish landlord resumes private setup and saves an unpublished first listing", next: "Abre el editor para preparar el anuncio.",
     step: "listing", heading: "Prepara un anuncio para tu renta", returnLabel: "Prepara un anuncio para compartir" },
+  { action: "later", title: "Spanish landlord keeps the explicit prepare-for-later choice after opening the saved rental", next: "Abre el registro privado de la renta.",
+    step: null, heading: "Renta preparada para después", returnLabel: null },
 ] as const;
 
 for (const journey of spanishFirstActions) test(journey.title, async ({ browser, baseURL, request }, testInfo) => {
@@ -241,7 +243,9 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       locale: await rentalLanguage.getAttribute("lang"), viewportWidth: first.viewportSize()?.width,
     }) });
     const goal = first.getByLabel("¿Qué quieres hacer después de agregar esta renta?");
-    await expect(goal.locator("option")).toHaveText(["Prepararla para después", "Agregar un inquilino que ya tengo", "Preparar un anuncio para encontrar un inquilino"]);
+    await expect(goal).toHaveValue("");
+    await expect(goal.locator("option")).toHaveText(["Elige un siguiente paso (opcional)", "Prepararla para después",
+      "Agregar un inquilino que ya tengo", "Preparar un anuncio para encontrar un inquilino"]);
     await expect(first.getByLabel("País", { exact: true })).toHaveValue("CA");
     await expect(first.getByLabel("Zona horaria de la propiedad")).toHaveValue("America/Toronto");
     const review = first.getByRole("button", { name: "Revisa la configuración de la renta" });
@@ -283,39 +287,48 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     const response = await created;
     expect(response.status()).toBe(201);
     expect(response.request().headers()["x-crecy-setup-revision"]).toBe("1");
+    expect(response.request().headers()["x-crecy-first-action"]).toBe(journey.action);
     const result = await response.json();
     expect(result.unitId).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.firstAction).toBe(journey.action);
     const exactRental = `/app/rentals/${result.unitId}`;
-    const firstActionPath = `${exactRental}/${journey.step}?lang=es-MX`;
+    const rentalHref = `${exactRental}?lang=es-MX`;
+    const firstActionPath = journey.step ? `${exactRental}/${journey.step}?lang=es-MX` : rentalHref;
     await expect(second).toHaveURL(`${baseURL}${firstActionPath}`);
     const actionHeading = second.getByRole("heading", { name: journey.heading, exact: true });
     await expect(actionHeading).toBeVisible();
     await expect(actionHeading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
-    await expect(second.getByRole("button", { name: "Guarda el borrador", exact: true })).toBeEnabled();
+    if (journey.step) await expect(second.getByRole("button", { name: "Guarda el borrador", exact: true })).toBeEnabled();
     if (journey.action === "existing_renter") {
       await expect(second.getByRole("button", { name: "Carga la versión guardada", exact: true })).toBeEnabled();
       await expect(second.getByLabel("Monto de la renta (CAD)", { exact: true })).toBeVisible();
-    } else {
+    } else if (journey.action === "find_renter") {
       await expect(second.getByLabel("Título del anuncio", { exact: true })).toHaveValue(space);
       await expect(second.getByLabel("Renta mensual (CAD)", { exact: true })).toBeVisible();
       await expect(second.getByRole("button", { name: "Publica el enlace para compartir", exact: true })).toHaveCount(0);
     }
     await assertNarrow(second);
-    await second.getByRole("link", { name: "Volver a mi renta", exact: true }).click();
-    await expect(second).toHaveURL(`${baseURL}${exactRental}?lang=es-MX`);
+    if (journey.step) await second.getByRole("link", { name: "Volver a mi renta", exact: true }).click();
+    await expect(second).toHaveURL(`${baseURL}${rentalHref}`);
     await expect(second.getByRole("heading", { name: space, exact: true })).toBeVisible();
     await expect(second.getByRole("heading", { name: "Espacios privados y compartidos", exact: true })).toBeVisible();
     await expect(second.getByText("Área de lavado", { exact: true })).toBeVisible();
     await expect(second.getByText("Privado", { exact: true })).toHaveCount(4);
     const activity = second.getByRole("region", { name: "Actividad de la renta", exact: true });
     await expect(activity.getByText("Aquí aparecerán las preguntas verificadas, las visitas, las solicitudes y las novedades de firma.", { exact: true })).toBeVisible();
-    const chosenAction = journey.action === "existing_renter" ? "Agrega al inquilino que ya tienes" : "Prepara un anuncio para compartir";
-    await expect(second.getByRole("link", { name: chosenAction, exact: true })).toHaveAttribute("href", firstActionPath);
+    if (journey.returnLabel) {
+      await expect(second.getByRole("link", { name: journey.returnLabel, exact: true })).toHaveAttribute("href", firstActionPath);
+    } else {
+      const existing = second.getByRole("link", { name: "Agrega al inquilino que ya tienes", exact: true });
+      const listing = second.getByRole("link", { name: "Prepara un anuncio para compartir", exact: true });
+      await expect(existing).toHaveAttribute("href", `${exactRental}/setup?lang=es-MX`);
+      await expect(listing).toHaveAttribute("href", `${exactRental}/listing?lang=es-MX`);
+      await expect(existing).not.toHaveClass(/(?:^|\s)bg-primary(?:\s|$)/);
+      await expect(listing).not.toHaveClass(/(?:^|\s)bg-primary(?:\s|$)/);
+    }
     const optional = second.getByRole("region", { name: "Configuración opcional de la renta", exact: true });
     await expect(optional.getByText("No hay una conexión de pagos registrada para la entidad operativa de esta renta.", { exact: true })).toBeVisible();
     await expect(optional.getByRole("link", { name: "Abre la configuración de pagos", exact: true })).toHaveAttribute("href", "/settings/payments");
-    const rentalHref = `${exactRental}?lang=es-MX`;
     const preferencesHref = `/settings/notifications?${new URLSearchParams({ returnTo: rentalHref, lang: "es-MX" })}`;
     const preferencesLink = optional.getByRole("link", { name: "Revisa tus preferencias", exact: true });
     await expect(preferencesLink).toHaveAttribute("href", preferencesHref);
@@ -341,7 +354,7 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       await expect(second).toHaveURL(`${baseURL}${rentalHref}`);
       await expect(optional.getByText("Tu cuenta usa las preferencias de notificación predeterminadas.", { exact: true })).toBeVisible();
     }
-    if (journey.action === "find_renter") {
+    if (journey.action !== "existing_renter") {
       await second.getByRole("link", { name: "Volver a mis rentas", exact: true }).click();
       await expect(second).toHaveURL(`${baseURL}/app/rentals?lang=es-MX`);
       await expect(second.getByRole("heading", { name: "Todas tus rentas en un solo lugar", exact: true })).toBeVisible();
@@ -350,7 +363,7 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       await savedRental.click();
       await expect(second).toHaveURL(`${baseURL}${exactRental}?lang=es-MX`);
     }
-    await second.getByRole("link", { name: journey.returnLabel, exact: true }).click();
+    if (journey.returnLabel) await second.getByRole("link", { name: journey.returnLabel, exact: true }).click();
     await expect(second).toHaveURL(`${baseURL}${firstActionPath}`);
     await expect(actionHeading).toBeVisible();
     const readback = databaseRead(`
@@ -378,6 +391,22 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     expect(readback.optionalSetup).toEqual({ paymentConnections: 0, notificationPreferencesVersion: 1 });
     await testInfo.attach("Spanish private rental readback", { body: JSON.stringify(readback.rental), contentType: "application/json" });
     await testInfo.attach("Optional first-rental setup readback", { body: JSON.stringify(readback.optionalSetup), contentType: "application/json" });
+    if (journey.action === "later") {
+      const effects = databaseRead(`
+        select jsonb_build_object('unitId', u.id, 'organizationId', u.organization_id,
+          'rentalCreates', (select count(*) from audit.audit_events a where a.organization_id=u.organization_id
+            and a.resource_id=u.id and a.action_code='homeowner_rental.created'),
+          'units', (select count(*) from public.units i where i.organization_id=u.organization_id),
+          'payments', (select count(*) from public.payments p where p.organization_id=u.organization_id),
+          'notifications', (select count(*) from private.notification_jobs n where n.organization_id=u.organization_id))
+        from public.units u where u.id='${result.unitId}';`);
+      expect(effects).toMatchObject({ unitId: result.unitId, organizationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        rentalCreates: 1, units: 1, payments: 0, notifications: 0 });
+      await testInfo.attach("Spanish deferred first-rental setup readback", {
+        body: JSON.stringify({ ...readback.rental, ...(effects as object), locale: "es-MX", reopenedExactRental: true,
+          bothNextActionsOptional: true }), contentType: "application/json",
+      });
+    }
     if (journey.action === "existing_renter") {
       expect(readback.privacyRequests).toBe(0);
       await testInfo.attach("Landlord preferences privacy return", {
