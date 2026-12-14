@@ -434,6 +434,31 @@ revision passed 25 required connected cases, five focused cases, 2,189 unit
 tests and 379 standalone browser cases. Those runs used disposable local
 services. [Exact results and verification seals](./CONNECTED_E2E_VERIFICATION_REPORT.md#expanded-workflow-recovery-on-272-migrations)
 
+## Staged local verification on 277 migrations
+
+The `d41d691` candidate preserves a property possession receipt after a
+new assisted validation becomes current. Its PostgreSQL fixture recovered
+the original receipt under the existing owner, MFA and property rules and
+denied sibling, foreign and lower-assurance access. The native fixture seal
+is `a05795731c6441dd5e7eb33c1849042e8c435d27c475192b033ad18c84fff30d`.
+
+The 276-to-277 physical replay added one authenticated-only read routine.
+The existing catalog, 30 linked record sets, and three private Storage
+objects were preserved. The reopened restore took 1,737 ms in the local
+fixture. Its seal is `cf921274eb267b2b8a13d0c0b9621c28005d7f`.
+
+The candidate also preserves a vendor payment or correction submission after
+an interrupted response and shows the landlord setup steps before workspace
+creation. These changes passed focused tests and full TypeScript. Connected
+fixtures exercise a real local reversal and the first-time landlord path.
+
+The opt-in Storage parity capture compared table ownership, RLS flags and
+grants in the same migration ledger snapshot. The local fixture confirmed
+that changing those flags or grants failed the new comparison while the
+ordinary catalog and bucket checks remained equal. All 26 ledger tests
+passed. Its seal is
+`e1e9647f2739dd6f0d257ff2928f79b564d7c427033d52845904261b5b47160e`.
+
 ## Decisions and external evidence still required
 
 - Direct first-time signing needs a dated decision on who supplies and approves the exact
