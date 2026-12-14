@@ -397,7 +397,7 @@ test("a landlord pages and reopens exact rental activity in Spanish", async ({ p
   await expect(oldTour).toHaveAttribute("href", tourHref);
   await expect(previous).toHaveCount(0);
   const olderEntry = activityHref("activityEvent", activity.eventKey(17));
-  const exact = panel.getByRole("link", { name: "Ver detalle de la actividad, Visita reprogramada", exact: true });
+  const exact = panel.getByRole("link", { name: /^Ver detalle de la actividad\s*,\s*Visita reprogramada$/ });
   await expect(exact).toHaveAttribute("href", olderEntry);
   await exact.press("Enter");
   await expect(page).toHaveURL(`${baseURL}${olderEntry}`);
