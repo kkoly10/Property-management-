@@ -363,7 +363,10 @@ The 276-expand and seven-contract schema bounded the operator owner statement
 register. Native PostgreSQL verified all 56 authorized relationships, exact
 payables, one invitation per owner, and retained statement access after a
 plan restriction. The physical restore and all nine native cases passed.
-[Exact native evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#owner-statement-preparation-and-recovery-on-276-migrations)
+Connected Chromium passed 25 required cases and seven focused cases covering
+onboarding, vendor and owner registers, archive recovery, and settlement
+retry. All 2,254 unit tests passed on that application revision.
+[Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#owner-statement-preparation-and-recovery-on-276-migrations)
 
 The 275-expand and seven-contract checkpoint verified the bounded vendor
 directory, exact archived vendor access, the professional dashboard retry,

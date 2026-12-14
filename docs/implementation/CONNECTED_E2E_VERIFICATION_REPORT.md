@@ -36,11 +36,22 @@ included its existing fragment. The retry now sends a full GET with the
 exact filename. The first managed run and its two findings have evidence
 seal `f3806a2534769d9d7deaac9c60dbeaba7c81712316d81309138051f49f433aa5`.
 
-| Native evidence | Seal SHA-256 |
+The corrected `ea7ebb2` build `GvdsQ5gJ7PB9WfuPT2cGl` passed all 25 required
+connected cases and all seven focused cases. The archive check restored the
+original grants after both read failures and verified that retry reopened
+the same archive without adding an export or review. The vendor check
+verified the exact archived record, scoped denial and stale cursor recovery.
+All five provider counters returned to zero. The same revision passed
+2,254 unit tests, lint on the changed files, full TypeScript, and the
+migration and schedule checks.
+
+| Evidence | Seal SHA-256 |
 |---|---|
 | Owner statement preparation | `678fef5b7d0e85778764c71a0e85f2f8abea0cb973a72460de23917463d8964b` |
 | Physical migration and restore | `98b3eafe94dd573e64ec778efaa0e798b9566af071cadc8d93f192c42b460461` |
 | Core concurrency and two supplements | `330d8a9b01abb6dd9646f20c931b85f5950880cc4af3704d5bc8740407b98bea` |
+| Static and unit checks | `3128a6e7189c6cc729b962bef869a00cdb84597e9c714fb0d6b978b999833a1d` |
+| Connected Chromium and catalog | `72d78bec5bca9f073e18245823badbd259d38a899fdfb94b6ff0f22117fe0509` |
 
 ## Vendor directory and setup recovery on 275 migrations
 
