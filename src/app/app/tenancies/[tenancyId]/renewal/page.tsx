@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { getTenancyRenewalDocumentPage } from "@/lib/data/tenancy-renewal";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { tenancyRenewal } from "@/lib/validation/tenancy-renewal";
@@ -20,7 +21,7 @@ export default async function TenancyRenewalPage({ params }: { params: Promise<{
   const supabase = await createClient();
   const organizationId = context.active.organizationId;
   const [{ data, error }, auth] = await Promise.all([
-    supabase.rpc("get_tenancy_renewal", { p_organization_id: organizationId, p_tenancy_id: id.data }),
+    supabase.rpc("get_tenancy_renewal_summary", { p_organization_id: organizationId, p_tenancy_id: id.data }),
     supabase.auth.getUser(),
   ]);
   if (error?.code === "P0002" || error?.code === "42501") notFound();
@@ -31,6 +32,9 @@ export default async function TenancyRenewalPage({ params }: { params: Promise<{
     <Button asChild variant="outline"><Link href={`/app/tenancies/${id.data}/closeout`}>Return to tenancy</Link></Button>
   </div>;
   const actorId = !auth.error && auth.data.user ? auth.data.user.id : null;
+  const canBrowse = actorId && renewal.data.canSchedule && !renewal.data.renewals.some(({ state }) => state === "scheduled");
+  const documents = canBrowse ? await getTenancyRenewalDocumentPage(supabase, organizationId, id.data) : null;
   return <RenewalView key={`${actorId}/${organizationId}/${id.data}`}
-    record={renewal.data} organizationId={organizationId} actorId={actorId} />;
+    record={renewal.data} organizationId={organizationId} actorId={actorId}
+    initialDocumentPage={documents?.mode === "ready" ? documents.page : null} />;
 }

@@ -1,8 +1,19 @@
 import { z } from "zod";
+import { scopedOptionPageSchema } from "./scoped-options";
 
 export const renewalExpectedActorHeader = "x-crecy-expected-actor";
 export const renewalOperationReceiptHeader = "x-crecy-renewal-operation-key";
 export const renewalRejectionHeader = "x-crecy-renewal-rejected";
+
+export const renewalDocumentOptions = z.object({
+  query: z.string().trim().max(80).optional(),
+  afterId: z.uuid().optional(),
+  selectedId: z.uuid().optional(),
+});
+export type RenewalDocumentOptions = z.infer<typeof renewalDocumentOptions>;
+const renewalDocument = z.object({ id: z.uuid(), documentId: z.uuid(), label: z.string() });
+export const renewalDocumentPage = scopedOptionPageSchema(renewalDocument);
+export type RenewalDocumentPage = z.infer<typeof renewalDocumentPage>;
 
 const date = z.iso.date();
 const scope = { organizationId: z.uuid(), operationKey: z.uuid() };
@@ -55,7 +66,6 @@ export const tenancyRenewal = z.object({
   canManage: z.boolean(),
   canSchedule: z.boolean(),
   rentChange: z.object({ revision: revision.nullable(), mfaVerified: z.boolean() }).nullish(),
-  documents: z.array(z.object({ id: z.uuid(), documentId: z.uuid().optional(), label: z.string() })),
   renewals: z.array(z.object({ ...renewalPeriod, id: z.uuid(), state: renewalState, firstChargeOn: date.nullable(),
     priorStart: date, priorEnd: date, amendedRent: amendedRent.optional(),
     signedDocument: z.object({ documentId: z.uuid(), versionId: z.uuid() }).nullish() })),
