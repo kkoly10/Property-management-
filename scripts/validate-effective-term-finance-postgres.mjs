@@ -143,7 +143,71 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   const priorPaymentState = paymentState();
 
   const readRenewal = `get_tenancy_renewal(${org},${tenancy})`;
+  const backlogCount = 104;
+  const backlogRows = JSON.parse(sql(`with added as (
+    insert into public.documents(organization_id,property_id,unit_id,document_type,title,created_by)
+    select ${org},${parcel},${quote(fixed.unitId)},'signed_lease','A Renewal picker fixture '||lpad(n::text,3,'0'),${quote(owner)}
+    from generate_series(1,${backlogCount}) as candidate(n) returning id,title
+  ), versions as (
+    insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+    select ${org},id,1,'private-documents','effective-term-picker/'||id::text||'/fixture.pdf',
+      'application/pdf',128,repeat('a',64),'fixture.pdf',${quote(owner)},'clean' from added returning id,document_id
+  ) select jsonb_agg(versions.id order by added.title) from versions join added on added.id=versions.document_id;`));
+  assert.equal(backlogRows.length, backlogCount);
+  const siblingPdf = document(rolling.unitId, "Renewal picker PDF for another unit");
+  const picker = ({ query = "", after = null, selectedId = null, run = asUser(owner) } = {}) => rpc(run,
+    `get_tenancy_renewal_document_page(${org},${tenancy},${quote(query)},${quote(after)},${quote(selectedId)},25)`);
+  const reviewedOption = { id: checkedRenewal.version, documentId: checkedRenewal.id,
+    label: "Synthetic continuing term signed evidence · version 1" };
+  const eligibleIds = [...backlogRows, reviewedOption.id];
+  const pages = [];
+  let after = null;
+  do {
+    const page = picker({ after, selectedId: reviewedOption.id });
+    assert.equal(page.total, eligibleIds.length);
+    assert.equal(page.invalidCursor, false);
+    assert.equal(page.scopeUnavailable, false);
+    assert.deepEqual(page.selected, reviewedOption);
+    const ids = page.items.map(({ id }) => id);
+    assert.equal(page.nextId, pages.length * 25 + ids.length < eligibleIds.length ? ids.at(-1) : null);
+    pages.push(ids);
+    assert.ok(pages.length <= Math.ceil(eligibleIds.length / 25));
+    after = page.nextId;
+  } while (after);
+  assert.deepEqual(pages.map(({ length }) => length), [25, 25, 25, 25, 5]);
+  assert.deepEqual(pages.flat(), eligibleIds);
+  const filtered = picker({ query: "a renewal picker fixture 001", selectedId: reviewedOption.id });
+  assert.deepEqual(filtered.items.map(({ id }) => id), backlogRows.slice(0, 1));
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(filtered.selected, reviewedOption);
+  assert.deepEqual(picker({ after: siblingPdf.version, selectedId: siblingPdf.version }), {
+    items: [], total: eligibleIds.length, nextId: null, selected: null, invalidCursor: true, scopeUnavailable: false,
+  });
+  assert.deepEqual(picker({ query: "other unit", selectedId: siblingPdf.version }), {
+    items: [], total: 0, nextId: null, selected: null, invalidCursor: false, scopeUnavailable: false,
+  });
+  for (const reader of [auditor, propertyManager]) {
+    assert.deepEqual(picker({ run: asUser(reader), selectedId: reviewedOption.id }), {
+      items: [], total: 0, nextId: null, selected: null, invalidCursor: false, scopeUnavailable: true,
+    });
+  }
+  assert.throws(() => picker({ run: asUser(resident), selectedId: reviewedOption.id }), /RENEWAL_TENANCY_NOT_FOUND/);
+
   const renewalRead = ownerRpc(readRenewal);
+  assert.deepEqual(renewalRead.documents.map(({ id }) => id).sort(), [...eligibleIds].sort());
+  const superseded = document(fixed.unitId, "Synthetic superseded renewal");
+  assert.equal(picker({ selectedId: superseded.version }).selected?.id, superseded.version);
+  const supersedingVersion = randomUUID();
+  sql(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+    mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+    values(${quote(supersedingVersion)},${org},${quote(superseded.id)},2,'private-documents',${quote(supersedingVersion + "/replacement.pdf")},
+      'application/pdf',128,repeat('b',64),'replacement.pdf',${quote(owner)},'quarantined');`);
+  assert.deepEqual(picker({ after: superseded.version, selectedId: superseded.version }), {
+    items: [], total: eligibleIds.length, nextId: null, selected: null, invalidCursor: true, scopeUnavailable: false,
+  });
+  assert.equal(picker({ selectedId: supersedingVersion }).selected, null);
+
   function assertRenewalEvidence(renewalId, state) {
     const record = ownerRpc(readRenewal);
     const reviewed = record.renewals.find(({ id }) => id === renewalId);
@@ -175,12 +239,6 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     assert.throws(() => termCommand("schedule", reviewed, randomUUID(), asUser(owner,"aal1")), /MFA_REQUIRED/);
     assert.throws(() => termCommand("schedule", termDates(followingEnd) + reviewFields(originalRent)), /RENEWAL_RENT_CHANGE_UNAVAILABLE/);
     assert.throws(() => termCommand("schedule", termDates(followingEnd) + reviewFields(renewedRent,"a".repeat(64))), /RENEWAL_APPROVAL_CHANGED/);
-    const superseded = document(fixed.unitId, "Synthetic superseded renewal");
-    const supersedingVersion = randomUUID();
-    sql(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
-      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
-      values(${quote(supersedingVersion)},${org},${quote(superseded.id)},2,'private-documents',${quote(supersedingVersion + "/replacement.pdf")},
-        'application/pdf',128,repeat('b',64),'replacement.pdf',${quote(owner)},'quarantined');`);
     assert.throws(() => termCommand("schedule", termDates(followingEnd,superseded.version) + reviewFields()), /RENEWAL_DOCUMENT_NOT_READY/);
   }
   const readOriginalTerm = () => JSON.parse(sql(`select jsonb_build_object('lease',to_jsonb(l),'possessionEnd',t.possession_end,
@@ -199,6 +257,9 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   let renewal = termCommand("schedule", scheduling, scheduleKey);
   assert.deepEqual(termCommand("schedule", scheduling, scheduleKey), renewal);
   assertRenewalEvidence(renewal.renewalId, "scheduled");
+  const reservedPicker = picker({ selectedId: reviewedOption.id });
+  assert.equal(reservedPicker.selected, null);
+  assert.equal(reservedPicker.total, backlogCount);
   const transitionFields = (renewalId, revision) =>
     `${quote(renewalId)},null,null,null,null,false${revision ? `,null,${quote(revision)}` : ""}`;
   if (amended) {
@@ -225,6 +286,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const afterCancellation = ownerRpc(`get_tenancy_renewal(${org},${tenancy})`);
     assertRenewalEvidence(canceled.renewalId, "canceled");
     assert.ok(afterCancellation.canSchedule && afterCancellation.documents.some(({ id }) => id === checkedRenewal.version));
+    assert.deepEqual(picker({ selectedId: reviewedOption.id }).selected, reviewedOption);
     const cancellationEffects = JSON.parse(sql(`select jsonb_build_object(
       'audit',(select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.renewal_canceled'
         and resource_id=${quote(canceled.renewalId)} and correlation_id=${quote(cancellationKey)}
@@ -244,6 +306,7 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     assert.deepEqual(canceled, { ...renewal, state: "canceled" });
     assert.deepEqual(termCommand("cancel", fields, cancellationKey), canceled);
     assertRenewalEvidence(canceled.renewalId, "canceled");
+    assert.deepEqual(picker({ selectedId: reviewedOption.id }).selected, reviewedOption);
     renewal = termCommand("schedule", scheduling);
     assert.notEqual(renewal.renewalId, canceled.renewalId);
   }
@@ -333,6 +396,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     priorTermLateConnectedPaymentMinor: lateOnlinePayment, priorTermLateExternalPaymentMinor: remainder,
     unchangedRenewedTermReceivableMinor: renewedRent, originalAndRenewedDocumentsVisible: true, renewedSignedVersionPinned: true,
     exactRenewalPdfHistory: ["scheduled", "canceled", "effective"], renewalPdfHiddenWithoutFullManagePermissions: true,
+    renewalPdfPicker: { eligible: eligibleIds.length, pages: pages.map(({ length }) => length), exactSelectionAcrossFilters: true,
+      staleVersionDenied: true, siblingUnitDenied: true, reservedVersionExcludedUntilCancellation: true },
     ...(amended && { signedAmendedRentMinor: renewedRent, mfaExactApprovalAndRoster: true, oldRateAndPaymentAllocationsPreserved: true,
       exactCancellationReplay: true, reservationAndPdfReleased: true, canceledApprovalIneligible: true }),
     openEndedRecordedTermCharges: recurring.length,

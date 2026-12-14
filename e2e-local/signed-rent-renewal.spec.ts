@@ -117,7 +117,8 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     return { ...file, bytes, hash };
   }
   const prior = await storeSigned("Original signed term");
-  const renewal = await storeSigned("Externally signed rent change");
+  const renewalTitle = "Externally signed rent change";
+  const renewal = await storeSigned(renewalTitle);
 
   const household = { displayName: "Synthetic renewal household", members: [
     { firstName: "Synthetic", lastName: "Resident", email: `rent-renewal-resident-${nonce}@example.invalid`,
@@ -131,6 +132,18 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
       ${quote(JSON.stringify(lease))}::jsonb,0,${quote(startsOn)},${idempotencyKey()})`,
   );
   expect(active.possessionStatus).toBe("active");
+  const backlogCount = 104;
+  const stale = read<{ documentId: string; versionId: string }>(`with added as (
+    insert into public.documents(organization_id,property_id,unit_id,document_type,title,created_by)
+    select ${org},${property},${unit},'signed_lease','A Renewal picker fixture '||lpad(n::text,3,'0'),${quote(owner)}
+    from generate_series(1,${backlogCount}) as candidate(n) returning id,title
+  ), versions as (
+    insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+    select ${org},id,1,'private-documents','renewal-picker-fixtures/'||id::text||'/fixture.pdf',
+      'application/pdf',128,repeat('a',64),'fixture.pdf',${quote(owner)},'clean' from added returning id,document_id
+  ) select jsonb_build_object('documentId',added.id,'versionId',versions.id)
+    from added join versions on versions.document_id=added.id where added.title='A Renewal picker fixture 001';`);
   const tenancy = quote(active.tenancyId);
   const closeout = `/app/tenancies/${active.tenancyId}/closeout`;
   const path = `/app/tenancies/${active.tenancyId}/renewal`;
@@ -189,16 +202,56 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     amendedRent: { amountMinor: string; approvalRevision: string }; startOn: string; endOn: string };
   const scheduled = await test.step("review the exact signed version and record the future terms", async (): Promise<Receipt> => {
     await page.getByLabel("Record a different rent from the signed renewal").check();
-    await page.getByLabel("New signed rent (USD)").fill("1375.00");
-    await page.getByLabel("Renewed term ends").fill(renewedEnd);
-    await page.getByLabel("Signed renewal PDF").selectOption(renewal.versionId);
+    const amount = page.getByLabel("New signed rent (USD)");
+    const termEnd = page.getByLabel("Renewed term ends");
+    const usesReviewedTerms = page.getByLabel(/I reviewed the externally signed renewal/);
+    const picker = page.getByLabel("Signed renewal PDF", { exact: true });
+    const search = page.getByRole("searchbox", { name: "Search signed renewal pdf", exact: true });
+    const searchOptions = page.getByRole("button", { name: "Search signed renewal pdf options", exact: true });
+    const scheduleRenewal = page.getByRole("button", { name: "Schedule renewal", exact: true });
+    const exactOption = picker.locator(`option[value="${renewal.versionId}"]`);
+    await amount.fill("1375.00");
+    await termEnd.fill(renewedEnd);
+    await expect(picker.locator("option")).toHaveCount(26);
+    await expect(exactOption).toHaveCount(0);
+    await page.getByRole("button", { name: "Load more signed renewal pdf options", exact: true }).click();
+    await expect(picker.locator("option")).toHaveCount(51);
+    await expect(exactOption).toHaveCount(0);
+
+    await picker.selectOption(stale.versionId);
+    await usesReviewedTerms.check();
+    await expect(scheduleRenewal).toBeEnabled();
+    localSql(`insert into public.document_versions(organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,uploaded_by,upload_status)
+      values(${org},${quote(stale.documentId)},2,'private-documents',${quote(`renewal-picker-fixtures/${stale.documentId}/replacement.pdf`)},
+        'application/pdf',128,repeat('b',64),'replacement.pdf',${quote(owner)},'quarantined');`);
+    await search.fill("A Renewal picker fixture");
+    await searchOptions.click();
+    await expect(page.getByRole("status").filter({ hasText: /^103 matching options\./ })).toBeVisible();
+    await expect(picker).toHaveValue("");
+    await expect(picker.locator(`option[value="${stale.versionId}"]`)).toHaveCount(0);
+    await expect(usesReviewedTerms).not.toBeChecked();
+    await expect(scheduleRenewal).toBeDisabled();
+    await expect(amount).toHaveValue("1375.00");
+    await expect(termEnd).toHaveValue(renewedEnd);
+
+    await search.fill(renewalTitle);
+    await searchOptions.click();
+    await expect(exactOption).toHaveCount(1);
+    await picker.selectOption(renewal.versionId);
     await expect(page.getByRole("link", { name: "Download selected renewal PDF" })).toHaveAttribute("href", download);
     const reviewed = await page.request.get(download);
     expect(reviewed.ok()).toBe(true);
     expect(createHash("sha256").update(await reviewed.body()).digest("hex")).toBe(renewal.hash);
-    await page.getByLabel(/I reviewed the externally signed renewal/).check();
+    await usesReviewedTerms.check();
+    await search.fill("A Renewal picker fixture");
+    await searchOptions.click();
+    await expect(page.getByRole("status").filter({ hasText: /^103 matching options\./ })).toBeVisible();
+    await expect(picker).toHaveValue(renewal.versionId);
+    await expect(usesReviewedTerms).toBeChecked();
+    await expect(page.getByRole("link", { name: "Download selected renewal PDF" })).toHaveAttribute("href", download);
     const pending = capture();
-    await page.getByRole("button", { name: "Schedule renewal" }).click();
+    await scheduleRenewal.click();
     const response = await pending;
     expect(response.status(), await response.text()).toBe(200);
     expect(response.request().postDataJSON()).toMatchObject({
@@ -449,6 +502,8 @@ test("an MFA-verified owner applies the exact externally signed rent on the prop
     const evidence = testInfo.outputPath("signed-rent-renewal-evidence.json");
     await writeFile(evidence, JSON.stringify({ postgres, beforeDay, effectiveOn, priorRentMinor: originalRent,
       futureRentMinor: signedRent, openChargeMinor: charges.map((charge) => charge.amount_minor),
+      renewalPdfPicker: { initiallyEligible: backlogCount + 1, loadedBeforeSearch: 50, staleVersionId: stale.versionId,
+        staleReviewCleared: true, draftTermsPreserved: true, exactSelectedVersionId: renewal.versionId, selectionSurvivedFilter: true },
       exactPdfReviewed: true, originalReceivableRetained: true, chargesCheckedByBrowser: true, ...readback }, null, 2) + "\n");
     await testInfo.attach("native signed renewal evidence", { path: evidence, contentType: "application/json" });
   });
