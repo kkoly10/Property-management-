@@ -24,7 +24,7 @@ await withLocalPostgres(({ psql, postgres }) => {
     ${quote(actor)},${quote(name)},${quote(name)},${quote(path)},'US','en-US','America/New_York',${quote(binding)},${operation()})`).organizationId;
   function rental(actor, organizationId, name) {
     return { organizationId, ...call(actor, `create_homeowner_rental(${quote(organizationId)},${quote(JSON.stringify({
-      property: { kind: "new", accountingBookId: null, legalName: "Activity fixture owner", entityType: "individual", name,
+      property: { kind: "new", accountingBookId: null, legalName: `${name} fixture owner`, entityType: "individual", name,
         addressLine1: "16 Fixture Lane", addressLine2: "", locality: "Richmond", subdivisionCode: "VA", postalCode: "23220",
         countryCode: "US", timeZone: "America/New_York" },
       space: { name, type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private", kitchen: "private",

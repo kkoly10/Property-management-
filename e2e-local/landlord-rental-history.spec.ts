@@ -343,7 +343,7 @@ test("a landlord pages and reopens exact rental activity in Spanish", async ({ p
   function rental(name: string) {
     const scope = sql<{ unitId: string; propertyId: string }>(`set role authenticated; set request.jwt.claim.sub=${actor};
       select public.create_homeowner_rental(${org},${json({
-        property: { kind: "new", accountingBookId: null, legalName: "Synthetic owner", entityType: "individual", name,
+        property: { kind: "new", accountingBookId: null, legalName: `${name} fixture owner`, entityType: "individual", name,
           addressLine1: "17 Fixture Lane", addressLine2: "", locality: "Richmond", subdivisionCode: "VA", postalCode: "23220",
           countryCode: "US", timeZone: "America/New_York" },
         space: { name, type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private", kitchen: "private", bathroom: "private",
