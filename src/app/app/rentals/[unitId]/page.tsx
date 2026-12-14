@@ -8,6 +8,7 @@ import { getRentalSetupFirstAction } from "@/lib/organization/setup";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { rentalLeaseSetupPath } from "../existing-renter-path";
 import { rentalListingPath } from "../listing-path";
+import { OptionalRentalSetup, readOptionalRentalSetup } from "./optional-rental-setup";
 export const dynamic = "force-dynamic";
 
 const rentalActions = {
@@ -67,10 +68,14 @@ export default async function RentalPage({ params, searchParams }: {
   const occupied = tenancies.some((tenancy) => tenancy.status !== "scheduled");
   const scheduled = tenancies.filter((tenancy) => tenancy.status === "scheduled");
   const details = unit.rental_details ?? {};
-  const [activity, firstAction] = workspace.mode === "ready" && workspace.organization ? await Promise.all([
+  const landlord = workspace.organization?.customerPath === "self_managing";
+  const [activity, firstAction, optionalSetup] = workspace.mode === "ready" && workspace.organization ? await Promise.all([
     getRentalUnitActivity(workspace.organization.organizationId, unit.id),
-    workspace.organization.customerPath === "self_managing" ? getRentalSetupFirstAction(workspace.organization.organizationId, unit.id) : null,
-  ]) : [null, null];
+    landlord ? getRentalSetupFirstAction(workspace.organization.organizationId, unit.id) : null,
+    landlord && workspace.organization.roleCode === "org_owner" ? readOptionalRentalSetup(workspace.organization.organizationId,
+      "accounting_book_id" in property ? workspace.books.find(({ id }) => id === property.accounting_book_id)?.operating_entity_id : undefined,
+      tenancies) : null,
+  ]) : [null, null, null];
   const findRenter = firstAction === "find_renter";
   const mainAction = occupied ? "occupied" : findRenter ? "listing" : "existing";
   const formatActivityDate = activityDateFormat(property.time_zone, property.country_code);
@@ -101,6 +106,7 @@ export default async function RentalPage({ params, searchParams }: {
         </ul>
       </div> : null}
     </section>
+    {optionalSetup && <OptionalRentalSetup setup={optionalSetup} unitId={unit.id} locale={locale} />}
     {activity && activity.mode !== "unavailable" && <section aria-labelledby="rental-activity" className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <h2 id="rental-activity" className="text-xl font-semibold">Rental activity</h2>
       {activity.mode === "error" ? <p role="alert" className="text-sm text-muted-foreground">Activity could not be loaded. Refresh to try again.</p>

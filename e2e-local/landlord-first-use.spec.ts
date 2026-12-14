@@ -289,6 +289,17 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     await second.getByRole("link", { name: "Volver a mi renta", exact: true }).click();
     await expect(second).toHaveURL(`${baseURL}${exactRental}?lang=es-MX`);
     await expect(second.getByRole("heading", { name: space, exact: true })).toBeVisible();
+    const optional = second.getByRole("region", { name: "Configuración opcional de la renta", exact: true });
+    await expect(optional.getByText("No hay una conexión de pagos registrada para la entidad operativa de esta renta.", { exact: true })).toBeVisible();
+    await expect(optional.getByRole("link", { name: "Abre la configuración de pagos", exact: true })).toHaveAttribute("href", "/settings/payments");
+    await expect(optional.getByRole("link", { name: "Revisa tus preferencias", exact: true })).toHaveAttribute("href",
+      `/settings/notifications?${new URLSearchParams({ returnTo: `${exactRental}?lang=es-MX` })}`);
+    await expect(optional.getByText("Registra un contrato para esta renta antes de abrir su inspección de entrada.", { exact: true })).toBeVisible();
+    await expect(optional.getByRole("link", { name: "Revisa el registro de inspecciones", exact: true })).toHaveCount(0);
+    await assertNarrow(second);
+    await second.reload();
+    await expect(optional.getByText("Tu cuenta usa las preferencias de notificación predeterminadas.", { exact: true })).toBeVisible();
+    await expect(optional.getByText("Registra un contrato para esta renta antes de abrir su inspección de entrada.", { exact: true })).toBeVisible();
     if (journey.action === "find_renter") {
       await second.getByRole("link", { name: "Volver a mis rentas", exact: true }).click();
       await expect(second).toHaveURL(`${baseURL}/app/rentals?lang=es-MX`);
@@ -302,24 +313,29 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     await expect(second).toHaveURL(`${baseURL}${firstActionPath}`);
     await expect(actionHeading).toBeVisible();
     const readback = databaseRead(`
-      select jsonb_build_object('workspaceLocale',o.default_locale,'country',p.country_code,'currency',b.functional_currency_code,'accountingBookId',b.id,
+      select jsonb_build_object('rental', jsonb_build_object('workspaceLocale',o.default_locale,'country',p.country_code,'currency',b.functional_currency_code,'accountingBookId',b.id,
         'firstAction',d.receipt->>'firstAction','name',u.unit_code,
         'listings',(select count(*) from public.rental_listings l where l.organization_id=o.id),
         'tenancies',(select count(*) from public.tenancies t where t.organization_id=o.id),
         'invitations',(select count(*) from public.invitations i where i.organization_id=o.id),
-        'charges',(select count(*) from public.charges c where c.organization_id=o.id))
+        'charges',(select count(*) from public.charges c where c.organization_id=o.id)),
+        'optionalSetup',jsonb_build_object(
+        'paymentConnections',(select count(*) from public.provider_connections c where c.organization_id=o.id),
+        'notificationPreferencesVersion',(select p.preferences_version from public.profiles p where p.user_id='${actor}')))
       from public.units u join public.organizations o on o.id=u.organization_id
       join public.properties p on p.id=u.property_id and p.organization_id=o.id
       join public.accounting_books b on b.id=p.accounting_book_id and b.organization_id=o.id
       join private.inventory_setup_drafts d on d.organization_id=o.id and d.actor_user_id='${actor}'
         and d.form_kind='rental' and d.receipt->>'unitId'=u.id::text and d.fields='{}'::jsonb
-      where u.id='${result.unitId}';`);
-    expect(readback).toMatchObject({
+      where u.id='${result.unitId}';`) as { rental: unknown; optionalSetup: unknown };
+    expect(readback.rental).toMatchObject({
       workspaceLocale: "fr-CA", country: "CA", currency: "CAD", firstAction: journey.action, name: space,
       accountingBookId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       listings: 0, tenancies: 0, invitations: 0, charges: 0,
     });
-    await testInfo.attach("Spanish private rental readback", { body: JSON.stringify(readback), contentType: "application/json" });
+    expect(readback.optionalSetup).toEqual({ paymentConnections: 0, notificationPreferencesVersion: 1 });
+    await testInfo.attach("Spanish private rental readback", { body: JSON.stringify(readback.rental), contentType: "application/json" });
+    await testInfo.attach("Optional first-rental setup readback", { body: JSON.stringify(readback.optionalSetup), contentType: "application/json" });
     if (journey.action === "find_renter") {
       const save = second.getByRole("button", { name: "Guarda el borrador", exact: true });
       const rent = second.getByLabel("Renta mensual (CAD)", { exact: true });

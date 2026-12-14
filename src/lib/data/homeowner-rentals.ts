@@ -6,9 +6,9 @@ export type RentalProperty = {
   subdivision_code: string | null; postal_code: string | null;
   country_code: string; time_zone: string; accounting_book_id: string;
 };
-export type RentalBook = { id: string; name: string; functional_currency_code: string };
+export type RentalBook = { id: string; name: string; functional_currency_code: string; operating_entity_id?: string };
 export type RentalUnit = { id: string; property_id: string; unit_code: string; unit_type: string | null; bedrooms: number | null; bathrooms: number | null; rental_details: Record<string, unknown> };
-export type RentalTenancy = { unit_id: string; possession_start: string; possession_end: string | null; status: string };
+export type RentalTenancy = { id?: string; unit_id: string; possession_start: string; possession_end: string | null; status: string };
 export type RentalWorkspace = {
   mode: "setup" | "ready" | "error" | "unavailable";
   organization: OperatorOrganization | null; actorId: string | null;
@@ -48,9 +48,9 @@ export async function getRentalWorkspace(exactUnitId?: string): Promise<RentalWo
       if (property.error) return { ...empty, mode: "error" };
       if (!property.data) return { ...empty, mode: "ready" };
       const [book, tenancies] = await Promise.all([
-        supabase.from("accounting_books").select("id,name,functional_currency_code").eq("organization_id", org)
+        supabase.from("accounting_books").select("id,name,functional_currency_code,operating_entity_id").eq("organization_id", org)
           .eq("id", property.data.accounting_book_id).eq("status", "open").maybeSingle(),
-        supabase.from("tenancies").select("unit_id,possession_start,possession_end,status").eq("organization_id", org).eq("unit_id", exactUnitId)
+        supabase.from("tenancies").select("id,unit_id,possession_start,possession_end,status").eq("organization_id", org).eq("unit_id", exactUnitId)
           .in("status", ["active", "scheduled", "notice_given", "move_out_in_progress"]).order("possession_start"),
       ]);
       if (book.error || tenancies.error) return { ...empty, mode: "error" };
