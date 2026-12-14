@@ -37,6 +37,12 @@ The same managed build passed all 25 required connected cases on a fresh local
 stack. The browser and native readbacks passed and the stack stopped with zero
 provider effects.
 
+The seven native PostgreSQL concurrency cases and both supplementary cases
+passed on the same schema. Configured local HTTPS build `uTFSdGknw15il2h7Ahfp2`
+passed routing and Auth at 390px and 1280px, with host-only sessions for
+Operator, Owner and Living. The configured stack stopped with all five
+provider counters at zero.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Managed build and the two focused connected cases | `fb2e3e14a8786e2854964668b47797d0cdc1fc3b0444d2a6a650c9a0cc11af82` |
@@ -47,6 +53,8 @@ provider effects.
 | Focused tests, TypeScript, lint and migration checks | `6107bd4868d41908de584a65e61ff47580e719ea95d48dc6fa1f0f9559d5f75c` |
 | Embedded schema suite | `473b8afb84af588f3f3046b290690e7b99ab32289c4258d2bb508e0cb8783de3` |
 | Required connected suite on the same managed build | `7be9b15f4e56329e32819cb67dd91ac7faf809a9e04496eaaf28d164b08623d9` |
+| Exact native concurrency matrix and supplementary cases | `23f7cb7b3d06db02789d7997128aae1f5be9ee35c0e267d612b1d347476efb3e` |
+| Configured local HTTPS and scoped Auth at both widths | `5d0ca731db569f6cbc6ea806b1ed3b47e2859120d3df0ec0ba6524a26885c14d` |
 
 ## Rental conversations and dated ownership on 280 migrations
 

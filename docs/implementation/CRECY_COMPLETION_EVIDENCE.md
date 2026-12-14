@@ -375,7 +375,9 @@ PDF after a committed response was lost (T06). Renewal selection paged 105
 eligible PDFs and preserved the original financial history (T11 and T16).
 The Stripe Connect refresh has scoped, stale and retry coverage with mocked
 Stripe and actual local PostgreSQL. The two new expand migrations passed
-the populated upgrade and archive reopen.
+the populated upgrade and archive reopen. The 25 required connected cases,
+seven native concurrency cases, two supplementary cases and both configured
+HTTPS viewports passed.
 [Exact 282 evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#signed-activation-renewal-pdfs-and-stripe-eligibility-on-282-migrations)
 
 The private Cloud preview serves `df40785` on the 279-expand and seven-contract
