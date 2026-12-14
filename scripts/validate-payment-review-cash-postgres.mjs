@@ -9,6 +9,7 @@ const reviewMigration = "20261210200402";
 const receiptAdjustmentsMigration = "20261210202001";
 const closureDisputeMigration = "20261211100200";
 const closureRefundMigration = "20261211100600";
+const verifyAllocationReplay = process.argv.includes("--allocation-replay");
 const verifyClosureDisputes = process.argv.includes("--closure-disputes");
 const verifyClosureRefunds = process.argv.includes("--closure-refunds");
 const verifyReceiptAdjustments = verifyClosureDisputes || verifyClosureRefunds || process.argv.includes("--receipt-adjustments");
@@ -17,10 +18,10 @@ const key = () => quote(randomUUID());
 await withLocalPostgres(async ({ psql, postgres }) => {
   assert.equal(psql("postgres", "show listen_addresses"), "");
   psql("postgres", `create database ${database}`);
-  const { selected, counts, sha256 } = schemaMigrationPlan({ expandThrough: reviewMigration });
+  const { selected, counts, sha256 } = schemaMigrationPlan(verifyAllocationReplay ? {} : { expandThrough: reviewMigration });
   const target = selected.findIndex(({ version }) => version === reviewMigration);
   assert.ok(target > 0, "The review cash projection migration is missing.");
-  const baseline = replayCurrentSchema(psql, database, { phase: { expandThrough: selected[target - 1].version } });
+  const baseline = replayCurrentSchema(psql, database, verifyAllocationReplay ? {} : { phase: { expandThrough: selected[target - 1].version } });
   const { sql, actor, command, admin, predecessor, successor, resident, owners, org, book, property, today, episode } =
     prepareMaintenancePostgresFixture(psql, database);
   const service = (call) => JSON.parse(sql(`set role service_role; select public.${call};`));
@@ -74,6 +75,84 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     where organization_id=${org} and id=${payment};
     commit;`);
   const version = sql(`select version from public.payments where id=${payment};`);
+  if (verifyAllocationReplay) {
+    const unapplied = () => Number(sql(`select private.payment_unapplied_minor(${org},${payment});`));
+    const snapshot = () => sql(`select jsonb_build_object(
+      'payment',(select to_jsonb(p) from public.payments p where p.organization_id=${org} and p.id=${payment}),
+      'journals',(select jsonb_agg(to_jsonb(j) order by j.id) from public.journal_transactions j
+        where j.organization_id=${org} and j.unapplied_payment_id=${payment}),
+      'entries',(select jsonb_agg(to_jsonb(e) order by e.id) from public.journal_entries e
+        join public.journal_transactions j on j.id=e.journal_transaction_id
+        where j.organization_id=${org} and j.unapplied_payment_id=${payment}),
+      'receipt',(select to_jsonb(d) from public.documents d where d.organization_id=${org} and d.id=${receipt}),
+      'attempts',(select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_attempts a
+        where a.organization_id=${org} and a.payment_id=${payment}),
+      'allocation',(select jsonb_agg(to_jsonb(a) order by a.id) from public.payment_allocations a
+        where a.organization_id=${org} and a.payment_id=${payment}),
+      'commands',(select jsonb_agg(to_jsonb(r) order by r.idempotency_key) from private.idempotency_records r
+        where r.organization_id=${org} and r.route='TransitionUnappliedRentCash' and r.resource_id=${payment}),
+      'audit',(select jsonb_agg(to_jsonb(a) order by a.id) from audit.audit_events a
+        where a.organization_id=${org} and a.resource_id=${payment} and a.action_code like 'payment.unapplied_%'),
+      'outbox',(select jsonb_agg(to_jsonb(e) order by e.id) from private.outbox_events e
+        where e.organization_id=${org} and e.aggregate_id=${payment} and e.event_type like 'payment.unapplied_%'));`);
+    const getReceipt = () => command(resident, `get_payment_receipt(${receipt})`, "aal1");
+    const initial = JSON.parse(snapshot());
+    const original = getReceipt();
+    assert.equal(unapplied(), 1000);
+    assert.equal(original.amountMinor, 1000);
+    const allTargets = quote(JSON.stringify([{ chargeId, amountMinor: 1000 }]));
+    const application = `transition_unapplied_rent_cash(${org},${payment},${version},'apply',${allTargets}::jsonb,null,
+      'Synthetic authorized rent application',${key()})`;
+    const applied = command(admin, application);
+    assert.deepEqual(applied, { paymentId, action: "apply", journalTransactionId: applied.journalTransactionId,
+      amountMinor: 1000, unappliedMinor: 0, version: Number(version) + 1 });
+    assert.equal(unapplied(), 0);
+    const appliedState = snapshot();
+    assert.deepEqual(command(admin, application), applied);
+    assert.throws(() => command(successor, application), /PROPERTY_SCOPE_DENIED/);
+    assert.equal(snapshot(), appliedState);
+
+    const reversal = `transition_unapplied_rent_cash(${org},${payment},${applied.version},'reverse',null,${quote(applied.journalTransactionId)},
+      'Synthetic correction of selected rent application',${key()})`;
+    const reversed = command(admin, reversal);
+    assert.deepEqual(reversed, { paymentId, action: "reverse", journalTransactionId: reversed.journalTransactionId,
+      amountMinor: 1000, unappliedMinor: 1000, version: applied.version + 1 });
+    assert.equal(unapplied(), 1000);
+    const reversedState = snapshot();
+    assert.deepEqual(command(admin, reversal), reversed);
+    assert.deepEqual(command(admin, application), applied);
+    assert.throws(() => command(successor, reversal), /PROPERTY_SCOPE_DENIED/);
+    assert.equal(snapshot(), reversedState);
+    const final = JSON.parse(reversedState);
+    assert.deepEqual(final.payment, { ...initial.payment, version: reversed.version, updated_at: final.payment.updated_at });
+    assert.deepEqual(final.receipt, initial.receipt);
+    assert.equal(initial.attempts.length, 1);
+    assert.deepEqual(final.attempts, initial.attempts);
+    assert.deepEqual(getReceipt(), original);
+    assert.equal(final.journals.length, 3);
+    assert.deepEqual(final.journals.find(({ id }) => id === journalId), initial.journals[0]);
+    assert.deepEqual(final.entries.filter(({ journal_transaction_id }) => journal_transaction_id === journalId), initial.entries);
+    assert.equal(final.allocation.length, 1);
+    assert.equal(final.allocation[0].cash_application_journal_id, applied.journalTransactionId);
+    assert.equal(final.allocation[0].amount_minor, 1000);
+    assert.ok(final.allocation[0].reversed_at);
+    assert.equal(final.commands.length, 2);
+    assert.deepEqual(final.commands.map(({ response_body }) => response_body.action).sort(), ["apply", "reverse"]);
+    assert.deepEqual(final.audit.map(({ action_code }) => action_code).sort(), ["payment.unapplied_allocated", "payment.unapplied_allocation_reversed"]);
+    assert.deepEqual(final.outbox.map(({ event_type }) => event_type).sort(), ["payment.unapplied_allocated", "payment.unapplied_allocation_reversed"]);
+    const entries = (journalTransactionId) => JSON.parse(sql(`select jsonb_agg(jsonb_build_array(a.account_code,e.debit_minor,e.credit_minor) order by a.account_code)
+      from public.journal_entries e join public.ledger_accounts a on a.id=e.ledger_account_id
+      where e.organization_id=${org} and e.journal_transaction_id=${quote(journalTransactionId)};`));
+    assert.deepEqual(entries(applied.journalTransactionId), [["1100", 0, 1000], ["2010", 1000, 0]]);
+    assert.deepEqual(entries(reversed.journalTransactionId), [["1100", 1000, 0], ["2010", 0, 1000]]);
+    console.log(JSON.stringify({ postgres, baseline, migrations: { counts, sha256 }, unixSocketOnly: true,
+      paymentId, receiptId, applicationJournalId: applied.journalTransactionId, reversalJournalId: reversed.journalTransactionId,
+      unappliedMinor: [1000, 0, 1000], paymentVersions: [Number(version), applied.version, reversed.version],
+      exactReceiptReplay: true, deniedPropertyScope: true, unchangedOriginalReceiptAndJournal: true,
+      balancedCorrection: true, allocationRows: 1, commandRows: 2, auditRows: 2, outboxRows: 2, unchangedSyntheticAttempt: true,
+      actualProviderCalls: 0 }, null, 2));
+    return;
+  }
   const targets = quote(JSON.stringify([{ chargeId, amountMinor: 800 }]));
   const applied = command(admin, `transition_unapplied_rent_cash(${org},${payment},${version},'apply',${targets}::jsonb,null,
     'Synthetic authorized rent application',${key()})`);

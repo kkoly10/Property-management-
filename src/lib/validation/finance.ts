@@ -58,6 +58,13 @@ export const transitionUnappliedRentCashSchema = z.discriminatedUnion("action", 
   }).strict(),
 ]);
 
+export const cashApplicationActorHeader = "x-crecy-expected-actor-id";
+export const cashApplicationReceiptSchema = z.object({
+  paymentId: z.uuid(), action: z.enum(["apply", "reverse"]), journalTransactionId: z.uuid(),
+  amountMinor: z.int().positive(), unappliedMinor: z.int().nonnegative(), version: z.int().positive(),
+});
+export const cashApplicationRejectionSchema = z.object({ code: z.literal("CASH_APPLICATION_REJECTED"), error: z.string().min(1) });
+
 export const correctPaymentSchema = z.object({
   organizationId: z.uuid().optional(),
   expectedActorId: z.uuid().optional(),
