@@ -50,6 +50,16 @@ configuration. The existing gateway returned the exact build asset and passed
 the six focused and 25 broader route checks. The immediate rollback is the
 verified `df40785` build.
 
+On the same schema, a native assisted-import fixture released two tenancies
+at one property and kept the sibling property on hold. The first-cycle test
+recorded an ordinary $1,350 check and reconciled a separate synthetic $1,350
+provider payment with one settlement item. The original check remained
+unreconciled. The $2,700 owner statement and the opening entries remained
+intact, and the held sibling had zero charges, attempts or payments. The
+ordinary professional first-cycle fixture also passed with 150 units, five
+properties, three owners and balanced journals after sharing the same
+synthetic reconciliation helper. Neither fixture contacted a provider.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Managed build and the two focused connected cases | `fb2e3e14a8786e2854964668b47797d0cdc1fc3b0444d2a6a650c9a0cc11af82` |
@@ -64,6 +74,8 @@ verified `df40785` build.
 | Configured local HTTPS and scoped Auth at both widths | `5d0ca731db569f6cbc6ea806b1ed3b47e2859120d3df0ec0ba6524a26885c14d` |
 | Disconnected build, 385 standalone cases and route probes | `b79139138a37ef2a6be8aca5251662aff71f8062908f073ebf95fe28fb409c79` |
 | Private Cloud preview and rollback binding | `4afbbcbd48b4ba73c8e842b1ceecee02359e8bb52aa5e94fd1fe25b2800fc8d6` |
+| Assisted first-cycle reconciliation and retained opening entries | `7a9af3df0c17a768dc6374ebf9ea61dc0c9e0fe24e668f8c696414b04eda3238` |
+| Professional 150-unit first-cycle fixture after helper reuse | `eb8dd55d0a26128a9b3aaa099b8bbacdcbbd9447ce5e6d770a12540567637097` |
 
 ## Rental conversations and dated ownership on 280 migrations
 

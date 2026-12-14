@@ -383,6 +383,14 @@ now serves that exact build. Gateway checks verified its build asset and
 route responses, with `df40785` retained for immediate rollback.
 [Exact 282 evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#signed-activation-renewal-pdfs-and-stripe-eligibility-on-282-migrations)
 
+Native PostgreSQL also qualified the assisted import's first cycle (W7 and
+T24). The released property retained its opening entries and exact owner
+statement after a separate synthetic payment reconciled. The original check
+remained unreconciled and the held property gained no payment obligations.
+The original 150-unit professional fixture also passed with the shared
+test helper.
+[Assisted cycle evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#signed-activation-renewal-pdfs-and-stripe-eligibility-on-282-migrations)
+
 The previous private Cloud preview checkpoint served `df40785` on the 279-expand and seven-contract
 schema. Recipient notice history and exact delivery reads passed in the
 browser and PostgreSQL. The owner statement correction preserves the draft
