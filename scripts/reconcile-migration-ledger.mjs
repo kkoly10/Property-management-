@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { isCliEntrypoint } from "./is-cli-entrypoint.mjs";
@@ -10,6 +11,9 @@ const sha256Pattern = /^[a-f0-9]{64}$/;
 const matches = (pattern, value) => typeof value === "string" && pattern.test(value);
 const validIdentity = (row) => matches(versionPattern, row?.version) && matches(namePattern, row?.name);
 const validStatementsDigest = (value) => value === null || matches(sha256Pattern, value);
+// PostgreSQL renders an empty statements array as the two JSON bytes `[]`.
+const emptyStatementsDigest = createHash("sha256").update("[]").digest("hex");
+const isMissingStatementsDigest = (value) => value === null || value === emptyStatementsDigest;
 const hasReviewEvidence = (entry) => typeof entry.reviewEvidence === "string" && !!entry.reviewEvidence.trim();
 const identity = ({ version, name }) => `${version}_${name}`;
 const storageBucketMigrations = new Map([
@@ -151,7 +155,7 @@ function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObse
     const recorded = identity(row);
     const reviewedDigest = expected.get(recorded);
     unused.delete(recorded);
-    if (row.statementsSha256 === null) {
+    if (isMissingStatementsDigest(row.statementsSha256)) {
       missingCanonicalStatements.push(recorded);
     } else if (reviewedDigest === undefined) {
       unreviewedCanonicalStatements.push(recorded);
@@ -162,7 +166,7 @@ function checkStatementIntegrity(expected, exactRows, usedAliases, aliasesByObse
     }
   }
   const aliasesWithoutStatements = [...usedAliases].filter((recorded) =>
-    aliasesByObserved.get(recorded).observed.statementsSha256 === null);
+    isMissingStatementsDigest(aliasesByObserved.get(recorded).observed.statementsSha256));
   const unusedCanonicalReviews = [...unused].sort();
   const differences = { missingCanonicalStatements, unreviewedCanonicalStatements, changedCanonicalStatements,
     aliasesWithoutStatements, unusedCanonicalReviews };
@@ -212,23 +216,33 @@ function indexReviewedRetainedEntries(entries, selectedByVersion, checkoutByVers
 function checkRetainedEntries(reviews, observedRows, exactRows, canonicalReviews) {
   const exactByVersion = new Map(exactRows.map((row) => [row.version, row]));
   const retainedEntries = [];
+  const retainedEntriesWithoutStatements = [];
   const changedRetainedStatements = [];
   const unusedRetainedEntries = [];
   const unverifiedRetainedCanonical = [];
 
   for (const [recorded, { observed, canonical, reviewEvidence }] of reviews) {
     const row = observedRows.get(recorded);
+    const canonicalDigest = exactByVersion.get(canonical.version)?.statementsSha256;
     if (!row) {
       unusedRetainedEntries.push(recorded);
     } else if (row.statementsSha256 !== observed.statementsSha256) {
       changedRetainedStatements.push(recorded);
-    } else if (exactByVersion.get(canonical.version)?.statementsSha256 !== canonicalReviews.get(identity(canonical))) {
+    } else if (isMissingStatementsDigest(row.statementsSha256)) {
+      retainedEntriesWithoutStatements.push(recorded);
+    } else if (isMissingStatementsDigest(canonicalDigest) || canonicalDigest !== canonicalReviews.get(identity(canonical))) {
       unverifiedRetainedCanonical.push({ observed: recorded, canonical: identity(canonical) });
     } else {
       retainedEntries.push({ observed: recorded, canonical: identity(canonical), reviewEvidence });
     }
   }
-  return { retainedEntries, differences: { changedRetainedStatements, unusedRetainedEntries, unverifiedRetainedCanonical } };
+  return {
+    retainedEntries,
+    differences: {
+      changedRetainedStatements, unusedRetainedEntries, unverifiedRetainedCanonical,
+      ...(retainedEntriesWithoutStatements.length > 0 && { retainedEntriesWithoutStatements }),
+    },
+  };
 }
 
 export function reconcileMigrationLedger(review, expectedCatalog, observed) {

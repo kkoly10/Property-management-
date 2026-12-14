@@ -102,7 +102,7 @@ Add `canonicalStatements` to the review plan to require an independently reviewe
 
 `sqlSha256` binds the review to the current migration file with LF line endings. `statementsSha256` binds it to the reviewed PostgreSQL ledger statement array representation. Record both values and retain the evidence linking them. A known hash for another statement-array representation requires its own review.
 
-`matchesStage` continues to report catalog and ledger structure. With `canonicalStatements` present, `matchesStrictRelease` also requires every canonical row to have its independently reviewed digest and every accepted alias to have a stored digest. The report identifies missing, changed, unreviewed or unused canonical evidence and aliases without a stored digest. An empty array requests the same check. A recorded `null` blocks strict release verification even when the structural alias review is valid. A strict discrepancy exits with status `1`. A malformed or conflicting evidence record exits with status `2`.
+`matchesStage` continues to report catalog and ledger structure. With `canonicalStatements` present, `matchesStrictRelease` also requires every canonical row to have its independently reviewed digest and every accepted alias to have a recorded statement array with entries. The report identifies missing, changed, unreviewed or unused canonical evidence and aliases without recorded statements. An empty `canonicalStatements` review list requests the same check. A SQL `NULL` or the exact digest of PostgreSQL's `[]` counts as missing statement evidence for strict verification. A strict discrepancy exits with status `1`. A malformed or conflicting evidence record exits with status `2`.
 
 The strict result applies to migration statement integrity and the scoped catalog at the reviewed phase. The same-snapshot capture, trusted evidence and release approval remain required.
 
@@ -130,7 +130,7 @@ A ledger can contain a historical row alongside the exact canonical row for the 
 }
 ```
 
-Include the canonical row's independently reviewed digest in `canonicalStatements` and capture both catalogs in version 2. Only the exact canonical row in the same observation can serve as the witness, and its recorded digest must match the review. The report counts retained rows separately. Equal statement hashes are allowed for separately reviewed identities. The report lists verified retained entries and flags altered historical digests, unused reviews and missing or unverified canonical witnesses. The strict release result still requires an exact catalog match and complete canonical and alias evidence.
+Include the canonical row's independently reviewed digest in `canonicalStatements` and capture both catalogs in version 2. Only the exact canonical row in the same observation can serve as the witness, and its recorded digest must match the review. Both the retained row and its canonical witness need recorded statement arrays with entries. The report counts retained rows separately. Equal statement hashes are allowed for separately reviewed identities. The report lists verified retained entries and flags altered or absent historical statements, unused reviews and missing or unverified canonical witnesses. The strict release result still requires an exact catalog match and complete canonical and alias evidence.
 
 ## Local regression
 
@@ -305,3 +305,22 @@ reviewer decision. The packet still records zero approvals. The offline
 cross-check evidence has SHA-256
 `814e4789ae5602cef01fd1731b778194f4c45c3bb3f5cf1a20120c93906305ab`.
 [Strict migration-ledger verifier](../../scripts/reconcile-migration-ledger.mjs)
+
+### Empty statement arrays in the captured canonical ledger
+
+The December 14 offline comparison identified the exact digest of the empty
+array `[]` on `20260926031047_homeowner_rental_setup`,
+`20260926035733_homeowner_existing_rental` and
+`20260926045852_shared_rental_listings`. These three rows and the five SQL
+`NULL` rows require independently reviewed migration provenance. None of the
+eight is a required canonical companion for a retained entry.
+
+All 52 required canonical companions share one unreproduced digest with 11
+other canonical rows. Those 63 rows have 63 different pinned SQL-file
+digests and still require separate provenance or a reviewed comparison on
+the representative restore. The remaining 20 distinct unreproduced digests
+had one local candidate file each across 151 pinned Git roots. An offline
+comparison checked the local file bytes and line-ending and whitespace
+variants, with zero additional matches. The evidence manifest has SHA-256
+`e0b39d2190cde74ebca35d12d366c25f9d9fcdf975a3b2ec92d06e67b44c3fbe`.
+Owner-reviewed baseline reconciliation and approval remain open.

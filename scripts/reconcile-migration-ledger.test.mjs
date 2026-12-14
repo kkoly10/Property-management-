@@ -18,6 +18,7 @@ const canonicalReview = ({ version, name, sqlSha256 }, statementsSha256) => ({
 });
 const firstReview = canonicalReview(first, "a".repeat(64));
 const secondReview = canonicalReview(second, "b".repeat(64));
+const emptyStatementsSha256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
 const alias = {
   canonical: { version: second.version, name: second.name, sqlSha256: second.sqlSha256 },
   observed: { version: "20000101000000", name: "synthetic_earlier_name", statementsSha256: "a".repeat(64) },
@@ -262,6 +263,30 @@ test("strict release review requires evidence for each exact row and stored dige
   ]);
 });
 
+test("empty statement arrays preserve structural identity and fail strict canonical and alias evidence", () => {
+  const emptyCanonical = canonicalReview(first, emptyStatementsSha256);
+  const emptyAlias = { ...alias, observed: { ...alias.observed, statementsSha256: emptyStatementsSha256 } };
+  const input = fixture({ canonicalStatements: [emptyCanonical], aliases: [emptyAlias] });
+  input.observed.ledger.migrations = [
+    { ...exact(first), statementsSha256: emptyStatementsSha256 }, emptyAlias.observed,
+  ];
+
+  const strict = compare(input);
+  assert.equal(strict.matchesStage, true);
+  assert.equal(strict.matchesStrictRelease, false);
+  assert.deepEqual(strict.statementIntegrity.differences.missingCanonicalStatements, [`${first.version}_${first.name}`]);
+  assert.deepEqual(strict.statementIntegrity.differences.aliasesWithoutStatements, [
+    `${alias.observed.version}_${alias.observed.name}`,
+  ]);
+  assert.equal(strict.statementIntegrity.verifiedCanonicalCount, 0);
+  assert.equal(strict.statementIntegrity.verifiedAliasDigestCount, 0);
+
+  delete input.review.canonicalStatements;
+  const structural = compare(input);
+  assert.equal(structural.matchesStage, true);
+  assert.equal(structural.statementIntegrity, undefined);
+});
+
 test("rejects malformed, stale, duplicate and out-of-phase canonical statement reviews", () => {
   assert.throws(() => compare(fixture({ canonicalStatements: null })), /must be an array/);
   assert.throws(() => compare(fixture({ canonicalStatements: [{ ...firstReview, statementsSha256: null }] })),
@@ -353,6 +378,26 @@ test("retained entries require a separate exact canonical row with reviewed stat
   assert.equal(unrelated.matchesStage, true);
   assert.equal(unrelated.matchesStrictRelease, false);
   assert.deepEqual(unrelated.statementIntegrity.differences.missingCanonicalStatements, [`${second.version}_${second.name}`]);
+});
+
+test("empty statement arrays fail evidence for retained rows and their canonical companions", () => {
+  const historicalIdentity = `${retained.observed.version}_${retained.observed.name}`;
+  const canonicalIdentity = `${first.version}_${first.name}`;
+  const emptyRetained = { ...retained, observed: { ...retained.observed, statementsSha256: emptyStatementsSha256 } };
+  const missingHistoricalStatements = compare(retainedFixture(emptyRetained));
+  assert.equal(missingHistoricalStatements.matchesStrictRelease, false);
+  assert.deepEqual(missingHistoricalStatements.ledgerDifferences.retainedEntriesWithoutStatements, [historicalIdentity]);
+  assert.deepEqual(missingHistoricalStatements.retainedEntries, []);
+
+  const input = retainedFixture();
+  input.review.canonicalStatements = [canonicalReview(first, emptyStatementsSha256), secondReview];
+  input.observed.ledger.migrations[0].statementsSha256 = emptyStatementsSha256;
+  const missingCanonicalStatements = compare(input);
+  assert.equal(missingCanonicalStatements.matchesStrictRelease, false);
+  assert.deepEqual(missingCanonicalStatements.ledgerDifferences.unverifiedRetainedCanonical, [{
+    observed: historicalIdentity, canonical: canonicalIdentity,
+  }]);
+  assert.deepEqual(missingCanonicalStatements.retainedEntries, []);
 });
 
 test("reports exact historical row drift, duplicated observations and an unused retained review", () => {
