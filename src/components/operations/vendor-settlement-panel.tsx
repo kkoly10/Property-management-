@@ -24,6 +24,8 @@ export async function VendorSettlementPanel({ organizationId, workOrderId, reque
   const parsed = vendorSettlement.safeParse(data);
   if (!parsed.success) return null;
   const { amountMinor, currency, costDate, canManage, hasMfa, records } = parsed.data;
+  const reviewAuth = canManage && hasMfa ? await client.auth.getUser().catch(() => null) : null;
+  const actorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const active = records.find((item) => item.reversalReason === null);
   const mfa = `/settings/security/mfa?returnTo=${encodeURIComponent(`/app/maintenance/${requestId}`)}`;
   const total = new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amountMinor) / 100);
@@ -39,8 +41,8 @@ export async function VendorSettlementPanel({ organizationId, workOrderId, reque
         {records.length ? <Link className="inline-block text-sm font-medium underline"
           href={`/app/maintenance/${requestId}/vendor-settlements`}>Vendor payment history</Link> : null}
         {canManage && !hasMfa ? <Link className="text-sm font-medium underline" href={mfa}>Verify with MFA to update the payable</Link> : null}
-        {canManage && hasMfa ? <VendorSettlementForm key={active?.id ?? "record"} organizationId={organizationId}
-          workOrderId={workOrderId} requestId={requestId} operationId={crypto.randomUUID()} costDate={costDate} settlementId={active?.id} /> : null}
+        {canManage && hasMfa ? <VendorSettlementForm key={workOrderId} organizationId={organizationId} actorId={actorId}
+          workOrderId={workOrderId} requestId={requestId} costDate={costDate} settlementId={active?.id} /> : null}
       </div>
     </WorkspacePanel>
   </div>;
