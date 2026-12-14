@@ -1,5 +1,48 @@
 # Connected browser verification
 
+## Signed activation, renewal PDFs and Stripe eligibility on 282 migrations
+
+Fresh build `klc4jUTWI_AAE2AsZAXYq` at `a0ef67d` passed two focused
+connected Chromium cases. The Spanish landlord case dropped a successful
+activation response after commit, reopened the exact saved setup in a
+separate tab, and replayed the original actor and reviewed revision. Native
+readback matched the original PDF hash and found one tenancy, charge
+schedule, audit event and outbox event for the activation.
+
+The renewal case began with 105 eligible signed PDFs. The owner loaded 50
+before searching, retained the exact selected version across filters, and
+kept the entered rent and date when a stale file cleared confirmation. The
+owner then reviewed the exact eligible PDF under MFA and applied the signed
+rent on the property-local effective date. The original receivable remained
+linked, with balanced charges. Both local runs stopped with all five
+provider counters at zero.
+
+On the same 282 schema, native PostgreSQL paged all 105 eligible versions
+as 25, 25, 25, 25 and five, refused the stale and sibling-unit versions, and
+excluded a reserved document until cancellation. The exact Stripe refresh
+fixture verified a pending-to-enabled change, a later restriction, stale
+snapshot refusal, an unchanged retry with no domain writes, and a denial
+after staff revocation. The route tests used the real adapter with a mocked
+Stripe SDK. Stripe's real connected-account Checkout and webhook remain
+provider certification checks.
+
+The 280-to-282 physical upgrade and archive reopen preserved 30 linked
+record sets, three Storage objects, two document versions and one existing
+provider connection. The exact catalog allowed seven routine additions and
+one reviewed replacement of a renewal read body. Existing routine
+identities, owners and ACLs were preserved. All 2,327 unit tests, TypeScript,
+scoped ESLint and the embedded schema check passed.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed build and the two focused connected cases | `fb2e3e14a8786e2854964668b47797d0cdc1fc3b0444d2a6a650c9a0cc11af82` |
+| Exact signed activation and renewal readbacks | `8aa7dfef96a5cda22aa1d4fb4eb2d01afc7816c718340ee26acf03eb3afae40c` |
+| Native renewal paging and Stripe refresh | `741e3fcd44685878fa17d5f61aceeb1a4f938beee04eee2ce930fde6c54cd29d` |
+| Populated upgrade and independently reopened archive | `1123b63ee519d94546789d876cd2067910cab7e72a3bb0670f76b501c8017a03` |
+| Full unit suite | `1f3338c66ff351084a49dc5dd2f1e804b9d2e483c224054396ee200a73abc4c1` |
+| Focused tests, TypeScript, lint and migration checks | `6107bd4868d41908de584a65e61ff47580e719ea95d48dc6fa1f0f9559d5f75c` |
+| Embedded schema suite | `473b8afb84af588f3f3046b290690e7b99ab32289c4258d2bb508e0cb8783de3` |
+
 ## Rental conversations and dated ownership on 280 migrations
 
 The staged rental conversation readers return the authorized reply total and

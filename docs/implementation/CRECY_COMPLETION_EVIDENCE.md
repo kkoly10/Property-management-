@@ -369,6 +369,15 @@ existing command.
 
 ## Latest local qualification
 
+The 282-expand candidate passed the focused signed setup and signed renewal
+Chromium cases. The signed setup preserved the reviewed revision and exact
+PDF after a committed response was lost (T06). Renewal selection paged 105
+eligible PDFs and preserved the original financial history (T11 and T16).
+The Stripe Connect refresh has scoped, stale and retry coverage with mocked
+Stripe and actual local PostgreSQL. The two new expand migrations passed
+the populated upgrade and archive reopen.
+[Exact 282 evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#signed-activation-renewal-pdfs-and-stripe-eligibility-on-282-migrations)
+
 The private Cloud preview serves `df40785` on the 279-expand and seven-contract
 schema. Recipient notice history and exact delivery reads passed in the
 browser and PostgreSQL. The owner statement correction preserves the draft
