@@ -72,12 +72,29 @@ it("shows the exact archived work order and keeps maintenance navigation separat
   expect(screen.getByRole("heading", { name: "Approval for WO-OLD-EXACT" })).toBeVisible();
   expect(screen.getByText("Round 1 · Earlier round", { exact: true })).toBeVisible();
   expect(screen.getByText(archived.scope)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Open maintenance request" })).toHaveAttribute("href", `/app/maintenance/${maintenanceRequestId}`);
+  expect(screen.getByRole("link", { name: "Open historical work order" }))
+    .toHaveAttribute("href", `/app/maintenance/${maintenanceRequestId}/work-orders/${archived.workOrderId}`);
   expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
   mounted.rerender(await OperatorOwnerApprovalDetailPage({ params }));
   expect(screen.getByRole("heading", { name: "Approval for WO-OLD-EXACT" })).toBeVisible();
   expect(screen.queryByText("Review round")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open maintenance request" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Open historical work order" })).not.toBeInTheDocument();
+});
+
+it("links a closed order from an approved decision without changing the approval record", async () => {
+  mock.detail.mockResolvedValue({ mode: "ready", item: { ...archived, status: "approved", workOrderStatus: "closed" }, maintenanceRequestId });
+  render(await OperatorOwnerApprovalDetailPage({ params: Promise.resolve({ approvalId }) }));
+  expect(screen.getByRole("link", { name: "Open historical work order" }))
+    .toHaveAttribute("href", `/app/maintenance/${maintenanceRequestId}/work-orders/${archived.workOrderId}`);
+  expect(screen.getByText("approved", { exact: true })).toBeVisible();
+});
+
+it("keeps the parent request link when only the approval is canceled", async () => {
+  mock.detail.mockResolvedValue({ mode: "ready", item: { ...archived, workOrderStatus: "scheduled" }, maintenanceRequestId });
+  render(await OperatorOwnerApprovalDetailPage({ params: Promise.resolve({ approvalId }) }));
+  expect(screen.getByRole("link", { name: "Open maintenance request" })).toHaveAttribute("href", `/app/maintenance/${maintenanceRequestId}`);
+  expect(screen.queryByRole("link", { name: "Open historical work order" })).not.toBeInTheDocument();
 });
 
 it("shows the latest review totals alongside an earlier decision on a maintenance history page", () => {

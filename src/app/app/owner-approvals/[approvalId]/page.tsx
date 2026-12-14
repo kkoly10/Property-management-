@@ -6,6 +6,7 @@ import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getOperatorOwnerApprovalDetail } from "@/lib/data/owner-approvals";
+import { historicalWorkOrderHref } from "@/lib/operations/work-order-history-path";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ApprovalStatus, approvalsPath, approvalRoundLabel, approvalTypeLabel, formatApprovalAmount } from "../approval-display";
 
@@ -22,6 +23,7 @@ export default async function OperatorOwnerApprovalDetailPage({ params }: {
   const item = detail.item;
   const view = item?.status === "pending" ? "open" : "history";
   const round = approvalRoundLabel(item?.approvalRound, item?.latestRound);
+  const historicalHref = item && historicalWorkOrderHref(detail.maintenanceRequestId, item.workOrderId, item.workOrderStatus);
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Button asChild variant="ghost" size="sm" className="-ml-2">
@@ -35,7 +37,9 @@ export default async function OperatorOwnerApprovalDetailPage({ params }: {
           <p className="text-xs font-medium capitalize text-muted-foreground">{item.workOrderStatus.replaceAll("_", " ")}</p>
           <p className="whitespace-pre-wrap break-words text-sm leading-6">{item.scope}</p>
           {detail.maintenanceRequestId ? <Button asChild variant="outline" size="sm">
-            <Link href={`/app/maintenance/${detail.maintenanceRequestId}`}>Open maintenance request</Link>
+            <Link href={historicalHref ?? `/app/maintenance/${detail.maintenanceRequestId}`}>
+              {historicalHref ? "Open historical work order" : "Open maintenance request"}
+            </Link>
           </Button> : null}
         </WorkspacePanel>
         <WorkspacePanel title="Approval record" bodyClassName="space-y-5 p-5 sm:p-6">

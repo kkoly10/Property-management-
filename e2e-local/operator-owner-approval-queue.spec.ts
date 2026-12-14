@@ -69,7 +69,8 @@ test("scoped operators page all pending approvals and open the exact retired wor
     await expect(operator.getByRole("heading", { name: `Approval for ${archived.reference}` })).toBeVisible();
     await expect(operator.getByText(archived.scope, { exact: true })).toBeVisible();
     await expect(operator.getByText(archived.replacementReference, { exact: false })).toHaveCount(0);
-    await expect(operator.getByRole("link", { name: "Open maintenance request" })).toHaveAttribute("href", `/app/maintenance/${retired.requestId}`);
+    await expect(operator.getByRole("link", { name: "Open historical work order" }))
+      .toHaveAttribute("href", `/app/maintenance/${retired.requestId}/work-orders/${retired.workOrderId}`);
     await expect.poll(() => operator.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
     await signIn(outside, successor.email, password, path);

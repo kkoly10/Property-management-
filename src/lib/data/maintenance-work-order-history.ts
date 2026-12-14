@@ -3,14 +3,14 @@ import "server-only";
 import { z } from "zod";
 import { getOperatorWorkOrderDetail } from "@/lib/data/maintenance";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
+import { historicalWorkOrderStatus, historicalWorkOrderStatuses } from "@/lib/operations/work-order-history-path";
 import { createClient } from "@/lib/supabase/server";
 
 export const maintenanceWorkOrderHistoryView = "work-orders";
 const pageSize = 25;
-const terminalStatuses = ["canceled", "closed"] as const;
 const createdTimestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/);
 const historyRow = z.object({
-  id: z.uuid(), public_reference: z.string(), status: z.enum(terminalStatuses), created_at: createdTimestamp,
+  id: z.uuid(), public_reference: z.string(), status: historicalWorkOrderStatus, created_at: createdTimestamp,
 });
 const historyDetail = historyRow.extend({
   scope: z.string(), canceled_reason: z.string().nullable(), scheduled_start: createdTimestamp.nullable(),
@@ -51,7 +51,7 @@ export async function getMaintenanceWorkOrderHistory(
     if (!propertyId) return unavailable;
     const orders = (selection: string, count?: { count: "exact"; head: true }) => client.from("work_orders").select(selection, count)
       .eq("organization_id", org).eq("maintenance_request_id", request)
-      .eq("property_id", propertyId).in("status", terminalStatuses);
+      .eq("property_id", propertyId).in("status", historicalWorkOrderStatuses);
 
     if (requestedOrder) {
       const exact = await orders(detailFields).eq("id", requestedOrder).maybeSingle();

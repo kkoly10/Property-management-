@@ -589,6 +589,37 @@ test("a scoped operator recovers an older replaced work order without changing i
   for (const { id } of approvals) await expect(approvalRecords.locator(`a[href="/app/owner-approvals/${id}"]`)).toBeVisible();
   await expect(approvalRecords.getByText("canceled", { exact: true })).toHaveCount(2);
   await expect(page.getByRole("button", { name: /Cancel this work order|Create work order|Record visit update|Mark started/i })).toHaveCount(0);
+
+  await test.step("open the exact historical order through its approval and ordinary search", async () => {
+    const approvalPath = `/app/owner-approvals/${approvals[0].id}`;
+    await approvalRecords.locator(`a[href="${approvalPath}"]`).click();
+    await expect(page).toHaveURL(approvalPath);
+    await expect(page.getByRole("heading", { name: `Approval for ${repair.publicReference}`, exact: true })).toBeVisible();
+    const approvalLink = page.getByRole("link", { name: "Open historical work order", exact: true });
+    await expect(approvalLink).toHaveAttribute("href", originalPath);
+    await approvalLink.click();
+    await expect(page).toHaveURL(originalPath);
+    await expect(page.getByText(cancelReason, { exact: true })).toBeVisible();
+
+    await page.goto("/app/search");
+    const searchForm = page.getByRole("main").getByRole("search");
+    async function search(reference: string) {
+      await searchForm.getByRole("searchbox", { name: "Search your workspace" }).fill(reference);
+      await searchForm.getByRole("button", { name: "Search", exact: true }).click();
+      const results = page.getByRole("region", { name: "Search results" });
+      await expect(results.getByRole("heading", { name: `Results for “${reference}”`, exact: true })).toBeVisible();
+      return results.getByRole("link", { name: new RegExp(reference) });
+    }
+    await expect(await search(replacement.publicReference)).toHaveAttribute("href", currentPath);
+    const originalResult = await search(repair.publicReference);
+    await expect(originalResult).toHaveAttribute("href", originalPath);
+    await originalResult.click();
+    await expect(page).toHaveURL(originalPath);
+    await expect(currentOriginal).toBeVisible();
+    await expect(replacementHeading).toHaveCount(0);
+    await expect(page.getByText(cancelReason, { exact: true })).toBeVisible();
+  });
+
   await expect(historyLink).toHaveAttribute("href", historyPath);
   await historyLink.click();
   await expect(page).toHaveURL(historyPath);
@@ -623,5 +654,6 @@ test("a scoped operator recovers an older replaced work order without changing i
   await testInfo.attach("work-order-history-readback", { contentType: "application/json", body: JSON.stringify({
     pageSizes: [25, 1], originalWorkOrderId: repair.workOrderId, replacementWorkOrderId: replacement.workOrderId,
     originalVisitCount: 1, canceledOriginalApprovals: approvals.length, crossPropertyReadDenied: true, historyReadOnly: true,
+    exactApprovalAndSearchLinks: true, activeSearchLinkPreserved: true,
   }) });
 });
