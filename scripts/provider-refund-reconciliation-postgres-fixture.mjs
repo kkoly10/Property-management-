@@ -21,7 +21,8 @@ export function prepareRefundReconciliationFixture(psql, database) {
   assert.equal(staffRefund.refundStatus, "requested");
   const version = sql(`select version from public.organization_memberships where organization_id=${org} and id=${quote(invite.membershipId)};`);
   const revoke = `revoke_staff_membership(${quote(invite.membershipId)},${version},'End refund scope fixture assignment',${quote(randomUUID())})`;
-  const date = sql(`select current_date;`);
+  const date = sql(`select (clock_timestamp() at time zone p.time_zone)::date from public.properties p
+    where p.organization_id=${org} and p.id=${quote(propertyId)};`);
   const handback = command(admin, `transition_tenancy_closeout(${org},${quote(tenancyId)},'record_return',0,${quote(date)},true,${quote(randomUUID())})`);
   assert.equal(handback.state, "returned");
   return { ...fixture, database, accountant, staffRefund, revoke };
