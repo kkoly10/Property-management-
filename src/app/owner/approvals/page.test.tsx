@@ -100,6 +100,15 @@ it("does not render another owner's approval in Spanish", async () => {
   expect(detail).toHaveBeenCalledExactlyOnceWith(approvalId);
 });
 
+it("keeps the authorized pending detail visible when independent session verification fails", async () => {
+  detail.mockResolvedValueOnce({ mode: "ready", item: { ...row, status: "pending" }, actorId: null });
+  await openDetail({ lang: "es-MX" });
+
+  expect(screen.getByText(row.scope)).toBeVisible();
+  expect(screen.getByText("Vuelve a iniciar sesión y abre esta solicitud para registrar una decisión.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Aprobar" })).toBeDisabled();
+});
+
 it("preserves English links and the view prefix when the locale is absent or repeated", async () => {
   await openInbox({ view: "history", after: `pending.${afterId}`, lang: ["es-MX", "es-MX"] });
 

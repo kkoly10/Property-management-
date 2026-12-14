@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { ownerApprovalExpectedActorHeader, ownerApprovalOperationReceiptHeader } from "../src/lib/validation/owner-approval-recovery";
 import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { localSql, prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
@@ -138,15 +139,77 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       await expect(main.getByRole("heading", { name: "Decisión sobre la orden de trabajo" })).toBeVisible();
       await expect(main.getByRole("button", { name: "Rechazar", exact: true })).toBeDisabled();
       const comment = "Acepto el presupuesto revisado.";
-      await main.getByLabel("Comentario", { exact: true }).fill(comment);
-      const responseA = waitForWrite(ownerAPage, `/api/v1/owner-approvals/${revisedA.id}/decision`);
-      await approve.click();
-      const response = await responseA;
-      expect(response.status(), await response.text()).toBe(200);
-      expect(response.request().postDataJSON()).toEqual({ decision: "approved", reason: comment, expectedVersion: revisedA.version });
-      expect(await response.request().headerValue("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
-      expect(await response.json()).toMatchObject({ approvalRequestId: revisedA.id, approvalRequestVersion: revisedA.version + 1,
-        decision: "approved", workOrderApprovalStatus: "pending", workOrderStatus: "assigned" });
+      const commentBox = main.getByLabel("Comentario", { exact: true });
+      await commentBox.fill(comment);
+      const decisionPath = `/api/v1/owner-approvals/${revisedA.id}/decision`;
+      const decisionRoute = `**${decisionPath}`;
+      const attempts: { actor: string | undefined; key: string | undefined; body: unknown; status: number;
+        echoedKey: string | undefined; receipt: unknown }[] = [];
+      const approvalId = quote(revisedA.id);
+      const decisionEffects = () => read<{ decisionCount: number; receiptCount: number; auditCount: number; outboxCount: number }>(`
+        begin read only;
+        select jsonb_build_object(
+          'decisionCount',(select count(*) from public.owner_approval_decisions d
+            where d.organization_id=${org} and d.approval_request_id=${approvalId}),
+          'receiptCount',(select count(*) from private.idempotency_records r
+            where r.organization_id=${org} and r.route='RespondToOwnerApproval' and r.resource_id=${approvalId} and r.state='completed'),
+          'auditCount',(select count(*) from audit.audit_events a
+            where a.organization_id=${org} and a.resource_id=${approvalId} and a.action_code='owner_approval.responded'),
+          'outboxCount',(select count(*) from private.outbox_events o
+            where o.organization_id=${org} and o.aggregate_id=${approvalId} and o.event_type='owner_approval.responded'));
+        commit;`);
+      expect(decisionEffects()).toEqual({ decisionCount: 0, receiptCount: 0, auditCount: 0, outboxCount: 0 });
+      await ownerAPage.route(decisionRoute, async (route) => {
+        const request = route.request();
+        const response = await route.fetch();
+        attempts.push({
+          actor: request.headers()[ownerApprovalExpectedActorHeader], key: request.headers()["idempotency-key"],
+          body: request.postDataJSON(), status: response.status(),
+          echoedKey: response.headers()[ownerApprovalOperationReceiptHeader], receipt: await response.json(),
+        });
+        if (attempts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic response lost after commit." } });
+        else await route.fulfill({ response });
+      });
+
+      try {
+        await approve.click();
+        await expect(main.getByRole("alert").filter({ hasText: "No pudimos confirmar la decisión." })).toBeVisible();
+        await expect(commentBox).toHaveValue(comment);
+        await expect(commentBox).toHaveAttribute("readonly", "");
+        await expect(approve).toHaveCount(0);
+        await expect(main.getByRole("button", { name: "Rechazar", exact: true })).toHaveCount(0);
+        await expect(main.getByRole("link", { name: "Consultar la solicitud de aprobación" })).toHaveAttribute("href", revisionHref);
+        expect(attempts).toHaveLength(1);
+        expect(attempts[0]).toMatchObject({
+          actor: ownerA.id, key: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          body: { decision: "approved", reason: comment, expectedVersion: revisedA.version },
+          status: 200, receipt: { approvalRequestId: revisedA.id, approvalRequestVersion: revisedA.version + 1,
+            decision: "approved", workOrderId: seeded.workOrderId, workOrderApprovalStatus: "pending", workOrderStatus: "assigned" },
+        });
+        expect(attempts[0].echoedKey).toBe(attempts[0].key);
+        const committedEffects = decisionEffects();
+        expect(committedEffects).toEqual({ decisionCount: 1, receiptCount: 1, auditCount: 1, outboxCount: 1 });
+        const committed = exactApproval(owners[0].ownerEntityId, 2);
+
+        const replay = waitForWrite(ownerAPage, decisionPath);
+        await main.getByRole("button", { name: "Reintentar la misma decisión", exact: true }).click();
+        const response = await replay;
+        expect(response.status(), await response.text()).toBe(200);
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+        await expect(main.getByRole("heading", { name: "Decisión registrada", exact: true })).toBeVisible();
+        expect(exactApproval(owners[0].ownerEntityId, 2)).toEqual(committed);
+        expect(decisionEffects()).toEqual(committedEffects);
+        expect(journal()).toEqual(before);
+        const replayedReceipt = await response.json() as { approvalRequestVersion: number };
+        await testInfo.attach("owner-approval-exact-decision-recovery", { contentType: "application/json", body: JSON.stringify({
+          approvalRequestId: revisedA.id, workOrderId: seeded.workOrderId, expectedVersion: revisedA.version,
+          originalVersion: committed.version, replayedVersion: replayedReceipt.approvalRequestVersion, decision: committed.status,
+          ...committedEffects, sameActor: true, sameBody: true, sameKey: true,
+        }) });
+      } finally {
+        await ownerAPage.unroute(decisionRoute);
+      }
       const recorded = exactApproval(owners[0].ownerEntityId, 2);
       expect(recorded).toMatchObject({ id: revisedA.id, version: revisedA.version + 1, status: "approved", reason: comment });
 

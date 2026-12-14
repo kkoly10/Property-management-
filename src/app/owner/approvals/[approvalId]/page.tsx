@@ -135,7 +135,14 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                   </p>
                   <div className="mt-6 border-t pt-6">
                     {item.status === "pending" ? (
-                      <OwnerApprovalForm approvalRequestId={item.approvalRequestId} version={item.version} disabled={detail.mode !== "ready"} locale={locale} />
+                      <OwnerApprovalForm
+                        approvalRequestId={item.approvalRequestId}
+                        workOrderId={item.workOrderId}
+                        actorId={detail.actorId ?? null}
+                        version={item.version}
+                        disabled={detail.mode !== "ready"}
+                        locale={locale}
+                      />
                     ) : (
                       <Alert variant={item.status === "approved" ? "success" : "warning"}>
                         <AlertTitle>{ownerApprovalStatus(item.status, locale, true)}</AlertTitle>

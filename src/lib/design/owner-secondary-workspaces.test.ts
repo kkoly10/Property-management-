@@ -53,8 +53,8 @@ describe("Crecy Owner secondary workspaces", () => {
     for (const key of Object.keys(sections)) expect(approval).toContain(`copy.${key}`);
     expect(approval).not.toContain("uppercase tracking-wide");
     expect(approvalForm).toContain("expectedVersion: version");
-    expect(approvalForm).toContain('"idempotency-key": idempotencyKey.current');
-    expect(approvalForm).toContain("/api/v1/owner-approvals/${approvalRequestId}/decision");
+    expect(approvalForm).toContain('"idempotency-key": attempt.key');
+    expect(approvalForm).toContain("/api/v1/owner-approvals/${attempt.approvalRequestId}/decision");
   });
 
   it("uses continuous Owner registers for documents and messages", () => {

@@ -121,7 +121,7 @@ export async function getOwnerApprovalWorkspace(
 
 export async function getOwnerApprovalDetail(
   approvalRequestId: string,
-): Promise<{ mode: DataMode; item?: OwnerApprovalItem; requestId?: string }> {
+): Promise<{ mode: DataMode; item?: OwnerApprovalItem; actorId?: string | null; requestId?: string }> {
   if (!getPublicSupabaseConfig()) return {
     mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewApproval : undefined,
   };
@@ -130,7 +130,12 @@ export async function getOwnerApprovalDetail(
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_owner_approval_detail", { p_approval_id: approvalRequestId });
     if (error || !data) throw error ?? new Error("Owner approval is unavailable.");
-    return { mode: "ready", item: normalizeItems(data)[0] };
+    const item = normalizeItems(data)[0];
+    if (item?.status !== "pending") return { mode: "ready", item };
+
+    const auth = await supabase.auth.getUser().catch(() => null);
+    const actorId = auth && !auth.error ? auth.data.user?.id ?? null : null;
+    return { mode: "ready", item, actorId };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };
   }
