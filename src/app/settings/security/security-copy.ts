@@ -1,0 +1,71 @@
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+
+export const sessionCopy = {
+  "en-US": {
+    back: "Back", heading: "Account sessions",
+    description: "Sign out other browsers and devices across Crecy. This browser stays signed in.",
+    unavailable: "Session settings are unavailable", refresh: "Refresh the page to try again.",
+    account: "Signed in as", renewal: "Other sessions lose the ability to renew. Their current access can continue until the access token expires.",
+    verify: "Verify with your authenticator", expired: "Your security check expired. Verify again to continue.",
+    revoked: "Other sessions revoked", retained: "This browser is still signed in.",
+    confirm: "Sign out other browsers and devices for my account.",
+    submit: "Sign out other sessions", submitting: "Signing out other sessions…",
+    errors: {
+      confirmation_required: "Confirm that you want to sign out of the other sessions.",
+      session_changed: "This browser session changed. Refresh before confirming.",
+      signed_out: "Your session expired. Sign in again to continue.",
+      unavailable: "Crecy could not confirm revocation. Try again.",
+    },
+  },
+  "es-MX": {
+    back: "Volver", heading: "Sesiones de la cuenta",
+    description: "Cierra las sesiones de Crecy en otros navegadores y dispositivos. La sesión de este navegador sigue abierta.",
+    unavailable: "La configuración de sesiones no está disponible", refresh: "Actualiza la página para volver a intentarlo.",
+    account: "Iniciaste sesión como", renewal: "Las otras sesiones dejan de poder renovarse. Su acceso actual puede continuar hasta que venza el token de acceso.",
+    verify: "Verifica tu identidad con tu autenticador", expired: "Tu verificación de seguridad venció. Verifica tu identidad otra vez para continuar.",
+    revoked: "Se cerraron las otras sesiones", retained: "La sesión de este navegador sigue abierta.",
+    confirm: "Cerrar las sesiones de mi cuenta en otros navegadores y dispositivos.",
+    submit: "Cerrar las otras sesiones", submitting: "Cerrando las otras sesiones…",
+    errors: {
+      confirmation_required: "Confirma que quieres cerrar las otras sesiones.",
+      session_changed: "La sesión de este navegador cambió. Actualiza la página antes de confirmar.",
+      signed_out: "Tu sesión venció. Inicia sesión de nuevo para continuar.",
+      unavailable: "Crecy no pudo confirmar que se cerraron las otras sesiones. Inténtalo de nuevo.",
+    },
+  },
+} as const satisfies Record<AuthEntryLocale, object>;
+
+export const mfaCopy = {
+  "en-US": {
+    back: "Back", heading: "Security check",
+    description: "Authenticator verification protects sensitive account, payment, and privacy actions from a stolen password or session.",
+    setupRequired: "Supabase setup required", configure: "Add the Supabase project values before enrolling an authenticator.",
+    checking: "Checking authenticator status…", verified: "Identity verified",
+    verifiedDetail: "You can continue with the action that required verification.", continue: "Continue",
+    add: "Add an authenticator", addDetail: "Use an app such as 1Password, Google Authenticator, or Microsoft Authenticator to verify sensitive actions.",
+    setup: "Set up authenticator", preparing: "Preparing a secure QR code…",
+    scan: "Scan this QR code", scanDetail: "Then enter the six-digit code shown by your authenticator.",
+    qrCode: "Authenticator enrollment QR code", manualCode: "Can't scan?",
+    challenge: "Verify your identity", challengeDetail: "Enter the current code from your authenticator app.",
+    code: "Six-digit code", verifying: "Verifying…", verify: "Verify and continue",
+    error: "Authenticator setup needs attention", invalidCode: "Enter the six-digit code from your authenticator app.",
+    loadFailure: "MFA settings could not be loaded.", enrollmentFailure: "Crecy could not set up the authenticator. Try again.",
+    verificationFailure: "Crecy could not verify that code. Try a current code from your authenticator.",
+  },
+  "es-MX": {
+    back: "Volver", heading: "Verificación de seguridad",
+    description: "La verificación con autenticador protege las acciones sensibles de cuenta, pagos y privacidad si alguien obtiene tu contraseña o sesión.",
+    setupRequired: "Se requiere configurar Supabase", configure: "Agrega los datos del proyecto de Supabase antes de registrar un autenticador.",
+    checking: "Verificando el estado del autenticador…", verified: "Identidad verificada",
+    verifiedDetail: "Ya puedes continuar con la acción que requería verificación.", continue: "Continuar",
+    add: "Agrega un autenticador", addDetail: "Usa una aplicación como 1Password, Google Authenticator o Microsoft Authenticator para verificar acciones sensibles.",
+    setup: "Configurar autenticador", preparing: "Preparando un código QR seguro…",
+    scan: "Escanea este código QR", scanDetail: "Después ingresa el código de seis dígitos que muestra tu autenticador.",
+    qrCode: "Código QR para registrar el autenticador", manualCode: "¿No puedes escanear el código?",
+    challenge: "Verifica tu identidad", challengeDetail: "Ingresa el código actual de tu aplicación de autenticación.",
+    code: "Código de seis dígitos", verifying: "Verificando…", verify: "Verificar y continuar",
+    error: "Tu autenticador requiere atención", invalidCode: "Ingresa el código de seis dígitos de tu aplicación de autenticación.",
+    loadFailure: "No se pudo cargar la configuración del autenticador.", enrollmentFailure: "Crecy no pudo configurar el autenticador. Inténtalo de nuevo.",
+    verificationFailure: "Crecy no pudo verificar ese código. Usa un código vigente de tu autenticador.",
+  },
+} as const satisfies Record<AuthEntryLocale, object>;

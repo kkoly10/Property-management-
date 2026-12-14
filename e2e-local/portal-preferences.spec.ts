@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
 const ownerPath = "/owner/preferences?lang=es-MX";
 const livingPath = "/more/preferences?lang=es-MX";
 const apiPath = "/api/v1/notification-preferences";
+const sessions = "/settings/security/sessions";
 
 function save(page: Page) {
   const request = page.waitForResponse((response) => new URL(response.url()).pathname === apiPath && response.request().method() === "PUT");
@@ -42,6 +44,8 @@ test("Spanish portal preferences share one verified account record", async ({ pa
     'platformBillingWebhooks',(select count(*) from private.platform_billing_events),
     'resendEvents',(select count(*) from private.resend_notification_events),
     'notificationDeliveries',(select count(*) from private.notification_deliveries));`);
+  const refreshableSessions = (id: string) => read<string[]>(`select to_json(coalesce(array_agg(distinct session_id order by session_id),array[]::uuid[]))
+    from auth.refresh_tokens where user_id=${quote(id)} and session_id is not null and revoked=false;`);
   const before = record(resident.id);
   const unrelated = record(ownerB.id);
   const providerBefore = providers();
@@ -51,8 +55,8 @@ test("Spanish portal preferences share one verified account record", async ({ pa
   await signIn(page, resident.email, password, "/owner/preferences");
   await page.goto(ownerPath);
   await expect(page.getByRole("heading", { name: "Notificaciones y accesibilidad", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sesiones de la cuenta", exact: true }))
-    .toHaveAttribute("href", `/settings/security/sessions?${new URLSearchParams({ returnTo: ownerPath })}`);
+  const ownerSessionsPath = `${sessions}?${new URLSearchParams({ returnTo: ownerPath })}`;
+  await expect(page.getByRole("link", { name: "Sesiones de la cuenta", exact: true })).toHaveAttribute("href", ownerSessionsPath);
   const stale = await page.context().newPage();
   await stale.goto(livingPath);
   await expect(stale.getByRole("heading", { name: "Preferencias", exact: true })).toBeVisible();
@@ -90,6 +94,56 @@ test("Spanish portal preferences share one verified account record", async ({ pa
     await expect(owner.getByLabel("Idioma y región")).toHaveValue(unrelated.locale);
     await expect(owner.getByRole("table").getByRole("checkbox", { name: "Pagos y distribuciones por correo electrónico", exact: true })).toBeChecked();
     expect(record(ownerB.id)).toEqual(unrelated);
+
+    await test.step("verify and close only the other session for the Spanish portal account", async () => {
+      const unrelatedSessions = refreshableSessions(ownerB.id);
+      expect(unrelatedSessions).toHaveLength(1);
+      const [originalSession] = refreshableSessions(resident.id);
+      expect(originalSession).toBeTruthy();
+      const secondBrowser = await browser.newContext({ baseURL });
+      try {
+        await signIn(await secondBrowser.newPage(), resident.email, password, "/home");
+        const bothSessions = refreshableSessions(resident.id);
+        expect(bothSessions).toHaveLength(2);
+        expect(bothSessions).toContain(originalSession);
+
+        await page.getByRole("link", { name: "Sesiones de la cuenta", exact: true }).click();
+        await expect(page).toHaveURL(ownerSessionsPath);
+        const account = page.getByRole("main");
+        await expect(account).toHaveAttribute("lang", "es-MX");
+        await expect(account.getByRole("heading", { name: "Sesiones de la cuenta", exact: true })).toBeVisible();
+        await expect(account.getByRole("button", { name: "Cerrar las otras sesiones", exact: true })).toHaveCount(0);
+        const verifiedPath = `${sessions}?${new URLSearchParams({ returnTo: ownerPath, lang: "es-MX" })}`;
+        const verify = account.getByRole("link", { name: "Verifica tu identidad con tu autenticador", exact: true });
+        await expect(verify).toHaveAttribute("href", `/settings/security/mfa?${new URLSearchParams({ returnTo: verifiedPath })}`);
+        await verify.click();
+        await expect(page.getByRole("main")).toHaveAttribute("lang", "es-MX");
+        await expect(page.getByText("Verificación de seguridad", { exact: true })).toBeVisible();
+        await enrollLocalAuthenticator(page, "es-MX");
+        await expect(page).toHaveURL(verifiedPath);
+        await expect(account.locator('input[name="sessionId"]')).toHaveValue(originalSession);
+
+        await account.getByRole("checkbox", { name: "Cerrar las sesiones de mi cuenta en otros navegadores y dispositivos.", exact: true }).check();
+        await account.getByRole("button", { name: "Cerrar las otras sesiones", exact: true }).click();
+        await expect(account.getByText("Se cerraron las otras sesiones", { exact: true })).toBeVisible();
+        expect(refreshableSessions(resident.id)).toEqual([originalSession]);
+        expect(refreshableSessions(ownerB.id)).toEqual(unrelatedSessions);
+        await account.getByRole("link", { name: "Volver", exact: true }).click();
+        await expect(page).toHaveURL(ownerPath);
+        await expect(page.getByLabel("Idioma y región")).toHaveValue("es-MX");
+
+        const livingSessionsPath = `${sessions}?${new URLSearchParams({ returnTo: livingPath })}`;
+        await stale.getByRole("link", { name: "Sesiones de la cuenta", exact: true }).click();
+        await expect(stale).toHaveURL(livingSessionsPath);
+        await expect(stale.getByRole("main").getByRole("heading", { name: "Sesiones de la cuenta", exact: true })).toBeVisible();
+        await stale.getByRole("main").getByRole("link", { name: "Volver", exact: true }).click();
+        await expect(stale).toHaveURL(livingPath);
+        expect(record(resident.id)).toEqual(after);
+        expect(record(ownerB.id)).toEqual(unrelated);
+      } finally {
+        await secondBrowser.close();
+      }
+    });
   } finally {
     await other.close();
   }
@@ -99,5 +153,9 @@ test("Spanish portal preferences share one verified account record", async ({ pa
     originalVersion: before.version, currentVersion: after.version, rows: after.rows, audits: after.audits, events: after.events,
     locale: after.locale, textScale: after.textScale, emailPayments: after.emailPayments,
     sameRecordFromBothPortals: true, unrelatedActorUnchanged: true, providerCountersUnchanged: true,
+  }), contentType: "application/json" });
+  await testInfo.attach("portal-session-security-readback", { body: JSON.stringify({
+    locale: after.locale, ownerReturn: ownerPath, livingReturn: livingPath, localTotpVerified: true,
+    currentRefreshableSessionRetained: true, otherRefreshableSessionRevoked: true, unrelatedRefreshableSessionRetained: true,
   }), contentType: "application/json" });
 });

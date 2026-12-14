@@ -36,13 +36,20 @@ function authenticatorCode(secret: string) {
   return String((hmac.readUInt32BE(hmac[hmac.length - 1] & 0xf) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
 }
 
-export async function enrollLocalAuthenticator(page: Page) {
-  await page.getByRole("button", { name: "Set up authenticator" }).click();
-  await expect(page.getByRole("heading", { name: "Scan this QR code" })).toBeVisible();
-  const factor = await page.getByText("Can't scan?", { exact: true }).locator("..").locator("p").last().textContent();
+export async function enrollLocalAuthenticator(page: Page, locale: "en-US" | "es-MX" = "en-US") {
+  const copy = locale === "es-MX" ? {
+    setup: "Configurar autenticador", scan: "Escanea este código QR", manual: "¿No puedes escanear el código?",
+    code: "Código de seis dígitos", verify: "Verificar y continuar", verified: "Identidad verificada", next: "Continuar",
+  } : {
+    setup: "Set up authenticator", scan: "Scan this QR code", manual: "Can't scan?",
+    code: "Six-digit code", verify: "Verify and continue", verified: "Identity verified", next: "Continue",
+  };
+  await page.getByRole("button", { name: copy.setup }).click();
+  await expect(page.getByRole("heading", { name: copy.scan })).toBeVisible();
+  const factor = await page.getByText(copy.manual, { exact: true }).locator("..").locator("p").last().textContent();
   if (!factor) throw new Error("The synthetic enrollment secret was not rendered.");
-  await page.getByLabel("Six-digit code").fill(authenticatorCode(factor));
-  await page.getByRole("button", { name: "Verify and continue" }).click();
-  await expect(page.getByRole("heading", { name: "Identity verified" })).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel(copy.code).fill(authenticatorCode(factor));
+  await page.getByRole("button", { name: copy.verify }).click();
+  await expect(page.getByRole("heading", { name: copy.verified })).toBeVisible();
+  await page.getByRole("button", { name: copy.next, exact: true }).click();
 }
