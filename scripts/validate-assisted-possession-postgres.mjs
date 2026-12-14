@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { recordSyntheticRentSettlement } from "./validate-professional-first-cycle-accounting.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
 const quote = (value) => "'" + String(value).replaceAll("'", "''") + "'";
@@ -56,9 +57,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
         mime_type,size_bytes,sha256_hex,original_filename,upload_status)
       values(${csvVersion},${org},${csv},1,'private-documents',${csvVersion},'text/csv',512,repeat('a',64),'portfolio.csv','clean');`);
   asOwner(`claim_assisted_workspace(${org},${caseId},${key()})`);
-  const start = run("select (current_date+10)::text;");
-  const sample = { Property: "Held property", Type: "multifamily", Address: "590 Fixture Avenue", City: "Richmond", State: "VA",
-    Postal: "23220", Country: "US", TZ: "America/New_York", Unit: "1A", First: "Fixture", Last: "Resident",
+  const propertyZone = "Pacific/Honolulu";
+  const payerZone = "Pacific/Kiritimati";
+  // These two calendars are exactly one day apart at the same instant.
+  const calendar = JSON.parse(run(`select jsonb_build_object(
+    'propertyToday',(now() at time zone ${quote(propertyZone)})::date,
+    'propertyNext',(now() at time zone ${quote(propertyZone)})::date+1,
+    'payerToday',(now() at time zone ${quote(payerZone)})::date);`));
+  assert.equal(calendar.payerToday, calendar.propertyNext);
+  const start = calendar.propertyNext;
+  const sample = { Property: "Held property", Type: "multifamily", Address: "590 Fixture Avenue", City: "Honolulu", State: "HI",
+    Postal: "96813", Country: "US", TZ: propertyZone, Unit: "1A", First: "Fixture", Last: "Resident",
     Start: start, Rent: "135000", Freq: "monthly", Currency: "USD", Opening: "90000" };
   const laterStart = run("select (current_date+90)::text;");
   const additional = Array.from({ length: 26 }, (_, index) => ({
@@ -296,7 +305,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
 
   // Use the normal property-local batch selector, so a held schedule would be visible if it leaked.
   const quoteDate = quote(start);
-  const due = () => asService(`list_due_charge_schedule_batches((${quoteDate}::date + time '12:00') at time zone 'America/New_York',100)`);
+  const due = () => asService(`list_due_charge_schedule_batches((${quoteDate}::date + time '12:00') at time zone ${quote(propertyZone)},100)`);
   const selected = due();
   assert.deepEqual(selected.blockedSchedules, []);
   assert.equal(selected.batches.length, 1);
@@ -322,7 +331,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
 
   // The fixture advances only the worker clock. Record an external prepayment received on the real clock.
   const receiptTime = run("select statement_timestamp()::text;");
-  const receiptDate = run(`select (${quote(receiptTime)}::timestamptz at time zone 'America/New_York')::date;`);
+  const receiptDate = run(`select (${quote(receiptTime)}::timestamptz at time zone ${quote(propertyZone)})::date;`);
+  assert.ok(receiptDate <= start);
   const paymentEvidence = key();
   run(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title)
     values(${paymentEvidence},${org},${held},${quote(cycleTenancy.unit)},${quote(cycleTenancy.id)},'payment_evidence','Synthetic check');
@@ -334,13 +344,76 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   const paid = asOwner(payment);
   assert.deepEqual(asOwner(payment), paid);
   assert.equal(paid.reconciliationStatus, "unreconciled");
-  const settled = JSON.parse(run(`select jsonb_build_object('paymentId',p.id,'receiptDocumentId',p.receipt_document_id,
+  const readManualCheck = () => JSON.parse(run(`select jsonb_build_object('paymentId',p.id,'receiptDocumentId',p.receipt_document_id,
     'source',p.payment_source,'status',p.status,'reconciliation',p.reconciliation_status,'chargeStatus',c.status,'allocated',pa.amount_minor)
     from public.payments p join public.payment_allocations pa on pa.organization_id=p.organization_id and pa.payment_id=p.id
     join public.charges c on c.organization_id=pa.organization_id and c.id=pa.charge_id
     where p.organization_id=${org} and c.id=${quote(charge.id)} and pa.reversed_at is null;`));
+  const settled = readManualCheck();
   assert.deepEqual(settled, { paymentId: paid.paymentId, receiptDocumentId: paid.receiptDocumentId, source: "check",
     status: "succeeded", reconciliation: "unreconciled", chargeStatus: "paid", allocated: rentMinor });
+
+  const readCycleEffects = () => JSON.parse(run(`select jsonb_build_object(
+    'paymentAttempts',(select count(*) from public.payment_attempts where organization_id=${org}),
+    'providerConnections',(select count(*) from public.provider_connections where organization_id=${org}),
+    'providerEvents',(select count(*) from private.provider_webhook_events),
+    'providerSettlements',(select count(*) from public.settlement_batches where organization_id=${org}),
+    'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
+    'notificationDeliveries',(select count(*) from private.notification_deliveries),
+    'listings',(select count(*) from public.rental_listings where organization_id=${org}));`));
+  const beforeSyntheticProvider = readCycleEffects();
+  assert.deepEqual(beforeSyntheticProvider, { paymentAttempts: 0, providerConnections: 0, providerEvents: 0,
+    providerSettlements: 0, notificationJobs: 0, notificationDeliveries: 0, listings: 0 });
+
+  const secondTenancy = heldTenancies.find(({ id }) => id !== cycleTenancy.id);
+  const secondCharge = charges.find(({ tenancyId }) => tenancyId === secondTenancy.id);
+  assert.equal(secondTenancy.property, cycleTenancy.property);
+  const payer = JSON.parse(run(`select jsonb_build_object('personId',hm.person_id,'memberSince',hm.starts_on)
+    from public.tenancies t
+    join public.household_members hm on hm.organization_id=t.organization_id and hm.household_id=t.household_id
+    where t.organization_id=${org} and t.id=${quote(secondTenancy.id)} and t.assisted_possession_stage='released'
+      and t.status='active' and hm.is_primary_contact and hm.is_financially_responsible;`));
+  assert.match(payer.personId, /^[a-f0-9-]{36}$/);
+  assert.equal(payer.memberSince, start);
+  const payerCalendar = `set time zone ${quote(payerZone)};`;
+  const payerToday = run(payerCalendar + "select current_date::text;");
+  assert.ok(payerToday >= payer.memberSince);
+  assert.throws(() => run(payerCalendar + auth(stranger, "aal1") + `select public.prepare_resident_payment_session(
+    ${quote(secondTenancy.id)},${rentMinor},'USD',${json([{ chargeId: secondCharge.id, amountMinor: rentMinor }])},'card',
+    'https://crecyliving.com/payments/new?payment=returned','assisted-first-cycle-outside');`), /TENANCY_SCOPE_DENIED/);
+  assert.deepEqual(readCycleEffects(), beforeSyntheticProvider);
+  const feeMinor = 1250;
+  const synthetic = recordSyntheticRentSettlement({
+    execute: run,
+    asUser: (userId, statement) => run(payerCalendar + auth(quote(userId)) + statement),
+    asService: (statement) => run(payerCalendar + "set role service_role; " + statement),
+    admin: owner.slice(1, -1), organizationId: org.slice(1, -1), operatingEntityId: entity.slice(1, -1),
+    charge: { id: secondCharge.id, tenancy_id: secondTenancy.id, person_id: payer.personId, amount: rentMinor },
+    localDay: start, namespace: "AssistedFirstCycle", residentEmail: "assisted-first-cycle@example.invalid",
+    feeMinor, checkoutOperationKey: "assisted-first-cycle-checkout",
+  });
+  assert.deepEqual(readManualCheck(), settled);
+  const reconciliation = JSON.parse(run(`select jsonb_build_object(
+    'propertyId',t.property_id,'tenancyId',p.tenancy_id,'chargeId',c.id,'chargeStatus',c.status,
+    'paymentId',p.id,'paymentSource',p.payment_source,'paymentStatus',p.status,'paymentReconciliation',p.reconciliation_status,
+    'paymentJournalId',p.journal_transaction_id,'receiptDocumentId',p.receipt_document_id,'allocated',pa.amount_minor,
+    'attemptId',a.id,'settlementId',s.id,'settlementReconciliation',s.reconciliation_status,
+    'settlementJournalId',s.journal_transaction_id,'grossMinor',i.gross_minor,'feeMinor',i.fee_minor,'netMinor',i.net_minor,
+    'settlementItems',(select count(*) from public.settlement_items x where x.organization_id=s.organization_id and x.settlement_batch_id=s.id))
+    from public.payments p
+    join public.tenancies t on t.organization_id=p.organization_id and t.id=p.tenancy_id
+    join public.payment_attempts a on a.organization_id=p.organization_id and a.payment_id=p.id
+    join public.payment_allocations pa on pa.organization_id=p.organization_id and pa.payment_id=p.id and pa.reversed_at is null
+    join public.charges c on c.organization_id=pa.organization_id and c.id=pa.charge_id and c.tenancy_id=p.tenancy_id
+    join public.settlement_items i on i.organization_id=p.organization_id and i.payment_id=p.id
+    join public.settlement_batches s on s.organization_id=i.organization_id and s.id=i.settlement_batch_id
+    where p.organization_id=${org} and p.id=${quote(synthetic.paymentId)};`));
+  assert.deepEqual(reconciliation, { propertyId: secondTenancy.property, tenancyId: secondTenancy.id, chargeId: secondCharge.id,
+    chargeStatus: "paid", paymentId: synthetic.paymentId, paymentSource: "provider", paymentStatus: "succeeded",
+    paymentReconciliation: "reconciled", paymentJournalId: synthetic.paymentJournalId, receiptDocumentId: synthetic.receiptDocumentId,
+    allocated: rentMinor, attemptId: synthetic.attemptId, settlementId: synthetic.settlementId, settlementReconciliation: "reconciled",
+    settlementJournalId: synthetic.settlementJournalId, grossMinor: rentMinor, feeMinor, netMinor: rentMinor - feeMinor,
+    settlementItems: 1 });
 
   const { ownerEntityId } = asOwner(`create_owner_entity(${org},'Synthetic tranche owner','person',null,null,${key()})`);
   asOwner(`create_ownership_interest(${org},${held},${quote(ownerEntityId)},1,${quote(receiptDate)},null,${key()})`);
@@ -360,12 +433,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.equal(storedStatement.versionNumber, 1);
   assert.throws(() => run(auth(stranger) + `select public.${statementDetail};`), /OWNER_STATEMENT_NOT_FOUND/);
   assert.equal(run(`select count(*) from reporting.owner_statement_snapshots where organization_id=${org};`), "1");
-  assert.equal(run(`select count(*) from public.payments where organization_id=${org};`), "1");
+  assert.equal(run(`select count(*) from public.payments where organization_id=${org};`), "2");
   assert.equal(run(`select count(*) from (select journal_transaction_id from public.journal_entries where organization_id=${org}
     group by journal_transaction_id having sum(debit_minor)<>sum(credit_minor)) imbalanced;`), "0");
   assert.deepEqual(asOwner(holdSibling), siblingHold);
   assert.deepEqual(asOwner(releaseForCycle), released);
-  assert.equal(run(`select count(*) from public.charges where organization_id=${org} and tenancy_id=${quote(siblingTenancy.id)};`), "0");
+  const siblingEffects = JSON.parse(run(`select jsonb_build_object(
+    'charges',(select count(*) from public.charges where organization_id=${org} and tenancy_id=${quote(siblingTenancy.id)}),
+    'payments',(select count(*) from public.payments where organization_id=${org} and tenancy_id=${quote(siblingTenancy.id)}),
+    'attempts',(select count(*) from public.payment_attempts a join public.payments p on p.organization_id=a.organization_id and p.id=a.payment_id
+      where p.organization_id=${org} and p.tenancy_id=${quote(siblingTenancy.id)}));`));
+  assert.deepEqual(siblingEffects, { charges: 0, payments: 0, attempts: 0 });
   assert.deepEqual(readOpeningEntries(), openingEntries);
   assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "5");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.started';`), "3");
@@ -380,22 +458,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.throws(() => asOwner(savedReceipt(), "aal1"), /MFA_REQUIRED/);
   assert.throws(() => run(auth(stranger) + `select public.${savedReceipt()};`), /ORGANIZATION_SCOPE_DENIED/);
   assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "5");
-  const externalEffects = JSON.parse(run(`select jsonb_build_object(
-    'paymentAttempts',(select count(*) from public.payment_attempts where organization_id=${org}),
-    'providerConnections',(select count(*) from public.provider_connections where organization_id=${org}),
-    'providerEvents',(select count(*) from private.provider_webhook_events),
-    'providerSettlements',(select count(*) from public.settlement_batches where organization_id=${org}),
-    'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
-    'notificationDeliveries',(select count(*) from private.notification_deliveries),
-    'listings',(select count(*) from public.rental_listings where organization_id=${org}));`));
-  assert.deepEqual(externalEffects, { paymentAttempts: 0, providerConnections: 0, providerEvents: 0,
-    providerSettlements: 0, notificationJobs: 0, notificationDeliveries: 0, listings: 0 });
+  const localEffects = readCycleEffects();
+  assert.deepEqual(localEffects, { paymentAttempts: 1, providerConnections: 1, providerEvents: 2,
+    providerSettlements: 1, notificationJobs: 0, notificationDeliveries: 0, listings: 0 });
   console.log(JSON.stringify({ postgres, migrations, actualCombinedCommit: true, exactOwnerProof: true,
     scopedRecoveryPages: true, propertyPageSizes: [firstProperties.items.length, remaining.items.length],
     exactOffPageProperty: true, stalePropertyCursorRejected: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
     uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
-    occupiedUnitLockRetried: true, exactReplay: true, retainedPossessionReceipt: true, heldSiblingCharges: 0,
+    occupiedUnitLockRetried: true, exactReplay: true, retainedPossessionReceipt: true, heldSiblingCharges: siblingEffects.charges,
     firstCycle: { releasedTenancies: heldTenancies.length, generatedCharges: rent.generatedCount, recordedCheckMinor: rentMinor,
       reconciliationStatus: paid.reconciliationStatus, statementIncomeMinor: statement.incomeMinor, statementVersion: statement.versionNumber,
-      externalEffects } }));
+      statementId: statement.statementSnapshotId, statementSha256: storedStatement.sha256Hex, syntheticReconciliation: reconciliation,
+      residentCalendar: { propertyZone, payerZone, ...calendar, memberSince: payer.memberSince, payerToday },
+      heldSiblingEffects: siblingEffects, localEffects, providerCalls: 0 } }));
 });

@@ -7,6 +7,77 @@ const readJson = (value) => JSON.parse(value);
 const vendorCostMinor = 32000;
 const ownerRemittanceMinor = 40000;
 
+function readJournalNet(execute, org, transactionId) {
+  return readJson(execute(`select json_object_agg(l.account_code,l.amount)::text from (
+    select a.account_code,sum(e.debit_minor-e.credit_minor)::int as amount
+    from public.journal_entries e join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
+    where e.organization_id=${org} and e.journal_transaction_id=${sql(transactionId)} group by a.account_code
+  ) l;`));
+}
+
+// Drives only the existing database commands on a disposable fixture and never calls a payment provider.
+export function recordSyntheticRentSettlement({ execute, asUser, asService, admin, organizationId, operatingEntityId,
+  charge, localDay, namespace, residentEmail, feeMinor, checkoutOperationKey }) {
+  const org = sql(organizationId);
+  const resident = randomUUID();
+  execute(`insert into auth.users(id,email) values(${sql(resident)},${sql(residentEmail)});
+    insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
+    values(${sql(resident)},${org},'resident_person',${sql(charge.person_id)},'active');`);
+
+  const accountName = `acct_${namespace}`;
+  const connectionId = execute(`insert into public.provider_connections(organization_id,operating_entity_id,provider_code,provider_account_id,
+    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled,payouts_enabled)
+    values(${org},${sql(operatingEntityId)},'stripe',${sql(accountName)},'standard','full','connected_account','stripe',
+      'enabled','{"card_payments":"active"}',true,true) returning id;`);
+  const allocations = json([{ chargeId: charge.id, amountMinor: charge.amount }]);
+  const returnUrl = sql("https://crecyliving.com/payments/new?payment=returned");
+  const attempt = readJson(asUser(resident, `select public.prepare_resident_payment_session(${sql(charge.tenancy_id)},${charge.amount},
+    'USD',${allocations},'card',${returnUrl},${sql(checkoutOperationKey)});`));
+  const checkoutId = `cs_test_${namespace}`;
+  const intentId = `pi_${namespace}`;
+  const providerCharge = `ch_${namespace}`;
+  const completed = readJson(asService(`select public.complete_resident_payment_session(${sql(resident)},${org},${sql(attempt.paymentId)},
+    ${sql(attempt.paymentAttemptId)},${sql(charge.tenancy_id)},${charge.amount},'USD',${allocations},'card',${returnUrl},
+    ${sql(connectionId)},${sql(accountName)},${sql(checkoutId)},${sql(intentId)},'open',
+    ${sql(`https://checkout.stripe.com/c/pay/${checkoutId}`)},now()+interval '30 minutes',${sql(checkoutOperationKey)});`));
+  assert.equal(completed.status, "pending");
+  const providerAt = execute("select clock_timestamp()::text;");
+  const paymentEvent = `select public.process_stripe_webhook(${sql(`evt_${namespace}Payment`)},${sql(accountName)},
+    ${sql("a".repeat(64))},'payment_intent.succeeded',${sql(providerAt)},false,${json({
+      organizationId, paymentId: attempt.paymentId, paymentAttemptId: attempt.paymentAttemptId,
+      paymentIntentId: intentId, providerStatus: "succeeded", chargeId: providerCharge,
+      amountMinor: charge.amount, currencyCode: "USD",
+    })});`;
+  const confirmed = readJson(asService(paymentEvent));
+  assert.equal(confirmed.paymentStatus, "succeeded");
+  assert.ok(confirmed.receiptDocumentId && confirmed.journalTransactionId, "Confirmed payment missed its financial journal or receipt.");
+  assert.equal(readJson(asService(paymentEvent)).outcome, "duplicate");
+
+  const payoutMinor = charge.amount - feeMinor;
+  const payoutEvent = `select public.process_stripe_settlement_webhook(${sql(`evt_${namespace}Payout`)},${sql(accountName)},
+    ${sql("b".repeat(64))},'payout.paid',${sql(providerAt)},false,${json({
+      providerSettlementId: `po_${namespace}`, providerStatus: "paid", amountMinor: payoutMinor,
+      currencyCode: "USD", automatic: true, expectedArrivalDate: localDay,
+      items: [{ providerBalanceTransactionId: `txn_${namespace}`, providerSourceId: providerCharge,
+        transactionType: "charge", reportingCategory: "charge", grossMinor: charge.amount, feeMinor, netMinor: payoutMinor,
+        currencyCode: "USD", providerStatus: "available", availableOn: localDay }],
+    })});`;
+  const settledPayout = readJson(asService(payoutEvent));
+  assert.equal(settledPayout.reconciliationStatus, "reconciled");
+  assert.equal(settledPayout.matchedCount, 1);
+  assert.equal(readJson(asService(payoutEvent)).outcome, "duplicate");
+  const operatorReconciliation = readJson(asUser(admin, `select public.get_settlement_reconciliation_workspace(${org});`));
+  assert.equal(operatorReconciliation.exceptions.length, 0);
+  assert.equal(operatorReconciliation.batches.find(({ settlementId }) => settlementId === settledPayout.settlementId)?.netMinor, payoutMinor);
+  assert.deepEqual(readJournalNet(execute, org, confirmed.journalTransactionId), { 1030: charge.amount, 1100: -charge.amount });
+  assert.deepEqual(readJournalNet(execute, org, settledPayout.journalTransactionId), { 1030: -charge.amount, 1040: payoutMinor, 6100: feeMinor });
+  return {
+    resident, paymentId: attempt.paymentId, attemptId: attempt.paymentAttemptId, settlementId: settledPayout.settlementId,
+    receiptDocumentId: confirmed.receiptDocumentId, paymentJournalId: confirmed.journalTransactionId,
+    settlementJournalId: settledPayout.journalTransactionId, payoutMinor,
+  };
+}
+
 /**
  * @param {{
  *   execute: (statement: string) => string,
@@ -46,69 +117,16 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
     where c.organization_id=${org} and t.property_id=${property} and c.charge_type='rent' and hm.is_primary_contact
     order by u.unit_code,c.id limit 1
   ) f;`));
-  const resident = randomUUID();
+  const feeMinor = 1250;
+  assert.ok(charge.amount - feeMinor >= vendorCostMinor + ownerRemittanceMinor,
+    "External payments exceed the mock cash available in this proof.");
   const namespace = `ProfessionalFirstCycle${connected?.fixtureKey ?? ""}`;
   const residentEmail = `first-cycle-resident${connected ? `-${connected.fixtureKey}` : ""}@example.invalid`;
-  execute(`insert into auth.users(id,email) values(${sql(resident)},${sql(residentEmail)});
-    insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
-    values(${sql(resident)},${org},'resident_person',${sql(charge.person_id)},'active');`);
-
-  const accountName = `acct_${namespace}`;
-  const connectionId = execute(`insert into public.provider_connections(organization_id,operating_entity_id,provider_code,provider_account_id,
-    account_configuration,dashboard_access,fees_payer,losses_collector,status,capabilities,charges_enabled,payouts_enabled)
-    values(${org},${sql(operatingEntityId)},'stripe',${sql(accountName)},'standard','full','connected_account','stripe',
-      'enabled','{"card_payments":"active"}',true,true) returning id;`);
-  const allocations = json([{ chargeId: charge.id, amountMinor: charge.amount }]);
-  const returnUrl = sql("https://crecyliving.com/payments/new?payment=returned");
-  const attempt = readJson(asUser(resident, `select public.prepare_resident_payment_session(${sql(charge.tenancy_id)},${charge.amount},
-    'USD',${allocations},'card',${returnUrl},'professional-first-cycle-checkout');`));
-  const checkoutId = `cs_test_${namespace}`;
-  const intentId = `pi_${namespace}`;
-  const providerCharge = `ch_${namespace}`;
-  const completed = readJson(asService(`select public.complete_resident_payment_session(${sql(resident)},${org},${sql(attempt.paymentId)},
-    ${sql(attempt.paymentAttemptId)},${sql(charge.tenancy_id)},${charge.amount},'USD',${allocations},'card',${returnUrl},
-    ${sql(connectionId)},${sql(accountName)},${sql(checkoutId)},${sql(intentId)},'open',
-    ${sql(`https://checkout.stripe.com/c/pay/${checkoutId}`)},now()+interval '30 minutes','professional-first-cycle-checkout');`));
-  assert.equal(completed.status, "pending");
-  const providerAt = execute("select clock_timestamp()::text;");
-  const paymentEvent = `select public.process_stripe_webhook(${sql(`evt_${namespace}Payment`)},${sql(accountName)},
-    ${sql("a".repeat(64))},'payment_intent.succeeded',${sql(providerAt)},false,${json({
-      organizationId, paymentId: attempt.paymentId, paymentAttemptId: attempt.paymentAttemptId,
-      paymentIntentId: intentId, providerStatus: "succeeded", chargeId: providerCharge,
-      amountMinor: charge.amount, currencyCode: "USD",
-    })});`;
-  const confirmed = readJson(asService(paymentEvent));
-  assert.equal(confirmed.paymentStatus, "succeeded");
-  assert.ok(confirmed.receiptDocumentId && confirmed.journalTransactionId, "Confirmed payment missed its financial journal or receipt.");
-  assert.equal(readJson(asService(paymentEvent)).outcome, "duplicate");
-
-  const feeMinor = 1250;
-  const payoutMinor = charge.amount - feeMinor;
-  assert.ok(payoutMinor >= vendorCostMinor + ownerRemittanceMinor, "External payments exceed the mock cash available in this proof.");
-  const payoutEvent = `select public.process_stripe_settlement_webhook(${sql(`evt_${namespace}Payout`)},${sql(accountName)},
-    ${sql("b".repeat(64))},'payout.paid',${sql(providerAt)},false,${json({
-      providerSettlementId: `po_${namespace}`, providerStatus: "paid", amountMinor: payoutMinor,
-      currencyCode: "USD", automatic: true, expectedArrivalDate: localDay,
-      items: [{ providerBalanceTransactionId: `txn_${namespace}`, providerSourceId: providerCharge,
-        transactionType: "charge", reportingCategory: "charge", grossMinor: charge.amount, feeMinor, netMinor: payoutMinor,
-        currencyCode: "USD", providerStatus: "available", availableOn: localDay }],
-    })});`;
-  const settledPayout = readJson(asService(payoutEvent));
-  assert.equal(settledPayout.reconciliationStatus, "reconciled");
-  assert.equal(settledPayout.matchedCount, 1);
-  assert.equal(readJson(asService(payoutEvent)).outcome, "duplicate");
-  const operatorReconciliation = readJson(asUser(admin, `select public.get_settlement_reconciliation_workspace(${org});`));
-  assert.equal(operatorReconciliation.exceptions.length, 0);
-  assert.equal(operatorReconciliation.batches.find(({ settlementId }) => settlementId === settledPayout.settlementId)?.netMinor, payoutMinor);
-  function ledger(transactionId) {
-    return readJson(execute(`select json_object_agg(l.account_code,l.amount)::text from (
-      select a.account_code,sum(e.debit_minor-e.credit_minor)::int as amount
-      from public.journal_entries e join public.ledger_accounts a on a.organization_id=e.organization_id and a.id=e.ledger_account_id
-      where e.organization_id=${org} and e.journal_transaction_id=${sql(transactionId)} group by a.account_code
-    ) l;`));
-  }
-  assert.deepEqual(ledger(confirmed.journalTransactionId), { 1030: charge.amount, 1100: -charge.amount });
-  assert.deepEqual(ledger(settledPayout.journalTransactionId), { 1030: -charge.amount, 1040: payoutMinor, 6100: feeMinor });
+  const { resident, paymentId, payoutMinor } = recordSyntheticRentSettlement({
+    execute, asUser, asService, admin, organizationId, operatingEntityId, charge, localDay, namespace, residentEmail,
+    feeMinor, checkoutOperationKey: "professional-first-cycle-checkout",
+  });
+  const ledger = (transactionId) => readJournalNet(execute, org, transactionId);
 
   const beforeRepair = draftStatement();
   const vendor = readJson(asUser(admin, `select public.create_vendor(${org},'First-cycle Vendor',null,null,'first-cycle-vendor');`));
@@ -201,7 +219,7 @@ export async function prepareProfessionalFirstCycle({ execute, asUser, asService
   sameOwnerStatement();
 
   return {
-    paymentId: attempt.paymentId,
+    paymentId,
     requestId: request.maintenanceRequestId,
     async recordExternalRemittance(finalized) {
       assert.equal(finalized.versionNumber, 1);
