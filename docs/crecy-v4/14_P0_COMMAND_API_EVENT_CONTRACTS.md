@@ -888,6 +888,18 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 - The published DTO includes the optional application requirements and their version. It excludes applicant evidence and responses.
 - `rental_listing_photo` is advertising media. It may not enter `document_deliveries`.
 
+### Rental activity history
+
+`get_rental_unit_activity_page` reads the exact self-managing rental in the
+selected workspace. For a page, it returns up to 15 authorized events and
+the total before applying the cursor. It orders by the stored timestamp
+and internal event identity. The same scoped reader opens one historical
+entry with its derived event key and existing canonical record link. Keys
+identify events without disclosing audit or outbox identifiers or payloads.
+An invalid or out-of-scope selection reveals no other history. The
+original `get_rental_unit_activity` keeps its latest 15 entries and live
+next action for existing callers.
+
 
 ## Homeowner B2 — verified rental inquiries (September 26, 2026)
 

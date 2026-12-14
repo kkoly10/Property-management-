@@ -21,6 +21,8 @@ const propertyId = "20000000-0000-4000-8000-000000000002";
 const organizationId = "30000000-0000-4000-8000-000000000003";
 const agreementId = "40000000-0000-4000-8000-000000000004";
 const eventId = "50000000-0000-4000-8000-000000000005";
+const eventKey = "a".repeat(64);
+const pageKey = "b".repeat(64);
 const entityId = "60000000-0000-4000-8000-000000000006";
 const bookId = "70000000-0000-4000-8000-000000000007";
 const tenancyId = "80000000-0000-4000-8000-000000000008";
@@ -53,19 +55,23 @@ afterEach(cleanup);
 
 it("renders one next action with anchored scoped activity links and an accessible timestamp", async () => {
   services.activity.mockResolvedValue({
-    mode: "ready", unitId, nextAction: { kind: "tour", label: "Review tour request", reference: "TOUR-38D398F569A0", targetId: null },
+    mode: "ready", unitId, total: 1, nextKey: null,
+    nextAction: { kind: "tour", label: "Review tour request", reference: "TOUR-38D398F569A0", targetId: null },
     events: [{
-      id: eventId, label: "All parties signed", kind: "agreement", targetId: agreementId,
+      eventKey, label: "All parties signed", kind: "agreement", targetId: agreementId,
       reference: "APP-A712C3DE9901", occurredAt: eventDate,
     }],
   });
   const { container } = render(await RentalPage(route));
-  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId);
+  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId, {});
   const panel = screen.getByRole("region", { name: "Rental activity" });
   expect(within(panel).getByRole("link", { name: "Review tour request" }))
     .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
   expect(within(panel).getByRole("link", { name: "All parties signed" }))
     .toHaveAttribute("href", `/app/agreements/${agreementId}`);
+  expect(within(panel).getByRole("link", { name: "View activity entry, All parties signed" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}?activityEvent=${eventKey}#rental-activity`);
+  expect(within(panel).getByText("1 activity entry")).toBeVisible();
   expect(within(panel).getByText("APP-A712C3DE9901")).toBeVisible();
   expect(container.querySelector("time")).toHaveAttribute("datetime", eventDate);
 });
@@ -87,20 +93,22 @@ it("renders Spanish activity and access labels with the property's time zone and
       time_zone: "America/Toronto", country_code: "CA" }],
   });
   services.activity.mockResolvedValue({
-    mode: "ready", unitId, nextAction: { kind: "tour", label: "Review tour request", reference: "TOUR-38D398F569A0", targetId: null },
+    mode: "ready", unitId, total: 2, nextKey: null,
+    nextAction: { kind: "tour", label: "Review tour request", reference: "TOUR-38D398F569A0", targetId: null },
     events: [
-      { id: eventId, label: "All parties signed", kind: "agreement", targetId: agreementId, reference: "APP-A712C3DE9901", occurredAt: eventDate },
-      { id: entityId, label: "Future event label", kind: "agreement", targetId: agreementId, reference: null, occurredAt: eventDate },
+      { eventKey, label: "All parties signed", kind: "agreement", targetId: agreementId, reference: "APP-A712C3DE9901", occurredAt: eventDate },
+      { eventKey: pageKey, label: "Future event label", kind: "agreement", targetId: agreementId, reference: null, occurredAt: eventDate },
     ],
   });
   const { container } = render(await RentalPage(spanishRoute));
-  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId);
+  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId, { lang: "es-MX" });
   const panel = within(screen.getByRole("region", { name: "Actividad de la renta" }));
   expect(panel.getByText("Siguiente paso")).toBeVisible();
   expect(panel.getByRole("link", { name: "Revisa la solicitud de visita" }))
     .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
   expect(panel.getByRole("link", { name: "Todas las partes firmaron" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
-  expect(panel.getByText("Future event label", { exact: true })).toHaveAttribute("lang", "en-US");
+  expect(within(panel.getByRole("link", { name: "Future event label" }))
+    .getByText("Future event label", { exact: true })).toHaveAttribute("lang", "en-US");
   expect(panel.getByText("APP-A712C3DE9901")).toBeVisible();
   const date = container.querySelector("time");
   expect(date).toHaveAttribute("datetime", eventDate);
@@ -112,6 +120,40 @@ it("renders Spanish activity and access labels with the property's time zone and
   }
   expect(screen.getByText("Hot water included.", { exact: true })).toBeVisible();
   expect(screen.getByRole("link", { name: "Detalles de la propiedad (en inglés)" })).toHaveAttribute("href", `/app/properties/${propertyId}`);
+});
+
+it("pages and reopens exact Spanish activity without falling through to the newest entries", async () => {
+  const event = { eventKey, label: "Tour rescheduled", kind: "tour", targetId: null,
+    reference: "TOUR-38D398F569A0", occurredAt: eventDate };
+  services.activity.mockResolvedValueOnce({ mode: "ready", unitId, total: 31, nextKey: pageKey, nextAction: null, events: [event] })
+    .mockResolvedValueOnce({ mode: "event", event })
+    .mockResolvedValueOnce({ mode: "invalidCursor" })
+    .mockResolvedValueOnce({ mode: "missingEvent" });
+  const history = { ...route, searchParams: Promise.resolve({ lang: "es-MX", activityAfter: eventKey }) };
+  const exact = { ...route, searchParams: Promise.resolve({ lang: "es-MX", activityEvent: eventKey }) };
+  const restart = `/app/rentals/${unitId}?lang=es-MX#rental-activity`;
+  const { rerender } = render(await RentalPage(history));
+  const panel = () => within(screen.getByRole("region", { name: "Actividad de la renta" }));
+  expect(panel().getByText("31 registros de actividad")).toBeVisible();
+  expect(panel().getByRole("link", { name: "Actividad anterior" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}?activityAfter=${pageKey}&lang=es-MX#rental-activity`);
+  expect(panel().getByRole("link", { name: "Ver detalle de la actividad, Visita reprogramada" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}?activityEvent=${eventKey}&lang=es-MX#rental-activity`);
+  expect(panel().getByRole("link", { name: "Volver a la actividad más reciente" })).toHaveAttribute("href", restart);
+
+  rerender(await RentalPage(exact));
+  expect(panel().getByRole("link", { name: "Visita reprogramada" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
+  expect(panel().queryByText("Siguiente paso")).toBeNull();
+  expect(panel().queryByRole("link", { name: "Actividad anterior" })).toBeNull();
+
+  rerender(await RentalPage(history));
+  expect(panel().getByRole("alert")).toHaveTextContent("Esta página de actividad ya no está disponible.");
+  expect(panel().getByRole("link", { name: "Volver a la actividad más reciente" })).toHaveAttribute("href", restart);
+  expect(panel().queryByRole("list")).toBeNull();
+  rerender(await RentalPage(exact));
+  expect(panel().getByRole("alert")).toHaveTextContent("Este registro de actividad no está disponible.");
+  expect(panel().queryByRole("list")).toBeNull();
 });
 
 it("localizes the professional leasing entry without offering listing management to a restricted operator", async () => {

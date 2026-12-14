@@ -27,9 +27,15 @@ function activityLabel(label: string, locale: AuthEntryLocale) {
   return spanishRentalActivityLabel(label) ?? <span lang="en-US">{label}</span>;
 }
 
+function activityHref(unitId: string, locale: AuthEntryLocale, query: Record<string, string> = {}) {
+  const search = new URLSearchParams(query);
+  if (locale === "es-MX") search.set("lang", locale);
+  return `/app/rentals/${unitId}${search.size ? `?${search}` : ""}#rental-activity`;
+}
+
 export default async function RentalPage({ params, searchParams }: {
   params: Promise<{ unitId: string }>;
-  searchParams: Promise<{ lang?: string | string[] }>;
+  searchParams: Promise<{ lang?: string | string[]; activityAfter?: string | string[]; activityEvent?: string | string[] }>;
 }) {
   const [{ unitId }, query] = await Promise.all([params, searchParams]);
   const locale = authEntryLocale(query.lang);
@@ -69,7 +75,7 @@ export default async function RentalPage({ params, searchParams }: {
   const details = unit.rental_details ?? {};
   const landlord = workspace.organization?.customerPath === "self_managing";
   const [activity, firstAction, optionalSetup] = workspace.mode === "ready" && workspace.organization ? await Promise.all([
-    getRentalUnitActivity(workspace.organization.organizationId, unit.id),
+    getRentalUnitActivity(workspace.organization.organizationId, unit.id, query),
     landlord ? getRentalSetupFirstAction(workspace.organization.organizationId, unit.id) : null,
     landlord && workspace.organization.roleCode === "org_owner" ? readOptionalRentalSetup(workspace.organization.organizationId,
       "accounting_book_id" in property ? workspace.books.find(({ id }) => id === property.accounting_book_id)?.operating_entity_id : undefined,
@@ -78,6 +84,13 @@ export default async function RentalPage({ params, searchParams }: {
   const findRenter = firstAction === "find_renter";
   const mainAction = occupied ? "occupied" : findRenter ? "listing" : "existing";
   const formatActivityDate = activityDateFormat(property.time_zone, property.country_code, locale);
+  const isHistory = query.activityAfter !== undefined || query.activityEvent !== undefined;
+  const activityList = activity?.mode === "ready" ? activity : null;
+  const activityItems = activity?.mode === "event" ? [activity.event] : activityList?.events ?? [];
+  const activityIssue = activity?.mode === "invalidCursor" ? copy.activityPageUnavailable
+    : activity?.mode === "missingEvent" ? copy.activityEntryUnavailable
+    : activity?.mode === "historyUnavailable" ? copy.activityHistoryUnavailable
+    : activity?.mode === "error" ? copy.activityUnavailable : null;
   return <div lang={locale} className="mx-auto max-w-4xl space-y-8">
     <Link lang={locale} href={locale === "es-MX" ? "/app/rentals?lang=es-MX" : "/app/rentals"} className="text-sm font-medium text-primary">{copy.back}</Link>
     {preview && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
@@ -104,26 +117,35 @@ export default async function RentalPage({ params, searchParams }: {
       </div> : null}
     </section>
     {optionalSetup && <OptionalRentalSetup setup={optionalSetup} unitId={unit.id} locale={locale} />}
-    {activity && activity.mode !== "unavailable" && <section aria-labelledby="rental-activity" className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
-      <h2 id="rental-activity" className="text-xl font-semibold">{copy.activity}</h2>
-      {activity.mode === "error" ? <p role="alert" className="text-sm text-muted-foreground">{copy.activityUnavailable}</p>
-        : <>
-          {activity.nextAction && <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/45 p-3">
-            <span className="text-sm font-medium">{copy.nextUp}</span>
-            <Button asChild variant="outline" size="sm"><Link href={rentalActivityHref(unit.id, activity.nextAction)}>{activityLabel(activity.nextAction.label, locale)}</Link></Button>
-          </div>}
-          {activity.events.length ? <ol className="divide-y border-y">
-            {activity.events.map((event) => <li key={event.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
-              <div className="min-w-0 space-y-1">
-                <Link className="font-medium underline-offset-4 hover:underline focus-visible:underline" href={rentalActivityHref(unit.id, event)}>
-                  {activityLabel(event.label, locale)}
-                </Link>
-                {event.reference && <p className="break-words font-mono text-xs text-muted-foreground">{event.reference}</p>}
-              </div>
-              <time dateTime={event.occurredAt} className="text-xs text-muted-foreground">{formatActivityDate.format(new Date(event.occurredAt))}</time>
-            </li>)}
-          </ol> : <p className="text-sm text-muted-foreground">{copy.noActivity}</p>}
-        </>}
+    {activity && activity.mode !== "unavailable" && <section id="rental-activity" aria-labelledby="rental-activity-heading" className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
+      <h2 id="rental-activity-heading" className="text-xl font-semibold">{copy.activity}</h2>
+      {activityIssue ? <p role="alert" className="text-sm text-muted-foreground">{activityIssue}</p> : <>
+        {activityList?.total != null ? <p className="text-sm text-muted-foreground">{copy.activityCount(activityList.total)}</p> : null}
+        {activityList?.nextAction && <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/45 p-3">
+          <span className="text-sm font-medium">{copy.nextUp}</span>
+          <Button asChild variant="outline" size="sm"><Link href={rentalActivityHref(unit.id, activityList.nextAction)}>{activityLabel(activityList.nextAction.label, locale)}</Link></Button>
+        </div>}
+        {activityItems.length ? <ol className="divide-y border-y">
+          {activityItems.map((event, index) => <li key={event.eventKey ?? index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
+            <div className="min-w-0 space-y-1">
+              <Link className="font-medium underline-offset-4 hover:underline focus-visible:underline" href={rentalActivityHref(unit.id, event)}>
+                {activityLabel(event.label, locale)}
+              </Link>
+              {event.reference && <p className="break-words font-mono text-xs text-muted-foreground">{event.reference}</p>}
+              {activityList && event.eventKey ? <Link className="inline-flex min-h-11 items-center text-xs underline-offset-4 hover:underline focus-visible:underline"
+                href={activityHref(unit.id, locale, { activityEvent: event.eventKey })}>
+                {copy.viewActivityEntry}<span className="sr-only">, {activityLabel(event.label, locale)}</span>
+              </Link> : null}
+            </div>
+            <time dateTime={event.occurredAt} className="text-xs text-muted-foreground">{formatActivityDate.format(new Date(event.occurredAt))}</time>
+          </li>)}
+        </ol> : <p className="text-sm text-muted-foreground">{isHistory ? copy.noOlderActivity : copy.noActivity}</p>}
+      </>}
+      {isHistory || activityList?.nextKey ? <div className="flex flex-wrap gap-2">
+        {activityList?.nextKey ? <Button asChild variant="outline"><Link href={activityHref(unit.id, locale,
+          { activityAfter: activityList.nextKey })}>{copy.olderActivity}</Link></Button> : null}
+        {isHistory ? <Button asChild variant="outline"><Link href={activityHref(unit.id, locale)}>{copy.newestActivity}</Link></Button> : null}
+      </div> : null}
     </section>}
     <section><h2 className="text-xl font-semibold">{copy.facilities}</h2><dl className="mt-4 grid gap-4 sm:grid-cols-2">{rentalFacilities.map((key) => {
       const access = details[key];

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { privateActivityText, seedRentalTourActivity } from "../scripts/rental-unit-activity-postgres-fixture.mjs";
 
 const key = () => quote(randomUUID());
 const json = (value: object) => `${quote(JSON.stringify(value))}::jsonb`;
@@ -322,4 +323,107 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     originalSignedPdfsRecoveredFromReceipts: true, originalState: prior, unchangedAfterHistoryReads: true,
     activationRecovery: recovery,
   }, null, 2), { mode: 0o600 });
+});
+
+test("a landlord pages and reopens exact rental activity in Spanish", async ({ page, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3285");
+  const postgres = sql<string>("select to_json(current_setting('server_version'));");
+  expect(postgres).toMatch(/^17\./);
+  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
+  const nonce = randomUUID();
+  const email = `activity-${nonce}@example.invalid`;
+  const password = `fixture-${randomUUID()}`;
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !data.user?.email_confirmed_at) throw new Error("A disposable verified landlord is unavailable.");
+  const actor = quote(data.user.id);
+  const { organizationId } = sql<{ organizationId: string }>(`set role service_role; select public.create_organization_as_actor(
+    ${actor},'Synthetic rental activity',${quote(`rental-activity-${nonce}`)},'self_managing','US','en-US','America/New_York',
+    'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()});`);
+  const org = quote(organizationId);
+  function rental(name: string) {
+    const scope = sql<{ unitId: string; propertyId: string }>(`set role authenticated; set request.jwt.claim.sub=${actor};
+      select public.create_homeowner_rental(${org},${json({
+        property: { kind: "new", accountingBookId: null, legalName: "Synthetic owner", entityType: "individual", name,
+          addressLine1: "17 Fixture Lane", addressLine2: "", locality: "Richmond", subdivisionCode: "VA", postalCode: "23220",
+          countryCode: "US", timeZone: "America/New_York" },
+        space: { name, type: "basement", bedrooms: 1, bathrooms: 1, entrance: "private", kitchen: "private", bathroom: "private",
+          laundry: "shared", utilitiesNotes: "", parkingNotes: "" },
+      })},${key()});`);
+    return { organizationId, ...scope };
+  }
+  const primary = rental("Selected activity rental");
+  const sibling = rental("Sibling activity rental");
+  const seed = (scope: typeof primary) => seedRentalTourActivity((statement) => sql(`${statement}\nselect to_json(true);`), scope);
+  const activity = seed(primary);
+  activity.append(1, 16);
+  activity.append(17, 17, { earlier: true });
+  const other = seed(sibling);
+  other.append(1, 1);
+
+  const footprint = () => sql<string>(`select to_json(encode(sha256(convert_to(jsonb_build_array(
+    (select jsonb_agg(to_jsonb(t) order by t.id) from public.rental_tour_requests t where t.organization_id=${org}),
+    (select jsonb_agg(to_jsonb(e) order by e.id) from private.outbox_events e where e.organization_id=${org}),
+    (select jsonb_agg(to_jsonb(e) order by e.id) from audit.audit_events e where e.organization_id=${org}),
+    (select count(*) from private.notification_jobs where organization_id=${org}),
+    (select count(*) from public.payment_attempts where organization_id=${org}))::text,'UTF8')),'hex'));`);
+  const before = footprint();
+  const path = `/app/rentals/${primary.unitId}`;
+  const newest = `${path}?lang=es-MX#rental-activity`;
+  const activityHref = (parameter: "activityAfter" | "activityEvent", value: string) =>
+    `${path}?${parameter}=${value}&lang=es-MX#rental-activity`;
+  const tourHref = `${path}/tours?ref=${activity.reference}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/login?${new URLSearchParams({ next: `${path}?lang=es-MX`, lang: "es-MX" })}`);
+  await page.getByLabel("Correo de trabajo").fill(email);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${path}?lang=es-MX`);
+
+  const panel = page.getByRole("region", { name: "Actividad de la renta" });
+  const confirmed = panel.getByRole("link", { name: "Visita confirmada", exact: true });
+  const previous = panel.getByRole("link", { name: "Actividad anterior", exact: true });
+  const returnToNewest = panel.getByRole("link", { name: "Volver a la actividad más reciente", exact: true });
+  const oldTour = panel.getByRole("link", { name: "Visita reprogramada", exact: true });
+  await expect(panel.getByText("17 registros de actividad", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Revisa la solicitud de visita", exact: true })).toHaveAttribute("href", tourHref);
+  await expect(confirmed).toHaveCount(15);
+  await expect(oldTour).toHaveCount(0);
+  const olderPage = activityHref("activityAfter", activity.eventKey(2));
+  await expect(previous).toHaveAttribute("href", olderPage);
+  await previous.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${olderPage}`);
+  await expect(panel.getByText("17 registros de actividad", { exact: true })).toBeVisible();
+  await expect(confirmed).toHaveCount(1);
+  await expect(oldTour).toHaveAttribute("href", tourHref);
+  await expect(previous).toHaveCount(0);
+  const olderEntry = activityHref("activityEvent", activity.eventKey(17));
+  const exact = panel.getByRole("link", { name: "Ver detalle de la actividad, Visita reprogramada", exact: true });
+  await expect(exact).toHaveAttribute("href", olderEntry);
+  await exact.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${olderEntry}`);
+  await expect(oldTour).toHaveAttribute("href", tourHref);
+  await expect(panel.locator("time")).toHaveAttribute("datetime", /\.123455(?:Z|[+-]\d{2}:\d{2})$/);
+  await expect(confirmed).toHaveCount(0);
+  const html = await page.content();
+  expect(html).not.toContain(privateActivityText);
+  expect(html).not.toContain(activity.id(17));
+  await expect(returnToNewest).toHaveAttribute("href", newest);
+
+  for (const parameter of ["activityAfter", "activityEvent"] as const) {
+    await page.goto(activityHref(parameter, other.eventKey(1)));
+    await expect(panel.getByRole("alert")).toContainText(parameter === "activityAfter"
+      ? "Esta página de actividad ya no está disponible." : "Este registro de actividad no está disponible.");
+    await expect(confirmed).toHaveCount(0);
+    await expect(oldTour).toHaveCount(0);
+    await expect(panel.getByText(other.reference)).toHaveCount(0);
+    await expect(returnToNewest).toHaveAttribute("href", newest);
+  }
+  await returnToNewest.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${newest}`);
+  await expect(confirmed).toHaveCount(15);
+  expect(footprint()).toBe(before);
+  await testInfo.attach("landlord-rental-activity", { contentType: "application/json", body: JSON.stringify({
+    postgres, locale: "es-MX", viewportWidth: 390, unitId: primary.unitId, total: 17, pageSizes: [15, 2],
+    olderPage, olderEntry, exactOlderEntry: true, foreignCursorAndEntryDenied: true, readSideEffects: false,
+  }) });
 });
