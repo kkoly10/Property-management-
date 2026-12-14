@@ -69,3 +69,66 @@ test("the property register pages tied names, keeps full totals and opens the ex
     await Promise.all([adminContext.close(), scopedContext.close()]);
   }
 });
+
+test("the vendor directory pages historical records and opens the exact archived vendor", async ({ browser, baseURL }, testInfo) => {
+  const vendorsPath = "/app/vendors";
+  const { admin, predecessor, password, org, command, createOrder, read, sql, nonce } = await prepareLocalMaintenance();
+  const archivedName = "ZZZ Retained contractor";
+  const vendorId = read<string>(`select to_json(id) from public.vendors where organization_id=${org};`);
+  createOrder(admin, "retained vendor assignment", 1000);
+  command(admin, `update_vendor(${org},${quote(vendorId)},${quote(archivedName)},null,null,'archived',${quote(`vendor-browser-archive-${nonce}`)})`);
+  sql(`insert into public.vendors(organization_id,display_name,status)
+    select ${org},'Synthetic tied contractor','archived' from generate_series(1,27);
+    insert into public.vendors(organization_id,display_name,status)
+    values(${org},'Active fixture contractor','active'),(${org},'Inactive fixture contractor','inactive');`);
+  const archivedIds = read<string[]>(`select jsonb_agg(id order by display_name,id) from public.vendors where organization_id=${org} and status='archived';`);
+  expect(archivedIds).toHaveLength(28);
+  expect(archivedIds.at(-1)).toBe(vendorId);
+
+  const [adminContext, scopedContext] = await Promise.all([
+    browser.newContext({ baseURL, viewport: { width: 1100, height: 900 } }),
+    browser.newContext({ baseURL, viewport: { width: 390, height: 844 } }),
+  ]);
+  try {
+    const adminPage = await adminContext.newPage();
+    await signIn(adminPage, admin.email, password, vendorsPath);
+    await expect(adminPage.getByText(/30 vendors on record/)).toBeVisible();
+    await adminPage.getByRole("link", { name: "Archived (28)", exact: true }).click();
+    const rows = adminPage.locator('a[href^="/app/vendors/"]');
+    const shownIds = () => rows.evaluateAll((links) => links.map((link) => link.getAttribute("href")?.split("/").at(-1)));
+    await expect(rows).toHaveCount(25);
+    expect(await shownIds()).toEqual(archivedIds.slice(0, 25));
+    const next = adminPage.getByRole("link", { name: "Next page", exact: true });
+    const nextPath = await next.getAttribute("href");
+    expect(nextPath).toBe(`${vendorsPath}?view=archived&after=archived.${archivedIds[24]}`);
+    await next.click();
+    await expect(rows).toHaveCount(3);
+    expect(await shownIds()).toEqual(archivedIds.slice(25));
+    await rows.filter({ hasText: archivedName }).click();
+    await expect(adminPage).toHaveURL(`${baseURL}${vendorsPath}/${vendorId}`);
+    await expect(adminPage.getByRole("heading", { name: archivedName, exact: true })).toBeVisible();
+    await expect(adminPage.getByText("Work orders", { exact: true }).locator("..").getByText("1", { exact: true })).toBeVisible();
+
+    const scopedPage = await scopedContext.newPage();
+    await signIn(scopedPage, predecessor.email, password, vendorsPath);
+    await expect(scopedPage.getByRole("link", { name: "All (0)", exact: true })).toBeVisible();
+    await scopedPage.goto(nextPath!);
+    await expect(scopedPage.getByText("Vendor page unavailable", { exact: true })).toBeVisible();
+    await scopedPage.goto(`${vendorsPath}/${vendorId}`);
+    await expect(scopedPage.getByText("This page could not be found.", { exact: true })).toBeVisible();
+    await expect(scopedPage.getByRole("heading", { name: archivedName, exact: true })).toHaveCount(0);
+
+    sql(`update public.vendors set status='inactive' where organization_id=${org} and id=${quote(archivedIds[24])};`);
+    await adminPage.goto(nextPath!);
+    await expect(adminPage.getByText("Vendor page unavailable", { exact: true })).toBeVisible();
+    await adminPage.getByRole("link", { name: "Return to the first page", exact: true }).click();
+    await expect(adminPage.getByRole("link", { name: "Archived (27)", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(rows).toHaveCount(25);
+    await testInfo.attach("vendor-directory-page-recovery-readback", { contentType: "application/json", body: JSON.stringify({
+      vendorId, pageSizes: [25, 3], allTotal: 30, archivedTotal: 28, afterArchiveFilterChange: 27,
+      exactArchivedDetail: true, scopedDenial: true, staleCursorRecovery: true,
+    }) });
+  } finally {
+    await Promise.all([adminContext.close(), scopedContext.close()]);
+  }
+});

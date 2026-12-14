@@ -37,7 +37,7 @@ it("shows totals separately from the bounded page and preserves the exact detail
   expect(screen.getByText(/57 vendors on record/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Archived (20)" })).toHaveAttribute("href", "/app/vendors?view=archived");
   expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", `/app/vendors?view=all&after=all.${nextId}`);
-  expect(screen.getByRole("heading", { name: "Contractor 1", exact: true }).closest("a")).toHaveAttribute("href", `/app/vendors/${items[0].vendorId}`);
+  expect(screen.getByRole("heading", { name: "Contractor 1" }).closest("a")).toHaveAttribute("href", `/app/vendors/${items[0].vendorId}`);
 });
 
 it("offers a first-page recovery when an archived anchor leaves the filter", async () => {
