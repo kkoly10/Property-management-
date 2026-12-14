@@ -78,7 +78,10 @@ export const rentalListingPublicationTargetSchema = z.object({
   organizationId: z.uuid(), unitId: z.uuid(), listingId: z.uuid(), actorId: z.uuid(),
 }).strict();
 export type RentalListingPublicationTarget = z.infer<typeof rentalListingPublicationTargetSchema>;
-export const rentalListingPublicationStateSchema = rentalListingStatusReceiptSchema.extend({ availableOn: z.iso.date() });
+export const rentalListingPublicationStateSchema = rentalListingStatusReceiptSchema.extend({
+  availableOn: z.iso.date(),
+  inventoryBlocked: z.boolean().optional(),
+});
 export type RentalListingPublicationState = z.infer<typeof rentalListingPublicationStateSchema>;
 
 export const rotateRentalListingSchema = z.object({

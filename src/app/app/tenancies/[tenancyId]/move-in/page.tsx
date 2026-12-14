@@ -10,6 +10,7 @@ import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { moveInCopy } from "@/lib/tenancies/move-in-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { moveInState, reservationReleaseState } from "@/lib/tenancies/move-in-state";
 import { HandoverActivityList, handoverHistoryHref } from "./handover-activity-list";
 import { MoveInHandoverForm } from "./handover-form";
@@ -138,7 +139,8 @@ export default async function MoveInPage({ params, searchParams }: {
   const references = moveIn.state === "handed_over" && moveIn.conditionReference;
   const planned = mayEdit && moveIn.status === "scheduled" && !scheduledWindowEnded;
   const noShow = mayEdit && moveIn.status === "scheduled" && moveIn.state === "planned" && moveIn.plannedOn && moveIn.plannedOn <= moveIn.localToday;
-  const canHandover = mayEdit && (moveIn.status === "scheduled" || moveIn.status === "active") && moveIn.startOn <= moveIn.localToday;
+  const canHandover = !moveIn.inventoryBlocked && mayEdit && (moveIn.status === "scheduled" || moveIn.status === "active")
+    && moveIn.startOn <= moveIn.localToday;
   const parsedRelease = reservationReleaseState.safeParse(release.data);
   const reservation = parsedRelease.success ? parsedRelease.data : null;
   const financialBlockers = reservation?.financialBlockers ?? [];
@@ -163,6 +165,8 @@ export default async function MoveInPage({ params, searchParams }: {
       {scheduledWindowEnded && moveIn.endOn ? <p className="text-sm text-muted-foreground">
         {copy.window(moveIn.endOn)}
       </p> : null}
+      {moveIn.inventoryBlocked && (moveIn.status === "scheduled" || (moveIn.status === "active" && moveIn.state !== "handed_over"))
+        ? <p role="alert" className="text-sm">{mixedHomeInventoryCopy[locale]}</p> : null}
       <h2 className="text-sm text-muted-foreground">{copy.physical}</h2>
       <p className="font-semibold">{copy.state[moveIn.state]}</p>
       {moveIn.plannedOn ? <p className="text-sm">{copy.appointment} {moveIn.plannedOn}</p> : null}
@@ -170,7 +174,7 @@ export default async function MoveInPage({ params, searchParams }: {
         <p className="text-sm">{copy.actual} {moveIn.handedOverOn}</p>
         <p className="text-sm">{copy.keys} {moveIn.keysTransferred}</p>
         <p className="break-words text-sm">{moveIn.conditionReference}</p>
-        {moveIn.status === "scheduled" && !scheduledWindowEnded ? <p className="text-sm text-muted-foreground">
+        {moveIn.status === "scheduled" && !scheduledWindowEnded && !moveIn.inventoryBlocked ? <p className="text-sm text-muted-foreground">
           {copy.eligible}
         </p> : null}
       </> : null}

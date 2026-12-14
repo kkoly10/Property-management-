@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { rentalFixture } from "@/lib/validation/homeowner-rental.fixture";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 const { rpc, getUser, context } = vi.hoisted(() => ({ rpc: vi.fn(), getUser: vi.fn(), context: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc, auth: { getUser } }) }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: context }));
@@ -58,5 +59,14 @@ describe("homeowner creation API", () => {
     expect((await POST(request())).status).toBe(422);
     rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "COMMAND_IN_PROGRESS" } });
     expect((await POST(request())).status).toBe(503);
+  });
+  it.each([false, true])("preserves the actionable mixed-home refusal for guided setup %s", async (saved) => {
+    const input = request();
+    if (saved) input.headers.set("x-crecy-setup-revision", "3");
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: mixedHomeInventoryCode } });
+    const response = await POST(input);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: mixedHomeInventoryCopy["en-US"], code: mixedHomeInventoryCode });
+    expect(rpc.mock.calls[0][0]).toBe(saved ? "complete_inventory_setup" : "create_homeowner_rental");
   });
 });

@@ -23,6 +23,7 @@ import {
 } from "@/lib/validation/rental-listing";
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { rentalListingPath } from "../../listing-path";
 import { LISTING_DRAFT_COPY, SPANISH_LISTING_ERRORS } from "./listing-draft-copy";
 
@@ -94,11 +95,12 @@ function currentRequirements(form: FormState): ApplicationRequirementsInput | nu
 }
 
 export function RentalListingForm({
-  organizationId, actorId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true, locale = "en-US",
+  organizationId, actorId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true,
+  inventoryBlocked = false, locale = "en-US",
 }: {
   organizationId: string; actorId: string | null; unitId: string; unitName: string; currencyCode: string;
   initialListing: RentalListingRow | null; initialPhotos: ListingPhotoOption[];
-  shareOrigin: string; disabled: boolean; canApply?: boolean; locale?: AuthEntryLocale;
+  shareOrigin: string; disabled: boolean; canApply?: boolean; inventoryBlocked?: boolean; locale?: AuthEntryLocale;
 }) {
   const copy = LISTING_DRAFT_COPY[locale];
   const spanish = locale === "es-MX";
@@ -123,7 +125,7 @@ export function RentalListingForm({
   const rotateOperationRef = useRef<{ key: string; body: unknown } | null>(null);
   const visibilityOperationRef = useRef<{ key: string; body: unknown; visibility: "unlisted" | "discoverable" } | null>(null);
   const versionRef = useRef(initialListing?.version ?? 0);
-  const shareUrl = listing && !publication ? `${shareOrigin}/l/${listing.public_id}` : null;
+  const shareUrl = listing && !publication && !inventoryBlocked ? `${shareOrigin}/l/${listing.public_id}` : null;
   const interactionLocked = disabled || busy || uncertain !== null || publication !== null;
   const publicationScopeChanged = publication && (publication.attempt.actorId !== actorId
     || publication.attempt.organizationId !== organizationId || publication.attempt.unitId !== unitId
@@ -237,7 +239,7 @@ export function RentalListingForm({
   }
 
   async function publish() {
-    if (disabled || busy || dirty || !listing || !actorId || uncertain || publicationInFlight.current
+    if (inventoryBlocked || disabled || busy || dirty || !listing || !actorId || uncertain || publicationInFlight.current
       || publicationScopeChanged || publication?.phase === "changed" || (!publication && !publishReady)) return;
     let recovery: Exclude<PublicationRecovery, { phase: "changed" }> = publication ?? {
       phase: "receipt",
@@ -274,7 +276,7 @@ export function RentalListingForm({
       if (response.status !== 200) return;
       const current = rentalListingPublicationStateSchema.parse(await response.json());
       if (current.listingId !== listingId) return;
-      if (current.version > recovery.receipt.version) {
+      if (current.inventoryBlocked || current.version > recovery.receipt.version) {
         setPublication({ phase: "changed", attempt: recovery.attempt, current });
         return;
       }
@@ -359,7 +361,8 @@ export function RentalListingForm({
   }
 
   async function changeVisibility(visibility: "unlisted" | "discoverable") {
-    if (disabled || busy || dirty || !listing || publication || publicationInFlight.current || listing.status !== "published"
+    if ((inventoryBlocked && visibility === "discoverable") || disabled || busy || dirty || !listing
+      || publication || publicationInFlight.current || listing.status !== "published"
       || (uncertain !== null && uncertain !== "visibility")) return;
     if (!visibilityOperationRef.current) {
       visibilityOperationRef.current = {
@@ -495,11 +498,13 @@ export function RentalListingForm({
           <AlertTitle>{
             publicationScopeChanged ? copy.publication.scopeChanged : busy ? copy.publication.checking
               : publication.phase === "receipt" ? copy.unknownResult
-              : publication.phase === "readback" ? copy.publication.readUnavailable : copy.publication.changed
+              : publication.phase === "readback" ? copy.publication.readUnavailable
+                : publication.current.inventoryBlocked ? copy.inventoryUnavailable : copy.publication.changed
           }</AlertTitle>
           {!busy ? <AlertDescription>
             {!publicationScopeChanged && (publication.phase === "receipt" ? <p>{copy.publication.retryHint}</p>
-              : publication.phase === "changed" ? <p>{copy.publication.current(copy.statusNames[publication.current.status])}</p> : <p>{copy.publication.readHint}</p>)}
+              : publication.phase === "changed" ? <p>{publication.current.inventoryBlocked ? mixedHomeInventoryCopy[locale]
+                : copy.publication.current(copy.statusNames[publication.current.status])}</p> : <p>{copy.publication.readHint}</p>)}
             <div className="flex flex-wrap items-center gap-3">
               {!publicationScopeChanged && publication.phase !== "changed" ? <Button type="button" variant="outline" size="sm" onClick={() => void publish()}>
                 {publication.phase === "receipt" ? copy.publication.retry : copy.publication.recheck}
@@ -510,20 +515,23 @@ export function RentalListingForm({
         </Alert>
       ) : null}
       {message ? <Alert><AlertTitle>{copy.update}</AlertTitle><AlertDescription>{message}</AlertDescription></Alert> : null}
+      {inventoryBlocked ? <p role="alert" className="text-sm">{mixedHomeInventoryCopy[locale]}</p> : null}
 
       {listing && !publication ? (
         <section className="rounded-xl border bg-card p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{copy.shareStatus}</p>
-              <p className="mt-1 text-lg font-semibold capitalize">{copy.statusNames[listing.status]}</p>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                {copy.statusVisibility[listing.status === "published" && listing.visibility === "discoverable" ? "discoverable" : listing.status]}
+              <p className="mt-1 text-lg font-semibold capitalize">
+                {inventoryBlocked ? copy.inventoryUnavailable : copy.statusNames[listing.status]}
               </p>
+              {!inventoryBlocked ? <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+                {copy.statusVisibility[listing.status === "published" && listing.visibility === "discoverable" ? "discoverable" : listing.status]}
+              </p> : null}
             </div>
-            <span className="w-fit rounded-full border px-3 py-1.5 text-xs font-semibold">
+            {!inventoryBlocked ? <span className="w-fit rounded-full border px-3 py-1.5 text-xs font-semibold">
               {privateStatus ? copy.draftBadge : listing.visibility === "discoverable" ? copy.discovery.badge : copy.unlistedBadge}
-            </span>
+            </span> : null}
           </div>
           {shareUrl ? (
             <div className="mt-5 flex flex-col gap-2 border-t pt-4 sm:flex-row">
@@ -536,11 +544,11 @@ export function RentalListingForm({
               </Button>
             </div>
           ) : null}
-          {listing.status === "published" ? (
+          {listing.status === "published" && (!inventoryBlocked || listing.visibility === "discoverable") ? (
             <div className="mt-4 flex flex-col gap-3 rounded-lg bg-muted/45 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+              {!inventoryBlocked ? <p className="max-w-xl text-sm leading-6 text-muted-foreground">
                 {listing.visibility === "discoverable" ? copy.discovery.on : copy.discovery.off}
-              </p>
+              </p> : null}
               <Button
                 type="button"
                 variant={listing.visibility === "discoverable" ? "outline" : "default"}
@@ -715,7 +723,7 @@ export function RentalListingForm({
                 <Pause aria-hidden="true" className="h-4 w-4" />{copy.pause}
               </Button>
             ) : listing && listing.status !== "closed" && !publication ? (
-              <Button type="button" disabled={interactionLocked || !actorId || !publishReady} onClick={() => void publish()}>
+              <Button type="button" disabled={inventoryBlocked || interactionLocked || !actorId || !publishReady} onClick={() => void publish()}>
                 <Send aria-hidden="true" className="h-4 w-4" />{copy.publish}
               </Button>
             ) : null}

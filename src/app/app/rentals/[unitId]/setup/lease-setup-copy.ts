@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 
 const english = {
   back: "Back to my rental",
@@ -199,6 +200,7 @@ export function leaseAgreementStatus(status: string, scanState: string | null, l
 }
 
 export const SPANISH_LEASE_ERRORS: Readonly<Record<string, string>> = {
+  [mixedHomeInventoryCopy["en-US"]]: mixedHomeInventoryCopy["es-MX"],
   "Enter a name for this rental household.": "Ingresa un nombre para el hogar.",
   "Enter valid lease and first-charge dates.": "Ingresa fechas válidas para el contrato y el primer cargo.",
   "The first charge must be today or later and within the lease. Put earlier unpaid amounts in the opening balance.": "El primer cargo debe ser hoy o más adelante y estar dentro del contrato. Registra los montos anteriores pendientes en el saldo inicial.",

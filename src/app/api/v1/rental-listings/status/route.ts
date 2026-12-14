@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { getRentalListingPublicationState } from "@/lib/data/rental-listings";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import {
   rentalListingPublicationReceiptSchema, rentalListingPublicationTargetSchema, rentalListingPublishActorHeader,
   rentalListingPublishReceiptHeader, rentalListingPublishRejectionHeader, rentalListingStatusSchema,
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const message = error?.message ?? "";
+    if (message === mixedHomeInventoryCode) return reject(mixedHomeInventoryCopy["en-US"], 422);
     if (error?.code === "42501") return reject("This listing is outside your rental scope.", 403);
     if (message.includes("LISTING_VERSION_CONFLICT")) return reject("This listing changed elsewhere. Reload before changing its status.", 409);
     if (message.includes("RENTAL_LISTING_PUBLIC_UNAVAILABLE")) return reject("This workspace is unavailable for public listings.", 422);

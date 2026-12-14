@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { readMoveInAppointmentReceipt, readMoveInHandoverReceipt, readReservationReleaseReceipt } from "@/lib/tenancies/move-in-state";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 
 const request = z.object({
   organizationId: z.uuid(),
@@ -24,6 +25,7 @@ const handoverRequest = request.extend({
 });
 
 const errorMessages: Record<string, string> = {
+  [mixedHomeInventoryCode]: mixedHomeInventoryCopy["en-US"],
   MOVE_IN_VERSION_CONFLICT: "The move-in record changed. Reload this page before trying again.",
   IDEMPOTENCY_CONFLICT: "This form has already been used. Reload the move-in record before trying again.",
   MOVE_IN_INVALID_DATE: "Choose a date within the recorded lease. Actual events must be today or earlier.",

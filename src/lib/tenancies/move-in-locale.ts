@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 
 export function physicalHandoverPath(tenancyId: string, locale: AuthEntryLocale) {
   return `/app/tenancies/${tenancyId}/move-in${locale === "es-MX" ? "?lang=es-MX" : ""}#physical-handover`;
@@ -76,6 +77,7 @@ export const moveInCopy = {
 } as const;
 
 const handoverErrors: Record<string, string> = {
+  [mixedHomeInventoryCopy["en-US"]]: mixedHomeInventoryCopy["es-MX"],
   "Check the handover date, key count and condition reference, and confirm the lease and rent dates.":
     "Revisa la fecha de entrega, la cantidad de llaves y la referencia del estado de la vivienda. Confirma las fechas del contrato y del calendario de cobros.",
   "The workspace changed. Reopen the tenancy in its own workspace.":

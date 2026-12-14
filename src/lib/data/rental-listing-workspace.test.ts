@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ workspace: vi.fn(), listings: vi.fn(), from: vi.fn(),
+const mocks = vi.hoisted(() => ({ workspace: vi.fn(), listings: vi.fn(), from: vi.fn(), rpc: vi.fn(),
   select: vi.fn(), eq: vi.fn(), neq: vi.fn() }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: mocks.workspace }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: mocks.from }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: mocks.from, rpc: mocks.rpc }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { getRentalListingPublicationState, getRentalListingWorkspace } from "./rental-listings";
@@ -32,6 +32,7 @@ beforeEach(() => {
     order: vi.fn().mockReturnThis(), data: [], error: null };
   mocks.from.mockImplementation((table: string) => table === "rental_listings" ? listings : emptyRows);
   mocks.listings.mockResolvedValue({ data: null, error: null });
+  mocks.rpc.mockResolvedValue({ data: false, error: null });
 });
 
 it("uses the private rental property's exact book for a new listing", async () => {
@@ -82,4 +83,21 @@ it("does not substitute a separate listing for the old exact editor", async () =
   mocks.workspace.mockResolvedValue(workspace);
   mocks.listings.mockResolvedValue({ data: { id: publicId }, error: null });
   expect(await getRentalListingPublicationState(publicationTarget)).toEqual({ mode: "unavailable" });
+});
+
+it("marks the retained listing as unavailable for sharing without rewriting its published receipt", async () => {
+  mocks.workspace.mockResolvedValue({ ...workspace, books: [] });
+  mocks.listings.mockResolvedValue({ data: {
+    id: listingId, public_id: publicId, status: "published", visibility: "unlisted", version: 4, available_on: "2026-12-31",
+    currency_code: "CAD",
+  }, error: null });
+  mocks.rpc.mockResolvedValue({ data: true, error: null });
+  expect(await getRentalListingWorkspace(unitId)).toMatchObject({ mode: "ready", inventoryBlocked: true,
+    listing: { id: listingId, status: "published" } });
+  expect(await getRentalListingPublicationState(publicationTarget)).toMatchObject({ mode: "ready", listing: {
+    listingId, publicId, status: "published", inventoryBlocked: true,
+  } });
+  expect(mocks.rpc.mock.calls).toEqual(Array.from({ length: 2 }, () => ["get_rental_inventory_blocker", {
+    p_organization_id: orgId, p_unit_id: unitId,
+  }]));
 });

@@ -27,6 +27,7 @@ export const moveInState = z.object({
   localToday: z.iso.date(),
   startOn: z.iso.date(),
   endOn: z.iso.date().nullable(),
+  inventoryBlocked: z.boolean().optional(),
   canManage: z.boolean(),
   version: z.number().int().nonnegative(),
   state: z.enum(["unplanned", "planned", "no_show", "handed_over"]),

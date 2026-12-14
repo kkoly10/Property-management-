@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { applicationEvidenceLabels } from "@/lib/validation/rental-listing";
 
 const english = {
@@ -32,6 +33,7 @@ const english = {
   update: "Listing update",
   statusNames: { draft: "draft", published: "published", paused: "paused", closed: "closed" },
   shareStatus: "Share status",
+  inventoryUnavailable: "Unavailable for sharing",
   statusVisibility: {
     draft: "This draft is visible only inside your management workspace.",
     published: "Anyone with the link can view this listing. It is not included in Crecy search.",
@@ -160,6 +162,7 @@ const spanish: typeof english = {
   update: "Actualización del anuncio",
   statusNames: { draft: "Borrador", published: "Publicado", paused: "En pausa", closed: "Cerrado" },
   shareStatus: "Estado del anuncio",
+  inventoryUnavailable: "No disponible para compartir",
   statusVisibility: {
     draft: "Este borrador solo se puede ver en tu espacio de trabajo.",
     published: "Cualquier persona con el enlace puede ver el anuncio. Queda fuera de la búsqueda de Crecy.",
@@ -260,6 +263,7 @@ const spanish: typeof english = {
 export const LISTING_DRAFT_COPY: Record<AuthEntryLocale, typeof english> = { "en-US": english, "es-MX": spanish };
 
 export const SPANISH_LISTING_ERRORS = new Map([
+  [mixedHomeInventoryCopy["en-US"], mixedHomeInventoryCopy["es-MX"]],
   ["Your selected workspace changed. Reopen the unit in its own workspace.", "Cambió el espacio de trabajo. Vuelve a abrir la renta en su espacio original."],
   ["Sign in to manage this listing.", "Inicia sesión para administrar el anuncio."],
   ["Sign in as the original operator to finish publishing this listing.", "Inicia sesión con la cuenta original para terminar de publicar el anuncio."],

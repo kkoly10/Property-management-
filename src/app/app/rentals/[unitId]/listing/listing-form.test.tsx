@@ -10,6 +10,7 @@ vi.mock("@/lib/supabase/client", () => ({
 import { RentalListingForm } from "./listing-form";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import {
   rentalListingPublishActorHeader, rentalListingPublishReceiptHeader, rentalListingPublishRejectionHeader,
 } from "@/lib/validation/rental-listing";
@@ -46,11 +47,12 @@ const photo: ListingPhotoOption = {
   altText: "Private basement entrance", sortOrder: 0, attached: true,
 };
 
-function editor(initialListing: RentalListingRow | null = listing, initialPhotos = [photo], locale: AuthEntryLocale = "en-US", actorId = ACTOR) {
+function editor(initialListing: RentalListingRow | null = listing, initialPhotos = [photo], locale: AuthEntryLocale = "en-US",
+  actorId = ACTOR, inventoryBlocked = false) {
   return <RentalListingForm
     organizationId={ORG} actorId={actorId} unitId={UNIT} unitName="Basement apartment" currencyCode="USD"
     initialListing={initialListing} initialPhotos={initialPhotos}
-    shareOrigin="https://rent.crecyos.com" disabled={false} locale={locale}
+    shareOrigin="https://rent.crecyos.com" disabled={false} locale={locale} inventoryBlocked={inventoryBlocked}
   />;
 }
 function mount(initialListing?: RentalListingRow | null, initialPhotos?: ListingPhotoOption[], locale?: AuthEntryLocale) {
@@ -67,6 +69,25 @@ afterEach(() => {
 });
 
 describe("shareable listing recovery", () => {
+  it("withholds sharing and keeps closure available for a retained mixed-inventory listing", () => {
+    render(editor({ ...listing, status: "published", visibility: "discoverable" }, [photo], "es-MX", ACTOR, true));
+    expect(screen.getByText(mixedHomeInventoryCopy["es-MX"])).toBeVisible();
+    expect(screen.queryByDisplayValue(`https://rent.crecyos.com/l/${PUBLIC}`)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pausa/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Cierra/ })).toBeEnabled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not treat the original receipt as shareable when exact current inventory is blocked", async () => {
+    mocks.fetch.mockImplementationOnce(publicationReceipt)
+      .mockResolvedValueOnce(okay({ ...livePublication, inventoryBlocked: true }));
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Publish share link" }));
+    expect(await screen.findByText(mixedHomeInventoryCopy["en-US"])).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(`https://rent.crecyos.com/l/${PUBLIC}`)).not.toBeInTheDocument();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  });
   it("corrects an invalid Spanish draft field before sending and retries the same Canadian request after a timeout", async () => {
     mocks.fetch.mockResolvedValueOnce(okay({ error: "upstream timeout" }, 502)).mockResolvedValueOnce(okay({
       listingId: LISTING, publicId: PUBLIC, status: "draft", visibility: "unlisted", version: 1, photoCount: 0,

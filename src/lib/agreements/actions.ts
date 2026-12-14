@@ -10,6 +10,7 @@ import { resolveEsignConsent } from "@/lib/data/signatures";
 import { scheduleCriticalRentalMail } from "@/lib/notifications/rental-fast-mail";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { signDocumentSchema } from "@/lib/validation/documents";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 
 const surfaceSchema = z.enum(["operator", "participant"]);
 const checkbox = z.literal("on");
@@ -37,6 +38,7 @@ function actionError(message: string): { status: "error"; message: string } {
 
 function agreementError(code: string | undefined) {
   switch (code) {
+    case mixedHomeInventoryCode: return actionError(mixedHomeInventoryCopy["en-US"]);
     case "WORKSPACE_NEW_WORK_UNAVAILABLE": return actionError("This workspace has stopped accepting new signing requests.");
     case "MFA_REQUIRED": return actionError("Verify with your authenticator, then try again.");
     case "AGREEMENT_SIGNERS_UNAVAILABLE": return actionError("Each renter needs a separate verified Crecy account. Check the addresses with the renters before trying again.");

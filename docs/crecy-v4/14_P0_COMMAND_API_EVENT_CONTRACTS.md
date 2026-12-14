@@ -915,6 +915,25 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 - `SetRentalListingVisibility(organizationId, listingId, expectedVersion, visibility, idempotencyKey)` is an authenticated self-managing operator command. `discoverable` requires the exact listing to already be published with a meaningful description and at least one scanner-clean approved photo. Event: `rental_listing.visibility_changed`.
 - `SearchPublicRentalListings(filters, cursor, limit)` is service-role-only. It returns only `published + discoverable` sanitized listing snapshots, one approved clean hero image, and a bounded `(discovered_at,id)` keyset cursor.
 
+### Rooms and whole-home inventory
+
+A self-managing property supports room rentals or a whole-home rental.
+The database refuses a new combination of these two declared unit types
+on the same property and serializes changes at that exact property. The
+check uses the selected property ID and current unit records. An archived
+or retired sibling still counts while it has a live tenancy. Separate
+properties, multiple rooms and professional inventory use their existing
+rules.
+
+For previously recorded mixed inventory, public listings and prospect
+admission remain unavailable. Fresh publication, reservation and handover
+commands return `MIXED_HOME_INVENTORY_UNSUPPORTED` to the authorized
+operator. `get_rental_inventory_blocker` returns that availability flag to
+operators with the existing property or lease management scope. Scheduled
+starts skip the affected inventory and keep processing eligible rentals.
+Existing terms, receipts, handback and authorized cancellation remain
+available. The restriction creates no new charge or possession record.
+
 ### Scheduled reservation release
 
 - `release_unstarted_tenancy_reservation(organizationId, tenancyId, expectedMoveInVersion, operationId, evidenceReference, confirmed)` records an organization owner's authorized external cancellation decision before handover. The owner needs current property lease authority and MFA. The command releases the unit reservation, ends future charge schedules and retains lease dates, signed evidence and history. Charge, payment, ledger, or external deposit records require a settlement review, including settled activity. Exact retries replay the original receipt and `tenancy.reservation_released` is recorded once.

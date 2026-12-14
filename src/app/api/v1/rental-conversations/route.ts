@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { scheduleCriticalRentalMail } from "@/lib/notifications/rental-fast-mail";
+import { mixedHomeInventoryCode } from "@/lib/tenancies/rental-inventory";
 import { conversationHistoryPage, conversationMessageInput, conversationReference, conversationState, conversationToken,
   prospectTourReference, prospectTourState } from "@/lib/rental-conversation";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -100,7 +101,9 @@ export async function POST(request: NextRequest) {
         p_action: input.action === "tour-cancel" ? "cancel" : "reschedule", p_operation: input.operation,
         ...(input.action === "tour-reschedule" ? { p_preferences: input.preferences } : {}),
       });
-      if (error?.message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return response({ error: "This tour is no longer open for new times." }, 409);
+      if (error?.message === "WORKSPACE_NEW_WORK_UNAVAILABLE" || error?.message === mixedHomeInventoryCode) {
+        return response({ error: "This tour is no longer open for new times." }, 409);
+      }
       if (error?.message === "TOUR_CHANGE_WAIT") return response({ error: "Wait a moment before proposing new times again." }, 409);
       if (error?.code === "40001" || error?.code === "23505") return response({ error: "This tour changed. Reload it and try again." }, 409);
       if (error?.code === "23514") return response({ error: "This tour can no longer be changed this way." }, 409);

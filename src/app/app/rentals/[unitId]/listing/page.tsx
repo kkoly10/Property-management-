@@ -61,6 +61,7 @@ export default async function RentalListingManagementPage({
         initialPhotos={workspace.photos}
         shareOrigin={shareOrigin}
         canApply={workspace.canApply}
+        inventoryBlocked={workspace.inventoryBlocked}
         disabled={preview}
         locale={locale}
       />

@@ -31,13 +31,24 @@ export type RentalListingWorkspace = {
   mode: "setup" | "ready" | "error" | "unavailable" | "not_found";
   organizationId: string | null; actorId: string | null; unitId: string; unitName: string; currencyCode: string;
   canApply: boolean;
+  inventoryBlocked: boolean;
   listing: RentalListingRow | null; photos: ListingPhotoOption[];
 };
+
+async function readInventoryBlocker(
+  supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string, unitId: string, selfManaging: boolean,
+) {
+  if (!selfManaging) return false;
+  const { data, error } = await supabase.rpc("get_rental_inventory_blocker", { p_organization_id: organizationId, p_unit_id: unitId });
+  if (error || typeof data !== "boolean") throw new Error("Rental inventory could not be checked.");
+  return data;
+}
+
 export async function getRentalListingWorkspace(unitId: string): Promise<RentalListingWorkspace> {
   const rental = await getRentalWorkspace(unitId);
   const canApply = rental.organization?.customerPath !== "property_manager";
   const base = { organizationId: rental.organization?.organizationId ?? null, actorId: rental.actorId,
-    unitId, unitName: "Rental", currencyCode: "USD", canApply, listing: null, photos: [] };
+    unitId, unitName: "Rental", currencyCode: "USD", canApply, inventoryBlocked: false, listing: null, photos: [] };
   if (rental.mode === "setup") return { ...base, mode: "setup" };
   if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
   if (rental.mode === "error") return { ...base, mode: "error" };
@@ -50,9 +61,12 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
   try {
     const supabase = await createClient();
     const organizationId = rental.organization.organizationId;
-    const listingResult = await supabase.from("rental_listings")
-      .select("id,public_id,organization_id,property_id,unit_id,title,summary,rent_amount_minor,currency_code,available_on,lease_term_text,pets_text,utilities_text,parking_text,application_requirements,status,visibility,version,published_at,discovered_at")
-      .eq("organization_id", organizationId).eq("unit_id", unitId).neq("status", "closed").maybeSingle();
+    const [listingResult, inventoryBlocked] = await Promise.all([
+      supabase.from("rental_listings")
+        .select("id,public_id,organization_id,property_id,unit_id,title,summary,rent_amount_minor,currency_code,available_on,lease_term_text,pets_text,utilities_text,parking_text,application_requirements,status,visibility,version,published_at,discovered_at")
+        .eq("organization_id", organizationId).eq("unit_id", unitId).neq("status", "closed").maybeSingle(),
+      readInventoryBlocker(supabase, organizationId, unitId, canApply),
+    ]);
     if (listingResult.error) return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
     const book = rental.books.find((item) => item.id === property.accounting_book_id);
     const currencyCode = listingResult.data?.currency_code ?? book?.functional_currency_code;
@@ -103,7 +117,7 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
     return {
       mode: "ready", organizationId, actorId: rental.actorId, unitId, unitName: unit.unit_code,
       currencyCode,
-      listing, photos, canApply,
+      listing, photos, canApply, inventoryBlocked,
     };
   } catch {
     return { ...base, organizationId: rental.organization.organizationId, unitName: unit.unit_code, mode: "error" };
@@ -119,15 +133,20 @@ export async function getRentalListingPublicationState({ actorId, organizationId
   if (!unit || !rental.properties.some((property) => property.id === unit.property_id)) return { mode: "unavailable" } as const;
 
   try {
-    const { data, error } = await (await createClient()).from("rental_listings")
-      .select("id,public_id,status,visibility,version,available_on")
-      .eq("organization_id", organizationId).eq("property_id", unit.property_id).eq("unit_id", unitId)
-      .eq("id", listingId).neq("status", "closed").maybeSingle();
+    const supabase = await createClient();
+    const [{ data, error }, inventoryBlocked] = await Promise.all([
+      supabase.from("rental_listings")
+        .select("id,public_id,status,visibility,version,available_on")
+        .eq("organization_id", organizationId).eq("property_id", unit.property_id).eq("unit_id", unitId)
+        .eq("id", listingId).neq("status", "closed").maybeSingle(),
+      readInventoryBlocker(supabase, organizationId, unitId, rental.organization.customerPath === "self_managing"),
+    ]);
     if (error) return { mode: "error" } as const;
     if (!data || data.id !== listingId) return { mode: "unavailable" } as const;
     const listing = rentalListingPublicationStateSchema.parse({
       listingId: data.id, publicId: data.public_id, status: data.status, visibility: data.visibility,
       version: data.version, availableOn: data.available_on,
+      ...(inventoryBlocked ? { inventoryBlocked } : {}),
     });
     return { mode: "ready", listing } as const;
   } catch {

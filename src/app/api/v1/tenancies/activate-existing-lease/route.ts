@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { activateExistingLeaseSchema, readExistingLeaseActivationReceipt } from "@/lib/validation/leasing";
 
 function errorResponse(message: string, status: number) {
@@ -11,6 +12,7 @@ const unconfirmed = () => errorResponse("The activation could not be confirmed. 
 
 function activationRejection(error: { message: string; code?: string }) {
   const message = error.message;
+  if (message === mixedHomeInventoryCode) return errorResponse(mixedHomeInventoryCopy["en-US"], 422);
   if (message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return errorResponse("This workspace has stopped accepting new tenancies.", 409);
   if (message.includes("PROPERTY_SCOPE_DENIED") || message.includes("FINANCE_PERMISSION_REQUIRED")) return errorResponse("You do not have permission for this property or opening balance.", 403);
   if (message.includes("TENANCY_HANDBACK_OVERLAP")) return errorResponse("These dates overlap the previous household’s recorded possession. Choose a start after its handback date.", 409);

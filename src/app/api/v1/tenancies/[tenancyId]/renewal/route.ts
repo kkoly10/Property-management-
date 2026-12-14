@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import {
   readRenewalCommandReceipt, renewalCommand, renewalExpectedActorHeader, renewalOperationReceiptHeader, renewalRejectionHeader,
 } from "@/lib/validation/tenancy-renewal";
@@ -13,6 +14,7 @@ const reject = (body: { error: string; code?: string }, status: number) =>
 const unconfirmed = () => reply({ error: "The result could not be confirmed. Retry the same request." }, 502);
 
 const renewalErrors: Record<string, string> = {
+  [mixedHomeInventoryCode]: mixedHomeInventoryCopy["en-US"],
   RENEWAL_TERM_UNAVAILABLE: "The tenancy or its current term changed. Reopen the renewal before continuing.",
   RENEWAL_DATE_INVALID: "The renewed term must end on or after its start.",
   RENEWAL_FIRST_CHARGE_INVALID: "Confirm the first charge that follows the existing rent cadence.",

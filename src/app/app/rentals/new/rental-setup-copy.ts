@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 
 export const RENTAL_SETUP_COPY = {
   "en-US": {
@@ -135,6 +136,7 @@ export const RENTAL_SETUP_COPY = {
 
 // Translate outcomes for this form without changing the rental endpoint's error contract.
 export const SPANISH_RENTAL_SUBMIT_ERRORS: Record<string, string> = {
+  [mixedHomeInventoryCopy["en-US"]]: mixedHomeInventoryCopy["es-MX"],
   "Check the rental details and operation key.": "Revisa los datos de la renta y vuelve a intentar la solicitud.",
   "Sign in to create your rental.": "Inicia sesión para crear la renta.",
   "Your selected workspace changed. Return to My rentals before continuing.": "Cambió el espacio de trabajo seleccionado. Vuelve a Mis rentas antes de continuar.",
