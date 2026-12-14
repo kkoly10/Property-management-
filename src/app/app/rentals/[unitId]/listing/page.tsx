@@ -51,8 +51,9 @@ export default async function RentalListingManagementPage({
       </header>
       {intake ? <PrivateDocumentIntake status={intake} locale={locale} /> : null}
       <RentalListingForm
-        key={workspace.listing?.id ?? "new-listing"}
+        key={`${workspace.actorId}:${workspace.organizationId}:${unitId}:${workspace.listing?.id ?? "new-listing"}`}
         organizationId={workspace.organizationId ?? "00000000-0000-4000-8000-000000000001"}
+        actorId={workspace.actorId}
         unitId={unitId}
         unitName={preview ? "Sample basement apartment" : workspace.unitName}
         currencyCode={workspace.currencyCode}

@@ -6,8 +6,10 @@ import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import {
   applicationRequirementsSnapshotSchema,
+  rentalListingPublicationStateSchema,
   type ApplicationRequirementsSnapshot,
   type RentalDiscoverySearch,
+  type RentalListingPublicationTarget,
 } from "@/lib/validation/rental-listing";
 
 export const PREVIEW_PUBLIC_LISTING_ID = "81000000-0000-4000-8000-000000000081";
@@ -27,14 +29,15 @@ export type ListingPhotoOption = {
 };
 export type RentalListingWorkspace = {
   mode: "setup" | "ready" | "error" | "unavailable" | "not_found";
-  organizationId: string | null; unitId: string; unitName: string; currencyCode: string;
+  organizationId: string | null; actorId: string | null; unitId: string; unitName: string; currencyCode: string;
   canApply: boolean;
   listing: RentalListingRow | null; photos: ListingPhotoOption[];
 };
 export async function getRentalListingWorkspace(unitId: string): Promise<RentalListingWorkspace> {
   const rental = await getRentalWorkspace(unitId);
   const canApply = rental.organization?.customerPath !== "property_manager";
-  const base = { organizationId: rental.organization?.organizationId ?? null, unitId, unitName: "Rental", currencyCode: "USD", canApply, listing: null, photos: [] };
+  const base = { organizationId: rental.organization?.organizationId ?? null, actorId: rental.actorId,
+    unitId, unitName: "Rental", currencyCode: "USD", canApply, listing: null, photos: [] };
   if (rental.mode === "setup") return { ...base, mode: "setup" };
   if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
   if (rental.mode === "error") return { ...base, mode: "error" };
@@ -98,12 +101,37 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
       } as RentalListingRow
       : null;
     return {
-      mode: "ready", organizationId, unitId, unitName: unit.unit_code,
+      mode: "ready", organizationId, actorId: rental.actorId, unitId, unitName: unit.unit_code,
       currencyCode,
       listing, photos, canApply,
     };
   } catch {
     return { ...base, organizationId: rental.organization.organizationId, unitName: unit.unit_code, mode: "error" };
+  }
+}
+
+export async function getRentalListingPublicationState({ actorId, organizationId, unitId, listingId }: RentalListingPublicationTarget) {
+  const rental = await getRentalWorkspace(unitId);
+  if (rental.mode === "error") return { mode: "error" } as const;
+  if (rental.mode !== "ready" || rental.actorId !== actorId || rental.organization?.organizationId !== organizationId
+    || (rental.organization.customerPath === "property_manager" && !rental.canManageListing)) return { mode: "unavailable" } as const;
+  const unit = rental.units.find((item) => item.id === unitId);
+  if (!unit || !rental.properties.some((property) => property.id === unit.property_id)) return { mode: "unavailable" } as const;
+
+  try {
+    const { data, error } = await (await createClient()).from("rental_listings")
+      .select("id,public_id,status,visibility,version,available_on")
+      .eq("organization_id", organizationId).eq("property_id", unit.property_id).eq("unit_id", unitId)
+      .eq("id", listingId).neq("status", "closed").maybeSingle();
+    if (error) return { mode: "error" } as const;
+    if (!data || data.id !== listingId) return { mode: "unavailable" } as const;
+    const listing = rentalListingPublicationStateSchema.parse({
+      listingId: data.id, publicId: data.public_id, status: data.status, visibility: data.visibility,
+      version: data.version, availableOn: data.available_on,
+    });
+    return { mode: "ready", listing } as const;
+  } catch {
+    return { mode: "error" } as const;
   }
 }
 

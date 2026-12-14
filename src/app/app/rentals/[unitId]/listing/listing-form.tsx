@@ -15,10 +15,15 @@ import { exactMoneyMinor } from "@/lib/validation/homeowner-lease";
 import {
   applicationEvidenceTypes, applicationRequirementsSnapshotSchema,
   LISTING_ALTERNATIVES_MAX_LENGTH, LISTING_CRITERIA_MAX_LENGTH,
-  type ApplicationEvidenceType, type ApplicationRequirementsInput, type ApplicationRequirementsSnapshot,
+  rentalListingPublicationReceiptSchema, rentalListingPublicationStateSchema,
+  rentalListingPublishActorHeader, rentalListingPublishReceiptHeader, rentalListingPublishRejectionHeader,
+  rentalListingStatusReceiptSchema,
+  type ApplicationEvidenceType, type ApplicationRequirementsInput,
+  type RentalListingPublicationReceipt, type RentalListingPublicationState, type RentalListingPublicationTarget,
 } from "@/lib/validation/rental-listing";
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { rentalListingPath } from "../../listing-path";
 import { LISTING_DRAFT_COPY, SPANISH_LISTING_ERRORS } from "./listing-draft-copy";
 
 type FormState = {
@@ -26,12 +31,13 @@ type FormState = {
   leaseTermText: string; petsText: string; utilitiesText: string; parkingText: string;
   criteriaText: string; requiredDocumentTypes: ApplicationEvidenceType[]; acceptedAlternatives: string;
 };
-type ListingResponse = {
-  listingId: string; publicId: string; status: RentalListingRow["status"];
-  visibility: "unlisted" | "discoverable"; version: number; photoCount?: number; previousPublicId?: string;
-  discoveredAt?: string | null;
-  applicationRequirements?: ApplicationRequirementsSnapshot | null;
-};
+type ListingResponse = z.infer<typeof responseSchema>;
+type PublicationAttempt = RentalListingPublicationTarget & { key: string; publicId: string; expectedVersion: number; availableOn: string };
+type PublicationRecovery =
+  | { phase: "receipt"; attempt: PublicationAttempt }
+  | { phase: "readback"; attempt: PublicationAttempt; receipt: RentalListingPublicationReceipt }
+  | { phase: "changed"; attempt: PublicationAttempt; current: RentalListingPublicationState };
+
 class RequestFailure extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
@@ -55,14 +61,12 @@ async function jsonRequest(url: string, init: RequestInit): Promise<unknown> {
   return body;
 }
 
-const responseSchema = z.object({
-  listingId: z.uuid(), publicId: z.uuid(),
-  status: z.enum(["draft", "published", "paused", "closed"]),
-  visibility: z.enum(["unlisted", "discoverable"]), version: z.number().int().positive(),
+const responseSchema = rentalListingStatusReceiptSchema.extend({
   photoCount: z.number().int().nonnegative().optional(), previousPublicId: z.uuid().optional(),
   discoveredAt: z.string().nullable().optional(),
   applicationRequirements: applicationRequirementsSnapshotSchema.nullable().optional(),
 });
+const listingStatusEndpoint = "/api/v1/rental-listings/status";
 const imageTypes = ["image/png", "image/jpeg"];
 
 function initialForm(listing: RentalListingRow | null, unitName: string): FormState {
@@ -90,9 +94,9 @@ function currentRequirements(form: FormState): ApplicationRequirementsInput | nu
 }
 
 export function RentalListingForm({
-  organizationId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true, locale = "en-US",
+  organizationId, actorId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true, locale = "en-US",
 }: {
-  organizationId: string; unitId: string; unitName: string; currencyCode: string;
+  organizationId: string; actorId: string | null; unitId: string; unitName: string; currencyCode: string;
   initialListing: RentalListingRow | null; initialPhotos: ListingPhotoOption[];
   shareOrigin: string; disabled: boolean; canApply?: boolean; locale?: AuthEntryLocale;
 }) {
@@ -109,16 +113,21 @@ export function RentalListingForm({
   const [invalidField, setInvalidField] = useState<DraftField | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState<"save" | "status" | "rotate" | "visibility" | null>(null);
+  const [publication, setPublication] = useState<PublicationRecovery | null>(null);
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const operationRef = useRef<{ key: string; body: unknown } | null>(null);
-  const statusOperationRef = useRef<{ key: string; body: unknown; status: "published" | "paused" | "closed" } | null>(null);
+  const statusOperationRef = useRef<{ key: string; body: unknown; status: "paused" | "closed" } | null>(null);
+  const publicationInFlight = useRef(false);
   const rotateOperationRef = useRef<{ key: string; body: unknown } | null>(null);
   const visibilityOperationRef = useRef<{ key: string; body: unknown; visibility: "unlisted" | "discoverable" } | null>(null);
   const versionRef = useRef(initialListing?.version ?? 0);
-  const shareUrl = listing ? `${shareOrigin}/l/${listing.public_id}` : null;
-  const interactionLocked = disabled || busy || uncertain !== null;
+  const shareUrl = listing && !publication ? `${shareOrigin}/l/${listing.public_id}` : null;
+  const interactionLocked = disabled || busy || uncertain !== null || publication !== null;
+  const publicationScopeChanged = publication && (publication.attempt.actorId !== actorId
+    || publication.attempt.organizationId !== organizationId || publication.attempt.unitId !== unitId
+    || publication.attempt.listingId !== listing?.id || publication.attempt.publicId !== listing?.public_id);
   const applicationRequirements = currentRequirements(form);
   const privateStatus = listing?.status === "draft";
   const fieldError = (field: DraftField) => invalidField === field
@@ -129,7 +138,7 @@ export function RentalListingForm({
   }, [error, spanish]);
 
   function edit<K extends keyof FormState>(key: K, value: FormState[K]) {
-    if (uncertain) return;
+    if (uncertain || publication || publicationInFlight.current) return;
     operationRef.current = null;
     statusOperationRef.current = null;
     rotateOperationRef.current = null;
@@ -138,7 +147,7 @@ export function RentalListingForm({
     setDirty(true); setError(null); setMessage(null); setInvalidField(null);
   }
   function togglePhoto(versionId: string) {
-    if (uncertain) return;
+    if (uncertain || publication || publicationInFlight.current) return;
     operationRef.current = null;
     statusOperationRef.current = null;
     rotateOperationRef.current = null;
@@ -195,7 +204,7 @@ export function RentalListingForm({
   }
 
   async function saveDraft() {
-    if (disabled || busy || (uncertain !== null && uncertain !== "save")) return;
+    if (disabled || busy || publication || publicationInFlight.current || (uncertain !== null && uncertain !== "save")) return;
     setBusy(true); setError(null); setMessage(null); setInvalidField(null);
     try {
       operationRef.current ??= { body: saveBody(), key: crypto.randomUUID() };
@@ -227,8 +236,61 @@ export function RentalListingForm({
     } finally { setBusy(false); }
   }
 
-  async function changeStatus(status: "published" | "paused" | "closed") {
-    if (disabled || busy || dirty || !listing || (uncertain !== null && uncertain !== "status")) return;
+  async function publish() {
+    if (disabled || busy || dirty || !listing || !actorId || uncertain || publicationInFlight.current
+      || publicationScopeChanged || publication?.phase === "changed" || (!publication && !publishReady)) return;
+    let recovery: Exclude<PublicationRecovery, { phase: "changed" }> = publication ?? {
+      phase: "receipt",
+      attempt: { key: crypto.randomUUID(), actorId, organizationId, unitId, listingId: listing.id,
+        publicId: listing.public_id, expectedVersion: versionRef.current, availableOn: listing.available_on },
+    };
+    const { key, actorId: expectedActor, organizationId: org, unitId: unit, listingId, publicId, expectedVersion, availableOn } = recovery.attempt;
+    const actorHeader = { [rentalListingPublishActorHeader]: expectedActor };
+    publicationInFlight.current = true;
+    setPublication(recovery); setBusy(true); setError(null); setMessage(null);
+    try {
+      if (recovery.phase === "receipt") {
+        const response = await fetch(listingStatusEndpoint, { cache: "no-store", method: "POST",
+          headers: { "content-type": "application/json", "idempotency-key": key, ...actorHeader },
+          body: JSON.stringify({ organizationId: org, listingId, expectedVersion, status: "published" }),
+        });
+        const body: unknown = await response.json();
+        if (!publication && response.status >= 400 && response.status < 500
+          && response.headers.get(rentalListingPublishRejectionHeader) === "true") {
+          const rejection = z.object({ error: z.string() }).safeParse(body);
+          setPublication(null);
+          setError(rejection.success ? listingError(new Error(rejection.data.error), locale, copy.statusRejected) : copy.statusRejected);
+          return;
+        }
+        const result = rentalListingPublicationReceiptSchema.safeParse(body);
+        if (response.status !== 200 || response.headers.get(rentalListingPublishReceiptHeader) !== key
+          || !result.success || result.data.listingId !== listingId || result.data.publicId !== publicId
+          || result.data.version !== expectedVersion + 1) return;
+        recovery = { phase: "readback", attempt: recovery.attempt, receipt: result.data };
+        setPublication(recovery);
+      }
+      const query = new URLSearchParams({ organizationId: org, unitId: unit, listingId });
+      const response = await fetch(`${listingStatusEndpoint}?${query}`, { cache: "no-store", headers: actorHeader, method: "GET" });
+      if (response.status !== 200) return;
+      const current = rentalListingPublicationStateSchema.parse(await response.json());
+      if (current.listingId !== listingId) return;
+      if (current.version > recovery.receipt.version) {
+        setPublication({ phase: "changed", attempt: recovery.attempt, current });
+        return;
+      }
+      if (current.version !== recovery.receipt.version || current.status !== recovery.receipt.status
+        || current.visibility !== recovery.receipt.visibility || current.publicId !== publicId || current.availableOn !== availableOn) return;
+      applyResult(recovery.receipt);
+      setPublication(null);
+      setMessage(copy.statusUpdated.published);
+    } catch {
+      // A confirmed receipt stays recorded while only the current read is retried.
+    } finally { publicationInFlight.current = false; setBusy(false); }
+  }
+
+  async function changeStatus(status: "paused" | "closed") {
+    if (disabled || busy || dirty || !listing || publication || publicationInFlight.current
+      || (uncertain !== null && uncertain !== "status")) return;
     if (!statusOperationRef.current) {
       if (status === "closed" && !window.confirm(copy.closePrompt)) return;
       statusOperationRef.current = {
@@ -242,7 +304,7 @@ export function RentalListingForm({
     const operation = statusOperationRef.current;
     setBusy(true); setError(null); setMessage(null);
     try {
-      const result = responseSchema.parse(await jsonRequest("/api/v1/rental-listings/status", {
+      const result = responseSchema.parse(await jsonRequest(listingStatusEndpoint, {
         method: "POST", headers: { "content-type": "application/json", "idempotency-key": operation.key },
         body: JSON.stringify(operation.body),
       }));
@@ -264,7 +326,7 @@ export function RentalListingForm({
   }
 
   async function rotateLink() {
-    if (disabled || busy || dirty || !listing || listing.status === "closed"
+    if (disabled || busy || dirty || !listing || publication || publicationInFlight.current || listing.status === "closed"
       || (uncertain !== null && uncertain !== "rotate")) return;
     if (!rotateOperationRef.current) {
       if (!window.confirm(copy.replacePrompt)) return;
@@ -297,7 +359,7 @@ export function RentalListingForm({
   }
 
   async function changeVisibility(visibility: "unlisted" | "discoverable") {
-    if (disabled || busy || dirty || !listing || listing.status !== "published"
+    if (disabled || busy || dirty || !listing || publication || publicationInFlight.current || listing.status !== "published"
       || (uncertain !== null && uncertain !== "visibility")) return;
     if (!visibilityOperationRef.current) {
       visibilityOperationRef.current = {
@@ -333,7 +395,7 @@ export function RentalListingForm({
 
   async function uploadPhoto() {
     const file = fileRef.current?.files?.[0];
-    if (disabled || busy || uncertain || !file) return;
+    if (disabled || busy || uncertain || publication || publicationInFlight.current || !file) return;
     if (!imageTypes.includes(file.type) || file.size <= 0 || file.size > 25 * 1024 * 1024) {
       setError(copy.photoType); return;
     }
@@ -428,9 +490,28 @@ export function RentalListingForm({
           </AlertDescription>
         </Alert>
       ) : null}
+      {publication ? (
+        <Alert>
+          <AlertTitle>{
+            publicationScopeChanged ? copy.publication.scopeChanged : busy ? copy.publication.checking
+              : publication.phase === "receipt" ? copy.unknownResult
+              : publication.phase === "readback" ? copy.publication.readUnavailable : copy.publication.changed
+          }</AlertTitle>
+          {!busy ? <AlertDescription>
+            {!publicationScopeChanged && (publication.phase === "receipt" ? <p>{copy.publication.retryHint}</p>
+              : publication.phase === "changed" ? <p>{copy.publication.current(copy.statusNames[publication.current.status])}</p> : <p>{copy.publication.readHint}</p>)}
+            <div className="flex flex-wrap items-center gap-3">
+              {!publicationScopeChanged && publication.phase !== "changed" ? <Button type="button" variant="outline" size="sm" onClick={() => void publish()}>
+                {publication.phase === "receipt" ? copy.publication.retry : copy.publication.recheck}
+              </Button> : null}
+              <a href={rentalListingPath(publication.attempt.unitId, locale)} className="font-medium text-primary underline underline-offset-4">{copy.reload}</a>
+            </div>
+          </AlertDescription> : null}
+        </Alert>
+      ) : null}
       {message ? <Alert><AlertTitle>{copy.update}</AlertTitle><AlertDescription>{message}</AlertDescription></Alert> : null}
 
-      {listing ? (
+      {listing && !publication ? (
         <section className="rounded-xl border bg-card p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -602,6 +683,7 @@ export function RentalListingForm({
                         <Input id={`alt-${photo.versionId}`} className="mt-2" maxLength={240}
                           value={altText[photo.versionId] ?? ""} disabled={interactionLocked}
                           onChange={(event) => {
+                            if (publication || publicationInFlight.current) return;
                             operationRef.current = null;
                             setAltText((current) => ({ ...current, [photo.versionId]: event.target.value }));
                             setDirty(true);
@@ -625,26 +707,26 @@ export function RentalListingForm({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={disabled || busy || listing?.status === "closed" || (uncertain !== null && uncertain !== "save")} onClick={saveDraft}>
+            <Button type="button" disabled={disabled || busy || Boolean(publication) || listing?.status === "closed" || (uncertain !== null && uncertain !== "save")} onClick={saveDraft}>
               {uncertain === "save" ? copy.retry : copy.save}
             </Button>
             {listing?.status === "published" ? (
-              <Button type="button" variant="outline" disabled={disabled || busy || dirty || (uncertain !== null && uncertain !== "status")} onClick={() => changeStatus("paused")}>
+              <Button type="button" variant="outline" disabled={disabled || busy || dirty || Boolean(publication) || (uncertain !== null && uncertain !== "status")} onClick={() => changeStatus("paused")}>
                 <Pause aria-hidden="true" className="h-4 w-4" />{copy.pause}
               </Button>
-            ) : listing && listing.status !== "closed" ? (
-              <Button type="button" disabled={disabled || busy || !publishReady || (uncertain !== null && uncertain !== "status")} onClick={() => changeStatus("published")}>
+            ) : listing && listing.status !== "closed" && !publication ? (
+              <Button type="button" disabled={interactionLocked || !actorId || !publishReady} onClick={() => void publish()}>
                 <Send aria-hidden="true" className="h-4 w-4" />{copy.publish}
               </Button>
             ) : null}
             {listing && listing.status !== "closed" ? (
-              <Button type="button" variant="outline" disabled={disabled || busy || dirty || (uncertain !== null && uncertain !== "status")} onClick={() => changeStatus("closed")}>
+              <Button type="button" variant="outline" disabled={disabled || busy || dirty || Boolean(publication) || (uncertain !== null && uncertain !== "status")} onClick={() => changeStatus("closed")}>
                 <XCircle aria-hidden="true" className="h-4 w-4" />{copy.close}
               </Button>
             ) : null}
           </div>
         </div>
-        {listing && !dirty && selectedCleanCount < 1 && listing.status !== "closed" ? (
+        {listing && !publication && !dirty && selectedCleanCount < 1 && listing.status !== "closed" ? (
           <p className="mt-4 text-sm text-muted-foreground">{copy.cleanPhotoRequired}</p>
         ) : null}
         {listing?.status === "published" && shareUrl ? (
