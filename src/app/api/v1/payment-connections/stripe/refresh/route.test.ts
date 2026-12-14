@@ -69,6 +69,25 @@ it("does not retrieve Stripe for AAL1, an inactive workspace, a missing connecti
   expect(mocks.record).not.toHaveBeenCalled();
 });
 
+it("refuses guided refresh after an actor or workspace change or with Stripe unconfigured", async () => {
+  const guided = { ...input, expectedActorId: actorId };
+  expect((await POST(request({ ...guided, expectedActorId: uuid(6) }))).status).toBe(409);
+  mocks.selectedOrganization.mockResolvedValueOnce(uuid(5));
+  expect((await POST(request(guided))).status).toBe(409);
+  vi.stubEnv("STRIPE_SECRET_KEY", "");
+  expect((await POST(request(guided))).status).toBe(503);
+  expect(mocks.scope).not.toHaveBeenCalled();
+  expect(mocks.retrieve).not.toHaveBeenCalled();
+  expect(mocks.record).not.toHaveBeenCalled();
+});
+
+it("uses the existing read-only provider retrieval for an explicit verified guided refresh", async () => {
+  expect((await POST(request({ ...input, expectedActorId: actorId }))).status).toBe(200);
+  expect(mocks.retrieve).toHaveBeenCalledExactlyOnceWith(providerAccountId);
+  expect(mocks.createAccount).not.toHaveBeenCalled();
+  expect(mocks.createLink).not.toHaveBeenCalled();
+});
+
 it("preserves state when Stripe returns another account or fails to retrieve this account", async () => {
   mocks.retrieve.mockResolvedValueOnce({ ...snapshot, id: "acct_Other" }).mockRejectedValueOnce(new Error("Stripe internal error"));
   for (let attempt = 0; attempt < 2; attempt++) {
