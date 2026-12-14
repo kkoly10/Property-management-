@@ -313,7 +313,8 @@ test("historical settlement and resident receipts survive canceled and recovered
         and action_code='owner_remittance.recorded';`)).toBe("1");
       const csv = await ownerPage.request.get(exportPath(original.id));
       expect(csv.status()).toBe(200);
-      const ownerCsv = await csv.text();
+      const ownerCsvBytes = await csv.body();
+      const ownerCsv = ownerCsvBytes.toString("utf8");
       expect(ownerCsv).toContain(`Integrity SHA-256,${original.sha256}`);
       expect(ownerCsv).toContain("Net owner position,550.00");
       expect(ownerCsv).toContain("Current owner payable,424.75");
@@ -322,7 +323,7 @@ test("historical settlement and resident receipts survive canceled and recovered
         postgresVersion, statementDigest: original.sha256, statementNetMinor: 55000, externalRemittanceMinor: 12525,
         remainingOwnerPayableMinor: 42475, postings, ownerRemittances: 1, mailDeliveries: 0,
       }) });
-      return { receipt, idempotencyKey, ownerCsv };
+      return { receipt, idempotencyKey, ownerCsvBytes };
     });
 
     await test.step("recover paid inventory authority without changing resident or owner history", async () => {
@@ -350,20 +351,38 @@ test("historical settlement and resident receipts survive canceled and recovered
         expect(residentReceipt()).toEqual(originalResidentReceipt);
         expect(residentBalance()).toBe(87500);
       }
-      async function verifyOwnerDistributionHistory() {
-        await Promise.all([ownerPage.goto("/owner"), siblingOwnerPage.goto("/owner/distributions")]);
-        await ownerPage.getByRole("link", { name: "Distribution history", exact: true }).click();
-        await expect(ownerPage.getByRole("heading", { name: "Distribution history" })).toBeVisible();
-        const distributions = ownerPage.getByRole("list", { name: "Recorded distributions" });
-        const receipt = distributions.getByRole("listitem").filter({ hasText: `Receipt ${settled.receipt.publicReference}` });
-        await expect(receipt.getByText(`External reference ${remittance.externalReference}`, { exact: true })).toBeVisible();
-        await expect(receipt.getByText("$125.25", { exact: true })).toBeVisible();
-        const statement = receipt.getByRole("link", { name: "View linked statement" });
-        await expect(statement).toHaveAttribute("href", `/owner/statements/${original.id}`);
+      async function verifyOwnerDistributionHistory(locale: "es-MX" | "en-US") {
+        const spanish = locale === "es-MX";
+        const language = spanish ? "?lang=es-MX" : "";
+        const historyPath = `/owner/distributions${language}`;
+        const title = spanish ? "Historial de distribuciones" : "Distribution history";
+        await Promise.all([ownerPage.goto(`/owner${language}`), siblingOwnerPage.goto(historyPath)]);
+        const entry = ownerPage.getByRole("link", { name: title, exact: true });
+        await expect(entry).toHaveAttribute("href", historyPath);
+        await entry.click();
+        await expect(ownerPage).toHaveURL(historyPath);
+        await expect(ownerPage.locator(`[lang="${locale}"]`).getByRole("heading", { name: title, exact: true })).toBeVisible();
+        const distributions = ownerPage.getByRole("list", { name: spanish ? "Distribuciones registradas" : "Recorded distributions" });
+        const receipt = distributions.getByRole("listitem").filter({ hasText: `${spanish ? "Recibo" : "Receipt"} ${settled.receipt.publicReference}` });
+        await expect(receipt.getByText(`${spanish ? "Referencia externa" : "External reference"} ${remittance.externalReference}`, { exact: true })).toBeVisible();
+        const amount = new Intl.NumberFormat(locale, { style: "currency", currency: remittance.currencyCode }).format(remittance.amountMinor / 100);
+        await expect(receipt.getByText(amount, { exact: true })).toBeVisible();
+        await expect(receipt.getByText(`${spanish ? "Importe" : "Amount"} · USD`, { exact: true })).toBeVisible();
+        await expect(receipt.locator("time")).toHaveAttribute("datetime", remittance.paidOn);
+        const statement = receipt.getByRole("link", { name: spanish ? "Ver estado de cuenta vinculado" : "View linked statement" });
+        const statementPath = `/owner/statements/${original.id}${language}`;
+        await expect(statement).toHaveAttribute("href", statementPath);
         await statement.click();
-        await expect(ownerPage.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", exportPath(original.id));
-        await expect(siblingOwnerPage.getByText("No recorded distributions", { exact: true })).toBeVisible();
+        await expect(ownerPage).toHaveURL(statementPath);
+        await expect(ownerPage.locator(`article[lang="${locale}"]`).getByText(original.sha256, { exact: true })).toBeVisible();
+        await expect(ownerPage.getByRole("link", { name: spanish ? "Descargar CSV con encabezados en inglés" : "Download CSV", exact: true }))
+          .toHaveAttribute("href", exportPath(original.id));
+        const exactExport = await ownerPage.request.get(exportPath(original.id));
+        expect(exactExport.status()).toBe(200);
+        expect(await exactExport.body()).toEqual(settled.ownerCsvBytes);
+        await expect(siblingOwnerPage.getByText(spanish ? "No hay distribuciones registradas" : "No recorded distributions", { exact: true })).toBeVisible();
         await expect(siblingOwnerPage.getByText(remittance.externalReference, { exact: false })).toHaveCount(0);
+        if (spanish) expect((await siblingOwnerPage.request.get(statementPath)).status()).toBe(404);
       }
       async function submitUnit() {
         await page.goto(propertyPath);
@@ -390,7 +409,7 @@ test("historical settlement and resident receipts survive canceled and recovered
       expect(ownerRow()).toMatchObject({ settlementOnly: true, ownerPayableMinor: 42475 });
       await expectInventoryDenied();
       await verifyResidentHistory();
-      await verifyOwnerDistributionHistory();
+      await verifyOwnerDistributionHistory("es-MX");
 
       applyBillingEvent("invoice.paid", "replacementPaid", replacementSubscription, "active", true);
       expect(billingWorkspace()).toMatchObject({ status: "active", plan: "pro", hasSubscription: true });
@@ -406,23 +425,25 @@ test("historical settlement and resident receipts survive canceled and recovered
       expect(await otherPropertyPage.content()).not.toContain(newUnitCode);
       expect(command(successor, `get_operator_property_workspace(${org},${property},null,'current',null,25)`, "aal1")).toBeNull();
       await verifyResidentHistory();
-      await verifyOwnerDistributionHistory();
+      await verifyOwnerDistributionHistory("en-US");
 
       const remittanceReplay = await post(page, {}, settled.idempotencyKey);
       expect(remittanceReplay.status()).toBe(201);
       expect(await remittanceReplay.json()).toEqual(settled.receipt);
       const ownerExport = await ownerPage.request.get(exportPath(original.id));
       expect(ownerExport.status()).toBe(200);
-      expect(await ownerExport.text()).toBe(settled.ownerCsv);
+      expect(await ownerExport.body()).toEqual(settled.ownerCsvBytes);
       expect((await siblingOwnerPage.request.get(exportPath(original.id))).status()).toBe(404);
       expect(statementBefore()).toEqual(snapshot);
       expect(financialState()).toEqual(remainingFinances);
       expect(rentSideEffects()).toEqual(existingRent);
       await testInfo.attach("billing-recovery-proof.json", { contentType: "application/json", body: JSON.stringify({
-        originalStatementSha256: original.sha256, recoveredOwnerCsvSha256: digest(Buffer.from(settled.ownerCsv)),
+        originalStatementSha256: original.sha256, recoveredOwnerCsvSha256: digest(settled.ownerCsvBytes),
         residentReceiptSha256: digest(Buffer.from(JSON.stringify(originalResidentReceipt))), residentBalanceMinor: 87500,
         remainingOwnerPayableMinor: 42475, billingStates: ["canceled", "restricted", "active"], exactInventoryCreated: 1,
-        ownerDistributionHistory: { restrictedAndActive: true, samePropertySiblingDenied: true },
+        ownerDistributionHistory: { restrictedAndActive: true, samePropertySiblingDenied: true, restrictedLocale: "es-MX", activeLocale: "en-US",
+          sourceStatementSnapshotId: original.id, externalRemittanceId: settled.receipt.remittanceId, originalCsvBytesRetained: true,
+          amountMinor: remittance.amountMinor, currencyCode: remittance.currencyCode, paidOn: remittance.paidOn },
         rentPaymentAttempts: remainingFinances.attempts, mailDeliveries: remainingFinances.mailDeliveries,
       }) });
     });

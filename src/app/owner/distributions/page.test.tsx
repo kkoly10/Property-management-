@@ -18,8 +18,8 @@ const receipts = Array.from({ length: 25 }, (_, offset) => ({
 const pageSize = 20;
 const path = "/owner/distributions";
 
-function request(after?: string | string[]) {
-  return OwnerDistributionsPage({ searchParams: Promise.resolve({ after }) });
+function request(after?: string | string[], lang?: string | string[]) {
+  return OwnerDistributionsPage({ searchParams: Promise.resolve({ after, lang }) });
 }
 
 beforeEach(() => {
@@ -82,4 +82,42 @@ it("keeps preview records out of configured failures", async () => {
   expect(screen.getByText("Distribution preview")).toBeVisible();
   expect(screen.getByText("REM-EXAMPLE00001")).toBeVisible();
   expect(screen.getByRole("link", { name: "View linked statement" })).toHaveAttribute("href", "/owner/statements/e0000000-0000-4000-8000-000000000001");
+});
+
+it("keeps Spanish on the exact statement links and continues to show an older unlinked CAD receipt", async () => {
+  const first = render(await request(undefined, "es-MX"));
+  expect(screen.getByRole("heading", { name: "Historial de distribuciones" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByRole("link", { name: "Página siguiente" })).toHaveAttribute("href", `${path}?view=owner-distributions&lang=es-MX&after=owner-distributions.${id(6)}`);
+  first.unmount();
+
+  rpc.mockResolvedValueOnce({ data: { items: receipts.slice(pageSize), nextId: null }, error: null });
+  render(await request(`owner-distributions.${id(6)}`, "es-MX"));
+  expect(rpc).toHaveBeenLastCalledWith("get_owner_portal_remittance_history", { p_after_remittance_id: id(6), p_limit: 20 });
+  const list = within(screen.getByRole("list", { name: "Distribuciones registradas" }));
+  expect(list.getAllByRole("link", { name: "Ver estado de cuenta vinculado" }).map((link) => link.getAttribute("href")))
+    .toEqual(Array(4).fill(`/owner/statements/${statementId}?lang=es-MX`));
+  const unlinked = within(list.getAllByRole("listitem").at(-1)!);
+  expect(unlinked.getByText("Recibo REM-001")).toBeVisible();
+  expect(unlinked.getByText("Referencia externa External receipt reference")).toBeVisible();
+  expect(unlinked.getByText("Sin estado de cuenta vinculado")).toBeVisible();
+  const date = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" }).format(new Date("2026-10-06T00:00:00Z"));
+  expect(unlinked.getByText(date)).toHaveAttribute("datetime", "2026-10-06");
+  expect(unlinked.getByText("Importe · CAD")).toBeVisible();
+  const amount = new Intl.NumberFormat("es-MX", { style: "currency", currency: "CAD" }).format(125.25).replace(/\s/g, " ");
+  expect(unlinked.getByText(amount)).toBeVisible();
+  expect(unlinked.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Primera página" })).toHaveAttribute("href", `${path}?view=owner-distributions&lang=es-MX`);
+});
+
+it("keeps the localized reset URL when a historical cursor is invalid or unresolved", async () => {
+  const invalid = render(await request(`owner-statements.${id(6)}`, "es-MX"));
+  expect(rpc).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Volver a la primera página" })).toHaveAttribute("href", `${path}?lang=es-MX`);
+  invalid.unmount();
+
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "22023", message: "INVALID_OWNER_PORTAL_REMITTANCE_CURSOR" } });
+  render(await request(`owner-distributions.${id(6)}`, "es-MX"));
+  expect(screen.getByText("Esta página de distribuciones no está disponible")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver a la primera página" })).toHaveAttribute("href", `${path}?lang=es-MX`);
+  expect(screen.queryByRole("list", { name: "Distribuciones registradas" })).not.toBeInTheDocument();
 });
