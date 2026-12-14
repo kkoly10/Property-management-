@@ -17,6 +17,9 @@ afterEach(() => { cleanup(); history.mockReset(); });
 it("links from the saved archive overview to its receipt history", () => {
   render(<ArchiveReviewCard review={{ organizationId, context: null, reviews: [receipt], candidates: [] }} />);
   expect(screen.getByRole("link", { name: "View archive review history" })).toHaveAttribute("href", archiveReviewHistoryPath);
+  const readiness = screen.getByRole("link", { name: "View saved readiness for this archive" });
+  expect(readiness).toHaveAttribute("href", `${archiveReviewHistoryPath}/${reviewId}`);
+  expect(readiness).toHaveAccessibleDescription(`crecy-portfolio-${exportId}.zip`);
   expect(screen.getByText(`crecy-portfolio-${exportId}.zip`)).toBeVisible();
   expect(screen.getByText(/Earlier pause or review/)).toBeVisible();
 });

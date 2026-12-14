@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/supabase/server";
-import { getWorkspaceArchiveReviewHistory, readWorkspaceArchiveReview, recordWorkspaceArchiveReview } from "./workspace-archive-review";
+import { readinessSchema } from "@/lib/validation/workspace-closure-readiness";
+import { getWorkspaceArchiveReviewHistory, getWorkspaceArchiveReviewReadiness, readWorkspaceArchiveReview, recordWorkspaceArchiveReview } from "./workspace-archive-review";
 
 const bindings = vi.hoisted(() => ({ context: vi.fn(), getUser: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: bindings.context }));
@@ -134,4 +135,39 @@ it("keeps administrator access aggregate-only on a malformed history link", asyn
 it("discards any unexpected successful payload for a malformed history link", async () => {
   bindings.rpc.mockResolvedValueOnce({ data: { organizationId, context: null, items: [receipt], nextId: null } });
   await expect(getWorkspaceArchiveReviewHistory(null, true)).resolves.toEqual({ mode: "unavailable" });
+});
+
+const archivedReadiness = {
+  ...context, organizationId, reviewId, exportId, manifestSha256,
+  readiness: {
+    organizationId, checkedAt: date, organizationStatus: "trial",
+    counts: Object.fromEntries(readinessSchema.shape.counts.keyof().options.map((key) => [key, key === "openCharges" ? 4 : 0])),
+  },
+};
+
+it("returns only the exact saved archive readiness and keeps the observed count", async () => {
+  bindings.rpc.mockResolvedValueOnce({ data: archivedReadiness, error: null });
+  expect(await getWorkspaceArchiveReviewReadiness(reviewId)).toMatchObject({ mode: "ready", ...archivedReadiness });
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_workspace_archive_review_readiness", {
+    p_organization_id: organizationId, p_review_id: reviewId,
+  });
+});
+
+it.each([
+  { data: null, error: null, expected: "missing" },
+  { data: undefined, error: { code: "42501", message: "MFA_REQUIRED" }, expected: "mfa" },
+  { data: undefined, error: { code: "42501", message: "ORGANIZATION_SCOPE_DENIED" }, expected: "forbidden" },
+  { data: undefined, error: { code: "PGRST202" }, expected: "unavailable" },
+  { data: { ...archivedReadiness, reviewId: otherWorkspace }, error: null, expected: "unavailable" },
+  { data: { ...archivedReadiness, readiness: { ...archivedReadiness.readiness, organizationId: otherWorkspace } }, error: null, expected: "unavailable" },
+])("never substitutes a live or different archive-readiness record ($expected)", async ({ data, error, expected }) => {
+  bindings.rpc.mockResolvedValueOnce({ data, error });
+  expect(await getWorkspaceArchiveReviewReadiness(reviewId)).toEqual({ mode: expected });
+  expect(bindings.rpc).toHaveBeenCalledOnce();
+});
+
+it("keeps nonowners from issuing the saved-readiness read", async () => {
+  bindings.context.mockResolvedValueOnce({ state: "active", active: { organizationId, roleCode: "org_admin" } });
+  expect(await getWorkspaceArchiveReviewReadiness(reviewId)).toEqual({ mode: "forbidden" });
+  expect(bindings.rpc).not.toHaveBeenCalled();
 });

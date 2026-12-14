@@ -13,56 +13,9 @@ import { saveWorkspaceClosureAction } from "./actions";
 import { ArchiveReviewCard } from "./archive-review-card";
 import { IntakePauseCard } from "./intake-pause-card";
 import { PortfolioExportForm } from "./portfolio-export-form";
+import { readinessCoverage, readinessSections } from "./readiness-checks";
 
 export const dynamic = "force-dynamic";
-
-const sections: { title: string; items: [keyof ClosureCounts, string][] }[] = [
-  { title: "Occupancy and signing", items: [
-    ["occupiedTenancies", "Active or ending tenancies"],
-    ["scheduledTenancies", "Scheduled tenancies"],
-    ["scheduledRenewals", "Signed renewals awaiting application"],
-    ["pendingAgreements", "Open rental agreements"],
-    ["pendingDocumentSignatures", "Pending document signatures"],
-  ] },
-  { title: "Financial obligations", items: [
-    ["residentLedgerPositions", "Nonzero resident ledger positions"],
-    ["unappliedResidentPayments", "Resident payments awaiting allocation"],
-    ["openVendorPayables", "Vendor costs awaiting settlement"],
-    ["openCharges", "Open or partially paid charges"],
-    ["pendingPayments", "Pending payments"],
-    ["unreconciledProviderPayments", "Unreconciled provider payments"],
-    ["pendingRefunds", "Pending refunds"],
-    ["openDisputes", "Open disputes"],
-    ["pendingSettlements", "Pending or unreconciled settlements"],
-    ["reconciliationExceptions", "Open reconciliation exceptions"],
-    ["unresolvedDepositTenancies", "Tenancies with unresolved recorded deposits"],
-    ["ownerLedgerPositions", "Nonzero owner ledger positions"],
-  ] },
-  { title: "Open operations", items: [
-    ["openMaintenanceRequests", "Maintenance requests awaiting closure"],
-    ["openInspectionAppointments", "Inspection appointments awaiting disposition"],
-    ["openWorkOrders", "Work orders awaiting closure"],
-    ["pendingOwnerApprovals", "Pending owner approvals"],
-    ["unfinishedImportJobs", "Unfinished import jobs"],
-    ["publishedListings", "Listings marked published"],
-    ["openRentalInquiries", "Open verified inquiries"],
-    ["openRentalTours", "Requested tours and confirmed tours awaiting action"],
-    ["openRentalApplications", "Open verified applications"],
-  ] },
-  { title: "Delivery and provider work", items: [
-    ["queuedOrClaimedNotifications", "Notifications queued or claimed"],
-    ["notificationsRequiringReview", "Failed notifications to review"],
-    ["queuedOrClaimedScans", "Document scans queued or claimed"],
-    ["scansRequiringReview", "Unresolved document scan failures"],
-    ["queuedOrClaimedRentalEvidenceScans", "Restricted application evidence scans pending or claimed"],
-    ["rentalEvidenceScansRequiringReview", "Restricted application evidence files awaiting replacement or removal"],
-    ["providerEventsRequiringReview", "Unresolved payment-provider events"],
-  ] },
-  { title: "Privacy", items: [
-    ["openPrivacyRequests", "Active privacy requests"],
-    ["privacyCasesWithHolds", "Privacy cases with a recorded hold"],
-  ] },
-];
 
 const statusLabels = { trial: "Trial", active: "Active", suspended: "Suspended", closing: "Closing", closed: "Closed" };
 const workspacePrivacyPath = "/settings/privacy?view=workspace&returnTo=%2Fsettings%2Forganization-closure";
@@ -87,15 +40,6 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
 };
 const reviewStates = { requested: "Review requested", reviewed: "Readiness reviewed", canceled: "Review canceled" };
 const reviewActions = { request: "Request closure review", review: "Record current readiness", cancel: "Cancel closure review" };
-const readinessItems = sections.flatMap(({ items }) => items);
-
-function readinessCoverage(counts: ClosureCounts) {
-  return {
-    missingChecks: readinessItems.some(([key]) => counts[key] === undefined),
-    blockers: readinessItems.filter(([key]) => (counts[key] ?? 0) > 0),
-  };
-}
-
 function ClosureTime({ date }: { date: string }) {
   return <time dateTime={date}>{new Date(date).toISOString().slice(0, 16).replace("T", " ")} UTC</time>;
 }
@@ -238,7 +182,7 @@ export default async function OrganizationClosurePage({
         </Card> : null}
         {workspace.archiveReview && <ArchiveReviewCard review={workspace.archiveReview} error={archiveError} />}
         <div className="grid gap-4 md:grid-cols-2">
-          {sections.map(({ title, items }) => <Card key={title}>
+          {readinessSections.map(({ title, items }) => <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
             <CardContent>
               <dl className="divide-y">

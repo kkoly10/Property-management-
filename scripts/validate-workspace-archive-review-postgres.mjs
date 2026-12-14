@@ -88,6 +88,14 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     `get_workspace_archive_review_candidate(${workspace},${exportId ? quote(exportId) : "null"})`, aal);
   const history = (workspace, who, before, limit = 25, aal) => command(who,
     `get_workspace_archive_review_history(${workspace},${before ? quote(before) : "null"},${limit})`, aal);
+  const savedReadiness = (workspace, who, reviewId, aal) => command(who,
+    `get_workspace_archive_review_readiness(${workspace},${quote(reviewId)})`, aal);
+  const readinessTrace = (workspace) => sql(`select jsonb_build_array(
+    (select count(*) from private.organization_closure_actions where organization_id=${workspace}),
+    (select count(*) from private.workspace_archive_reviews where organization_id=${workspace}),
+    (select count(*) from private.workspace_intake_actions where organization_id=${workspace}),
+    (select count(*) from audit.audit_events where organization_id=${workspace}),
+    (select count(*) from private.outbox_events where organization_id=${workspace}));`);
   function generate(workspace, who, snapshot) {
     assert.equal(actor(who, `select public.authorize_portfolio_export_download(${workspace},${quote(snapshot.exportId)},
       ${quote(snapshot.snapshotSha256)});`), "t");
@@ -183,10 +191,27 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(archiveReview(org, owner).reviews, [receipt]);
   assert.deepEqual(archiveReview(org, otherOwner).reviews, []);
   assert.deepEqual(history(org, owner), { organizationId: org.slice(1, -1), context, items: [receipt], nextId: null });
+  const originalReadiness = JSON.parse(sql(`select readiness from private.organization_closure_actions a
+    where a.organization_id=${org} and a.case_id=${quote(receipt.caseId)} and a.case_version=${receipt.caseVersion};`));
+  const expectedReadiness = {
+    organizationId: org.slice(1, -1), reviewId: receipt.reviewId, exportId: receipt.exportId,
+    manifestSha256: receipt.manifestSha256, caseId: receipt.caseId, caseVersion: receipt.caseVersion,
+    intakeVersion: receipt.intakeVersion, readiness: originalReadiness,
+  };
+  const beforeReadinessRead = readinessTrace(org);
+  assert.deepEqual(savedReadiness(org, owner, receipt.reviewId), expectedReadiness);
+  assert.equal(savedReadiness(org, otherOwner, receipt.reviewId), null);
+  assert.equal(savedReadiness(foreign, outside, receipt.reviewId), null);
+  assert.throws(() => savedReadiness(org, owner, receipt.reviewId, "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => actor(owner, `set crecy.active_organization_id=${foreign}; select public.get_workspace_archive_review_readiness(${org},${quote(receipt.reviewId)});`),
+    /ORGANIZATION_SCOPE_DENIED/);
+  assert.equal(readinessTrace(org), beforeReadinessRead);
 
   const refreshed = command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${context.caseVersion},'review',${quote(randomUUID())})`);
   const refreshedContext = { ...context, caseVersion: refreshed.caseVersion };
   assert.deepEqual(archiveReview(org, owner).context, refreshedContext);
+  assert.ok(refreshed.caseVersion > receipt.caseVersion);
+  assert.deepEqual(savedReadiness(org, owner, receipt.reviewId), expectedReadiness);
   assert.deepEqual(findArchive(org, owner, newer[0].exportId), { ...exact, context: refreshedContext, candidate: null });
   assert.throws(() => command(owner, record(org, context, archive)), /WORKSPACE_ARCHIVE_REVIEW_VERSION_CONFLICT/);
   assert.throws(() => command(owner, record(org, refreshedContext, archive)), /WORKSPACE_ARCHIVE_UNAVAILABLE/);
@@ -200,10 +225,19 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(findArchive(org, owner, newer[0].exportId), {
     ...exact, context: { ...refreshedContext, intakeVersion: repaused.version }, candidate: null,
   });
-  command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${refreshed.caseVersion},'cancel',${quote(randomUUID())})`);
+  const canceled = command(owner, `record_workspace_closure_action(${org},${quote(context.caseId)},${refreshed.caseVersion},'cancel',${quote(randomUUID())})`);
   assert.equal(archiveReview(org, owner).context, null);
   assert.equal(status(org), "closing");
   assert.deepEqual(command(owner, action), receipt);
+  assert.equal(command(owner, resume(org, repaused.version)).organizationStatus, "active");
+  const nextCase = command(owner, `record_workspace_closure_action(${org},${quote(canceled.caseId)},${canceled.caseVersion},'request',${quote(randomUUID())})`);
+  assert.notEqual(nextCase.caseId, receipt.caseId);
+  const nextReview = command(owner, `record_workspace_closure_action(${org},${quote(nextCase.caseId)},${nextCase.caseVersion},'review',${quote(randomUUID())})`);
+  assert.equal(command(owner, `get_workspace_closure_review(${org})`).case.caseId, nextReview.caseId);
+  const afterNewCase = readinessTrace(org);
+  assert.deepEqual(savedReadiness(org, owner, receipt.reviewId), expectedReadiness);
+  assert.equal(savedReadiness(org, owner, randomUUID()), null);
+  assert.equal(readinessTrace(org), afterNewCase);
 
   const outsideCase = beginReview(foreign, outside);
   const outsidePause = pause(foreign, outside, outsideCase);
@@ -259,13 +293,15 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     /ORGANIZATION_SCOPE_DENIED/);
   for (const role of ["anon", "service_role"]) {
     assert.throws(() => sql(`set role ${role}; select public.get_workspace_archive_review_history(${org});`), /permission denied/);
+    assert.throws(() => sql(`set role ${role}; select public.get_workspace_archive_review_readiness(${org},${quote(receipt.reviewId)});`), /permission denied/);
   }
   assert.deepEqual(command(owner, action), receipt);
   sql(`update public.organization_memberships set status='revoked' where organization_id=${org} and user_id=${owner};`);
   assert.throws(() => history(org, owner), /ORGANIZATION_SCOPE_DENIED/);
+  assert.throws(() => savedReadiness(org, owner, receipt.reviewId), /ORGANIZATION_SCOPE_DENIED/);
   assert.deepEqual(history(org, otherOwner).items, [coOwner]);
 
   process.stdout.write(`${JSON.stringify({ postgres, migrations, snapshotContext: true, staleAssemblyDenied: true, readAndWriteScope: true,
     checksumAcknowledged: true, exactReplay: true, historicalReceipt: true, historyPages: [25, 3], originatorBound: true, resumeRace: true,
-    offListExactArchiveRecovered: true, readSideEffects: false })}\n`);
+    offListExactArchiveRecovered: true, exactSavedReadinessAfterLaterRevisionAndCase: true, readSideEffects: false })}\n`);
 });

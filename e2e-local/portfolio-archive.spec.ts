@@ -258,6 +258,22 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     await expect(page).toHaveURL(historyPath);
     await expectArchiveHistory(page, [receipt]);
     await expect(page.getByText("Current pause and review", { exact: false })).toBeVisible();
+    const savedPath = `${historyPath}/${receipt.reviewId}`;
+    const saved = read<{ caseId: string; checkedAt: string }>(`select jsonb_build_object('caseId',c.case_id,'checkedAt',c.readiness->>'checkedAt')
+      from private.workspace_archive_reviews r join private.organization_closure_actions c
+      on c.organization_id=r.organization_id and c.case_id=r.case_id and c.case_version=r.case_version
+      where r.organization_id=${org} and r.id=${quote(receipt.reviewId)};`);
+    const openSavedReadiness = page.getByRole("link", { name: "View saved readiness for this archive", exact: true });
+    await expect(openSavedReadiness).toHaveAttribute("href", savedPath);
+    await openSavedReadiness.click();
+    await expect(page).toHaveURL(savedPath);
+    await expect(page.getByRole("heading", { name: "Saved readiness for this archive", exact: true })).toBeVisible();
+    await expect(page.getByText(`Readiness version ${receipt.caseVersion} · Intake pause version ${receipt.version}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Closure case ${saved.caseId}`, { exact: true })).toBeVisible();
+    await expect(page.locator("main time")).toHaveAttribute("datetime", saved.checkedAt);
+    await expect(page.getByText(manifestSha256, { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Back to archive history", exact: true }).click();
+    await expect(page).toHaveURL(historyPath);
     expect(countExportEvents()).toBe(2);
     expect(archiveReviews()).toBe(1);
     await page.getByRole("link", { name: "Back to archive review", exact: true }).click();
@@ -271,9 +287,20 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     expect(status()).toBe(beforeStatus);
     expect(archiveReviews()).toBe(1);
 
+    await page.getByRole("button", { name: "Record current readiness", exact: true }).click();
+    const savedReceipt = page.getByText("Saved readiness receipt", { exact: true });
+    await expect(savedReceipt.locator("..")).toContainText(new RegExp(`Version ${receipt.caseVersion + 1}`));
+    const sameArchive = page.getByText(`crecy-portfolio-${receipt.exportId}.zip`, { exact: true }).locator("..");
+    await sameArchive.getByRole("link", { name: "View saved readiness for this archive", exact: true }).click();
+    await expect(page).toHaveURL(savedPath);
+    await expect(page.getByText(`Readiness version ${receipt.caseVersion} · Intake pause version ${receipt.version}`, { exact: true })).toBeVisible();
+    await expect(page.locator("main time")).toHaveAttribute("datetime", saved.checkedAt);
+    expect(archiveReviews()).toBe(1);
+    expect(countExportEvents()).toBe(2);
+
     await writeFile(testInfo.outputPath("portfolio-archive-receipt.json"), JSON.stringify({ exportId: manifest.exportId,
       snapshotSha256, manifestSha256, recordCount, originalCount: 1, receiptVerified: true, archiveReviewId: receipt.reviewId,
-      historicalAfterResume: true, exactArchiveFilenameLookup: true }) + "\n");
+      historicalAfterResume: true, exactArchiveFilenameLookup: true, exactSavedReadinessReopened: true, savedReadiness: saved }) + "\n");
     return receipt;
   });
 
@@ -361,6 +388,9 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
       await Promise.all([coOwnerPage, outsidePage].map(async (visit) => {
         await visit.goto(`${historyPath}?before=${ordered[24].reviewId}`);
         await expect(visit.getByText("This page is unavailable", { exact: true })).toBeVisible();
+        await expect(visit.getByText(reviewed.manifestSha256, { exact: true })).toHaveCount(0);
+        const blocked = await visit.goto(`${historyPath}/${reviewed.reviewId}`);
+        expect(blocked?.status()).toBe(404);
         await expect(visit.getByText(reviewed.manifestSha256, { exact: true })).toHaveCount(0);
       }));
     } finally {

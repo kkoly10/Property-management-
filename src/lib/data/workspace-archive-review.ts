@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { readinessSchema } from "@/lib/validation/workspace-closure-readiness";
 
 const contextSchema = z.object({ caseId: z.uuid(), caseVersion: z.int().positive(), intakeVersion: z.int().positive() });
 const archiveIdentity = z.object({ generationAuditId: z.uuid(), exportId: z.uuid() });
@@ -29,6 +30,10 @@ const candidateLookup = z.object({
 
 const historyPage = z.strictObject({
   organizationId: z.uuid(), context: contextSchema.nullable(), items: z.array(receiptSchema).max(25), nextId: z.uuid().nullable(),
+});
+
+const savedReadinessSchema = contextSchema.extend({
+  organizationId: z.uuid(), reviewId: z.uuid(), exportId: z.uuid(), manifestSha256: sha256, readiness: readinessSchema,
 });
 
 const versionInput = z.string().regex(/^[1-9][0-9]{0,9}$/).transform(Number).pipe(z.int().max(2_147_483_647));
@@ -92,6 +97,31 @@ export async function getWorkspaceArchiveReviewHistory(beforeId: string | null, 
     if (invalidCursor) return { mode: "unavailable" } as const;
     const result = historyPage.safeParse(data);
     if (!error && result.success && result.data.organizationId === organizationId) {
+      return { mode: "ready", workspaceName: displayName, ...result.data } as const;
+    }
+  } catch {
+    return { mode: "unavailable" } as const;
+  }
+  return { mode: "unavailable" } as const;
+}
+
+export async function getWorkspaceArchiveReviewReadiness(reviewId: string) {
+  const context = await getOrganizationContext();
+  if (context.state === "setup" || context.state === "error") return { mode: "unavailable" } as const;
+  if (context.state !== "active") return { mode: "workspace_required" } as const;
+  const { organizationId, displayName, roleCode } = context.active;
+  if (roleCode !== "org_owner") return { mode: "forbidden" } as const;
+
+  try {
+    const { data, error } = await (await createClient()).rpc("get_workspace_archive_review_readiness", {
+      p_organization_id: organizationId, p_review_id: reviewId,
+    });
+    if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
+    if (error?.code === "42501") return { mode: "forbidden" } as const;
+    if (data === null && !error) return { mode: "missing" } as const;
+    const result = savedReadinessSchema.safeParse(data);
+    if (!error && result.success && result.data.organizationId === organizationId
+      && result.data.reviewId === reviewId && result.data.readiness.organizationId === organizationId) {
       return { mode: "ready", workspaceName: displayName, ...result.data } as const;
     }
   } catch {
