@@ -174,6 +174,21 @@ export async function prepareReservationRelease() {
       where t.organization_id=${org} and t.id=${tenancy};`);
   }
 
+  function readNoShowEvent(recorded: ScheduledReservation, operationId: string) {
+    const tenancy = quote(recorded.tenancyId);
+    const operation = quote(operationId);
+    return sql<{ actorId: string; operationId: string; date: string; action: string;
+      receipt: { tenancyId: string; version: number; state: string }; auditRows: number; eventRows: number } | null>(`begin read only;
+      select jsonb_build_object('actorId',m.actor_user_id,'operationId',m.operation_id,'date',m.event_on,
+        'action',m.action,'receipt',m.receipt,
+        'auditRows',(select count(*) from audit.audit_events a where a.organization_id=${org} and a.resource_id=m.tenancy_id
+          and a.correlation_id=m.operation_id and a.action_code='tenancy.move_in_no_show'),
+        'eventRows',(select count(*) from private.outbox_events e where e.organization_id=${org} and e.aggregate_id=m.tenancy_id
+          and e.correlation_id=m.operation_id and e.event_type='tenancy.move_in_no_show'))
+      from private.tenancy_move_in_events m join public.tenancies t on t.id=m.tenancy_id
+      where t.organization_id=${org} and m.tenancy_id=${tenancy} and m.operation_id=${operation}; commit;`);
+  }
+
   function generateAfterRelease(recorded: ScheduledReservation) {
     return service<{ generatedCount: number }>(`generate_recurring_charges(${quote(availableAfter)},
       array[${quote(recorded.chargeScheduleId)}]::uuid[],${key()})`);
@@ -204,6 +219,6 @@ export async function prepareReservationRelease() {
   }
 
   return { postgres, organizationId, propertyId, unitId, owner, renter, start, availableAfter,
-    pdf, agreement, listing: { ...listing, title: listingTitle }, advancePropertyDay, snapshot, generateAfterRelease,
+    pdf, agreement, listing: { ...listing, title: listingTitle }, advancePropertyDay, snapshot, readNoShowEvent, generateAfterRelease,
     recordExternalDeposit, fundedSnapshot };
 }

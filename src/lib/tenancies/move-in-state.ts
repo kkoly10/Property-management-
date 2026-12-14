@@ -39,6 +39,20 @@ export const moveInState = z.object({
 
 export type MoveInState = z.infer<typeof moveInState>;
 
+const appointmentReceipt = z.object({
+  tenancyId: z.uuid(), version: moveInHistoryVersion, state: z.enum(["planned", "no_show"]),
+});
+
+export function readMoveInAppointmentReceipt(value: unknown, expected: {
+  tenancyId: string; expectedVersion: number; action: "plan" | "no_show";
+}) {
+  const receipt = appointmentReceipt.safeParse(value);
+  const state = expected.action === "plan" ? "planned" : "no_show";
+  if (!receipt.success || receipt.data.tenancyId !== expected.tenancyId || receipt.data.version !== expected.expectedVersion + 1
+    || receipt.data.state !== state) return null;
+  return receipt.data;
+}
+
 const handoverReceipt = z.object({ tenancyId: z.uuid(), version: moveInHistoryVersion, state: z.literal("handed_over") });
 
 export function readMoveInHandoverReceipt(value: unknown, expected: { tenancyId: string; expectedVersion: number }) {

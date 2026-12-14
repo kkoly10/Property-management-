@@ -11,7 +11,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
-vi.mock("./move-in-form", () => ({ MoveInForm: ({ mode }: { mode: string }) => <button>{mode === "plan" ? "Plan handover" : "Record a no-show"}</button> }));
+vi.mock("./move-in-form", () => ({ MoveInForm: ({ mode, actorId }: { mode: string; actorId: string }) =>
+  <button data-actor={actorId}>{mode === "plan" ? "Plan handover" : "Record a no-show"}</button> }));
 vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId, locale }: { actorId: string; locale: string }) =>
   <button data-actor={actorId} data-locale={locale}>Confirm keys and condition</button> }));
 vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Release reservation</button> }));
@@ -205,5 +206,15 @@ it("shows a Spanish scheduled tenancy without offering to confirm keys before it
   expect(screen.getByText("Programada", { exact: true })).toBeVisible();
   expect(screen.getByText("No se ha registrado la entrega", { exact: true })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Confirm keys and condition" })).toBeNull();
-  expect(mocks.getUser).not.toHaveBeenCalled();
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Plan handover" })).toHaveAttribute("data-actor", documentId);
+});
+
+it("keeps plan and no-show unavailable until the scheduled tenancy actor is verified", async () => {
+  mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: "Session unavailable" } });
+  await showPage(noRelease, null, { ...moveIn, startOn: moveIn.localToday, plannedOn: moveIn.localToday, state: "planned" });
+  expect(mocks.getUser).toHaveBeenCalledOnce();
+  expect(screen.getByRole("alert")).toHaveTextContent("The signed-in account could not be verified.");
+  expect(screen.queryByRole("button", { name: "Plan handover" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record a no-show" })).not.toBeInTheDocument();
 });

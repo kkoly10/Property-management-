@@ -14,14 +14,14 @@ const capturePost = (page: Page, path: string) => page.waitForResponse(
   (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
 );
 
-async function readReleaseSubmission(request: Request) {
+async function readMoveInSubmission(request: Request) {
   const action = request.headers()["next-action"];
   const contentType = request.headers()["content-type"];
   const body = request.postDataBuffer();
-  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) throw new Error("The release action lacked form data.");
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) throw new Error("The move-in action lacked form data.");
   const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
   const fields = Array.from(form.entries(), ([name, value]) => {
-    if (typeof value !== "string") throw new Error("The release action unexpectedly contained a file.");
+    if (typeof value !== "string") throw new Error("The move-in action unexpectedly contained a file.");
     return [name, value];
   });
   return { action, fields };
@@ -140,7 +140,78 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
       await expect(page.getByRole("button", { name: "Record a no-show", exact: true })).toHaveCount(0);
       fixture.advancePropertyDay();
       await page.reload();
-      await page.getByRole("button", { name: "Record a no-show", exact: true }).click();
+      const beforeNoShow = fixture.snapshot(recorded);
+      expect(beforeNoShow.moveIn).toEqual({ state: "planned", version: 1, handedOverOn: null });
+      const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Record a no-show", exact: true }) });
+      const submit = section.getByRole("button", { name: "Record a no-show", exact: true });
+      const retry = section.getByRole("button", { name: "Retry same move-in event", exact: true });
+      const operationId = await section.locator('input[name="operationId"]').inputValue();
+      await expect(section.locator('input[name="expectedActorId"]')).toHaveValue(fixture.owner.id);
+      await expect(section.locator('input[name="expectedVersion"]')).toHaveValue("1");
+      expect(fixture.readNoShowEvent(recorded, operationId)).toBeNull();
+
+      const waypoint = `${moveIn}#move-in-event-2`;
+      const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === moveIn;
+      const isMoveInAction = (request: Request) => request.method() === "POST"
+        && Boolean(request.headers()["next-action"]) && actionUrl(new URL(request.url()));
+      let attempted: Awaited<ReturnType<typeof readMoveInSubmission>> | undefined;
+      let recordedNoShow: ReturnType<typeof fixture.readNoShowEvent> = null;
+      const dropCommitted = async (route: Route) => {
+        if (attempted || !isMoveInAction(route.request())) return route.fallback();
+        try {
+          attempted = await readMoveInSubmission(route.request());
+          expect(attempted.fields.map(([, value]) => value)).toEqual(expect.arrayContaining([
+            fixture.organizationId, fixture.owner.id, recorded.tenancyId, operationId, "1", "no_show", fixture.start,
+          ]));
+          expect((await route.fetch({ maxRedirects: 0, maxRetries: 0 })).status()).toBe(200);
+          recordedNoShow = fixture.readNoShowEvent(recorded, operationId);
+          expect(recordedNoShow).toEqual({
+            actorId: fixture.owner.id, operationId, date: fixture.start, action: "no_show",
+            receipt: { tenancyId: recorded.tenancyId, version: 2, state: "no_show" }, auditRows: 1, eventRows: 1,
+          });
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      await page.route(actionUrl, dropCommitted);
+      try {
+        await submit.click();
+        await expect(section.getByRole("alert")).toHaveText("The move-in event could not be confirmed.");
+        await expect(retry).toBeFocused();
+        await expect(submit).toBeDisabled();
+        await expect(page.getByRole("heading", { name: "Release this reservation", exact: true })).toHaveCount(0);
+      } finally {
+        await page.unroute(actionUrl, dropCommitted);
+      }
+      if (!attempted || !recordedNoShow) throw new Error("The no-show did not commit before the result was interrupted.");
+      const committed = fixture.snapshot(recorded);
+      expect(committed).toEqual({ ...beforeNoShow, moveIn: { state: "no_show", version: 2, handedOverOn: null } });
+
+      const checkEvent = section.getByRole("link", { name: "Check saved move-in event (opens in a new tab)", exact: true });
+      await expect(checkEvent).toHaveAttribute("href", waypoint);
+      const [history] = await Promise.all([page.context().waitForEvent("page"), checkEvent.click()]);
+      try {
+        await expect(history).toHaveURL(waypoint);
+        await expect(history.locator("#move-in-event-2")).toHaveText(`No-show recorded · ${fixture.start}`);
+        expect(fixture.snapshot(recorded)).toEqual(committed);
+      } finally {
+        await history.close();
+      }
+
+      const replayed = page.waitForResponse((response) => isMoveInAction(response.request()));
+      await retry.click();
+      const replay = await replayed;
+      expect(replay.status()).toBe(200);
+      expect(await readMoveInSubmission(replay.request())).toEqual(attempted);
+      await expect(page.locator("#move-in-event-2")).toHaveText(`No-show recorded · ${fixture.start}`);
+      expect(fixture.readNoShowEvent(recorded, operationId)).toEqual(recordedNoShow);
+      expect(fixture.snapshot(recorded)).toEqual(committed);
+      await testInfo.attach("move-in-no-show-recovery", {
+        contentType: "application/json",
+        body: JSON.stringify({ tenancyId: recorded.tenancyId, operationId, date: fixture.start, version: 2,
+          eventReceipts: 1, auditRows: 1, eventRows: 1, committedBeforeResponseLoss: true,
+          identicalRequest: true, exactHistoryReadback: true, signedAndFinancialStatePreserved: true, noPhysicalHandover: true }),
+      });
       await expect(page.getByText("No-show recorded", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Release this reservation", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
@@ -177,12 +248,12 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
       await confirmation.check();
       const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === moveIn;
       const isRelease = (request: Request) => request.method() === "POST" && request.headers()["next-action"] && actionUrl(new URL(request.url()));
-      let submitted: Awaited<ReturnType<typeof readReleaseSubmission>> | undefined;
+      let submitted: Awaited<ReturnType<typeof readMoveInSubmission>> | undefined;
       let committed: ReturnType<typeof fixture.snapshot> | undefined;
       const loseFirstResponse = async (route: Route) => {
         if (submitted || !isRelease(route.request())) return route.fallback();
         try {
-          submitted = await readReleaseSubmission(route.request());
+          submitted = await readMoveInSubmission(route.request());
           const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
           expect(upstream.status()).toBe(200);
           committed = fixture.snapshot(recorded);
@@ -224,7 +295,7 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
       await retry.click();
       const replay = await replayResponse;
       expect(replay.status()).toBe(200);
-      expect(await readReleaseSubmission(replay.request())).toEqual(submitted);
+      expect(await readMoveInSubmission(replay.request())).toEqual(submitted);
       await expect(page.getByRole("heading", { name: "Reservation released", exact: true })).toBeVisible();
       await expect(page.getByText(`Cancellation record ${evidence}`, { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
