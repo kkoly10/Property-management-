@@ -2,6 +2,14 @@
 
 ## Connected workflow recovery on 272 migrations
 
+The Cloud preview serves `0dbacac` with build `r1yce1HUEaLokRFeGELpq`.
+All 379 standalone Chromium cases passed, including the new archive detail
+at 390px. The live proxy passed the previous 133 checks and four additional
+checks of the Spanish session, MFA and preferences paths and the privacy
+return. The standalone and live seals have SHA-256
+`6ac14f0ea8d07520585b4d623ad48e2b8f6684d1ab14a3b41d9386bf29ab9735` and
+`72ccc14f3b737fbdf97ffed931a23c3ed9db7323b6c5540825dbb8d15157323d`.
+
 The managed `ee59634` application build `uQ0x-8EAHJViuqHvygf2L` passed 25 required
 connected cases in 15 files, four database readbacks, four replay readbacks and
 the exact Spanish Messaging witness. Four focused cases passed on the first
@@ -26,13 +34,14 @@ The full static run verified 2,129 unit cases, lint, TypeScript, migrations and
 scheduler configuration. Test-only revisions corrected the archive browser
 fixture and added the new archive detail to the derived phone route suite.
 The managed binary, native schema and application source are identical across
-these test revisions.
+these test revisions. The final static seal is
+`e777e4dc0139dfd16a9d6e96142e0a5cb6e50ccd6c2d9a06b04c8de70929a1e3`.
 
 [Rental preferences fixture](../../e2e-local/landlord-first-use.spec.ts) · [Renewal fixture](../../e2e-local/signed-rent-renewal.spec.ts) · [Session fixture](../../e2e-local/portal-preferences.spec.ts) · [Remittance fixture](../../e2e-local/owner-remittance-series.spec.ts) · [Archive fixture](../../e2e-local/portfolio-archive.spec.ts)
 
 ## Qualified rental and approval recovery preview on December 14, 2026
 
-The Cloud preview serves `c4fe712` with build `vdDkHY5H73gtwiZUgni4b`.
+That checkpoint served `c4fe712` with build `vdDkHY5H73gtwiZUgni4b`.
 All 378 standalone Chromium cases passed. The live proxy passed the previous
 128 checks and five additional GET checks across Living Home, Living inspections,
 the Owner overview, distribution history and distribution cursor recovery.
