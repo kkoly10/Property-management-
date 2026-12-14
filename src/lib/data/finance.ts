@@ -72,7 +72,7 @@ export type PaymentDetail = PaymentSummaryItem & {
   allocations: { allocationId: string; chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedAt: string; reversedAt: string | null; reversalReason: string | null }[];
   eligibleCharges: { chargeId: string; description: string; dueDate: string; amountMinor: number; availableMinor: number }[];
   refunds: { refundId: string; amountMinor: number; status: string; reason: string; requestedAt: string; completedAt: string | null;
-    correctiveJournalTransactionId: string | null; failureCode: string | null }[];
+    correctiveJournalTransactionId: string | null; failureCode: string | null; canCheckProviderStatus?: boolean }[];
   disputes: { disputeId: string; kind: string; amountMinor: number; currencyCode: CurrencyCode; reasonCode: string; status: string;
     evidenceDueAt: string | null; openedAt: string; closedAt: string | null; reversalJournalTransactionId: string | null;
     recoveryJournalTransactionId: string | null }[];
@@ -448,6 +448,7 @@ export async function getPaymentDetail(organizationId: string | null, paymentId:
         requestedAt: String(value.requestedAt), completedAt: value.completedAt ? String(value.completedAt) : null,
         correctiveJournalTransactionId: value.correctiveJournalTransactionId ? String(value.correctiveJournalTransactionId) : null,
         failureCode: value.failureCode ? String(value.failureCode) : null,
+        ...(typeof value.canCheckProviderStatus === "boolean" ? { canCheckProviderStatus: value.canCheckProviderStatus } : {}),
       }; });
       payment.disputes = objects(disputeHistory.data, "disputes").flatMap((raw) => {
         const value = raw as Record<string, unknown>;
