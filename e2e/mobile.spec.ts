@@ -38,6 +38,7 @@ const ROUTE_FIXTURES: Record<string, { id: string; search?: Record<string, strin
   } },
   "/app/owner-statements/[ownerEntityId]/remittances": { id: previewStatementOwner, search: { propertyId: previewStatementProperty } },
   "/app/payments/settlements/[settlementId]/history": { id: "90000000-0000-4000-8000-000000000009" },
+  "/settings/organization-closure/archive-history/[reviewId]": { id: "94000000-0000-4000-8000-000000000094" },
 };
 const SEGMENT_FIXTURES: Record<string, string> = {
   "[unitId]": "80000000-0000-4000-8000-000000000008",
