@@ -1,9 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { submittedNextActionFields } from "./submitted-next-action-form";
 import { createClient } from "@supabase/supabase-js";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
 import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
@@ -659,6 +659,24 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(heldEvidence.actions[0]).toMatchObject({ state: "held", version: 1, reviewId: heldEvidence.reviews[0].id });
 
     const signedVersions: string[] = [];
+    const signedPdfReviews: { tenancyId: string; documentId: string; versionId: string; reviewedSha256: string; filedSha256: string;
+      reviewLeftTenancyUnchanged: true; selectionChangeClearedConfirmation: true }[] = [];
+    async function downloadSignedPdf(link: Locator, path: string) {
+      await expect(link).toHaveAttribute("href", path);
+      const [response, download] = await Promise.all([
+        page.context().waitForEvent("response", (candidate) => candidate.url() === `${baseURL}${path}`
+          && candidate.request().method() === "GET"),
+        page.context().waitForEvent("download"),
+        link.press("Enter"),
+      ]);
+      try {
+        expect(response.status()).toBe(303);
+        expect(new URL(download.url()).origin).toBe(new URL(apiOrigin).origin);
+        return await readFile(await download.path());
+      } finally {
+        await download.delete();
+      }
+    }
     for (const member of [first, second]) {
       await page.goto(`${recoveryPath}#scheduled-possession`);
       const unit = held.getByRole("heading", { name: `Unit ${member.unitCode}`, exact: true }).locator("..");
@@ -667,26 +685,52 @@ test("an owner verifies the exact source and opening posting while reviewing a h
       await page.getByText("Upload a signed lease PDF", { exact: true }).click();
       const filename = `signed-recovery-${member.unitCode}.pdf`;
       const pdf = syntheticPdf(filename);
+      const expectedSha256 = createHash("sha256").update(pdf).digest("hex");
       await page.locator("#document-title").fill(`Signed agreement ${member.unitCode}`);
       await page.locator("#document-file").setInputFiles({ name: filename, mimeType: "application/pdf", buffer: pdf });
       const signed = await finalize("Upload securely");
+      const choice = page.getByLabel("Scanned signed agreement");
+      const review = page.getByRole("link", { name: "Review selected signed PDF", exact: true });
       await expect(page.getByText(/document is quarantined/)).toBeVisible();
-      await expect(page.getByLabel("Scanned signed agreement")).toHaveCount(0);
-      settleLocalScan(signed.versionId, createHash("sha256").update(pdf).digest("hex"));
+      await expect(choice).toHaveCount(0);
+      await expect(review).toHaveCount(0);
+      settleLocalScan(signed.versionId, expectedSha256);
       await page.reload();
-      await page.getByLabel("Scanned signed agreement").selectOption(signed.versionId);
+      await expect(review).toHaveCount(0);
+      await choice.selectOption(signed.versionId);
       const file = page.getByRole("button", { name: "File signed PDF", exact: true });
-      await page.locator("form").filter({ has: file }).getByRole("checkbox").check();
+      const confirm = page.locator("form").filter({ has: file }).getByRole("checkbox");
+      await confirm.check();
+      await choice.selectOption("");
+      await expect(confirm).not.toBeChecked();
+      await expect(review).toHaveCount(0);
+      await choice.selectOption(signed.versionId);
+      await expect(review).toHaveAttribute("target", "_blank");
+      const exactPath = `/api/v1/documents/${signed.documentId}/download?versionId=${signed.versionId}`;
+      const beforeReview = readStageEvidence();
+      const effectsBeforeReview = readSideEffects();
+      expect(beforeReview.tenancies).toContainEqual({ id: member.tenancyId, stage: "held", status: "scheduled", signedVersionId: null });
+      const reviewedBytes = await downloadSignedPdf(review, exactPath);
+      expect(reviewedBytes).toEqual(pdf);
+      const reviewedSha256 = createHash("sha256").update(reviewedBytes).digest("hex");
+      expect(reviewedSha256).toBe(expectedSha256);
+      expect(readStageEvidence()).toEqual(beforeReview);
+      expect(readSideEffects()).toEqual(effectsBeforeReview);
+      expect(readLedger()).toEqual(originalLedger);
+      await expect(confirm).not.toBeChecked();
+      await confirm.check();
       await file.click();
       await expect(page.getByText("The exact signed PDF version is filed on this tenancy.")).toBeVisible();
       await page.reload();
       const filed = page.getByRole("link", { name: "Download filed signed PDF", exact: true });
-      const filedPath = `/api/v1/documents/${signed.documentId}/download?versionId=${signed.versionId}`;
-      await expect(filed).toHaveAttribute("href", filedPath);
-      const download = await page.request.get(filedPath);
-      expect(download.ok()).toBe(true);
-      expect(await download.body()).toEqual(pdf);
+      await expect(review).toHaveCount(0);
+      const filedBytes = await downloadSignedPdf(filed, exactPath);
+      expect(filedBytes).toEqual(reviewedBytes);
+      const filedSha256 = createHash("sha256").update(filedBytes).digest("hex");
+      expect(filedSha256).toBe(reviewedSha256);
       signedVersions.push(signed.versionId);
+      signedPdfReviews.push({ tenancyId: member.tenancyId, documentId: signed.documentId, versionId: signed.versionId, reviewedSha256, filedSha256,
+        reviewLeftTenancyUnchanged: true, selectionChangeClearedConfirmation: true });
     }
 
     await page.goto(`${recoveryPath}#scheduled-possession`);
@@ -811,6 +855,7 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(readSideEffects()).toEqual(effectsAfterNextValidation);
     await testInfo.attach("native tranche release and unchanged opening entries", {
       body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
+        signedPdfReviews,
         exactOffPagePropertyRecovered: true, cutoverReviewRetainedProperty: true, propertyPageSizes: [25, 1],
         shownHistoricalReceipt: { reviewId: historical.id, proofHash: historical.proofHash },
         samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true,

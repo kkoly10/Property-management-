@@ -21,11 +21,49 @@ const agreementChoice = z.object({ versionId: z.uuid(), title: z.string(), filen
 const importedAgreement = z.object({
   unitId: z.uuid(),
   versionId: z.uuid().nullable(),
-  choices: z.array(agreementChoice),
+  choices: z.array(agreementChoice).max(25),
   total: z.number().int().min(0),
   nextId: z.uuid().nullable(),
   selected: agreementChoice.nullable(),
 });
+const reviewVersion = z.object({
+  id: z.uuid(),
+  document_id: z.uuid(),
+  upload_status: z.literal("clean"),
+  mime_type: z.literal("application/pdf"),
+  storage_bucket: z.literal("private-documents"),
+  documents: z.object({
+    id: z.uuid(), organization_id: z.uuid(), unit_id: z.uuid(), tenancy_id: z.uuid().nullable(),
+    document_type: z.enum(["lease", "signed_lease"]), status: z.literal("active"),
+  }),
+});
+
+async function importedAgreementReviewLinks(client: Awaited<ReturnType<typeof createClient>>, {
+  organizationId, tenancyId, unitId, versionIds,
+}: {
+  organizationId: string; tenancyId: string; unitId: string; versionIds: string[];
+}) {
+  const exactIds = new Set(versionIds);
+  const links = new Map<string, string>();
+  if (!exactIds.size) return links;
+  const { data, error } = await client.from("document_versions")
+    .select("id,document_id,upload_status,mime_type,storage_bucket,documents!document_versions_document_id_fkey!inner(id,organization_id,unit_id,tenancy_id,document_type,status)")
+    .eq("organization_id", organizationId).in("id", [...exactIds])
+    .eq("upload_status", "clean").eq("mime_type", "application/pdf").eq("storage_bucket", "private-documents")
+    .eq("documents.organization_id", organizationId).eq("documents.unit_id", unitId).eq("documents.status", "active")
+    .in("documents.document_type", ["lease", "signed_lease"])
+    .or(`tenancy_id.is.null,tenancy_id.eq.${tenancyId}`, { referencedTable: "documents" });
+  if (error) return links;
+  for (const row of data ?? []) {
+    const parsed = reviewVersion.safeParse(row);
+    if (!parsed.success) continue;
+    const { id, document_id, documents } = parsed.data;
+    if (!exactIds.has(id) || document_id !== documents.id || documents.organization_id !== organizationId
+      || documents.unit_id !== unitId || (documents.tenancy_id !== null && documents.tenancy_id !== tenancyId)) continue;
+    links.set(id, `/api/v1/documents/${document_id}/download?versionId=${id}`);
+  }
+  return links;
+}
 const releaseBlockerLabels = {
   charges: "Charge records",
   payments: "Payment records",
@@ -53,7 +91,7 @@ export default async function MoveInPage({ params, searchParams }: {
   const scope = { p_organization_id: organizationId, p_tenancy_id: tenancyId.data };
   const agreementSearch = typeof query?.agreementQuery === "string" ? query.agreementQuery.trim().slice(0, 100) : "";
   const agreementAfter = queueRecordId(query?.agreementAfter);
-  const agreementVersion = queueRecordId(query?.agreementVersion);
+  const agreementVersion = queueRecordId(query?.agreementVersion)?.toLowerCase() ?? null;
   const moveInPath = `/app/tenancies/${tenancyId.data}/move-in`;
   const [{ data, error }, imported, release] = await Promise.all([
     supabase.rpc("get_tenancy_move_in", scope),
@@ -63,8 +101,9 @@ export default async function MoveInPage({ params, searchParams }: {
     }),
     supabase.rpc("get_tenancy_reservation_release", scope),
   ]);
-  const importedFile = importedAgreement.safeParse(imported.data);
-  const selectedAgreement = importedFile.success ? importedFile.data.selected : null;
+  const importedFile = importedAgreement.safeParse(imported.error ? null : imported.data);
+  const selectedAgreement = importedFile.success && importedFile.data.selected?.versionId === agreementVersion
+    ? importedFile.data.selected : null;
   const agreementChoices = importedFile.success && selectedAgreement
     && !importedFile.data.choices.some((choice) => choice.versionId === selectedAgreement.versionId)
     ? [selectedAgreement, ...importedFile.data.choices] : importedFile.success ? importedFile.data.choices : [];
@@ -81,6 +120,19 @@ export default async function MoveInPage({ params, searchParams }: {
     .eq("documents.organization_id", organizationId).eq("documents.tenancy_id", tenancyId.data).eq("documents.unit_id", importedFile.data.unitId)
     .maybeSingle() : null;
   const filedDocumentId = z.uuid().safeParse(filedVersion?.error ? null : filedVersion?.data?.document_id);
+  const reviewLinks = importedFile.success && !filedVersionId && agreementChoices.length
+    ? await importedAgreementReviewLinks(supabase, { organizationId, tenancyId: tenancyId.data, unitId: importedFile.data.unitId,
+      versionIds: agreementChoices.map((choice) => choice.versionId) }) : null;
+  const agreementQueryParams = {
+    agreementQuery: agreementSearch,
+    ...(selectedAgreement ? { agreementVersion: selectedAgreement.versionId } : {}),
+    ...(locale === "es-MX" ? { lang: locale } : {}),
+  };
+  const reviewQuery = new URLSearchParams();
+  for (const [name, value] of Object.entries(agreementQueryParams)) {
+    if (value !== undefined) reviewQuery.set(name, value);
+  }
+  if (agreementAfter) reviewQuery.set("agreementAfter", agreementAfter);
   const scheduledWindowEnded = moveIn.status === "scheduled" && moveIn.endOn !== null && moveIn.endOn < moveIn.localToday;
   const mayEdit = moveIn.canManage && moveIn.state !== "handed_over";
   const references = moveIn.state === "handed_over" && moveIn.conditionReference;
@@ -137,6 +189,8 @@ export default async function MoveInPage({ params, searchParams }: {
             ? "File the signed lease for the recorded household before this tenancy can start."
             : "File the signed lease for the recorded household."}</p>
           <form action={moveInPath} method="get" className="space-y-2">
+            {selectedAgreement ? <input type="hidden" name="agreementVersion" value={selectedAgreement.versionId} /> : null}
+            {locale === "es-MX" ? <input type="hidden" name="lang" value={locale} /> : null}
             <Label htmlFor="imported-agreement-search">Find an uploaded signed PDF</Label>
             <div className="flex flex-wrap gap-2">
               <Input className="min-w-0 flex-1" id="imported-agreement-search" name="agreementQuery" type="search" maxLength={100} defaultValue={agreementSearch} />
@@ -145,13 +199,15 @@ export default async function MoveInPage({ params, searchParams }: {
           </form>
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-muted-foreground">{importedFile.data.total} matching scanned PDFs</p>
-            {agreementAfter ? <Button asChild variant="ghost" size="sm"><Link href={{ pathname: moveInPath, query: { agreementQuery: agreementSearch } }}>First agreements</Link></Button> : null}
-            {importedFile.data.nextId ? <Button asChild variant="outline" size="sm"><Link rel="next" href={{ pathname: moveInPath, query: { agreementQuery: agreementSearch, agreementAfter: importedFile.data.nextId } }}>Next agreements</Link></Button> : null}
+            {agreementAfter ? <Button asChild variant="ghost" size="sm"><Link href={{ pathname: moveInPath, query: agreementQueryParams }}>First agreements</Link></Button> : null}
+            {importedFile.data.nextId ? <Button asChild variant="outline" size="sm"><Link rel="next" href={{ pathname: moveInPath,
+              query: { ...agreementQueryParams, agreementAfter: importedFile.data.nextId } }}>Next agreements</Link></Button> : null}
           </div>
-          {agreementVersion && !selectedAgreement ? <p role="status" className="text-sm">The requested version is no longer eligible to file on this tenancy.</p> : null}
-          {agreementChoices.length ? <FileImportedAgreementForm key={JSON.stringify([agreementSearch, agreementAfter, agreementVersion])}
+          {query?.agreementVersion !== undefined && !selectedAgreement ? <p role="status" className="text-sm">The requested version is no longer eligible to file on this tenancy.</p> : null}
+          {agreementChoices.length ? <FileImportedAgreementForm key={JSON.stringify([organizationId, tenancyId.data, agreementSearch, agreementAfter, selectedAgreement?.versionId])}
             organizationId={organizationId} tenancyId={tenancyId.data}
-            choices={agreementChoices} selectedVersionId={selectedAgreement?.versionId} /> : null}
+            choices={agreementChoices.map((choice) => ({ ...choice, reviewHref: reviewLinks?.get(choice.versionId) }))}
+            selectedVersionId={selectedAgreement?.versionId} reloadSearch={reviewQuery.toString()} /> : null}
           <details className="rounded-lg border p-3">
             <summary className="cursor-pointer">Upload a signed lease PDF</summary>
             <div className="mt-3"><DocumentUploadForm organizationId={organizationId} properties={[]} signedLeaseUnitId={importedFile.data.unitId} disabled={false} /></div>
