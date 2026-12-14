@@ -480,3 +480,148 @@ test("a scoped operator pages live and closed conversations without losing notif
       tiedAcrossPages: true, offPropertyCursorDenied: true, exactClosedThread: true, notificationAnchorPreserved: true, readOnly: true }),
   });
 });
+
+test("a scoped operator recovers an older replaced work order without changing its history", async ({ page, browser, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3128");
+  const { predecessor, successor, password, org, createOrder, transition, command, actor, read } = await prepareLocalMaintenance();
+  const repair = createOrder(predecessor, "work order history", 140000);
+  const request = quote(repair.requestId);
+  const original = quote(repair.workOrderId);
+  const currentPath = `/app/maintenance/${repair.requestId}`;
+  const historyPath = `${currentPath}/work-orders`;
+  const originalPath = `${historyPath}/${repair.workOrderId}`;
+  const visitReason = "The original fixture vendor missed the inspection window.";
+  const cancelReason = "Original fixture work order replaced after the missed visit.";
+  const accepted = transition(predecessor, repair.workOrderId, 1, "accept");
+  const scheduled = transition(predecessor, repair.workOrderId, accepted.version, "schedule");
+  const visit = command(predecessor, `record_work_order_visit_change(${org},${original},${scheduled.version},
+    ${quote(randomUUID())},'no_show',${quote(visitReason)},null,null)`, "aal1");
+  expect(visit).toMatchObject({ status: "accepted", replayed: false });
+
+  await signIn(page, predecessor.email, password, currentPath);
+  const currentOriginal = page.getByRole("heading", { name: `Work order ${repair.publicReference}`, exact: true });
+  await expect(currentOriginal).toBeVisible();
+  await page.getByRole("button", { name: "Cancel this work order", exact: true }).click();
+  await page.getByLabel("Cancellation reason", { exact: true }).fill(cancelReason);
+  const canceled = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/work-orders/${repair.workOrderId}/transitions`);
+  await page.getByRole("button", { name: "Confirm cancellation", exact: true }).click();
+  const cancellation = await canceled;
+  expect(cancellation.status()).toBe(200);
+  expect(await cancellation.json()).toMatchObject({ workOrderId: repair.workOrderId, status: "canceled", version: visit.version + 1 });
+  await expect(page.getByRole("button", { name: "Create work order", exact: true })).toBeVisible();
+
+  // Create just enough newer terminal orders to put the original on the second page.
+  // Use existing commands under the same scoped actor for all of the padding in one round trip.
+  actor(predecessor, `do $history_fixture$
+    declare padding_order uuid;
+    begin
+      for number in 1..25 loop
+        padding_order := (public.create_and_assign_work_order(${org},${request},null,
+          'History paging fixture '||number,null,null,null,null,false,null,gen_random_uuid()::text)->>'workOrderId')::uuid;
+        perform public.transition_work_order(padding_order,1,'cancel','History fixture padding',null,null,null,null,null,gen_random_uuid()::text);
+      end loop;
+    end;
+  $history_fixture$;`, "aal1");
+
+  await page.getByLabel("Scope of work", { exact: true }).fill("Replacement fixture repair");
+  const replaced = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/v1/work-orders");
+  await page.getByRole("button", { name: "Create work order", exact: true }).click();
+  const replacementResponse = await replaced;
+  expect(replacementResponse.status()).toBe(201);
+  const replacement = await replacementResponse.json() as { workOrderId: string; publicReference: string };
+  expect(replacement.workOrderId).not.toBe(repair.workOrderId);
+  const replacementHeading = page.getByRole("heading", { name: `Work order ${replacement.publicReference}`, exact: true });
+  await expect(replacementHeading).toBeVisible();
+  await expect(currentOriginal).toHaveCount(0);
+  await expect(page.getByText(cancelReason, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(visitReason, { exact: true })).toHaveCount(0);
+
+  const approvals = read<{ id: string; status: string }[]>(`select jsonb_agg(jsonb_build_object('id',id,'status',status) order by id)
+    from public.owner_approval_requests where organization_id=${org} and work_order_id=${original};`);
+  expect(approvals.map(({ status }) => status)).toEqual(["canceled", "canceled"]);
+  const footprint = () => read<Record<string, unknown>>(`begin read only; select jsonb_build_object(
+    'request',(select to_jsonb(r) from public.maintenance_requests r where r.organization_id=${org} and r.id=${request}),
+    'orders',(select md5(string_agg(to_jsonb(w)::text,',' order by w.id)) from public.work_orders w
+      where w.organization_id=${org} and w.maintenance_request_id=${request}),
+    'visits',(select jsonb_agg(to_jsonb(v) order by v.id) from private.work_order_visit_events v where v.organization_id=${org}),
+    'approvals',(select jsonb_agg(to_jsonb(a) order by a.id) from public.owner_approval_requests a where a.organization_id=${org}),
+    'audits',(select md5(string_agg(to_jsonb(a)::text,',' order by a.id)) from audit.audit_events a where a.organization_id=${org}),
+    'outbox',(select md5(string_agg(to_jsonb(e)::text,',' order by e.id)) from private.outbox_events e where e.organization_id=${org}),
+    'journals',(select count(*) from public.journal_transactions j where j.organization_id=${org})); commit;`);
+  const before = footprint();
+  expect(before.visits).toEqual([expect.objectContaining({ id: visit.eventId, action: "no_show", work_order_id: repair.workOrderId })]);
+  expect(before.journals).toBe(0);
+
+  const historyLink = page.getByRole("link", { name: "Work order history", exact: true });
+  await expect(historyLink).toHaveAttribute("href", historyPath);
+  await historyLink.click();
+  await expect(page).toHaveURL(historyPath);
+  await expect(page.getByRole("heading", { name: "Work order history", exact: true })).toBeVisible();
+  await expect(page.getByText("Showing 25 of 26 historical work orders.", { exact: true })).toBeVisible();
+  const historicalOrders = page.getByRole("list", { name: "Historical work orders" });
+  const historicLink = historicalOrders.getByRole("link", { name: repair.publicReference, exact: true });
+  await expect(historicalOrders.getByRole("listitem")).toHaveCount(25);
+  await expect(historicalOrders.getByRole("link", { name: replacement.publicReference, exact: true })).toHaveCount(0);
+  await expect(historicLink).toHaveCount(0);
+  const nextPage = page.getByRole("link", { name: "Next page", exact: true });
+  const nextHref = await nextPage.getAttribute("href");
+  expect(nextHref).toBeTruthy();
+  const nextUrl = new URL(nextHref!, baseURL);
+  expect(nextUrl.pathname).toBe(historyPath);
+  expect(nextUrl.searchParams.get("after")).toMatch(/^work-orders\.[0-9a-f-]{36}$/);
+  await nextPage.click();
+  await expect(page).toHaveURL(nextUrl.href);
+  await expect(page.getByText("Showing 1 of 26 historical work orders.", { exact: true })).toBeVisible();
+  await expect(historicalOrders.getByRole("listitem")).toHaveCount(1);
+  await expect(historicalOrders.getByText("Canceled", { exact: true })).toBeVisible();
+  await expect(nextPage).toHaveCount(0);
+  await expect(historicLink).toHaveAttribute("href", originalPath);
+  await historicLink.click();
+  await expect(page).toHaveURL(originalPath);
+  await expect(currentOriginal).toBeVisible();
+  await expect(replacementHeading).toHaveCount(0);
+  await expect(page.getByText(cancelReason, { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Recorded work-order visits" }).getByText(visitReason, { exact: true })).toBeVisible();
+  const approvalRecords = page.getByRole("list", { name: "Approval records" });
+  await expect(approvalRecords.getByRole("listitem")).toHaveCount(2);
+  for (const { id } of approvals) await expect(approvalRecords.locator(`a[href="/app/owner-approvals/${id}"]`)).toBeVisible();
+  await expect(approvalRecords.getByText("canceled", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /Cancel this work order|Create work order|Record visit update|Mark started/i })).toHaveCount(0);
+  await expect(historyLink).toHaveAttribute("href", historyPath);
+  await historyLink.click();
+  await expect(page).toHaveURL(historyPath);
+
+  await page.goto(`${historyPath}?after=work-orders.${replacement.workOrderId}`);
+  await expect(page.getByText("This work order history page is unavailable", { exact: true })).toBeVisible();
+  await expect(historicalOrders).toHaveCount(0);
+  await page.getByRole("link", { name: "Start from the first page", exact: true }).click();
+  await expect(page).toHaveURL(historyPath);
+  await expect(historicalOrders.getByRole("listitem")).toHaveCount(25);
+
+  const baseOrderCount = (who: typeof predecessor) => Number(actor(who, `select count(*) from public.work_orders
+    where organization_id=${org} and id=${original};`, "aal1"));
+  expect(baseOrderCount(predecessor)).toBe(1);
+  expect(baseOrderCount(successor)).toBe(0);
+  const outsider = await browser.newContext({ baseURL });
+  try {
+    const denied = await outsider.newPage();
+    await signIn(denied, successor.email, password, "/app/maintenance");
+    for (const path of [historyPath, nextUrl.href, originalPath]) {
+      await denied.goto(path);
+      await expect(denied.getByRole("heading", { name: "Work order history", exact: true })).toHaveCount(0);
+      await expect(denied.getByRole("heading", { name: `Work order ${repair.publicReference}`, exact: true })).toHaveCount(0);
+      await expect(denied.getByText(cancelReason, { exact: true })).toHaveCount(0);
+      await expect(denied.getByText(visitReason, { exact: true })).toHaveCount(0);
+    }
+  } finally {
+    await outsider.close();
+  }
+  expect(footprint()).toEqual(before);
+
+  await testInfo.attach("work-order-history-readback", { contentType: "application/json", body: JSON.stringify({
+    pageSizes: [25, 1], originalWorkOrderId: repair.workOrderId, replacementWorkOrderId: replacement.workOrderId,
+    originalVisitCount: 1, canceledOriginalApprovals: approvals.length, crossPropertyReadDenied: true, historyReadOnly: true,
+  }) });
+});
