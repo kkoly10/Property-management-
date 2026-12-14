@@ -147,6 +147,8 @@ test("a professional operator resumes setup and imports the first portfolio in S
       const book = first.getByLabel("Entidad operativa y libro contable", { exact: true });
       const bookId = await book.inputValue();
       expect(bookId).toMatch(/^[0-9a-f-]{36}$/);
+      const assessmentCount = () => nativeSql<number>("select to_json(count(*)) from private.enterprise_assessments;");
+      const before = assessmentCount();
       const assessment = first.getByRole("link", { name: "Solicita una evaluación de implementación (formulario en inglés)", exact: true });
       await expect(assessment).toHaveAttribute("href", "/enterprise");
       await expect(assessment).toHaveAttribute("hreflang", "en");
@@ -159,6 +161,14 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(first).toHaveURL(`${baseURL}/onboarding/property?lang=es-MX`);
       await expect(book).toHaveValue(bookId);
       expect(propertyCount()).toBe(0);
+      expect(assessmentCount()).toBe(before);
+      await testInfo.attach("professional assessment entry and book recovery", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          bookId, setupLocale: "es-MX", formLanguage: "en", path: "/enterprise",
+          exactBookRecovered: true, assessmentsCreated: 0, propertiesCreated: 0,
+        }),
+      });
     });
 
     await test.step("defer setup and resume it from the localized command center without creating inventory", async () => {
