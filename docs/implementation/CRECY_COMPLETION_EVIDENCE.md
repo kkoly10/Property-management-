@@ -369,6 +369,19 @@ existing command.
 
 ## Latest local qualification
 
+At `e3f75da`, the optional professional payment guide opened the exact
+operating entity behind the imported CAD accounting book (W3, UX-06 and
+UX-08). The connected browser repeated the Spanish portfolio import, team
+and ownership checks on 285 expand and seven contract migrations. It showed
+the disconnected payment status and unavailable Stripe configuration,
+rejected stale workspace and entity scopes, and returned to the same
+Spanish dashboard. The guide produced zero Stripe requests or payment
+records. The same revision verifies that stale owner forms reject an actor
+or workspace change before writing and keep the exact request for an
+uncertain retry. All 2,460 unit tests and the embedded schema check passed.
+Provider-backed onboarding and payment certification remain open.
+[Payment setup qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#guided-payment-setup-after-the-first-portfolio-import)
+
 The 285-expand candidate passed the optional first ownership step after the
 Spanish professional import (W3, UX-06 and UX-08). The operator selected an
 existing owner and recorded a share and effective date for the exact imported
@@ -386,7 +399,10 @@ payment after handback, a real revoke-versus-finalization wait and one balanced
 corrective journal. A subsequent synthetic Stripe event preserved the original
 payment and correction. The exact 284-expand clean and upgraded catalogs
 matched. All 2,410 unit tests and the embedded schema check passed. Real
-Stripe acceptance remains open.
+Stripe acceptance remains open. Connected browser verification of the new
+after-reload action is also open. A disposable case can stage the matching
+terminal event while the pending row is open, then exercise the original
+initiator's exact check and the same-property noninitiator's denial.
 [Recorded refund recovery](./RUNTIME_WORKER_RECOVERY.md#check-the-recorded-refund-after-a-reload)
 
 At `cf567e8`, a clean 283-expand replay and upgrade of the sealed 282 archive

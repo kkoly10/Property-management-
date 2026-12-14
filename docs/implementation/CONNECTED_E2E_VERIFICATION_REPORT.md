@@ -1,5 +1,39 @@
 # Connected browser verification
 
+## Guided payment setup after the first portfolio import
+
+Exact build `qazTv2_f7ba63_szUaGNR` at `e3f75da` passed the professional
+first-use case on the verified 285 expand and seven contract migrations. The
+operator imported one CAD property and two units, then completed the existing
+team and ownership checks. At 390px, the Mexican Spanish dashboard opened
+payment settings for the exact operating entity behind the imported book.
+Settings showed the recorded disconnected status and unavailable Stripe
+configuration. An unknown entity showed no fallback account, a stale
+workspace link returned to the command center, and keyboard navigation from
+the correct settings page returned to the same workspace and language.
+
+The browser recorded zero Stripe requests. PostgreSQL confirmed zero
+connections, payments, attempts or provider events in the imported workspace
+before and after the guide. All five aggregate provider counters were zero,
+the effective catalog matched before and after, and the disposable stack
+stopped normally. The build used the same migration tree as the earlier
+clean and populated PostgreSQL qualification.
+
+Focused tests also cover stale owner forms and guided payment commands. The
+routes check the actor and workspace before issuing their existing write
+commands. An uncertain response keeps the original key for retry. Guided
+Stripe onboarding retains the exact entity, workspace and language through
+the MFA return and both Stripe callback paths. All 2,460 unit tests,
+TypeScript, lint for the changed files, and the embedded schema check passed.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed build, browser readbacks and shutdown | `f5e1aa0d1aa090bd7ebd44b18ac2e5ad123864303bcddb3482e98e6cb03fc299` |
+| Clean and populated PostgreSQL qualification of the unchanged schema | `1af87459087eee5c7d655c9ecb47b38f406699d875738d6509e7550971608f70` |
+| Full unit suite, TypeScript, scoped lint and schema checks | `1aef2deb0cc328dabe344e8553ae4c593b771e23ba40fb487ed8bc16accc2a54` |
+
+[Connected professional first use](../../e2e-local/professional-first-use.spec.ts) · [Owner write scope tests](../../src/app/api/v1/owners/review-scope.test.ts) · [Guided payment command tests](../../src/app/api/v1/payment-connections/stripe/onboarding-link/route.test.ts)
+
 ## Guided ownership after the first portfolio import
 
 Connected build `sVGzefWqXnN5I7YNRfWuA` at `5b8e5e4` passed the professional

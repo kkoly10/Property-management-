@@ -250,3 +250,21 @@ import, selected an existing owner and recorded the exact interest. The
 browser rejected stale links. The database readback verified the holding and
 confirmed zero invitations, portal relationships and notification jobs.
 [Connected ownership evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#guided-ownership-after-the-first-portfolio-import)
+
+## Optional payment setup after the first portfolio
+
+The professional dashboard offers the payment guide in English and Mexican
+Spanish. It follows the selected property or book to the exact operating
+entity. For an unfiltered portfolio it offers the guide when the property
+scope resolves to a single book. The settings show the recorded account
+status, separate charge and payout availability, and whether Stripe is
+configured in the environment. Guided MFA, Stripe callbacks and the dashboard
+return retain the selected language. Stripe setup concerns the operator's
+merchant account and payouts. Bank feed integration is outside the approved
+pilot. [Payment settings](../../src/app/settings/payments/page.tsx) · [Pilot scope](../crecy-v4/10_PILOT_MVP_SCOPE_AND_RELEASE_BOUNDARY.md)
+
+At `e3f75da`, the 390px professional flow carried Mexican Spanish from the
+first Canadian portfolio import to its exact entity's payment settings and
+back to the same workspace. The browser rejected stale scopes and verified
+that provider controls were unavailable in the unconfigured environment.
+[Connected payment evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#guided-payment-setup-after-the-first-portfolio-import)
