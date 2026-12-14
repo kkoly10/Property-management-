@@ -353,6 +353,29 @@ existing command.
 
 ## Latest local qualification
 
+The configured Cloud app passed 25 required connected cases and 12 focused
+cases on the 274-migration schema. The cases covered verified tour history,
+the former resident's returned check, expired Spanish signup recovery,
+inspection access after two handbacks and private delivery during paused
+intake. [Exact browser and database evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#historical-access-and-signup-recovery-on-274-migrations)
+
+Native PostgreSQL 17.12 on the 274-expand and seven-contract schema paged
+110 current tours and 113 historical tours through six pages each. At the
+same scheduled end boundary, the old Current cursor became unavailable, the
+totals became 109 and 114, and the exact ended record remained readable by
+the scoped operator. An unresolved change stayed Current. Other workspaces,
+unit selection, and restricted roles were tested separately. The read left
+the tour, audit, outbox and mail job counts unchanged. The evidence manifest
+has SHA-256 `1fd8d240742730a5b67efc703e330603571eeba46cbe525384d2ab4908f1fe3b`.
+[Tour history fixture](../../scripts/validate-rental-tour-history-postgres.mjs)
+
+On the same schema, two independent PostgreSQL sessions held overlapping
+claim transactions on every sustained tick in the nine-workspace notification
+and scan workloads. They took disjoint jobs at full offered capacity and
+settled each job once with its exact claim fence. The replay records the
+quiet-workspace gain, dominant-workspace cost and claim latency for the
+existing FIFO and local rotation policies. [Worker workload evidence](./WORKER_FAIRNESS_MEASUREMENTS.md#two-overlapping-workers-on-the-274-migration-schema)
+
 The exact 274+7 checkpoint verified the physical upgrade, the original
 restricted PDF and both private buckets, eight native concurrency cases,
 owner approval paging and older statement correction. The connected cases

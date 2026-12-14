@@ -1,5 +1,32 @@
 # Connected browser verification
 
+## Historical access and signup recovery on 274 migrations
+
+Managed build `2Tw7TSOJL5-jkBnT4rd6M` from application revision `af2ee07`
+passed all 25 required connected browser cases and 12 focused cases. Ten
+focused cases passed in the first run. The inspection fixture initially
+received a plain PostgreSQL UUID where its reader expected JSON. Revision
+`fe53d81` ran the corrected inspection fixture and the additional Current and
+History tour case against the retained read-only build. The two disposable
+stacks stopped normally. Each of the five provider counters was zero in both
+runs. The product-equivalent `9e55f1b` passed all 2,219 unit tests, lint
+on changed files, and the TypeScript, migration and schedule checks.
+
+| Plan area | Connected result |
+|---|---|
+| W1, D07 | A scoped operator walked two pages of verified tours. One scheduled window ended and the Current cursor offered a first-page restart. Current went from 21 to 20 and History from 21 to 22. The exact older tour remained accessible, and an unresolved time change stayed Current. Staff scoped to a different property were denied. |
+| W2, D01 and D11 | The operator recorded the $1 external return on the exact former resident's check. The former resident reopened the original receipt in English and Mexican Spanish and saw $1,075 due. The incoming resident saw only the separate $1,199 balance. Native readback verified the original journal, one inverse journal and one corrective receipt, audit and outbox entry. |
+| W3, T04 and T05 | An expired Spanish priced-workspace bookmark offered a fresh pricing review or an explicit return to the selected unpriced setup. Native readback found two original draft revisions and zero new workspaces or consents. |
+| W4 and W5, T14 | Three households occupied a single unit through three handovers and two handbacks. Browser and SQL checks allowed three exact inspection deliveries and denied six attempts across household scope. Native readback retained the finalized reports and resident responses and recorded zero tenancy overlaps. |
+| W7, T26 | A former resident reopened their addressed PDF during paused intake and verified the original file digest. The other clean version and a verified successor on the same unit were denied. The delivery receipt, privacy hold, archive receipt and audit history were retained. |
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed required cases and first focus results | `36cef727e73c393c3edfdd4cfa3a02e8e5f097dc2d9ed051fd12ed366c47067c` |
+| Inspection correction and connected tour history | `d455309236568c26e6e3ca3ea75341f0d3e17a6ff1db39bc3c07ce26accc9860` |
+| Product source comparison | `e3dbc77215d3b2e6db5b5fe00abfe6cebc8c6186763f6c5118f627e7c88ccdaa` |
+| Static and unit tests | `19a64b0977529320a3fbafd44e934b0f4484bdd06d8c04699e451f5b21ac0437` |
+
 ## Continuity and recovery qualification on 274 migrations
 
 The private Cloud preview serves `cbe0c8d` with build `AO4HKpOQZuZlBYGkndjKv`.
