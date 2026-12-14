@@ -129,14 +129,30 @@ export const refundPaymentSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(200),
 }).strict();
 
+const reconciliationResolutionSchema = z.enum(["resolved", "waived", "escalated"]);
+
 export const resolveReconciliationExceptionSchema = z.object({
   organizationId: z.uuid(),
-  resolution: z.enum(["resolved", "waived", "escalated"]),
+  resolution: reconciliationResolutionSchema,
   evidence: z.string().trim().min(8).max(1000).optional(),
 }).strict().superRefine((resolution, context) => {
   if (resolution.resolution !== "escalated" && !resolution.evidence) {
     context.addIssue({ code: "custom", path: ["evidence"], message: "Record an evidence note when resolving or waiving an exception." });
   }
+});
+
+export const reconciliationResolutionActorHeader = "x-crecy-expected-actor-id";
+export const reconciliationResolutionRejectionSchema = z.object({
+  code: z.literal("RECONCILIATION_RESOLUTION_REJECTED"),
+  error: z.string().min(1),
+});
+export const reconciliationResolutionReceiptSchema = z.object({
+  reconciliationExceptionId: z.uuid(),
+  settlementBatchId: z.uuid(),
+  status: reconciliationResolutionSchema,
+  resolution: reconciliationResolutionSchema,
+  resolvedAt: z.iso.datetime({ offset: true }).nullable(),
+  batchCleared: z.boolean(),
 });
 
 export const writeOffReceivableSchema = z.object({

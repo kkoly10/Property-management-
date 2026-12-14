@@ -23,6 +23,7 @@ import { getOperatorSettlementReconciliation, reconciliationHref, reconciliation
   type ReconciliationPage, type SettlementReconciliationQuery } from "@/lib/data/operator-settlement-reconciliation";
 import { writeOffSearch, writeOffSelection, type WriteOffQuery } from "@/lib/data/operator-write-off-query";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { createClient } from "@/lib/supabase/server";
 import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffPanel } from "./write-off-panel";
@@ -96,6 +97,10 @@ export default async function PaymentsPage({ searchParams }: {
   ]);
   const { register, collected, review } = workspace;
   const { settlements, exceptions, conflicts } = reconciliation;
+  const readableSettlementHistories = new Set(settlements.items.filter((batch) => batch.canReadResolutionHistory).map((batch) => batch.settlementId));
+  const resolutionAuth = workspace.mode === "ready" && exceptions.items.length
+    ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
+  const resolutionActorId = resolutionAuth?.error ? null : resolutionAuth?.data.user?.id ?? null;
   const balanceInput = receivableRegisterInput(query);
   const balanceSearch = balanceInput.invalid || receivables.unavailable ? new URLSearchParams() : receivableRegisterSearch(balanceInput);
   const paymentSearch = new URLSearchParams();
@@ -425,7 +430,7 @@ export default async function PaymentsPage({ searchParams }: {
           ) : exceptions.items.length ? (
             <div className="divide-y">
               {exceptions.items.map((exception) => (
-                <div key={exception.exceptionId} className="px-5 py-5">
+                <div key={`${exception.exceptionId}.${resolutionActorId ?? ""}`} className="px-5 py-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-mono text-sm font-semibold">{exception.settlementReference}</p>
                     <Badge variant="warning">{label(exception.exceptionType)}</Badge>
@@ -438,7 +443,10 @@ export default async function PaymentsPage({ searchParams }: {
                   </div>
                   <ResolveExceptionControl
                     exceptionId={exception.exceptionId}
+                    settlementId={exception.settlementId}
                     organizationId={exception.organizationId}
+                    actorId={resolutionActorId}
+                    canReadHistory={readableSettlementHistories.has(exception.settlementId)}
                     status={exception.status}
                     disabled={workspace.mode !== "ready"}
                   />
