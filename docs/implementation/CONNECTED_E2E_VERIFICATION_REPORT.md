@@ -1,5 +1,45 @@
 # Connected browser verification
 
+## Exact imported lease review and work-order follow-up recovery
+
+Combined build `eQuG6pkFLmq4bdhzy6RMd` at `035fbce` passed the held-property
+imported lease case and both work-order cases. The operator reviewed each
+exact private signed PDF before filing it. Changing the selection cleared
+the confirmation. Both previews preserved the scheduled tenancies and
+opening ledger. The two filed PDFs matched the reviewed bytes exactly.
+
+The scoped work-order successor recovered a follow-up save with one original
+audit, receipt and outbox event. In a separate case, a saved link reopened
+the original canceled work order after a replacement was assigned. The
+historic view was read-only and retained the original visit and single
+cancellation audit. The cross-property lookup was denied. The three cases
+used the verified 285 catalog, kept all five provider counters at zero, and
+stopped their shared disposable stack.
+
+The final exact candidate `a2007bc` changed a single existing unit test
+expectation to require the scoped follow-up URL. The application and browser
+fixture bytes match `035fbce`. All 2,505 unit tests passed, with TypeScript
+and lint for the changed paths. The exact `a2007bc` run then passed all nine
+PostgreSQL cases, including the seven required concurrency cases and both
+supplements. Its new strict build `dBothNkwplZcjJDQLN2eZ` passed 25 connected
+cases and the four database readbacks. The final configured HTTPS build
+`hyag3dv5lFLyrIdmhVAmJ` passed both viewports at 390px and 1280px, including
+host-scoped operator, owner and Living sign-in. Both phases matched the 285
+catalog and private Storage settings, recorded zero provider calls, and
+stopped. The HTTPS run verified the exact strict archive and retained runtime
+fingerprint.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Combined exact PDF and work-order browser cases | `4e0a3d2625c3bd4584f538d57bf8579acb1f29f874159b48b6ee451386ffc657` |
+| Final unit suite, TypeScript and scoped lint | `8df24246bf7d074ee91b873e398841530c42a1e011c21663617b32452c4b75a7` |
+| Exact final PostgreSQL concurrency matrix | `765922a3f0566c5bfbb704585af91f58020f9f5e87b560e1ac7b01d3bbe46ecf` |
+| Exact final strict browser suite and readbacks | `fc090c2f3bf419f934a50a6dce8dec8d0e4488161f680cee5e299e3f2c054dc4` |
+| Verified final strict archive and handoff | `b7059e584326a5342a03a309848711d10dc54cedbb1dd54193488d17d55bfbbd` |
+| Exact final configured HTTPS and scoped session checks | `fca834244dec9be15107ea6a3d31b65155596aede6918833f1bb03b413ef54ef` |
+
+[Imported agreement browser evidence](../../e2e-local/assisted-import-stage.spec.ts) · [Work-order browser evidence](../../e2e-local/work-order-continuity.spec.ts) · [Configured HTTPS suite](../../e2e-local/distinct-host-auth.spec.ts)
+
 ## Current-schema concurrency and cross-host qualification
 
 Exact revision `180994a` passed the current T29 real PostgreSQL matrix on
