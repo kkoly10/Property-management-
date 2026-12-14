@@ -280,6 +280,12 @@ while the larger workspace remained blocked. Hosted throughput, ongoing
 worker lag and provider costs require representative observations.
 [Portfolio measurements](./PORTFOLIO_CONTENTION_208.md#authenticated-application-measurements-on-december-13-2026)
 
+The exact 275-expand and seven-contract schema repeated the 150-, 500- and
+1,000-unit native cases and a separate 150-versus-10 contention case. The
+smaller workspace finished while the larger workspace still waited, and
+tenant scope held in both directions. All journeys left balanced journals.
+[275-migration portfolio results](./PORTFOLIO_CONTENTION_208.md#postgresql-recheck-on-275-migrations)
+
 ## Bilingual continuation and scheduler recovery
 
 The focused connected evidence now covers Spanish signup through verified

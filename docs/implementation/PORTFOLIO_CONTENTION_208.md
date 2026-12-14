@@ -136,3 +136,31 @@ Hosted throughput, ongoing worker lag and real provider costs still require
 representative observations. The connected evidence seal has SHA-256
 `88b7895a0a8efc3b1e3383546b3a20cb034155312aa402e2d4d05c20a120efe1`.
 [Connected benchmark fixture](../../e2e-local/professional-portfolio-performance.spec.ts)
+
+## PostgreSQL recheck on 275 migrations
+
+The exact `664674e` source replayed 275 expand and seven contract migrations
+on PostgreSQL 17.12 in four new disposable clusters. The 150-unit fixture
+used its published Pro limit. The 500- and 1,000-unit fixtures restored their
+temporary capacity overrides after seeding. Each run finalized five owner
+statements, preserved the exact $320 external vendor expense and $400 owner
+remittance, and left zero unbalanced journals and provider calls.
+
+| Units | First portfolio repair page | Scoped repair p95 while rent was blocked | Exact owner draft p95 while rent was blocked |
+|---:|---:|---:|---:|
+| 150 | 39 ms | — | — |
+| 500 | 69 ms | 121.02 ms | 23.24 ms |
+| 1,000 | 120 ms | 192.50 ms | 57.57 ms |
+
+The separate 150-versus-10 run posted the smaller workspace's 10 charges
+and balanced journals while the larger workspace still waited for its rent
+lock. It blocked cross-workspace repair and statement reads in both
+directions. The larger workspace subsequently posted its 150 charges and
+balanced journals. Both ran at their ordinary limit. The five provider
+event and delivery counters stayed at zero.
+
+These PostgreSQL wall-clock samples include client invocation. Each
+blocked-phase p95 uses 12 samples. The first-page column is one sample per
+portfolio. The evidence seal is
+`2c6d22ab694a2f68b8d710adf537993d9bf6ce873a3808d466f5e394a6ddf680`.
+[Native fixture](../../scripts/validate-professional-portfolio-postgres.mjs)
