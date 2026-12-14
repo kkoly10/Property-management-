@@ -289,6 +289,13 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     await second.getByRole("link", { name: "Volver a mi renta", exact: true }).click();
     await expect(second).toHaveURL(`${baseURL}${exactRental}?lang=es-MX`);
     await expect(second.getByRole("heading", { name: space, exact: true })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Espacios privados y compartidos", exact: true })).toBeVisible();
+    await expect(second.getByText("Área de lavado", { exact: true })).toBeVisible();
+    await expect(second.getByText("Privado", { exact: true })).toHaveCount(4);
+    const activity = second.getByRole("region", { name: "Actividad de la renta", exact: true });
+    await expect(activity.getByText("Aquí aparecerán las preguntas verificadas, las visitas, las solicitudes y las novedades de firma.", { exact: true })).toBeVisible();
+    const chosenAction = journey.action === "existing_renter" ? "Agrega al inquilino que ya tienes" : "Prepara un anuncio para compartir";
+    await expect(second.getByRole("link", { name: chosenAction, exact: true })).toHaveAttribute("href", firstActionPath);
     const optional = second.getByRole("region", { name: "Configuración opcional de la renta", exact: true });
     await expect(optional.getByText("No hay una conexión de pagos registrada para la entidad operativa de esta renta.", { exact: true })).toBeVisible();
     await expect(optional.getByRole("link", { name: "Abre la configuración de pagos", exact: true })).toHaveAttribute("href", "/settings/payments");

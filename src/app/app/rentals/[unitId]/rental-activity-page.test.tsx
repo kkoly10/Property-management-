@@ -78,6 +78,59 @@ it("keeps a denied timeline hidden and shows a recoverable error only when its r
   expect(screen.getByRole("alert")).toHaveTextContent("Activity could not be loaded.");
 });
 
+it("renders Spanish activity and access labels with the property's time zone and original scoped records", async () => {
+  services.workspace.mockResolvedValue({
+    mode: "ready", organization: { organizationId }, tenancies: [],
+    units: [{ id: unitId, property_id: propertyId, unit_code: "Garden suite",
+      rental_details: { entrance: "private", kitchen: "shared", bathroom: "none", utilitiesNotes: "Hot water included." } }],
+    properties: [{ id: propertyId, address_line1: "Fixture street", locality: "Fixture city",
+      time_zone: "America/Toronto", country_code: "CA" }],
+  });
+  services.activity.mockResolvedValue({
+    mode: "ready", unitId, nextAction: { kind: "tour", label: "Review tour request", reference: "TOUR-38D398F569A0", targetId: null },
+    events: [
+      { id: eventId, label: "All parties signed", kind: "agreement", targetId: agreementId, reference: "APP-A712C3DE9901", occurredAt: eventDate },
+      { id: entityId, label: "Future event label", kind: "agreement", targetId: agreementId, reference: null, occurredAt: eventDate },
+    ],
+  });
+  const { container } = render(await RentalPage(spanishRoute));
+  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId);
+  const panel = within(screen.getByRole("region", { name: "Actividad de la renta" }));
+  expect(panel.getByText("Siguiente paso")).toBeVisible();
+  expect(panel.getByRole("link", { name: "Revisa la solicitud de visita" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
+  expect(panel.getByRole("link", { name: "Todas las partes firmaron" })).toHaveAttribute("href", `/app/agreements/${agreementId}`);
+  expect(panel.getByText("Future event label", { exact: true })).toHaveAttribute("lang", "en-US");
+  expect(panel.getByText("APP-A712C3DE9901")).toBeVisible();
+  const date = container.querySelector("time");
+  expect(date).toHaveAttribute("datetime", eventDate);
+  const formatter = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Toronto" });
+  expect(date).toHaveTextContent(formatter.format(new Date(eventDate)), { normalizeWhitespace: true });
+  expect(screen.getByRole("heading", { name: "Espacios privados y compartidos" })).toBeVisible();
+  for (const label of ["Privado", "Compartido", "Sin acceso", "Sin registrar"]) {
+    expect(screen.getByText(label, { exact: true })).toBeVisible();
+  }
+  expect(screen.getByText("Hot water included.", { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Detalles de la propiedad (en inglés)" })).toHaveAttribute("href", `/app/properties/${propertyId}`);
+});
+
+it("localizes the professional leasing entry without offering listing management to a restricted operator", async () => {
+  const workspace = {
+    mode: "ready", organization: { organizationId, customerPath: "property_manager" },
+    units: [{ id: unitId, property_id: propertyId, unit_code: "Garden suite" }],
+    properties: [{ id: propertyId, address_line1: "Fixture street", locality: "Fixture city" }],
+  };
+  services.workspace.mockResolvedValueOnce({ ...workspace, canManageListing: false }).mockResolvedValueOnce({ ...workspace, canManageListing: true });
+  const { rerender } = render(await RentalPage(spanishRoute));
+  expect(screen.getByRole("heading", { name: "Arrendamiento · Garden suite" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver a las unidades de la propiedad (en inglés)" }))
+    .toHaveAttribute("href", `/app/properties/${propertyId}#units`);
+  expect(screen.queryByRole("link", { name: "Administra el anuncio" })).toBeNull();
+  expect(services.activity).not.toHaveBeenCalled();
+  rerender(await RentalPage(spanishRoute));
+  expect(screen.getByRole("link", { name: "Administra el anuncio" })).toHaveAttribute("href", `/app/rentals/${unitId}/listing?lang=es-MX`);
+});
+
 it("returns to the same Spanish existing-renter setup while keeping the rental time zone", async () => {
   services.activity.mockResolvedValue({ mode: "unavailable" });
   render(await RentalPage({ ...route, searchParams: Promise.resolve({ lang: "es-MX" }) }));
