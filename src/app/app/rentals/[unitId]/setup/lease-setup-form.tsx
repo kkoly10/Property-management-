@@ -9,7 +9,11 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LeaseSetupComplete } from "@/components/app/lease-setup-complete";
 import { createClient } from "@/lib/supabase/client";
-import { emptyLeaseDraft, leaseDraftProblem, type HomeownerLeaseDraft, type LeaseUploadReceipt } from "@/lib/validation/homeowner-lease";
+import {
+  emptyLeaseDraft, exactMoneyMinor, leaseActivationActorHeader, leaseActivationReceiptHeader,
+  leaseActivationRejectionHeader, leaseActivationRevision, leaseDraftProblem,
+  type ActivateLeaseSetup, type HomeownerLeaseDraft, type LeaseUploadReceipt,
+} from "@/lib/validation/homeowner-lease";
 import { leaseSetupStateSchema, leaseActivationResultSchema, leaseDocumentPageSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { rentalLeaseSetupPath } from "../../existing-renter-path";
@@ -18,6 +22,14 @@ import { leaseAgreementStatus, LEASE_SETUP_COPY, SPANISH_LEASE_ERRORS } from "./
 const API = "/api/v1/homeowner-lease-setups";
 const AGREEMENT_TYPES = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "image/jpeg"];
 class RequestFailure extends Error { constructor(message: string, public status: number) { super(message); } }
+type ActivationOperation = {
+  actorId: string;
+  request: ActivateLeaseSetup;
+  documentVersionId: string;
+  firstChargeDueDate: string;
+  openingBalanceMinor: number;
+  currency: LeaseSetupState["currency"];
+};
 async function jsonRequest(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, { cache: "no-store", ...init });
   const body: unknown = await response.json();
@@ -31,8 +43,8 @@ function setupError(caught: unknown, locale: AuthEntryLocale, fallback: string) 
   return Object.hasOwn(SPANISH_LEASE_ERRORS, message) ? SPANISH_LEASE_ERRORS[message] : fallback;
 }
 
-export function LeaseSetupForm({ organizationId, unitId, initial, disabled, startAnother = false, applicationBound = false, applicationAgreementHref, locale = "en-US" }: {
-  organizationId: string; unitId: string; initial: LeaseSetupState; disabled: boolean; startAnother?: boolean;
+export function LeaseSetupForm({ organizationId, unitId, actorId, initial, disabled, startAnother = false, applicationBound = false, applicationAgreementHref, locale = "en-US" }: {
+  organizationId: string; unitId: string; actorId: string | null; initial: LeaseSetupState; disabled: boolean; startAnother?: boolean;
   applicationBound?: boolean; applicationAgreementHref?: string; locale?: AuthEntryLocale;
 }) {
   const router = useRouter();
@@ -51,8 +63,9 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
   const [reviewing, setReviewing] = useState(false);
   const [openingConfirmed, setOpeningConfirmed] = useState(false);
   const [agreementConfirmed, setAgreementConfirmed] = useState(false);
-  const [uncertain, setUncertain] = useState<"save" | "activation" | null>(null);
+  const [uncertain, setUncertain] = useState<"save" | ActivationOperation | null>(null);
   const saveOperation = useRef<{ setupId: string | null; expectedRevision: number; draft: HomeownerLeaseDraft; key: string } | null>(null);
+  const activationAttempts = useRef(0);
   const busyRef = useRef(false);
   const revisionRef = useRef(initial.revision);
   const setupIdRef = useRef(initial.setupId);
@@ -70,6 +83,10 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
   const choices = selected && !shownDocuments.some((doc) => doc.versionId === selected.versionId)
     ? [selected, ...shownDocuments] : shownDocuments;
   const locked = disabled || busy || uncertain !== null;
+  const pendingActivation = uncertain === "save" ? null : uncertain;
+  const activationScopeChanged = pendingActivation !== null && (pendingActivation.actorId !== actorId ||
+    pendingActivation.request.organizationId !== organizationId || pendingActivation.request.unitId !== unitId ||
+    pendingActivation.request.setupId !== server.setupId);
   function edit(patch: Partial<HomeownerLeaseDraft>) {
     setDraft(current => ({ ...current, ...patch })); setDirty(true); setReviewing(false);
     setOpeningConfirmed(false); setAgreementConfirmed(false); setError(null); setMessage(null);
@@ -91,7 +108,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
     }
   }
   async function loadSaved() {
-    if (disabled || busyRef.current) return;
+    if (disabled || busyRef.current || pendingActivation) return;
     busyRef.current = true; setBusy(true); setError(null);
     try {
       const next = leaseSetupStateSchema.parse(await jsonRequest(savedUrl));
@@ -126,7 +143,7 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
     }
   }
   async function save(review = false) {
-    if (disabled || busyRef.current || uncertain === "activation") return;
+    if (disabled || busyRef.current || pendingActivation) return;
     if (review) {
       const problem = leaseDraftProblem(draft, server.localDate);
       if (problem || selected?.status !== "clean") {
@@ -136,24 +153,47 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
     }
     busyRef.current = true; setBusy(true); setError(null);
     const okay = await persist(draft);
-    if (okay && review) { setReviewing(true); setOpeningConfirmed(false); setAgreementConfirmed(false); }
+    if (okay) { setReviewing(review); setOpeningConfirmed(false); setAgreementConfirmed(false); }
     busyRef.current = false; setBusy(false);
   }
   async function activate() {
     const setupId = setupIdRef.current;
-    if (!setupId || disabled || busyRef.current || dirty || !reviewing || !openingConfirmed || !agreementConfirmed) return;
+    if (!setupId || !actorId || disabled || busyRef.current || dirty || !reviewing || !openingConfirmed || !agreementConfirmed ||
+      uncertain === "save" || activationScopeChanged) return;
+    const openingBalanceMinor = exactMoneyMinor(draft.openingBalance);
+    if (openingBalanceMinor === null) return;
+    const operation = pendingActivation ?? ({
+      actorId,
+      request: { organizationId, unitId, setupId, expectedRevision: revisionRef.current, openingConfirmed: true, agreementConfirmed: true },
+      documentVersionId: draft.documentVersionId, firstChargeDueDate: draft.firstChargeDueDate, openingBalanceMinor, currency: server.currency,
+    } satisfies ActivationOperation);
+    activationAttempts.current += 1;
     busyRef.current = true; setBusy(true); setError(null);
     try {
-      const result = leaseActivationResultSchema.parse(await jsonRequest(`${API}/activate`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ organizationId, unitId, setupId, expectedRevision: server.revision, openingConfirmed, agreementConfirmed }),
-      }));
+      const response = await fetch(`${API}/activate`, { method: "POST", cache: "no-store",
+        headers: { "content-type": "application/json", [leaseActivationActorHeader]: operation.actorId },
+        body: JSON.stringify(operation.request),
+      });
+      const body: unknown = await response.json();
+      if (!pendingActivation && response.status >= 400 && response.status < 500 &&
+        response.headers.get(leaseActivationRejectionHeader) === "true") {
+        setReviewing(false); setOpeningConfirmed(false); setAgreementConfirmed(false);
+        setError(setupError(z.object({ error: z.string() }).safeParse(body).data?.error, locale, copy.activationFailed));
+        return;
+      }
+      const receipt = leaseActivationResultSchema.safeParse(body);
+      if (response.status !== 201 || response.headers.get(leaseActivationReceiptHeader) !== leaseActivationRevision(operation.request) ||
+        !receipt.success || receipt.data.documentVersionId !== operation.documentVersionId ||
+        receipt.data.firstChargeDueDate !== operation.firstChargeDueDate ||
+        receipt.data.openingBalanceMinor !== operation.openingBalanceMinor || receipt.data.currency !== operation.currency) {
+        throw new Error(copy.retryActivationError);
+      }
+      const result = receipt.data;
       setServer(current => ({ ...current, result, status: "activated", possessionStatus: result.possessionStatus })); setUncertain(null);
-      router.replace(rentalLeaseSetupPath(unitId, locale, { setupId }));
-    } catch (caught) {
-      const definite = caught instanceof RequestFailure && caught.status < 500;
-      setUncertain(definite ? null : "activation");
-      if (definite) { setReviewing(false); setOpeningConfirmed(false); setAgreementConfirmed(false); }
-      setError(setupError(caught, locale, definite ? copy.activationFailed : copy.retryActivationError));
+      router.replace(rentalLeaseSetupPath(operation.request.unitId, locale, { setupId: operation.request.setupId }));
+    } catch {
+      setUncertain(operation);
+      setError(copy.retryActivationError);
     } finally { busyRef.current = false; setBusy(false); }
   }
   async function finishReceipt(receipt: LeaseUploadReceipt, base: HomeownerLeaseDraft) {
@@ -202,12 +242,18 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
     finally { busyRef.current = false; setBusy(false); }
   }
   async function checkScan() {
-    if (disabled) return;
+    if (disabled || busyRef.current || pendingActivation) return;
+    const attempt = activationAttempts.current;
+    const setupId = server.setupId;
     try {
       const next = leaseSetupStateSchema.parse(await jsonRequest(savedUrl));
+      if (attempt !== activationAttempts.current) return;
+      const result = setupId && setupId === next.setupId && next.status === "activated" ? next.result : null;
       setServer(current => ({ ...current, documents: next.documents, localDate: next.localDate,
-        ...(next.result ? { result: next.result, status: next.status, possessionStatus: next.possessionStatus } : {}) }));
-    } catch { setMessage(copy.scanTryAgain); }
+        ...(result ? { result, status: next.status, possessionStatus: next.possessionStatus } : {}) }));
+    } catch {
+      if (attempt === activationAttempts.current) setMessage(copy.scanTryAgain);
+    }
   }
   useEffect(() => {
     if (disabled || !draft.documentVersionId || !selectedAvailable || selected?.status === "clean" || selected?.status === "rejected" || selected?.scanState === "dead_letter") return;
@@ -239,13 +285,18 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
   return <div lang={locale} className="space-y-6">
     <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
       <p className="flex-1 text-sm">{dirty ? copy.unsaved : server.revision ? copy.saved : copy.resume}</p>
-      <Button type="button" variant="outline" disabled={disabled || busy || uncertain === "activation"} onClick={() => void save()}>{uncertain === "save" ? copy.retrySave : copy.save}</Button>
-      <Button type="button" variant="ghost" disabled={disabled || busy} onClick={() => void loadSaved()}>{copy.load}</Button>
+      <Button type="button" variant="outline" disabled={disabled || busy || pendingActivation !== null} onClick={() => void save()}>{uncertain === "save" ? copy.retrySave : copy.save}</Button>
+      <Button type="button" variant="ghost" disabled={disabled || busy || pendingActivation !== null} onClick={() => void loadSaved()}>{copy.load}</Button>
     </div>
     <p className="text-xs text-muted-foreground">{copy.replaceEdits}</p>
     {error && <p ref={errorRef} tabIndex={-1} role="alert" className="break-words rounded-xl border border-destructive/40 p-4 text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
-    {uncertain && <p className="rounded-xl border p-4 text-sm">{uncertain === "save" ? copy.uncertainSave : copy.uncertainActivation}</p>}
+    {uncertain === "save" && <p className="rounded-xl border p-4 text-sm">{copy.uncertainSave}</p>}
+    {pendingActivation && <div className="space-y-2 rounded-xl border p-4 text-sm">
+      <p>{activationScopeChanged ? copy.activationActorUnavailable : copy.uncertainActivation}</p>
+      {!activationScopeChanged && <a className="font-medium text-primary underline underline-offset-4" target="_blank" rel="noopener noreferrer"
+        href={rentalLeaseSetupPath(pendingActivation.request.unitId, locale, { setupId: pendingActivation.request.setupId })}>{copy.checkActivation}</a>}
+    </div>}
     <form onSubmit={event => { event.preventDefault(); void save(true); }} className="space-y-6">
       <fieldset disabled={locked} className="space-y-6">
         <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6"><h2 className="text-xl font-semibold">{copy.renters}</h2>
@@ -353,8 +404,8 @@ export function LeaseSetupForm({ organizationId, unitId, initial, disabled, star
         onChange={event => setAgreementConfirmed(event.target.checked)} />The required parties have signed this agreement, and the entered terms match it.</label>
       <label lang="en" className="flex min-h-11 items-start gap-3 text-sm leading-6"><input className="mt-1.5" type="checkbox" checked={openingConfirmed} disabled={locked}
         onChange={event => setOpeningConfirmed(event.target.checked)} />I have checked the opening balance and first charge date, excluding amounts already paid.</label>
-      <Button type="button" className="w-full" disabled={disabled || busy || !openingConfirmed || !agreementConfirmed || uncertain === "save"}
-        onClick={() => void activate()}>{uncertain === "activation" ? copy.retryActivation : copy.activate}</Button>
+      <Button type="button" className="w-full" disabled={disabled || !actorId || busy || !openingConfirmed || !agreementConfirmed || uncertain === "save" || activationScopeChanged}
+        onClick={() => void activate()}>{pendingActivation ? copy.retryActivation : copy.activate}</Button>
     </section>}
   </div>;
 }

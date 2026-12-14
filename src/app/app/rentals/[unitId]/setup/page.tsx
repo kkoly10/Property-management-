@@ -39,6 +39,7 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
   const organizationId = workspace.organization?.organizationId ?? "20000000-0000-4000-8000-000000000002";
   let initial: LeaseSetupState;
   let signedPdfHref: string | undefined;
+  const actorId = workspace.actorId;
   if (preview) initial = { setupId: null, revision: 0, draft: null, result: null, status: "draft", documents: [], currency: "USD",
     localDate: new Date().toISOString().slice(0, 10), propertyId: "10000000-0000-4000-8000-000000000001" };
   else {
@@ -70,8 +71,10 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
       <header><h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>
         <p className="mt-3 text-muted-foreground">{unit?.unit_code ?? <span lang="en">Sample basement</span>} · {initial.currency}. {copy.draftHelp}</p></header>
       {preview && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
-      <LeaseSetupForm key={initial.setupId ?? (startAnother ? "new" : "initial")} organizationId={organizationId} unitId={unitId}
-        initial={initial} disabled={preview} startAnother={startAnother} applicationBound={professional} applicationAgreementHref={applicationAgreementHref} locale={locale} />
+      {!preview && !actorId && <SetupUnavailable message={copy.activationActorUnavailable} locale={locale} href={retryPath} retry={copy.reload} />}
+      <LeaseSetupForm key={`${actorId}:${organizationId}:${unitId}:${initial.setupId ?? (startAnother ? "new" : "initial")}`}
+        organizationId={organizationId} unitId={unitId} actorId={actorId}
+        initial={initial} disabled={preview || !actorId} startAnother={startAnother} applicationBound={professional} applicationAgreementHref={applicationAgreementHref} locale={locale} />
     </>}
     {initial.previousSetups?.length ? <section className="space-y-3 border-t pt-5">
       <h2 className="text-lg font-semibold">{historyCopy.previous}</h2>

@@ -9,7 +9,7 @@ export async function leaseRequestClient(organizationId: string) {
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.organizationId !== organizationId)
     return { error: leaseReply({ error: "Your workspace changed. Reopen this lease in its own workspace." }, 409) };
-  return { supabase };
+  return { supabase, actorId: data.user.id };
 }
 export function leaseDatabaseError(error: { code?: string; message?: string }) {
   const code = error.message ?? "";

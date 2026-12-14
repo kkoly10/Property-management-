@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { activationFixture, agreementDoc, agreementVersion, leaseFixture, leaseOrg, leaseUnit } from "@/lib/validation/homeowner-lease.fixture";
+import { activationFixture, agreementDoc, agreementVersion, leaseActor, leaseFixture, leaseOrg, leaseUnit } from "@/lib/validation/homeowner-lease.fixture";
 
 const services = vi.hoisted(() => ({
   workspace: vi.fn(), rpc: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), in: vi.fn(), maybeSingle: vi.fn(),
@@ -18,6 +18,7 @@ import HomeownerLeaseSetupPage from "./page";
 const initial = { ...leaseFixture(), currency: "CAD" };
 const workspace = {
   mode: "ready",
+  actorId: leaseActor,
   organization: { organizationId: leaseOrg, customerPath: "self_managing" },
   units: [{ id: leaseUnit, unit_code: "Exact rental" }],
 };
@@ -51,11 +52,19 @@ it("shows the Spanish existing-renter form and a same-rental return without chan
   expect(heading.closest("[lang]")).toHaveAttribute("lang", "es-MX");
   expect(screen.getByText(/Exact rental · CAD/)).toBeVisible();
   expect(screen.getByLabelText("Nombre — inquilino 1")).toHaveValue("Jamie");
+  expect(screen.getByRole("button", { name: "Guarda el borrador" })).toBeEnabled();
   expect(screen.getByRole("link", { name: "Volver a mi renta" })).toHaveAttribute("href", `/app/rentals/${leaseUnit}?lang=es-MX`);
   expect(services.rpc).toHaveBeenCalledExactlyOnceWith("get_homeowner_lease_episode", {
     p_organization_id: leaseOrg, p_unit_id: leaseUnit, p_setup_id: initial.setupId,
     p_application_id: null, p_new: false,
   });
+});
+
+it("requires a verified operator to edit the Spanish draft", async () => {
+  services.workspace.mockResolvedValue({ ...workspace, actorId: null });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: setupSearch }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Inicia sesión con la cuenta original");
+  expect(screen.getByRole("button", { name: "Guarda el borrador" })).toBeDisabled();
 });
 
 it.each([[undefined], ["fr-CA"], [["es-MX", "en-US"]]])("preserves English default for %j", async (lang) => {

@@ -75,7 +75,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     jsonb_build_object('start',d,'end',d+10),jsonb_build_object('start',d+11,'end',d+45))
     from (select (now() at time zone 'America/New_York')::date d) days;`);
 
-  async function record(label: string, term: (typeof terms)[number], occupancy: "existing" | "future") {
+  async function saveRental(label: string, term: (typeof terms)[number], occupancy: "existing" | "future") {
     const bytes = signedPdf(label);
     const hash = checksum(bytes);
     const grant = owner<{ grantId: string; storageBucket: string; storagePath: string }>(`create_document_upload_grant(
@@ -94,38 +94,15 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
       startDate: term.start, endDate: term.end, documentVersionId: pdf.versionId, occupancy,
       rentAmount: "1300", openingBalance: "0", rentFrequency: "monthly", firstChargeDueDate: term.start, upload: null,
     })},${key()})`);
-    const receipt = owner<{ tenancyId: string; documentVersionId: string; possessionStatus: string }>(
-      `activate_homeowner_lease_episode(${org},${unit},${quote(draft.setupId)},${draft.revision},true,true)`);
-    expect(receipt).toMatchObject({ documentVersionId: pdf.versionId, possessionStatus: occupancy === "future" ? "scheduled" : "active" });
-    return { setupId: draft.setupId, tenancyId: receipt.tenancyId, label, term, pdf, hash };
+    return { ...draft, label, term, pdf, hash };
   }
 
-  const first = await record("Hogar inicial", terms[0], "existing");
-  const next = await record("Hogar siguiente", terms[1], "future");
-  const snapshot = () => sql(`begin read only; select jsonb_build_object(
-    'setups',(select jsonb_agg(jsonb_build_object('setupId',s.id,'tenancyId',s.result->>'tenancyId','version',s.draft->>'documentVersionId',
-      'checksum',v.sha256_hex,'signedLeaseVersion',l.signed_document_version_id,'revision',s.revision) order by s.id)
-      from private.homeowner_lease_setups s join public.leases l
-        on l.organization_id=s.organization_id and l.id=(s.result->>'leaseId')::uuid
-      join public.document_versions v
-        on v.organization_id=s.organization_id and v.id=(s.draft->>'documentVersionId')::uuid
-      where s.organization_id=${org} and s.unit_id=${unit} and s.status='activated'),
-    'allSetups',(select count(*) from private.homeowner_lease_setups where organization_id=${org} and unit_id=${unit}),
-    'locale',(select default_locale from public.organizations where id=${org}),
-    'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
-    'handoverEvents',(select count(*) from private.tenancy_move_in_events e join public.tenancies t on t.id=e.tenancy_id
-      where t.organization_id=${org}),
-    'audits',(select count(*) from audit.audit_events where organization_id=${org}),
-    'outbox',(select count(*) from private.outbox_events where organization_id=${org}),
-    'invitations',(select count(*) from public.invitations where organization_id=${org}),
-    'notifications',(select count(*) from private.notification_jobs where organization_id=${org}),
-    'providerAttempts',(select count(*) from public.payment_attempts where organization_id=${org})); rollback;`);
-  const prior = snapshot();
-  expect(prior).toMatchObject({
-    setups: expect.arrayContaining([first, next].map((episode) => expect.objectContaining({
-      setupId: episode.setupId, tenancyId: episode.tenancyId, version: episode.pdf.versionId, signedLeaseVersion: episode.pdf.versionId, checksum: episode.hash,
-    }))), allSetups: 2, locale: "en-US", handoverEvents: 0, invitations: 0, notifications: 0, providerAttempts: 0,
-  });
+  const initial = await saveRental("Hogar inicial", terms[0], "existing");
+  const initialReceipt = owner<{ tenancyId: string; documentVersionId: string; possessionStatus: string }>(
+    `activate_homeowner_lease_episode(${org},${unit},${quote(initial.setupId)},${initial.revision},true,true)`);
+  expect(initialReceipt).toMatchObject({ documentVersionId: initial.pdf.versionId, possessionStatus: "active" });
+  const first = { ...initial, tenancyId: initialReceipt.tenancyId };
+  const draft = await saveRental("Hogar siguiente", terms[1], "future");
 
   const setup = `/app/rentals/${unitId}/setup`;
   const history = `${setup}/history`;
@@ -136,16 +113,113 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     await target.getByLabel("Contraseña", { exact: true }).fill(actor.password);
     await target.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
   }
-  async function recoverOriginalPdf(episode: typeof first) {
-    const link = page.getByRole("link", { name: "Descarga el PDF original del contrato firmado", exact: true });
+  const snapshot = () => sql(`begin read only; select jsonb_build_object(
+    'setups',(select jsonb_agg(jsonb_build_object('setupId',s.id,'tenancyId',s.result->>'tenancyId','version',s.draft->>'documentVersionId',
+      'checksum',v.sha256_hex,'signedLeaseVersion',l.signed_document_version_id,'revision',s.revision,
+      'reviewedRevision',s.activated_revision,'chargeScheduleId',s.result->>'chargeScheduleId') order by s.id)
+      from private.homeowner_lease_setups s join public.leases l
+        on l.organization_id=s.organization_id and l.id=(s.result->>'leaseId')::uuid
+      join public.document_versions v
+        on v.organization_id=s.organization_id and v.id=(s.draft->>'documentVersionId')::uuid
+      where s.organization_id=${org} and s.unit_id=${unit} and s.status='activated'),
+    'allSetups',(select count(*) from private.homeowner_lease_setups where organization_id=${org} and unit_id=${unit}),
+    'locale',(select default_locale from public.organizations where id=${org}),
+    'tenancies',(select count(*) from public.tenancies where organization_id=${org} and unit_id=${unit}),
+    'schedules',(select count(*) from public.charge_schedules where organization_id=${org}),
+    'activationAudits',(select count(*) from audit.audit_events where organization_id=${org}
+      and action_code='homeowner_lease.activated' and resource_id=${quote(draft.setupId)}),
+    'activationOutbox',(select count(*) from private.outbox_events where organization_id=${org}
+      and event_type='homeowner_lease.activated' and aggregate_id=${quote(draft.setupId)}),
+    'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
+    'handoverEvents',(select count(*) from private.tenancy_move_in_events e join public.tenancies t on t.id=e.tenancy_id
+      where t.organization_id=${org}),
+    'audits',(select count(*) from audit.audit_events where organization_id=${org}),
+    'outbox',(select count(*) from private.outbox_events where organization_id=${org}),
+    'invitations',(select count(*) from public.invitations where organization_id=${org}),
+    'notifications',(select count(*) from private.notification_jobs where organization_id=${org}),
+    'providerAttempts',(select count(*) from public.payment_attempts where organization_id=${org})); rollback;`);
+  async function recoverOriginalPdf(episode: typeof draft, target = page) {
+    const link = target.getByRole("link", { name: "Descarga el PDF original del contrato firmado", exact: true });
     const expected = `/api/v1/documents/${episode.pdf.documentId}/download?versionId=${episode.pdf.versionId}`;
     await expect(link).toHaveAttribute("href", expected);
     const href = await link.getAttribute("href");
     if (!href) throw new Error("The exact signed PDF link lost its destination.");
-    const verified = await page.request.get(href);
+    const verified = await target.request.get(href);
     expect(verified.status()).toBe(200);
     expect(checksum(await verified.body())).toBe(episode.hash);
   }
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await signIn(landlord, page, exact(draft.setupId));
+  await expect(page).toHaveURL(`${baseURL}${exact(draft.setupId)}`);
+  const { next, prior, recovery } = await test.step("recover a committed Spanish activation and replay only the reviewed request", async () => {
+    expect(snapshot()).toMatchObject({ allSetups: 2, tenancies: 1, schedules: 1, activationAudits: 0, activationOutbox: 0 });
+    await page.getByRole("button", { name: "Guarda y revisa la renta", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Revisa antes de activar" })).toBeVisible();
+    await page.getByRole("checkbox", { name: /required parties have signed/ }).check();
+    await page.getByRole("checkbox", { name: /checked the opening balance/ }).check();
+    const activationUrl = `${baseURL}/api/v1/homeowner-lease-setups/activate`;
+    type Receipt = { tenancyId: string; documentVersionId: string; chargeScheduleId: string; possessionStatus: string };
+    const requests: { body: string | null; actor: string | undefined }[] = [];
+    const responses: Receipt[] = [];
+    await page.route(activationUrl, async (route) => {
+      const request = route.request();
+      expect(request.method()).toBe("POST");
+      requests.push({ body: request.postData(), actor: request.headers()["x-crecy-expected-actor"] });
+      const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+      expect(upstream.status()).toBe(201);
+      expect(upstream.headers()["x-crecy-lease-setup-receipt"]).toBe(`${draft.setupId}.${draft.revision + 1}`);
+      responses.push(await upstream.json() as Receipt);
+      if (requests.length === 1) await route.abort("connectionreset");
+      else await route.fulfill({ response: upstream });
+    });
+    await page.getByRole("button", { name: "Confirma y activa la renta con contrato firmado", exact: true }).press("Enter");
+    const retry = page.getByRole("button", { name: "Reintenta la misma activación", exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByRole("alert").filter({ hasText: "No se pudo confirmar la activación." })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Carga la versión guardada", exact: true })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está programada" })).toHaveCount(0);
+    const [receipt] = responses;
+    expect(receipt).toMatchObject({ documentVersionId: draft.pdf.versionId, possessionStatus: "scheduled" });
+    const saved = snapshot();
+    expect(saved).toMatchObject({
+      tenancies: 2, schedules: 2, handoverEvents: 0, activationAudits: 1, activationOutbox: 1,
+      setups: expect.arrayContaining([expect.objectContaining({ setupId: draft.setupId, tenancyId: receipt.tenancyId,
+        reviewedRevision: draft.revision + 1, signedLeaseVersion: draft.pdf.versionId, checksum: draft.hash, chargeScheduleId: receipt.chargeScheduleId })]),
+    });
+
+    const readback = page.getByRole("link", { name: "Consulta la renta guardada (abre en otra pestaña)", exact: true });
+    await expect(readback).toHaveAttribute("href", exact(draft.setupId));
+    const [savedPage] = await Promise.all([page.waitForEvent("popup"), readback.press("Enter")]);
+    try {
+      await expect(savedPage).toHaveURL(`${baseURL}${exact(draft.setupId)}`);
+      await expect(savedPage.getByRole("heading", { name: "Tu renta con contrato firmado está programada" })).toBeVisible();
+      await recoverOriginalPdf(draft, savedPage);
+    } finally {
+      await savedPage.close();
+    }
+    await expect(retry).toBeEnabled();
+    await retry.press("Enter");
+    await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está programada" })).toBeVisible();
+    await page.unroute(activationUrl);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[0].actor).toBe(landlord.id);
+    expect(JSON.parse(requests[0].body ?? "null")).toEqual({
+      organizationId, unitId, setupId: draft.setupId, expectedRevision: draft.revision + 1, openingConfirmed: true, agreementConfirmed: true,
+    });
+    expect(responses).toEqual([receipt, receipt]);
+    expect(snapshot()).toEqual(saved);
+    return { next: { ...draft, tenancyId: receipt.tenancyId }, prior: saved,
+      recovery: { committedResponseDropped: true, sameActorAndReviewedRevisionReplayed: true, exactSpanishReadback: true,
+        originalPdfSha256: draft.hash, reviewedRevision: draft.revision + 1, exactReceipt: true, noDuplicateEffects: true } };
+  });
+
+  expect(prior).toMatchObject({
+    setups: expect.arrayContaining([first, next].map((episode) => expect.objectContaining({
+      setupId: episode.setupId, tenancyId: episode.tenancyId, version: episode.pdf.versionId, signedLeaseVersion: episode.pdf.versionId, checksum: episode.hash,
+    }))), allSetups: 2, locale: "en-US", handoverEvents: 0, invitations: 0, notifications: 0, providerAttempts: 0,
+  });
 
   async function reviewHandover(episode: typeof first, status: "Iniciada" | "Programada") {
     const handover = page.getByRole("link", { name: "Revisa la entrega de llaves", exact: true });
@@ -170,8 +244,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     await expect(page).toHaveURL(`${baseURL}${exact(episode.setupId)}`);
   }
 
-  await page.setViewportSize({ width: 320, height: 740 });
-  await signIn(landlord, page, exact(first.setupId));
+  await page.goto(exact(first.setupId));
   await expect(page).toHaveURL(`${baseURL}${exact(first.setupId)}`);
   await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está configurada" })).toBeVisible();
   await recoverOriginalPdf(first);
@@ -236,6 +309,9 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     const deniedHistory = await different.goto(`${history}?lang=es-MX`);
     expect(deniedHistory?.status()).toBe(404);
     await expect(different.getByText(next.label)).toHaveCount(0);
+    await different.goto(exact(next.setupId));
+    await expect(different.getByRole("alert").filter({ hasText: "No se pudo cargar esta configuración." })).toBeVisible();
+    await expect(different.getByRole("link", { name: "Descarga el PDF original del contrato firmado" })).toHaveCount(0);
   } finally {
     await denied.close();
   }
@@ -244,5 +320,6 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     postgres, locales: ["es-MX", "en-US"], keyboardOpenedExactCase: true, staleCursorRecovered: true, unrelatedWorkspaceDenied: true,
     openedBlankSpanishSetupFromReceiptAndRental: true, openedExactSpanishPhysicalHandover: true,
     originalSignedPdfsRecoveredFromReceipts: true, originalState: prior, unchangedAfterHistoryReads: true,
+    activationRecovery: recovery,
   }, null, 2), { mode: 0o600 });
 });
