@@ -40,6 +40,27 @@ curl --fail-with-body http://127.0.0.1:8080/health
 
 Run the relay tests from the repository root with `python -B -m unittest discover -s services/document-scanner`. All nine passed locally. In the Windows loopback integration, the existing Crecy adapter sent a nonbinding PDF and three concurrent 25 MiB synthetic uploads over test HTTPS to a real ClamD 1.4.7 engine using the official definitions. All four cleared. The engine took 10.6 seconds to load its definitions on that workstation.
 
+### Browser qualification with local Supabase
+
+Use an isolated local Supabase stack and a production build configured for
+that local API. The fixture requires the loopback `NEXT_PUBLIC_SUPABASE_URL`,
+the matching `CRECY_E2E_SUPABASE_ORIGIN`, disposable Supabase keys, and the
+loopback `CRECY_MAINTENANCE_E2E_DB_URL`. Use the same synthetic value for
+`CRECY_CRON_E2E_SECRET` and the application's `CRON_SECRET`. Point
+`CRECY_DOCUMENT_SCAN_RELAY_URL` at the private HTTPS relay, provide
+`CRECY_DOCUMENT_SCAN_RELAY_SECRET`, and trust its temporary CA with
+`NODE_EXTRA_CA_CERTS`. The fixture starts the app at `127.0.0.1:3200`.
+
+```sh
+pnpm exec playwright test --config playwright.ordinary-clamav-scan-local.config.ts
+```
+
+The Cloud run passed with the pinned ClamAV 1.4.7 engine and verified
+official definitions. It checked the exact PDF from upload and quarantine
+through one scheduled verdict and authorized download. The receipt records
+the digest, matched audit and outbox events, and scope denials.
+[Cloud scanner evidence](../../docs/implementation/CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
+
 Through the intended TLS ingress, test clean synthetic bytes, a synthetic detection fixture in a disposable test engine, an encrypted document, a digest mismatch, missing authorization, and the request size boundary. Verify a restart with cold definitions, and a definition update and engine reload with the service warm. Use fresh and warm measurements for 1 MiB, 25 MiB, and a 50 MiB boundary object where the ingress supports it. Record CPU, peak memory during update and reload, time to readiness, and transfer-plus-scan latency. The current relay budget is 10 seconds, inside the Crecy worker's 12-second relay call timeout. Docker was unavailable on the test host, so build the Linux image and measure cold start on the intended deployment platform.
 
 ## Hosting notes

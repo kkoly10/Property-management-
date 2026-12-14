@@ -360,7 +360,7 @@ existing command.
 | Product implementation | The Cloud branch has executable tests for the slices above. Broader effective-term changes, guarantor authority, autopay, approved fee posting, cross-workspace handoff and governed activation and closure remain open. |
 | Runtime operation | Disposable PostgreSQL and native Supabase exercised local grants, worker fencing, database upgrade and independently restored Storage bytes. Hosted callers, worker drain, alerts and representative restore remain open. |
 | Public launch surface | Local browser suites cover marketing, pricing, acquisition, residential and operator entry points. Supported locale coverage and real signup mail remain open. |
-| Provider configuration and certification | Local synthetic Stripe events, mail work and scanner records cover domain and recovery rules. Actual approved Stripe, mail and scanner sandbox runs remain open. |
+| Provider configuration and certification | Local synthetic Stripe events and mail work cover domain and recovery rules. A real ordinary ClamAV scan passed in the disposable Cloud stack. Approved Stripe, email, hosted scanner and restricted evidence scanner certification remain open. |
 | Integrated launch certification | The strict Cloud browser and native role tests give local release evidence. Provider-backed acceptance, policy-dependent cases, hosted migration reconciliation, production authority and rollout evidence remain open. |
 
 ## Latest local qualification
@@ -375,6 +375,13 @@ checks, nine native concurrency cases, the populated announcement upgrade
 and the physical restore. The private preview's gateway returned HTTP 200
 for all new announcement routes.
 [Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#announcement-history-and-statement-recovery-on-279-migrations)
+
+The ordinary document flow also passed on the exact 279 schema with a real
+ClamAV 1.4.7 scanner. A benign PDF stayed quarantined until the authorized
+cron call received a real verdict for the same stored bytes. The operator
+downloaded the exact PDF, other roles were denied, and a second drain
+created no additional scan effects.
+[Ordinary scanner evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
 
 The private Cloud preview previously served `cd33d388` on the 277-expand and seven-contract
 schema. Connected cases reopened the exact assisted possession receipt after

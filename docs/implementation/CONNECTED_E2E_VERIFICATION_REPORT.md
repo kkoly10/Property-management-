@@ -50,6 +50,39 @@ connected fixture files.
 | Live private Cloud preview | `24b928912149ea0fb2ba755af2fb5e1fa3ca6b4fb4ee08e791b0c45b7127e375` |
 | Live announcement route checks | `51618cea579aaa52399110c88c108571236091682ba71988b9730511cab5490d` |
 
+## Ordinary document scan through real ClamAV on 279 migrations
+
+An isolated Cloud run restored the sealed local application build
+`Q6Fnlr05l08w2_ghG75Dk` and matched its application and migration source
+to `df40785` on 279 expand and seven contract migrations. It ran the
+repository relay over trusted loopback HTTPS and ClamAV 1.4.7 on a private
+Unix socket. The exact pinned engine verified all three official signature
+databases. Daily version 28210 was about 24 hours old at the scan.
+
+An authenticated operator uploaded a benign 366-byte PDF through Documents.
+PostgreSQL recorded the same digest on the quarantined version and its one
+queued job. The operator, property staff outside the selected property and
+the resident could not download it during quarantine. An unauthenticated
+scheduler request left the job unchanged. The authorized cron route read
+the original Storage object, obtained the real relay verdict, and settled
+the same job and version with one attempt and matching audit and outbox
+records. Only the authorized operator recovered the exact original bytes.
+A second cron call claimed nothing, with the original receipt intact.
+
+The separate loopback smoke verified TLS, a clean verdict, rejection of an
+anonymous scan, and rejection of a wrong digest for harmless bytes. Both
+runs stopped the disposable scanner, and the browser run stopped its native
+Supabase stack with zero Stripe and email effects. Hosted scanner ingress,
+definition reload, larger transfer measurements and the separately governed
+restricted evidence scanner remain release checks.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Exact engine and official signature files | `d1b8363510d6031b591b4f7554febbabb5b43da09b0af0c550455c1d283c6da9` |
+| Isolated engine and TLS smoke | `855b322de106b21b9782d21e593ed3ea0b803efd792afea2f562b1074755a24c` |
+| Browser, native scan records and teardown | `1a7240a14f067ffffcb43976a55814d1bd90d3b6fed4ef6b218c6f46d9c296de` |
+| Independent fixture digest and receipt verification | `c298a2bf56862b8420b6b54f4ae67ccde532565728953a4acc8a37ba98f3853b` |
+
 ## Retained receipts and vendor correction on 277 migrations
 
 The private Cloud preview served `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`
