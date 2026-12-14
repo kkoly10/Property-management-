@@ -369,6 +369,17 @@ existing command.
 
 ## Latest local qualification
 
+At `2cde1d9`, the optional first team action passed connected verification
+after the Spanish professional import (UX-06 and UX-08). The operator opened
+the exact workspace and imported property scope without sending an invitation.
+The maintenance history case recovered the original canceled order beyond the
+first page, kept its visit and approvals, and denied an off-property operator
+(D07, T16 and T17). The refund regression recovered an uncertain partial refund
+with the same request and one mocked Stripe refund identity (T12). Both
+connected cases passed on the verified 282 schema, with all five provider
+counters at zero and normal stack shutdown. All 2,365 unit tests passed.
+[Follow-on qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#professional-team-setup-maintenance-history-and-refund-recovery)
+
 The 282-expand candidate passed the focused signed setup and signed renewal
 Chromium cases. The signed setup preserved the reviewed revision and exact
 PDF after a committed response was lost (T06). Renewal selection paged 105

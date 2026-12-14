@@ -221,3 +221,17 @@ counters stayed at zero and the managed stack stopped normally. The tested
 revision `bf876d2` has the same tree as branch commit `625ce41`. The managed
 evidence seal is `dce04f151e9196ae6c47b3865b7f0634094c68cab03784ac719cff81416bef76`.
 [Connected account-language test](../../e2e-local/account-entry-locale.spec.ts)
+
+## Optional team setup after the first portfolio
+
+An eligible professional owner or administrator sees an optional team setup
+action once the workspace has a book and inventory. The action uses the
+selected workspace, and a link from a stale workspace returns to the command
+center before reading team records. The Spanish dashboard labels the English
+team settings page and carries Mexican Spanish back to the dashboard.
+
+The `2cde1d9` connected case used the keyboard to open team settings after
+the first Canadian import. The exact imported property was available as an
+access scope. The operator returned to the same Spanish dashboard and the
+readback found zero invitations and notification jobs.
+[Connected professional first use](../../e2e-local/professional-first-use.spec.ts) · [Sealed qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#professional-team-setup-maintenance-history-and-refund-recovery)

@@ -1,5 +1,42 @@
 # Connected browser verification
 
+## Professional team setup, maintenance history and refund recovery
+
+The exact `2cde1d9` build `v6R8CoLfpLNJSMAnFS-h3` passed two connected
+Chromium cases on disposable PostgreSQL 17 and Supabase. The 282 expand and
+seven contract migrations matched the verified catalog.
+
+- A professional owner completed the first Canadian portfolio import in
+  Mexican Spanish. The optional team step opened the selected workspace by
+  keyboard and offered the imported property as a staff access scope. The
+  return link opened the same workspace in Mexican Spanish. PostgreSQL
+  readback found one CAD property, two units, one import audit and zero
+  invitations or notification jobs. [Professional first use](../../e2e-local/professional-first-use.spec.ts)
+- An operator found the original canceled order after creating its replacement.
+  The scoped register returned 26 historical orders across pages of 25 and
+  one. The exact original showed its cancellation reason, one missed visit
+  and both canceled owner approval records. Same-workspace staff scoped to
+  another property were denied the list, cursor and exact order. Database
+  readback matched the pre-read request, orders, visits, approvals, audit,
+  outbox and journal state. [Work-order continuity](../../e2e-local/work-order-continuity.spec.ts)
+
+The managed stack stopped normally with all five provider counters at zero.
+The full unit suite passed 2,365 tests. TypeScript, lint for the changed
+files and the Git diff check also passed.
+
+The refund regression exercised the operator form, route and Stripe adapter
+with a mocked SDK. After Stripe accepted the refund in the fixture and the
+local confirmation failed, the open form retried the same reviewed request,
+account and provider key. The fixture recorded one provider refund identity
+and one confirmed completion. A known pending refund and an unresolved
+reservation whose age was unverifiable or at least 24 hours caused no new
+provider submission. [Refund workflow tests](../../src/app/app/payments/[paymentId]/refund-form.test.tsx) · [Stripe idempotency](https://docs.stripe.com/error-low-level#idempotency)
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Connected build, readbacks and stack shutdown | `bccbfa7e08cc4cb18627fb8f831fcd760bd9f73d626368723c42a2fccc63a500` |
+| Full unit suite, TypeScript, scoped lint and diff | `17efee3760cfc9608c2f3851b1670ddf571fd6cce86fa394d2cf6f2a90fc27ff` |
+
 ## Signed activation, renewal PDFs and Stripe eligibility on 282 migrations
 
 Fresh build `klc4jUTWI_AAE2AsZAXYq` at `a0ef67d` passed two focused

@@ -51,3 +51,18 @@ replacement and resident scope. The successor later resumed the repair after sta
 ## Workspace follow-ups
 
 The command center labels the number of dashboard alerts shown and links to workspace follow-ups. The follow-up queue identifies unassigned items and missing follow-up dates. Maintenance separately identifies open requests that need a target date. A verified tour awaiting scheduling appears in follow-ups as soon as the request is ready for operator attention. The tour keeps the exact link to its authorized rental inbox. Native PostgreSQL checked older requests, property scope, confirmed tours, messages, and cancellation. [Native tour fixture](../../scripts/validate-requested-tour-attention-postgres.mjs) · [Attention route tests](../../src/app/app/operator-attention.test.tsx)
+
+## Canceled and replaced work orders
+
+The maintenance request links to a read-only register of canceled and closed
+work orders. A scoped operator can open the exact original order and review
+its reason, recorded visits and approval evidence available to their role.
+The list verifies each cursor inside the same workspace, property and request.
+
+Connected Chromium on `2cde1d9` found 26 historical orders on pages of 25 and
+one. The oldest order retained its reason, one recorded no-show and two
+canceled approval records after a replacement was assigned. A second operator
+in the same workspace could open neither the list nor the exact order from
+outside the property scope. Native readback matched all observed records
+before and after the reads.
+[Connected history case](../../e2e-local/work-order-continuity.spec.ts) · [Sealed qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#professional-team-setup-maintenance-history-and-refund-recovery)
