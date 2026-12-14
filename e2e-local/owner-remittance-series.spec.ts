@@ -257,6 +257,75 @@ test("records an external owner remittance on a selected earlier finalized serie
     expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
   });
 
+  await test.step("page eligible owner properties and retain the exact settlement after a downgrade", async () => {
+    const register = "/app/owner-statements";
+    const firstProperty = key();
+    const sharedOwner = key();
+    const sharedName = "ZZZ shared owner";
+    sql(`update public.organization_subscriptions set status='active' where organization_id=${org};
+      insert into public.properties(id,organization_id,operating_entity_id,accounting_book_id,country_profile_id,
+        name,property_type,country_code,locality,address_line1,time_zone,status)
+      select ${firstProperty},organization_id,operating_entity_id,accounting_book_id,country_profile_id,
+        'AAA First statement property',property_type,country_code,locality,'43 Fixture Street',time_zone,'active'
+      from public.properties where organization_id=${org} and id=${property};
+      with owners as (
+        insert into public.owner_entities(organization_id,display_name,entity_type)
+        select ${org},'Synthetic tied owner','person' from generate_series(1,26) returning id
+      )
+      insert into public.ownership_interests(organization_id,property_id,owner_entity_id,ownership_fraction,effective_from)
+      select ${org},${quote(separateProperty)},id,0.001,current_date from owners;
+      insert into public.owner_entities(id,organization_id,display_name,entity_type,email)
+      values(${sharedOwner},${org},${quote(sharedName)},'person','shared-statement-fixture@example.invalid');
+      insert into public.ownership_interests(organization_id,property_id,owner_entity_id,ownership_fraction,effective_from)
+      values (${org},${firstProperty},${sharedOwner},0.1,current_date),(${org},${quote(separateProperty)},${sharedOwner},0.1,current_date);`);
+
+    await page.goto(register);
+    const cards = page.getByRole("article");
+    const sharedCard = cards.filter({ has: page.getByRole("heading", { name: sharedName, exact: true }) });
+    const originalCard = cards.filter({ has: page.getByRole("heading", { name: "Fixture owner A", exact: true }) });
+    await expect(page.getByText(/30 owner\/property relationships/)).toBeVisible();
+    await expect(cards).toHaveCount(25);
+    await expect(sharedCard.getByRole("button", { name: "Invite owner to portal" })).toBeVisible();
+    await expect(originalCard.getByRole("link", { name: "Manage statement" })).toHaveAttribute("href", path);
+    await expect(originalCard.getByRole("link", { name: "CSV", exact: true })).toHaveAttribute("href", ownerCsv(newest.statementSnapshotId));
+    const nextLink = page.getByRole("link", { name: "Next page", exact: true });
+    const nextPath = await nextLink.getAttribute("href");
+    if (!nextPath) throw new Error("The statement register did not provide a continuation path.");
+    await nextLink.click();
+    await expect(cards).toHaveCount(5);
+    await expect(page.getByText(/30 owner\/property relationships/)).toBeVisible();
+    await expect(sharedCard).toBeVisible();
+    await expect(sharedCard.getByRole("button", { name: "Invite owner to portal" })).toHaveCount(0);
+
+    const scopedContext = await browser.newContext({ baseURL });
+    try {
+      const scoped = await scopedContext.newPage();
+      await signIn(scoped, successor.email, password, register);
+      await expect(scoped.getByText("No owner/property relationships are ready for statement preparation.")).toBeVisible();
+      await scoped.goto(nextPath);
+      await expect(scoped.getByText("Statement preparation page unavailable", { exact: true })).toBeVisible();
+      await expect(scoped.getByRole("article")).toHaveCount(0);
+    } finally {
+      await scopedContext.close();
+    }
+
+    sql(`update public.organization_subscriptions set plan_code='free',status='restricted' where organization_id=${org};`);
+    await page.goto(nextPath);
+    await expect(page.getByText("Statement preparation page unavailable", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Return to the first page", exact: true }).click();
+    await expect(page.getByText(/2 owner\/property relationships/)).toBeVisible();
+    await expect(cards).toHaveCount(2);
+    await expect(originalCard.getByRole("link", { name: "Review settlement" })).toHaveAttribute("href", path);
+    await expect(originalCard.getByRole("link", { name: "CSV", exact: true })).toHaveAttribute("href", ownerCsv(newest.statementSnapshotId));
+    expect(snapshots()).toBe(original);
+    expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
+    await testInfo.attach("owner-statement-preparation-readback", { contentType: "application/json", body: JSON.stringify({
+      totalRelationships: 30, pageSizes: [25, 5], oncePerOwnerInvitation: true, scopedPermissionsPreserved: true,
+      staleCursorRecovered: true, retainedSettlementRows: 2, exactSettlementLink: true, exactStatementSnapshotId: newest.statementSnapshotId,
+      financialReadSideEffects: 0,
+    }) });
+  });
+
   const report = testInfo.outputPath("older-owner-remittance-evidence.json");
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
     exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
