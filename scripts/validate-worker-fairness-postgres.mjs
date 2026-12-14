@@ -12,17 +12,20 @@ const { values } = parseArgs({ options: {
   "quiet-workspaces": { type: "string", default: "1" },
   scanner: { type: "string", default: "relay" },
   selection: { type: "string", default: "fifo" },
+  workers: { type: "string", default: "1" },
 } });
 const ticks = Number(values.ticks);
 const backlogTicks = Number(values["backlog-ticks"]);
 const busyArrivalDelta = Number(values["busy-arrival-delta"]);
 const quietWorkspaceCount = Number(values["quiet-workspaces"]);
+const workers = Number(values.workers);
 assert.ok(Number.isInteger(ticks) && ticks >= 4 && ticks <= 200, "Enter 4–200 sustained ticks.");
 assert.ok(Number.isInteger(backlogTicks) && backlogTicks >= 0 && backlogTicks <= 200, "Enter 0–200 backlog ticks.");
 assert.ok(Number.isInteger(busyArrivalDelta) && busyArrivalDelta >= -1 && busyArrivalDelta <= 8, "Enter a busy arrival delta from -1 to 8.");
 assert.ok(Number.isInteger(quietWorkspaceCount) && quietWorkspaceCount >= 1 && quietWorkspaceCount <= 24, "Enter 1–24 quiet workspaces.");
 assert.ok(values.scanner === "relay" || values.scanner === "sandbox", "Choose relay or sandbox for the scan batch profile.");
 assert.ok(values.selection === "fifo" || values.selection === "fair", "Choose fifo or fair worker selection.");
+assert.ok(workers === 1 || workers === 2, "Choose one or two workers per tick.");
 const fair = values.selection === "fair";
 const quietArrivalEveryTicks = 4;
 const quietWorkspaces = Array.from({ length: quietWorkspaceCount }, (_, index) => ({
@@ -62,8 +65,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
   const migrations = replayCurrentSchema(psql, database);
   const sql = (statement) => psql(database, statement, { script: true });
   const worker = (statement) => sql(`set statement_timeout='4s'; set role service_role; ${statement}`);
-  const fairContext = `begin; set local statement_timeout='4s'; set local role service_role;
-    set local crecy.worker_fairness_test='on';`;
+  const claimContext = "begin; set local statement_timeout='4s'; set local role service_role;";
+  const fairContext = `${claimContext} set local crecy.worker_fairness_test='on';`;
   const fairWorker = (statement) => sql(`${fairContext} ${statement} commit;`);
   const claimWorker = fair ? fairWorker : worker;
   const organizations = Object.fromEntries(workspaceLabels.map((label) => {
@@ -104,7 +107,33 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       from arrivals a join versions v on v.id=a.version_id;`);
   }
 
-  function qualify(queue) {
+  async function withOpenClaim(context, statement, inspect, finish = "rollback") {
+    const connection = connect(database);
+    let output = "";
+    let errors = "";
+    connection.stdout.on("data", (chunk) => { output += chunk; });
+    connection.stderr.on("data", (chunk) => { errors += chunk; });
+    connection.stdin.on("error", () => {});
+    async function waitFor(marker) {
+      for (let check = 0; check < 240; check += 1) {
+        if (output.includes(marker)) return output.split(marker)[0].trim();
+        if (connection.exitCode !== null) break;
+        await pause(25);
+      }
+      throw new Error(`Claim transaction did not reach ${marker}. ${errors}`);
+    }
+    try {
+      connection.stdin.write(`${context}\n${statement}\n\\echo claim_held\n`);
+      const result = inspect(JSON.parse(await waitFor("claim_held")));
+      connection.stdin.write(`${finish};\n\\echo transaction_finished\n`);
+      await waitFor("transaction_finished");
+      return result;
+    } finally {
+      connection.stdin.end("rollback;\n\\q\n");
+    }
+  }
+
+  async function qualify(queue) {
     const minutes = scheduledMinutes(queue.name);
     const tickMs = minutes * 60 * 1000;
     const epoch = Date.now() - (ticks + backlogTicks + 2) * tickMs;
@@ -113,10 +142,12 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
     const enqueued = Object.fromEntries(workspaceLabels.map((label) => [label, 0]));
     const maxRunWithoutClaim = { ...enqueued };
     const runWithoutClaim = { ...enqueued };
-    const initialBacklog = queue.limit * backlogTicks;
-    const busyArrivalRate = queue.limit + busyArrivalDelta;
+    const capacity = queue.limit * workers;
+    const initialBacklog = capacity * backlogTicks;
+    const busyArrivalRate = capacity + busyArrivalDelta;
     const claimTimes = [];
     const databaseTimes = [];
+    let overlappingTicks = 0;
     let tick = 0;
 
     function jobs(label, dueTick, quantity) {
@@ -144,51 +175,75 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       }
     }
 
-    function claimAndSettle(phase) {
+    async function claimAndSettle(phase) {
       const ready = new Set([...pending.values()].map((job) => job.label));
       const key = `fairness-${queue.name}-${tick}`;
+      const claim = (workerKey) => `with started as materialized (select clock_timestamp() as started_at),
+        claimed as materialized (select started_at,public.${queue.claim(queue.limit, workerKey)} as batch from started)
+        select jsonb_build_object('batch',batch,'backendPid',pg_backend_pid(),
+          'elapsedMs',extract(epoch from clock_timestamp()-started_at)*1000) from claimed;`;
       const start = performance.now();
-      const { batch, elapsedMs } = JSON.parse(claimWorker(`with started as materialized (select clock_timestamp() as started_at),
-        claimed as materialized (select started_at,public.${queue.claim(queue.limit, key)} as batch from started)
-        select jsonb_build_object('batch',batch,'elapsedMs',extract(epoch from clock_timestamp()-started_at)*1000) from claimed;`));
-      if (phase === "sustained") {
-        claimTimes.push(performance.now() - start);
-        databaseTimes.push(elapsedMs);
+      function measured(result, workerKey, beganAt) {
+        if (phase === "sustained") {
+          claimTimes.push(performance.now() - beganAt);
+          databaseTimes.push(result.elapsedMs);
+        }
+        return { ...result, workerKey };
       }
-      assert.equal(batch.claimed, batch.jobs.length);
-      assert.equal(batch.claimed, Math.min(pending.size, queue.limit));
+      let batches;
+      if (workers === 1) {
+        batches = [measured(JSON.parse(claimWorker(claim(key))), key, start)];
+      } else {
+        const secondKey = `${key}-parallel`;
+        batches = await withOpenClaim(fair ? fairContext : claimContext, claim(key), (first) => {
+          const firstResult = measured(first, key, start);
+          const secondStart = performance.now();
+          const second = measured(JSON.parse(claimWorker(claim(secondKey))), secondKey, secondStart);
+          assert.ok(Number.isInteger(first.backendPid) && Number.isInteger(second.backendPid));
+          assert.notEqual(first.backendPid, second.backendPid);
+          assert.equal(sql(`select state='idle in transaction' from pg_stat_activity where pid=${first.backendPid};`), "t");
+          if (phase === "sustained") overlappingTicks += 1;
+          return [firstResult, second];
+        }, "commit");
+      }
+      assert.equal(batches.reduce((total, { batch }) => total + batch.claimed, 0), Math.min(pending.size, capacity));
       const got = new Set();
-      for (const job of batch.jobs) {
-        const id = job[queue.idKey];
-        const fixture = pending.get(id);
-        assert.ok(fixture, `${queue.name} returned an unexpected or repeated job.`);
-        assert.equal(job.organizationId, fixture.org);
-        assert.equal(job.attempt, 1);
-        got.add(fixture.label);
-        served[fixture.label].push({ tick, dueTick: fixture.dueTick });
-        pending.delete(id);
+      for (const { batch, workerKey } of batches) {
+        assert.equal(batch.claimed, batch.jobs.length);
+        assert.ok(batch.claimed <= queue.limit);
+        for (const job of batch.jobs) {
+          const id = job[queue.idKey];
+          const fixture = pending.get(id);
+          assert.ok(fixture, `${queue.name} returned an unexpected or repeated job.`);
+          assert.equal(job.organizationId, fixture.org);
+          assert.equal(job.attempt, 1);
+          got.add(fixture.label);
+          served[fixture.label].push({ tick, dueTick: fixture.dueTick });
+          pending.delete(id);
+        }
+        if (!batch.claimed) continue;
+        const results = worker(batch.jobs.map((job) => `select public.${queue.settle(job, workerKey)};`).join("\n"));
+        const receipts = results.split("\n").map((result) => JSON.parse(result));
+        assert.equal(receipts.length, batch.claimed);
+        assert.ok(receipts.every(queue.validReceipt));
       }
       for (const label of ready) {
         runWithoutClaim[label] = got.has(label) ? 0 : runWithoutClaim[label] + 1;
         maxRunWithoutClaim[label] = Math.max(maxRunWithoutClaim[label], runWithoutClaim[label]);
       }
-      const results = worker(batch.jobs.map((job) => `select public.${queue.settle(job, key)};`).join("\n"));
-      const receipts = results ? results.split("\n").map((result) => JSON.parse(result)) : [];
-      assert.equal(receipts.length, batch.claimed);
-      assert.ok(receipts.every(queue.validReceipt));
       tick += 1;
     }
 
-    seed(Array.from({ length: backlogTicks }, (_, index) => jobs("busy", index - backlogTicks, queue.limit)).flat());
+    seed(Array.from({ length: backlogTicks }, (_, index) => jobs("busy", index - backlogTicks, capacity)).flat());
     while (tick < ticks) {
       const arrivingQuietWorkspaces = quietWorkspaces.filter(({ offset }) => tick % quietArrivalEveryTicks === offset);
       seed([...jobs("busy", tick, busyArrivalRate), ...arrivingQuietWorkspaces.flatMap(({ label }) => jobs(label, tick, 1))]);
-      claimAndSettle("sustained");
+      await claimAndSettle("sustained");
     }
     const claimedDuringLoad = Object.fromEntries(Object.entries(served).map(([label, claims]) => [label, claims.length]));
     const remainingAtCutoff = Object.fromEntries(Object.entries(enqueued).map(([label, count]) => [label, count - claimedDuringLoad[label]]));
     const sustainedGap = { ...maxRunWithoutClaim };
-    if (fair) {
+    if (fair && workers === 1) {
       // With one worker, any continuously ready workspace should be reached within one rotation.
       const maximumUnservedTicks = Math.ceil(workspaceLabels.length / queue.limit) - 1;
       for (const { label } of quietWorkspaces) {
@@ -196,9 +251,10 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       }
     }
 
-    const maximumDrainTicks = Math.ceil(pending.size / queue.limit);
-    while (pending.size && tick < ticks + maximumDrainTicks) claimAndSettle("drain");
+    const maximumDrainTicks = Math.ceil(pending.size / capacity);
+    while (pending.size && tick < ticks + maximumDrainTicks) await claimAndSettle("drain");
     assert.equal(pending.size, 0);
+    assert.equal(overlappingTicks, workers === 2 ? ticks : 0);
     const enqueuedTotal = Object.values(enqueued).reduce((sum, count) => sum + count, 0);
     assert.equal(Number(sql(`select count(*) from private.${queue.table} where status=${quote(queue.status)};`)), enqueuedTotal);
     if (queue.name === "document-scans") {
@@ -213,7 +269,8 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       maxConsecutiveReadyTicksWithoutClaimDuringLoad: sustainedGap[label],
       modeledLagMinutesThroughDrain: summarize(claims.map((item) => (item.tick - item.dueTick) * minutes)),
     }]));
-    return { queue: queue.name, cadenceMinutes: minutes, batchLimit: queue.limit, initialBusyBacklog: initialBacklog,
+    return { queue: queue.name, cadenceMinutes: minutes, batchLimit: queue.limit, aggregateTickCapacity: capacity, overlappingTicks,
+      initialBusyBacklog: initialBacklog,
       busyArrivalsPerTick: busyArrivalRate, quietArrivalEveryTicks, drainTicks: tick - ticks,
       claimDatabaseMsDuringLoad: summarize(databaseTimes), claimClientRoundTripMsDuringLoad: summarize(claimTimes), byWorkspace };
   }
@@ -319,31 +376,7 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
         join public.document_versions d on d.id=q.document_version_id where q.id=${quote(job)};`), "queued/quarantined");
     }
 
-    async function withHeldClaim(call, inspect) {
-      const connection = connect(database);
-      let output = "";
-      let errors = "";
-      connection.stdout.on("data", (chunk) => { output += chunk; });
-      connection.stderr.on("data", (chunk) => { errors += chunk; });
-      connection.stdin.on("error", () => {});
-      async function waitFor(marker) {
-        for (let check = 0; check < 240; check += 1) {
-          if (output.includes(marker)) return output.split(marker)[0].trim();
-          if (connection.exitCode !== null) break;
-          await pause(25);
-        }
-        throw new Error(`Fair claim transaction did not reach ${marker}. ${errors}`);
-      }
-      try {
-        connection.stdin.write(`${fairContext}\nselect public.${call};\n\\echo claim_held\n`);
-        const held = JSON.parse(await waitFor("claim_held")).jobs[0];
-        inspect(held);
-        connection.stdin.write("rollback;\n\\echo claim_rolled_back\n");
-        await waitFor("claim_rolled_back");
-      } finally {
-        connection.stdin.end("rollback;\n\\q\n");
-      }
-    }
+    const withHeldClaim = (call, inspect) => withOpenClaim(fairContext, `select public.${call};`, ({ jobs }) => inspect(jobs[0]));
 
     const busyFirst = mail(busy, "sms", -4);
     const busySecond = mail(busy, "sms", -3);
@@ -395,10 +428,11 @@ await withLocalPostgres(async ({ connect, psql, postgres }) => {
       overlappingDistinctNotificationAndScanClaims: true, rollbackDoesNotAdvance: true };
   }
 
-  const results = queues.map(qualify);
+  const results = [];
+  for (const queue of queues) results.push(await qualify(queue));
   const safety = fair ? await testFairClaimSafety() : undefined;
-  console.log(JSON.stringify({ postgres, migrations, sustainedTicks: ticks, quietWorkspaceCount, scannerBatchProfile: values.scanner, selection: values.selection,
+  console.log(JSON.stringify({ postgres, migrations, sustainedTicks: ticks, quietWorkspaceCount, workers, scannerBatchProfile: values.scanner, selection: values.selection,
     evidence: "Native guarded claim and fenced settlement. Lag uses modeled enqueue and cron ticks.",
-    exclusions: ["real cron execution", "provider latency and cost", "overlapping workers during sustained load", "actual file bytes and scanning"],
+    exclusions: ["real cron execution", "provider latency and cost", ...(workers === 1 ? ["overlapping workers during sustained load"] : []), "actual file bytes and scanning"],
     queues: results, safety }, null, 2));
 });
