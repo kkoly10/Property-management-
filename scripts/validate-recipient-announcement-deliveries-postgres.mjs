@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { prepareMaintenancePostgresFixture, quote } from "./maintenance-postgres-fixture.mjs";
 import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
@@ -10,32 +10,43 @@ const quoteNullable = (id) => id ? quote(id) : "null";
 await withLocalPostgres(async ({ psql, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
-  const { sql, actor, command, org, property, episode, admin, resident, ownerA, ownerB } =
+  const { sql, actor, command, org, property, separateProperty, episode, today, admin, resident, ownerA, ownerB } =
     prepareMaintenancePostgresFixture(psql, database);
   const page = (who, after = null, limit = pageSize, includeBody = false, relationship = "resident_person") => command(who,
     `get_recipient_announcement_page(${quote(relationship)},${quoteNullable(after)},${limit},${includeBody})`);
   const detail = (who, id, relationship = "resident_person") => command(who,
     `get_recipient_announcement_detail(${quote(relationship)},${quote(id)})`);
-  const publish = (title, body, audience, audienceArgs, key) => {
-    const draft = command(admin, `create_announcement(${org},${property},${quote(title)},${quote(body)},'en-US',${quote(audience)},${quote(key + "-draft")})`);
+  const publish = (title, body, audience, audienceArgs, key, targetProperty = property) => {
+    const draft = command(admin, `create_announcement(${org},${targetProperty},${quote(title)},${quote(body)},'en-US',${quote(audience)},${quote(key + "-draft")})`);
     return command(admin, `publish_announcement(${quote(draft.announcementId)},${audienceArgs},${draft.version},${quote(key + "-publish")})`);
   };
 
   const oldText = "Synthetic original resident receipt. " + "x".repeat(19_900);
   const published = publish("Original resident notice", oldText, "selected_tenancies", `array[${quote(episode.tenancyId)}]::uuid[]`, "recipient-archive-original");
   assert.equal(published.deliveryCount, 1);
-  // The same authenticated recipient may legitimately act as both a resident and an owner.
-  sql(`insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
-    select ${quote(resident.id)},organization_id,relationship_type,relationship_id,'active'
-    from public.user_relationships where organization_id=${org} and user_id=${quote(ownerA.id)} and relationship_type='owner_entity';`);
-  const ownerNotice = publish("Exact owner notice", "An update for owners.", "owners", "array[]::uuid[]", "recipient-archive-owner");
-  assert.equal(ownerNotice.deliveryCount, 3);
+  // The resident owns a separate property through an independently invited owner entity.
+  const { ownerEntityId: dualOwnerEntityId } = command(admin, `create_owner_entity(${org},'Dual-role fixture owner','person',
+    ${quote(resident.email)},null,'recipient-archive-dual-owner')`);
+  command(admin, `create_ownership_interest(${org},${quote(separateProperty)},${quote(dualOwnerEntityId)},
+    1,${quote(today)},null,'recipient-archive-dual-interest')`);
+  const ownerToken = createHash("sha256").update(randomUUID()).digest("hex");
+  const invited = command(admin, `invite_relationship_user(${org},${quote(resident.id)},'owner_entity',${quote(dualOwnerEntityId)},
+    ${quote(resident.email)},'en-US','crecy_owner',${quote(ownerToken)},${quote(ownerToken.slice(0, 10))},'recipient-archive-dual-invite')`);
+  assert.ok(invited.invitationId);
+  command(resident, `accept_relationship_invitation(${quote(ownerToken)})`);
+
+  const ownerNotice = publish("Exact owner notice", "An update for the original owners.", "owners", "array[]::uuid[]", "recipient-archive-owner");
+  assert.equal(ownerNotice.deliveryCount, 2);
+  const dualRoleNotice = publish("Dual-role owner notice", "An update for owners.", "owners", "array[]::uuid[]",
+    "recipient-archive-dual-notice", quote(separateProperty));
+  assert.equal(dualRoleNotice.deliveryCount, 1);
   const deliveryId = (announcementId, who) => sql(`select id from public.announcement_deliveries
     where organization_id=${org} and announcement_id=${quote(announcementId)} and recipient_user_id=${quote(who.id)};`);
   const oldDelivery = deliveryId(published.announcementId, resident);
   const ownerDelivery = deliveryId(ownerNotice.announcementId, ownerA);
   const otherOwnerDelivery = deliveryId(ownerNotice.announcementId, ownerB);
-  const dualRoleOwnerDelivery = deliveryId(ownerNotice.announcementId, resident);
+  const dualRoleOwnerDelivery = deliveryId(dualRoleNotice.announcementId, resident);
+  assert.equal(sql(`select recipient_relationship_id from public.announcement_deliveries where id=${quote(dualRoleOwnerDelivery)};`), dualOwnerEntityId);
   const residentRelationship = sql(`select recipient_relationship_id from public.announcement_deliveries where id=${quote(oldDelivery)};`);
   const hiddenDraft = command(admin, `create_announcement(${org},${property},'Unpublished fixture',
     'This body must never appear.','en-US','property_residents','recipient-archive-hidden')`);
