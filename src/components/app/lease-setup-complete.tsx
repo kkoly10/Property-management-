@@ -4,6 +4,7 @@ import { InviteResidentButton } from "@/app/app/residents/invite-resident-button
 import { Button } from "@/components/ui/button";
 import type { LeaseActivationResult } from "@/lib/homeowner/lease-state";
 import type { ResidentDirectoryRow } from "@/lib/data/leasing";
+import { moveInCopy, physicalHandoverPath } from "@/lib/tenancies/move-in-locale";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { rentalDetailsPath, rentalLeaseSetupPath } from "@/app/app/rentals/existing-renter-path";
 
@@ -51,6 +52,9 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
         </div>; })}
     </section> : null}
     <div lang="en" className="flex flex-wrap gap-3"><Button asChild><Link lang={applicationBound ? "en" : locale} href={applicationBound ? `/app/rentals/${unitId}/applications` : rentalDetailsPath(unitId, locale)}>{applicationBound ? "Return to applications" : copy.back}</Link></Button>
+      {!applicationBound && status !== "closed" && <Button variant="outline" asChild>
+        <Link lang={locale} href={physicalHandoverPath(result.tenancyId, locale)}>{moveInCopy[locale].open}</Link>
+      </Button>}
       <Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button>
       {applicationBound ? null : <Button variant="outline" asChild><Link lang={locale}
         href={rentalLeaseSetupPath(unitId, locale, { new: "1" })}>{copy.another}</Link></Button>}

@@ -5,9 +5,11 @@ import { DocumentUploadForm } from "@/app/app/documents/document-upload-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { moveInCopy } from "@/lib/tenancies/move-in-locale";
 import { moveInState, reservationReleaseState } from "@/lib/tenancies/move-in-state";
 import { HandoverActivityList, handoverHistoryHref } from "./handover-activity-list";
 import { MoveInHandoverForm } from "./handover-form";
@@ -15,8 +17,6 @@ import { FileImportedAgreementForm } from "./imported-agreement-form";
 import { MoveInForm } from "./move-in-form";
 import { ReservationReleaseForm } from "./reservation-release-form";
 
-const stateLabels = { unplanned: "No handover recorded", planned: "Handover planned", no_show: "No-show recorded", handed_over: "Handover confirmed" };
-const tenancyLabels = { scheduled: "Scheduled", active: "Started", notice_given: "Notice given", move_out_in_progress: "Move-out in progress", closed: "Closed" };
 const agreementChoice = z.object({ versionId: z.uuid(), title: z.string(), filename: z.string(), version: z.number().int().positive() });
 const importedAgreement = z.object({
   unitId: z.uuid(),
@@ -35,16 +35,18 @@ const releaseBlockerLabels = {
 
 export default async function MoveInPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;
-  searchParams?: Promise<{ agreementQuery?: string; agreementAfter?: string; agreementVersion?: string }>;
+  searchParams?: Promise<{ agreementQuery?: string; agreementAfter?: string; agreementVersion?: string; lang?: string | string[] }>;
 }) {
   const [route, query] = await Promise.all([params, searchParams]);
   const tenancyId = z.uuid().safeParse(route.tenancyId);
   if (!tenancyId.success) notFound();
+  const locale = authEntryLocale(query?.lang);
+  const copy = moveInCopy[locale];
   const context = await getOrganizationContext();
   const back = "/app/tenancies/" + tenancyId.data + "/closeout";
-  const title = <h1 className="text-3xl font-semibold tracking-tight">Move-in handover</h1>;
-  const backButton = <Button asChild variant="ghost"><Link href={back}>Back to tenancy</Link></Button>;
-  if (context.state !== "active") return <div className="space-y-4">{backButton}{title}<p>Open the tenancy workspace to plan keys and condition handover.</p></div>;
+  const title = <h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>;
+  const backButton = <Button asChild variant="ghost"><Link lang="en" href={back}>Back to tenancy</Link></Button>;
+  if (context.state !== "active") return <div lang={locale} className="space-y-4">{backButton}{title}<p>{copy.workspace}</p></div>;
 
   const organizationId = context.active.organizationId;
   const supabase = await createClient();
@@ -68,7 +70,7 @@ export default async function MoveInPage({ params, searchParams }: {
     ? [selectedAgreement, ...importedFile.data.choices] : importedFile.success ? importedFile.data.choices : [];
   if (error?.code === "P0002" || error?.code === "42501") notFound();
   const parsed = moveInState.safeParse(data);
-  if (error || !parsed.success || parsed.data.tenancyId !== tenancyId.data) return <div className="space-y-4">{backButton}{title}<p role="alert">The move-in record could not be loaded.</p></div>;
+  if (error || !parsed.success || parsed.data.tenancyId !== tenancyId.data) return <div lang={locale} className="space-y-4">{backButton}{title}<p role="alert">{copy.unavailable}</p></div>;
   const moveIn = parsed.data;
   const oldestEvent = moveIn.events.at(-1);
   const filedVersionId = importedFile.success ? importedFile.data.versionId : null;
@@ -96,32 +98,32 @@ export default async function MoveInPage({ params, searchParams }: {
   const actorId = moveInAuth?.error ? null : moveInAuth?.data.user?.id;
   const mfaLink = `/settings/security/mfa?returnTo=${encodeURIComponent(`/app/tenancies/${tenancyId.data}/move-in`)}`;
 
-  return <div className="mx-auto max-w-3xl space-y-5">
+  return <div lang={locale} className="mx-auto max-w-3xl space-y-5">
     {backButton}
     {title}
-    <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
-    <section id="physical-handover" className="space-y-2 rounded-xl border p-4">
+    <Button asChild variant="outline"><Link lang="en" href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>
+    <section id="physical-handover" className="scroll-mt-24 space-y-2 rounded-xl border p-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted-foreground">Tenancy record</dt><dd>{scheduledWindowEnded ? "Scheduled start window ended" : tenancyLabels[moveIn.status]}</dd></div>
-        <div><dt className="text-muted-foreground">Recorded tenancy start date</dt><dd>{moveIn.startOn}</dd></div>
+        <div><dt className="text-muted-foreground">{copy.tenancy}</dt><dd>{scheduledWindowEnded ? copy.windowEnded : copy.tenancyStatus[moveIn.status]}</dd></div>
+        <div><dt className="text-muted-foreground">{copy.start}</dt><dd>{moveIn.startOn}</dd></div>
       </dl>
-      {scheduledWindowEnded ? <p className="text-sm text-muted-foreground">
-        The recorded end date was {moveIn.endOn}. The scheduler starts eligible tenancies through their recorded end date.
+      {scheduledWindowEnded && moveIn.endOn ? <p className="text-sm text-muted-foreground">
+        {copy.window(moveIn.endOn)}
       </p> : null}
-      <h2 className="text-sm text-muted-foreground">Physical handover</h2>
-      <p className="font-semibold">{stateLabels[moveIn.state]}</p>
-      {moveIn.plannedOn ? <p className="text-sm">Appointment {moveIn.plannedOn}</p> : null}
+      <h2 className="text-sm text-muted-foreground">{copy.physical}</h2>
+      <p className="font-semibold">{copy.state[moveIn.state]}</p>
+      {moveIn.plannedOn ? <p className="text-sm">{copy.appointment} {moveIn.plannedOn}</p> : null}
       {references ? <>
-        <p className="text-sm">Actual handover {moveIn.handedOverOn}</p>
-        <p className="text-sm">Keys or access devices transferred {moveIn.keysTransferred}</p>
+        <p className="text-sm">{copy.actual} {moveIn.handedOverOn}</p>
+        <p className="text-sm">{copy.keys} {moveIn.keysTransferred}</p>
         <p className="break-words text-sm">{moveIn.conditionReference}</p>
         {moveIn.status === "scheduled" && !scheduledWindowEnded ? <p className="text-sm text-muted-foreground">
-          The scheduler can start this tenancy while it is eligible and within its recorded dates.
+          {copy.eligible}
         </p> : null}
       </> : null}
     </section>
-    {imported.error ? <p role="alert">The signed agreement choices are unavailable. Reload to try again.</p> : null}
-    {importedFile.success ? <section className="rounded-xl border bg-card p-4 sm:p-5">
+    {imported.error ? <p lang="en" role="alert">The signed agreement choices are unavailable. Reload to try again.</p> : null}
+    {importedFile.success ? <section lang="en" className="rounded-xl border bg-card p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Signed agreement for this import</h2>
       {filedVersionId ? <div className="mt-2 space-y-2 text-sm">
         <p>The exact signed PDF version is filed on this tenancy.</p>
@@ -155,16 +157,16 @@ export default async function MoveInPage({ params, searchParams }: {
           </details>
         </div>}
     </section> : null}
-    {planned ? <MoveInForm key={"plan-" + moveIn.version} mode="plan" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
-    {noShow ? <MoveInForm key={"no-show-" + moveIn.version} mode="no_show" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /> : null}
+    {planned ? <div lang="en"><MoveInForm key={"plan-" + moveIn.version} mode="plan" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /></div> : null}
+    {noShow ? <div lang="en"><MoveInForm key={"no-show-" + moveIn.version} mode="no_show" moveIn={moveIn} organizationId={organizationId} operationId={crypto.randomUUID()} /></div> : null}
     {canHandover ? actorId ? <MoveInHandoverForm key={`${organizationId}/${actorId}/${tenancyId.data}/${moveIn.version}`}
-      moveIn={moveIn} organizationId={organizationId} actorId={actorId} operationId={crypto.randomUUID()} />
-      : <p role="alert">The signed-in account could not be verified. Reopen this handover to continue.</p> : null}
-    {reservation?.releasedAt ? <section id="reservation-release" className="scroll-mt-24 space-y-2 rounded-xl border p-4">
+      moveIn={moveIn} organizationId={organizationId} actorId={actorId} operationId={crypto.randomUUID()} locale={locale} />
+      : <p role="alert">{copy.session}</p> : null}
+    {reservation?.releasedAt ? <section lang="en" id="reservation-release" className="scroll-mt-24 space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Reservation released</h2>
       <p className="break-words text-sm">Cancellation record {reservation.evidenceReference}</p>
     </section> : null}
-    {financialBlockers.length ? <section className="space-y-3 rounded-xl border p-4" aria-labelledby="reservation-review-heading">
+    {financialBlockers.length ? <section lang="en" className="space-y-3 rounded-xl border p-4" aria-labelledby="reservation-review-heading">
       <h2 id="reservation-review-heading" className="font-semibold">Financial review required</h2>
       <p className="text-sm text-muted-foreground">These records block this release. Review the tenancy’s financial history, including settled activity.</p>
       <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -179,7 +181,7 @@ export default async function MoveInPage({ params, searchParams }: {
         </Button>}
       </div>
     </section> : null}
-    {canRelease ? <section className="space-y-2 rounded-xl border p-4">
+    {canRelease ? <section lang="en" className="space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Release this reservation</h2>
       <p className="text-sm text-muted-foreground">Record an authorized cancellation before handover. Releasing the reservation stops future rent schedules and keeps the recorded agreement on file.</p>
       {assurance?.data?.currentLevel !== "aal2" ? <Button asChild variant="outline"><Link href={mfaLink}>Verify with MFA</Link></Button>
@@ -187,7 +189,7 @@ export default async function MoveInPage({ params, searchParams }: {
           organizationId={organizationId} actorId={actorId} tenancyId={moveIn.tenancyId} version={moveIn.version} operationId={crypto.randomUUID()} />
           : <p role="alert">The signed-in account could not be verified. Reopen this move-in record to continue.</p>}
     </section> : null}
-    {oldestEvent ? <section id="handover-activity" className="space-y-3 rounded-xl border p-4">
+    {oldestEvent ? <section lang="en" id="handover-activity" className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Recent handover activity</h2>
       <HandoverActivityList events={moveIn.events} />
       {oldestEvent.version > 1 && <Button asChild variant="outline" size="sm">

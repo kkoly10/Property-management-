@@ -84,4 +84,14 @@ it("does not offer the landlord's repeat setup on a professional application rec
   render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX", setupId: initial.setupId! }) }));
   expect(screen.getByRole("link", { name: "Return to applications" })).toHaveAttribute("href", `/app/rentals/${leaseUnit}/applications`);
   expect(screen.queryByRole("link", { name: /Record another tenancy|Registra otra renta/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Review move-in handover" })).toBeNull();
+});
+
+it.each(["active", "scheduled", "closed"] as const)("links only eligible Spanish receipts to the exact move-in when %s", async (possessionStatus) => {
+  const result = { ...activationFixture(), possessionStatus };
+  services.rpc.mockResolvedValue({ data: { ...initial, status: "activated", result, possessionStatus }, error: null });
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ lang: "es-MX", setupId: initial.setupId! }) }));
+  const handover = screen.queryByRole("link", { name: "Revisa la entrega de llaves" });
+  if (possessionStatus === "closed") expect(handover).toBeNull();
+  else expect(handover).toHaveAttribute("href", `/app/tenancies/${result.tenancyId}/move-in?lang=es-MX#physical-handover`);
 });

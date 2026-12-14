@@ -12,7 +12,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/app/app/documents/document-upload-form", () => ({ DocumentUploadForm: () => null }));
 vi.mock("./imported-agreement-form", () => ({ FileImportedAgreementForm: () => null }));
 vi.mock("./move-in-form", () => ({ MoveInForm: ({ mode }: { mode: string }) => <button>{mode === "plan" ? "Plan handover" : "Record a no-show"}</button> }));
-vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Confirm keys and condition</button> }));
+vi.mock("./handover-form", () => ({ MoveInHandoverForm: ({ actorId, locale }: { actorId: string; locale: string }) =>
+  <button data-actor={actorId} data-locale={locale}>Confirm keys and condition</button> }));
 vi.mock("./reservation-release-form", () => ({ ReservationReleaseForm: ({ actorId }: { actorId: string }) => <button data-actor={actorId}>Release reservation</button> }));
 
 const tenancyId = "10000000-0000-4000-8000-000000000001";
@@ -32,11 +33,11 @@ const recordedHandover = {
   ...moveIn, startOn: "2026-12-01", version: 2, state: "handed_over", handedOverOn: "2026-12-02",
   keysTransferred: 2, conditionReference: "Recorded checklist 42", events: [{ action: "handover", date: "2026-12-02", version: 2 }],
 };
-const showPage = async (release: object, imported: object | null = null, record: object = moveIn) => {
+const showPage = async (release: object, imported: object | null = null, record: object = moveIn, lang?: string) => {
   mocks.rpc.mockImplementation(async (name: string) => ({
     data: name === "get_tenancy_move_in" ? record : name === "get_tenancy_reservation_release" ? release : imported,
   }));
-  render(await MoveInPage({ params: Promise.resolve({ tenancyId }), searchParams: Promise.resolve({ agreementVersion: otherVersionId }) }));
+  render(await MoveInPage({ params: Promise.resolve({ tenancyId }), searchParams: Promise.resolve({ agreementVersion: otherVersionId, lang }) }));
 };
 
 beforeEach(() => {
@@ -187,4 +188,22 @@ it.each([32, 25])("shows an older activity link only for history beyond the 25 r
   const older = screen.queryByRole("link", { name: "Older handover activity" });
   if (version === 32) expect(older).toHaveAttribute("href", `/app/tenancies/${tenancyId}/move-in/history?before=${tenancyId}.8`);
   else expect(older).not.toBeInTheDocument();
+});
+
+it("separates a Spanish started tenancy from its unrecorded physical handover", async () => {
+  await showPage(noRelease, null, { ...moveIn, status: "active", startOn: moveIn.localToday }, "es-MX");
+  expect(screen.getByRole("heading", { name: "Entrega de llaves" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  const physical = within(screen.getByRole("heading", { name: "Entrega física de la vivienda" }).closest("section")!);
+  expect(physical.getByText("Iniciada", { exact: true })).toBeVisible();
+  expect(physical.getByText("No se ha registrado la entrega", { exact: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Confirm keys and condition" })).toHaveAttribute("data-actor", documentId);
+  expect(screen.getByRole("button", { name: "Confirm keys and condition" })).toHaveAttribute("data-locale", "es-MX");
+});
+
+it("shows a Spanish scheduled tenancy without offering to confirm keys before its local start", async () => {
+  await showPage(noRelease, null, moveIn, "es-MX");
+  expect(screen.getByText("Programada", { exact: true })).toBeVisible();
+  expect(screen.getByText("No se ha registrado la entrega", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Confirm keys and condition" })).toBeNull();
+  expect(mocks.getUser).not.toHaveBeenCalled();
 });

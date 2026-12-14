@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { moveInCopy } from "@/lib/tenancies/move-in-locale";
 import { MoveInHandoverForm } from "./handover-form";
 
 const { save, refresh } = vi.hoisted(() => ({ save: vi.fn(), refresh: vi.fn() }));
@@ -13,16 +15,17 @@ const operationId = "40000000-0000-4000-8000-000000000004";
 const href = `/app/tenancies/${tenancyId}/move-in#physical-handover`;
 const receipt = { tenancyId, state: "handed_over", version: 2 };
 
-function beginHandover() {
-  render(<MoveInHandoverForm organizationId={organizationId} actorId={actorId} operationId={operationId} moveIn={{
+function beginHandover(locale: AuthEntryLocale = "en-US") {
+  const { form: copy, keys } = moveInCopy[locale];
+  render(<MoveInHandoverForm organizationId={organizationId} actorId={actorId} operationId={operationId} locale={locale} moveIn={{
     tenancyId, state: "planned", status: "active", canManage: true, startOn: "2026-12-04", localToday: "2026-12-10",
     endOn: null, handedOverOn: null, plannedOn: "2026-12-09", keysTransferred: null, conditionReference: null, events: [], version: 1,
   }} />);
-  fireEvent.change(screen.getByLabelText("Actual handover date"), { target: { value: "2026-12-09" } });
-  fireEvent.change(screen.getByLabelText("Keys or access devices transferred"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("Condition checklist reference or brief summary"), { target: { value: "Operator checklist 42" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed the lease and rent schedule/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm keys and condition" }));
+  fireEvent.change(screen.getByLabelText(copy.date), { target: { value: "2026-12-09" } });
+  fireEvent.change(screen.getByLabelText(keys), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText(copy.condition), { target: { value: "Operator checklist 42" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: copy.confirmDates }));
+  fireEvent.click(screen.getByRole("button", { name: copy.title }));
 }
 
 afterEach(() => {
@@ -72,4 +75,26 @@ it("unlocks the form with the entered values after a definite initial rejection"
   expect(screen.getByLabelText("Condition checklist reference or brief summary")).toHaveValue("Operator checklist 42");
   expect(screen.getByRole("button", { name: "Confirm keys and condition" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Retry same handover" })).toBeNull();
+});
+
+it("keeps the exact attempt and saved receipt links in Spanish during recovery", async () => {
+  save.mockRejectedValueOnce(new TypeError("Connection lost"))
+    .mockResolvedValueOnce({ status: "error", message: "Another household still has possession or returned it on this date." })
+    .mockResolvedValueOnce({ status: "success", receipt });
+  beginHandover("es-MX");
+  const retry = await screen.findByRole("button", { name: "Reintenta la misma entrega" });
+  await waitFor(() => expect(retry).toHaveFocus());
+  const localizedHref = `/app/tenancies/${tenancyId}/move-in?lang=es-MX#physical-handover`;
+  expect(screen.getByRole("link", { name: "Consulta el registro de entrega" })).toHaveAttribute("href", localizedHref);
+  const original = save.mock.calls[0][0] as FormData;
+  expect(Object.fromEntries(original)).toEqual({ organizationId, expectedActorId: actorId, tenancyId, operationId, expectedVersion: "1",
+    action: "handover", eventOn: "2026-12-09", keys: "2", condition: "Operator checklist 42", keepDates: "on" });
+  fireEvent.click(retry);
+  expect(await screen.findByText("Se rechazó el último reintento. Otro hogar aún tiene la posesión de la vivienda o la devolvió en esta fecha.")).toBeVisible();
+  expect(screen.getByLabelText("Fecha real de entrega")).toBeDisabled();
+  fireEvent.click(retry);
+  expect(await screen.findByRole("link", { name: "Abre la entrega guardada" })).toHaveAttribute("href", localizedHref);
+  expect(save.mock.calls[1][0]).toBe(original);
+  expect(save.mock.calls[2][0]).toBe(original);
+  expect(refresh).toHaveBeenCalledOnce();
 });

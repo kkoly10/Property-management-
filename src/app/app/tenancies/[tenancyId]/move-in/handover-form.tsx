@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { moveInCopy, moveInHandoverError, physicalHandoverPath } from "@/lib/tenancies/move-in-locale";
 import { confirmMoveInHandoverAction, type MoveInHandoverResult } from "@/lib/tenancies/move-in-action";
 import { readMoveInHandoverReceipt, type MoveInState } from "@/lib/tenancies/move-in-state";
 
@@ -15,13 +17,15 @@ type Feedback = { status: "idle" }
   | { status: "uncertain"; attempt: Attempt; rejection?: string }
   | { status: "confirmed"; href: string };
 
-export function MoveInHandoverForm({ moveIn, organizationId, actorId, operationId }: {
+export function MoveInHandoverForm({ moveIn, organizationId, actorId, operationId, locale = "en-US" }: {
   moveIn: MoveInState;
   organizationId: string;
   actorId: string;
   operationId: string;
+  locale?: AuthEntryLocale;
 }) {
   const router = useRouter();
+  const { form: copy, keys } = moveInCopy[locale];
   const [feedback, setFeedback] = useState<Feedback>({ status: "idle" });
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -61,11 +65,11 @@ export function MoveInHandoverForm({ moveIn, organizationId, actorId, operationI
     event.preventDefault();
     if (locked || inFlight.current) return;
     void submit({ form: new FormData(event.currentTarget), tenancyId: moveIn.tenancyId, expectedVersion: moveIn.version,
-      href: `/app/tenancies/${moveIn.tenancyId}/move-in#physical-handover` });
+      href: physicalHandoverPath(moveIn.tenancyId, locale) });
   }
 
-  return <section className="rounded-xl border bg-card p-4 sm:p-5">
-    <h2 className="text-lg font-semibold">Confirm keys and condition</h2>
+  return <section lang={locale} className="rounded-xl border bg-card p-4 sm:p-5">
+    <h2 className="text-lg font-semibold">{copy.title}</h2>
     <form method="post" onSubmit={onSubmit} className="mt-4 grid gap-4">
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="expectedActorId" value={actorId} />
@@ -75,38 +79,38 @@ export function MoveInHandoverForm({ moveIn, organizationId, actorId, operationI
       <input type="hidden" name="action" value="handover" />
       <fieldset disabled={locked} className="grid gap-4">
         <div className="grid max-w-56 gap-2">
-          <Label htmlFor="handover-move-in-date">Actual handover date</Label>
+          <Label htmlFor="handover-move-in-date">{copy.date}</Label>
           <Input name="eventOn" id="handover-move-in-date" type="date" defaultValue={latestDate} required min={moveIn.startOn} max={latestDate} />
         </div>
-        <div className="grid max-w-56 gap-2"><Label htmlFor="move-in-keys">Keys or access devices transferred</Label>
+        <div className="grid max-w-56 gap-2"><Label htmlFor="move-in-keys">{keys}</Label>
           <Input id="move-in-keys" name="keys" type="number" min={0} max={100} required />
         </div>
-        <div className="grid gap-2"><Label htmlFor="move-in-condition">Condition checklist reference or brief summary</Label>
+        <div className="grid gap-2"><Label htmlFor="move-in-condition">{copy.condition}</Label>
           <Input id="move-in-condition" name="condition" maxLength={240} required />
-          <p className="text-sm text-muted-foreground">Keep access codes and other secrets out of this record.</p>
+          <p className="text-sm text-muted-foreground">{copy.secrets}</p>
         </div>
         <label className="flex items-start gap-2 text-sm"><input className="mt-1 h-4 w-4 shrink-0 accent-primary" type="checkbox" name="keepDates" required />
-          <span>I reviewed the lease and rent schedule. This move-in record keeps the existing dates.</span>
+          <span>{copy.confirmDates}</span>
         </label>
-        <Button className="w-fit" type="submit">Confirm keys and condition</Button>
+        <Button className="w-fit" type="submit">{copy.title}</Button>
       </fieldset>
-      {pending && feedback.status === "idle" ? <p role="status" className="text-sm">Saving handover…</p> : null}
-      {feedback.status === "error" ? <p role="alert" className="text-sm text-destructive">{feedback.message}</p> : null}
+      {pending && feedback.status === "idle" ? <p role="status" className="text-sm">{copy.saving}</p> : null}
+      {feedback.status === "error" ? <p role="alert" className="text-sm text-destructive">{moveInHandoverError(feedback.message, locale)}</p> : null}
       {feedback.status === "confirmed" ? <p role="status" className="text-sm">
-        Move-in record saved. <Link className="underline underline-offset-4" href={feedback.href}>Open saved handover</Link>
+        {copy.saved}{" "}<Link className="underline underline-offset-4" href={feedback.href}>{copy.open}</Link>
       </p> : null}
       {feedback.status === "uncertain" ? <div className="space-y-3 rounded-lg border p-4 text-sm">
         <div role="alert" className="space-y-1">
-          <p className="font-medium">The handover could not be confirmed.</p>
-          <p>Check the handover record or retry the same submission. Keep this tab open to retain your submission.</p>
-          {feedback.rejection ? <p>The latest retry was rejected. {feedback.rejection}</p> : null}
+          <p className="font-medium">{copy.uncertain}</p>
+          <p>{copy.recovery}</p>
+          {feedback.rejection ? <p>{copy.rejected} {moveInHandoverError(feedback.rejection, locale)}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button ref={retryButton} type="button" variant="outline" onClick={() => void submit(feedback.attempt, true)} disabled={pending}>
-            {pending ? "Checking handover…" : "Retry same handover"}
+            {pending ? copy.checking : copy.retry}
           </Button>
           <Button asChild variant="ghost"><Link href={feedback.attempt.href} prefetch={false} target="_blank" rel="noreferrer">
-            Check handover record
+            {copy.check}
           </Link></Button>
         </div>
       </div> : null}
