@@ -118,6 +118,21 @@ stopped and reported zero effects in all five provider counters.
 | 23 focused unit tests, TypeScript and lint | `01d7f143e31ae63e95ff5f4fc1920cefb16bafd11a8d687940320d6cf8d4d06d` |
 | Two managed Chromium cases and language readback | `fe51f3e0ddee9ee4d59c50eeba20e00541ad3328ac74bd788d152bf30dcecb16` |
 
+## Expired joint agreement recovery on 279 migrations
+
+Connected Chromium exercised an expired, partially signed application-backed
+agreement against build `Q6Fnlr05l08w2_ghG75Dk` and the exact 279-expand and
+seven-contract schema. The operator stepped up with local TOTP and issued a
+fresh reviewed PDF from the existing application record. PostgreSQL verified
+that the original PDF and partial signature survived. Both expired links
+were denied. The replacement began with zero signatures and two distinct
+named invitations. Each issuance retained one audit and one outbox event.
+The local stack stopped with zero Stripe and email effects.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Connected MFA recovery, native readback and teardown | `d0da374279c6921dbdeaff5e4b052b890cf562283cef2092e8fe49f36f2e074f` |
+
 ## Retained receipts and vendor correction on 277 migrations
 
 The private Cloud preview served `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`

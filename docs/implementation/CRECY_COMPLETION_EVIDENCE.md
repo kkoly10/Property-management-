@@ -384,7 +384,9 @@ The ordinary document flow also passed on the exact 279 schema with a real
 ClamAV 1.4.7 scanner. A benign PDF stayed quarantined until the authorized
 cron call received a real verdict for the same stored bytes. The operator
 downloaded the exact PDF, other roles were denied, and a second drain
-created no additional scan effects.
+created no additional scan effects. A separate case recovered an actual
+daemon outage after the persisted backoff. The encrypted sibling reached
+dead-letter and stayed quarantined.
 [Ordinary scanner evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
 
 The landlord entity recovery link now carries Mexican Spanish to the
@@ -392,6 +394,12 @@ rental setup form. A fresh connected build passed both Spanish first-action
 journeys and captured the exact language at 320px. The default English
 destination passed a focused unit check.
 [Landlord recovery evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-landlord-entity-recovery-on-279-migrations)
+
+An MFA-verified operator recovered an expired, partially signed joint
+agreement through the existing application flow (T07). The two original
+links were denied, the original partial signature and PDF survived, and the
+replacement started with two named invitations and zero signatures.
+[Expired agreement evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#expired-joint-agreement-recovery-on-279-migrations)
 
 The private Cloud preview previously served `cd33d388` on the 277-expand and seven-contract
 schema. Connected cases reopened the exact assisted possession receipt after
