@@ -47,6 +47,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
   const closeoutPath = `/app/tenancies/${tenancyId}/closeout`;
   const depositPath = `/api/v1/tenancies/${tenancyId}/deposit`;
   const residentPath = "/home/inspections";
+  const spanishRegister = `${residentPath}?lang=es-MX`;
+  const residentReport = (deliveryId: string, spanish = false) => `${residentPath}?inspection=${deliveryId}${spanish ? "&lang=es-MX" : ""}`;
+  const dateLabel = (date: string) => new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date));
+  const amountLabel = (amount: number) => new Intl.NumberFormat("es-MX", { style: "currency", currency: "USD" }).format(amount);
   const { moveInOn, localDate } = read<{ moveInOn: string; localDate: string }>(`select jsonb_build_object(
     'moveInOn',t.possession_start,'localDate',(now() at time zone p.time_zone)::date)
     from public.tenancies t join public.properties p on p.organization_id=t.organization_id and p.id=t.property_id
@@ -129,14 +133,19 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         id: expect.stringMatching(/^[0-9a-f-]{36}$/) })]);
       expect(shared.responses).toEqual([]);
       const deliveryId = shared.deliveries[0].id;
-      const deliveredPath = `${residentPath}?inspection=${deliveryId}`;
-      await Promise.all([signIn(primary, resident.email, password, residentPath), signIn(secondary, coResident.email, password, residentPath)]);
-      const earlierLink = { name: `Move-in · ${moveInOn}`, exact: true };
-      const primaryLink = primary.getByRole("link", earlierLink);
+      const deliveredPath = residentReport(deliveryId, true);
+      await Promise.all([signIn(primary, resident.email, password, "/home"), signIn(secondary, coResident.email, password, residentPath)]);
+      await primary.goto("/home?lang=es-MX");
+      await primary.getByRole("link", { name: "Inspecciones del estado de la vivienda", exact: true }).click();
+      await expect(primary).toHaveURL(spanishRegister);
+      await expect(primary.getByRole("heading", { name: "Informes compartidos", exact: true })).toBeVisible();
+      await expect(primary.getByRole("link", { name: "Volver al inicio", exact: true })).toHaveAttribute("href", "/home?lang=es-MX");
+      const primaryLink = primary.getByRole("link", { name: `Entrada · ${dateLabel(moveInOn)}`, exact: true });
       await expect(primaryLink).toHaveAttribute("href", deliveredPath);
-      await expect(secondary.getByRole("link", earlierLink)).toHaveCount(0);
-      await Promise.all([primaryLink.click(), secondary.goto(deliveredPath)]);
-      await expect(primary.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
+      await expect(secondary.getByRole("link", { name: `Move-in · ${moveInOn}`, exact: true })).toHaveCount(0);
+      await Promise.all([primaryLink.click(), secondary.goto(residentReport(deliveryId))]);
+      await expect(primary).toHaveURL(deliveredPath);
+      await expect(primary.getByRole("heading", { name: "Inspección de entrada", exact: true })).toBeVisible();
       await expect(primary.getByText(moveInObservations.item, { exact: true })).toBeVisible();
       await expect(primary.getByText(moveInObservations.report, { exact: true })).toBeVisible();
       await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
@@ -165,9 +174,9 @@ test("scanned inspection evidence supports distinct resident responses, a repair
           where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${quote(earlier.inspectionId)}
             and d.id=${quote(deliveryId)} and d.recipient_user_id=${quote(resident.id)}; commit;`);
         expect(readResponse()).toEqual({ receipt: null, audits: [], events: [] });
-        const comment = primary.getByLabel("Comment", { exact: true });
-        const disagree = primary.getByRole("button", { name: "Record disagreement", exact: true });
-        const retry = primary.getByRole("button", { name: "Retry same response", exact: true });
+        const comment = primary.getByLabel("Comentario", { exact: true });
+        const disagree = primary.getByRole("button", { name: "Registrar desacuerdo", exact: true });
+        const retry = primary.getByRole("button", { name: "Reintentar la misma respuesta", exact: true });
         let intercepted = false;
         let submitted: Awaited<ReturnType<typeof inspectionSubmission>> | undefined;
         let committed: ReturnType<typeof readResponse> | undefined;
@@ -188,14 +197,14 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         try {
           await comment.fill(moveInObservations.disagreement);
           await disagree.click();
-          await expect(primary.getByRole("alert").filter({ hasText: "Your response could not be confirmed." })).toBeVisible();
+          await expect(primary.getByRole("alert").filter({ hasText: "No se pudo confirmar tu respuesta." })).toBeVisible();
           await expect(retry).toBeFocused();
-          await expect(primary.getByRole("link", { name: "Check recorded response (opens in a new tab)", exact: true }))
+          await expect(primary.getByRole("link", { name: "Consultar la respuesta registrada (se abre en otra pestaña)", exact: true }))
             .toHaveAttribute("href", deliveredPath);
           await expect(comment).toHaveValue(moveInObservations.disagreement);
           await expect(comment).toBeDisabled();
           await expect(disagree).toBeDisabled();
-          await expect(primary.getByRole("button", { name: "Acknowledge receipt", exact: true })).toBeDisabled();
+          await expect(primary.getByRole("button", { name: "Confirmar recepción", exact: true })).toBeDisabled();
         } finally {
           await primary.unroute(residentActionUrl, loseFirstResponse);
         }
@@ -212,17 +221,19 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         const replay = await replayResponse;
         expect(replay.status()).toBe(200);
         expect(await inspectionSubmission(replay.request())).toEqual(submitted);
-        await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+        await expect(primary.getByText("Desacuerdo registrado", { exact: true })).toBeVisible();
         await expect(primary.getByText(moveInObservations.disagreement, { exact: true })).toBeVisible();
         expect(readResponse()).toEqual(committed);
-        await secondary.reload();
-        await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+        await secondary.goto(deliveredPath);
+        await expect(secondary.getByText("Esta inspección no está disponible.", { exact: true })).toBeVisible();
         await expect(secondary.getByText(moveInObservations.disagreement, { exact: true })).toHaveCount(0);
-        await expect(secondary.getByRole("button", { name: "Retry same response", exact: true })).toHaveCount(0);
+        await expect(secondary.getByRole("button", { name: "Reintentar la misma respuesta", exact: true })).toHaveCount(0);
         await testInfo.attach("inspection-resident-response-recovery", { contentType: "application/json", body: JSON.stringify({
           inspectionId: earlier.inspectionId, deliveryId, decision: receipt.decision, recordedAt: receipt.recorded_at,
           receipts: 1, audits: committed.audits.length, events: committed.events.length, exactSubmissionReplay: true, wrongRecipientDenied: true,
         }) });
+        await expect.poll(() => primary.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+          .toBeLessThanOrEqual(1);
         await primary.setViewportSize({ width: 390, height: 844 });
       });
       const original = readMoveInInspection(earlier.inspectionId);
@@ -360,13 +371,13 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await expect(operator.getByRole("button", { name: "Finalize inspection", exact: true })).toHaveCount(0);
       expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
 
-      await Promise.all([primary.goto(moveIn.deliveredPath), secondary.goto(moveIn.deliveredPath)]);
+      await Promise.all([primary.goto(moveIn.deliveredPath), secondary.goto(residentReport(moveIn.deliveryId))]);
       for (const text of [moveInObservations.item, moveInObservations.report, moveInObservations.disagreement]) {
         await expect(primary.getByText(text, { exact: true })).toBeVisible();
         await expect(secondary.getByText(text, { exact: true })).toHaveCount(0);
       }
-      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
-      await expect(primary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
+      await expect(primary.getByText("Desacuerdo registrado", { exact: true })).toBeVisible();
+      await expect(primary.getByRole("button", { name: "Registrar desacuerdo", exact: true })).toHaveCount(0);
       await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
       await operator.goto(reportPath);
       await testInfo.attach("move-in-disagreement-comparison", { contentType: "application/json", body: JSON.stringify({
@@ -386,18 +397,21 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         where inspection_id=${inspection};`);
       expect(Object.keys(rows).sort()).toEqual([resident.id, coResident.id].sort());
       expect(rows[resident.id]).not.toBe(rows[coResident.id]);
-      const primaryReport = `${residentPath}?inspection=${rows[resident.id]}`;
-      const secondaryReport = `${residentPath}?inspection=${rows[coResident.id]}`;
-      await secondary.goto(primaryReport);
+      const primaryReport = residentReport(rows[resident.id], true);
+      const secondaryReport = residentReport(rows[coResident.id], true);
+      await secondary.goto(residentReport(rows[resident.id]));
       await expect(secondary.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
       await expect(secondary.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
       await Promise.all([primary.goto(primaryReport), secondary.goto(secondaryReport)]);
       for (const page of [primary, secondary]) await expect(page.getByText(finding, { exact: true })).toBeVisible();
-      await primary.getByLabel("Comment", { exact: true }).fill(comments.disagreed);
-      await primary.getByRole("button", { name: "Record disagreement", exact: true }).click();
-      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
-      await secondary.getByLabel("Comment", { exact: true }).fill(comments.acknowledged);
-      await secondary.getByRole("button", { name: "Acknowledge receipt", exact: true }).click();
+      await primary.getByLabel("Comentario", { exact: true }).fill(comments.disagreed);
+      await primary.getByRole("button", { name: "Registrar desacuerdo", exact: true }).click();
+      await expect(primary.getByText("Desacuerdo registrado", { exact: true })).toBeVisible();
+      await secondary.getByLabel("Comentario", { exact: true }).fill(comments.acknowledged);
+      await secondary.getByRole("button", { name: "Confirmar recepción", exact: true }).click();
+      await expect(secondary.getByText("Recepción confirmada", { exact: true })).toBeVisible();
+      await expect(secondary.getByText(comments.acknowledged, { exact: true })).toBeVisible();
+      await secondary.goto(residentReport(rows[coResident.id]));
       await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
       await expect(secondary.getByText(comments.disagreed, { exact: true })).toHaveCount(0);
       expect((await primary.request.get(evidence.downloadPath)).status()).toBe(404);
@@ -460,8 +474,9 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
       await Promise.all([primary.reload(), secondary.reload()]);
       await expect(primary.getByText(notice, { exact: true })).toBeVisible();
-      await expect(primary.getByText(`External deduction · ${localDate} · $25.00`, { exact: true })).toBeVisible();
-      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await expect(primary.getByRole("heading", { name: "Avisos del depósito", exact: true })).toBeVisible();
+      await expect(primary.getByText(`Deducción externa · ${dateLabel(localDate)} · ${amountLabel(25)}`, { exact: true })).toBeVisible();
+      await expect(primary.getByText("Desacuerdo registrado", { exact: true })).toBeVisible();
       await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
       await expect(secondary.getByRole("heading", { name: "Deposit notices", exact: true })).toHaveCount(0);
       for (const page of [primary, secondary]) {
@@ -531,13 +546,14 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await operator.getByRole("button", { name: "Share deposit notice", exact: true }).click();
       await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
 
-      await Promise.all([primary.goto(residentPath), secondary.reload()]);
-      await primary.getByRole("link", { name: `Move-out · ${localDate}`, exact: true }).click();
-      await expect(primary.getByRole("heading", { name: "Move-out inspection", exact: true })).toBeVisible();
+      await Promise.all([primary.goto(spanishRegister), secondary.reload()]);
+      await primary.getByRole("link", { name: `Salida · ${dateLabel(localDate)}`, exact: true }).click();
+      await expect(primary).toHaveURL(residentReport(deliveries[resident.id], true));
+      await expect(primary.getByRole("heading", { name: "Inspección de salida", exact: true })).toBeVisible();
       await expect(primary.getByText(notice, { exact: true })).toBeVisible();
       await expect(primary.getByText(refundNotice, { exact: true })).toBeVisible();
-      await expect(primary.getByText(`External refund · ${localDate} · $75.00`, { exact: true })).toBeVisible();
-      await expect(primary.getByText("Disagreement recorded", { exact: true })).toBeVisible();
+      await expect(primary.getByText(`Reembolso externo · ${dateLabel(localDate)} · ${amountLabel(75)}`, { exact: true })).toBeVisible();
+      await expect(primary.getByText("Desacuerdo registrado", { exact: true })).toBeVisible();
       await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
       await expect(secondary.getByRole("heading", { name: "Deposit notices", exact: true })).toHaveCount(0);
       for (const page of [primary, secondary]) {
@@ -671,14 +687,14 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await Promise.all([primary.reload(), secondary.goto(`${residentPath}?inspection=${deliveries[coResident.id]}`)]);
       const updatedNotice = primary.locator(`#deposit-notice-${shared.id}`);
       await expect(updatedNotice.getByText(correctionNotice, { exact: true })).toBeVisible();
-      const link = updatedNotice.getByRole("link", { name: "View original notice", exact: true });
+      const link = updatedNotice.getByRole("link", { name: "Ver el aviso original", exact: true });
       const originalAnchor = `deposit-notice-${originalNotice.id}`;
       await expect(link).toHaveAttribute("href", `#${originalAnchor}`);
       await link.click();
-      await expect(primary).toHaveURL(`${residentPath}?inspection=${recipientDeliveryId}#${originalAnchor}`);
+      await expect(primary).toHaveURL(`${residentReport(recipientDeliveryId, true)}#${originalAnchor}`);
       const prior = primary.locator(`#${originalAnchor}`);
       await expect(prior.getByText(notice, { exact: true })).toBeVisible();
-      await expect(prior.getByText("A correction is recorded for this entry.", { exact: true })).toBeVisible();
+      await expect(prior.getByText("Se registró una corrección para este movimiento.", { exact: true })).toBeVisible();
       await expect(secondary.getByText("Receipt acknowledged", { exact: true })).toBeVisible();
       await expect(secondary.getByText(correctionNotice, { exact: true })).toHaveCount(0);
       await secondary.goto(`${residentPath}?inspection=${recipientDeliveryId}#deposit-notice-${shared.id}`);
@@ -701,6 +717,11 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     expect(journalCount()).toBe(originalJournalCount);
     expect(deliveriesAccepted()).toBe(originalDeliveriesAccepted);
     expect(readMoveInInspection(moveIn.inspectionId)).toEqual(moveIn.original);
+    await testInfo.attach("resident-inspection-language-continuity", { contentType: "application/json", body: JSON.stringify({
+      locale: "es-MX", narrowViewport: 320, homeToExactDelivery: true, exactDisagreementReplay: true,
+      localizedAcknowledgment: true, englishAcknowledgmentReadback: true, wrongRecipientDenied: true,
+      authoredTextUnchanged: true, evidenceSha256: checksum, sameCurrencyNotice: true, correctionAnchorRetainedLocale: true,
+    }) });
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

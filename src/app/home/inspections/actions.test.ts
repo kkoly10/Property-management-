@@ -44,7 +44,7 @@ it("canonicalizes multipart line endings before writing and checking the readbac
 });
 
 it("allows an explicit acknowledgment with no optional comment, but requires a disagreement comment", async () => {
-  expect(await respondToInspection(attempt("disagreed", " "))).toMatchObject({ status: "error" });
+  expect(await respondToInspection(attempt("disagreed", " "))).toMatchObject({ status: "error", reason: "invalidResponse" });
   expect(getUser).not.toHaveBeenCalled();
   const acknowledged = { ...receipt, decision: "acknowledged", comment: null };
   rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: acknowledged, error: null });
@@ -56,13 +56,13 @@ it("allows an explicit acknowledgment with no optional comment, but requires a d
 
 it("fails closed when the actor changes or the intended delivery is unavailable or answered", async () => {
   getUser.mockResolvedValueOnce({ data: { user: { id: operationId } }, error: null });
-  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", message: expect.stringContaining("account changed") });
+  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", reason: "accountChanged", message: expect.stringContaining("account changed") });
   expect(rpc).not.toHaveBeenCalled();
 
   rpc.mockResolvedValueOnce({ data: null, error: { code: "P0002", message: "INSPECTION_NOT_FOUND" } })
     .mockResolvedValueOnce({ data: null, error: { code: "23505", message: "INSPECTION_ALREADY_ANSWERED" } });
-  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", message: expect.stringContaining("unavailable") });
-  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", message: expect.stringContaining("already recorded") });
+  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", reason: "deliveryUnavailable", message: expect.stringContaining("unavailable") });
+  expect(await respondToInspection(attempt())).toMatchObject({ status: "blocked", reason: "alreadyAnswered", message: expect.stringContaining("already recorded") });
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(["respond_to_condition_inspection", "respond_to_condition_inspection"]);
   expect(revalidatePath).not.toHaveBeenCalled();
 });

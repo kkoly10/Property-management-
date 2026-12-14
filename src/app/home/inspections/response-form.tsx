@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { normalizeInspectionResponseComment, readInspectionResponseReceipt } from "@/lib/tenancies/condition-inspection";
 import { respondToInspection, type InspectionResponseResult } from "./actions";
+import { inspectionCopy, inspectionResponseReasons } from "./inspection-copy";
 
 type Attempt = { form: FormData; deliveryId: string; decision: "acknowledged" | "disagreed"; comment: string; location: string };
 type Feedback =
@@ -26,6 +27,7 @@ export function InspectionResponseForm({ actorId, deliveryId, operationId, local
   locale: AuthEntryLocale;
 }) {
   const router = useRouter();
+  const copy = inspectionCopy[locale];
   const [feedback, setFeedback] = useState<Feedback>({ status: "idle" });
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
@@ -57,7 +59,10 @@ export function InspectionResponseForm({ actorId, deliveryId, operationId, local
       setFeedback({ status: "confirmed" });
       router.refresh();
     } else if ((result?.status === "error" || result?.status === "blocked") && typeof result.message === "string") {
-      setFeedback(retry ? { status: "uncertain", attempt, rejection: result.message } : result);
+      const message = locale === "es-MX"
+        ? inspectionResponseReasons[locale][result.reason] ?? copy.responseRejected
+        : result.message;
+      setFeedback(retry ? { status: "uncertain", attempt, rejection: message } : { status: result.status, message });
     } else {
       setFeedback({ status: "uncertain", attempt });
     }
@@ -71,7 +76,7 @@ export function InspectionResponseForm({ actorId, deliveryId, operationId, local
     const decision = form.get("decision");
     const comment = form.get("comment");
     if ((decision !== "acknowledged" && decision !== "disagreed") || typeof comment !== "string") {
-      setFeedback({ status: "error", message: "Choose how you want to respond." });
+      setFeedback({ status: "error", message: copy.chooseResponse });
       return;
     }
     const normalized = normalizeInspectionResponseComment(comment);
@@ -83,28 +88,28 @@ export function InspectionResponseForm({ actorId, deliveryId, operationId, local
     <input type="hidden" name="deliveryId" value={deliveryId} />
     <input type="hidden" name="expectedActorId" value={actorId} />
     <input type="hidden" name="operationId" value={operationId} />
-    <p className="text-sm text-muted-foreground">Acknowledge receipt or explain a disagreement. This response records your review and does not authorize charges or deposit deductions.</p>
+    <p className="text-sm text-muted-foreground">{copy.instructions}</p>
     <fieldset disabled={locked} className="min-w-0 space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="inspection-response">Comment</Label>
+        <Label htmlFor="inspection-response">{copy.comment}</Label>
         <Textarea id="inspection-response" name="comment" maxLength={1000} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button name="decision" value="acknowledged" type="submit">Acknowledge receipt</Button>
-        <Button name="decision" value="disagreed" type="submit" variant="outline">Record disagreement</Button>
+        <Button name="decision" value="acknowledged" type="submit">{copy.acknowledge}</Button>
+        <Button name="decision" value="disagreed" type="submit" variant="outline">{copy.disagree}</Button>
       </div>
     </fieldset>
-    {pending ? <p role="status" className="text-sm">Confirming your response…</p> : null}
-    {feedback.status === "confirmed" ? <p role="status" className="text-sm">Response recorded.</p> : null}
+    {pending ? <p role="status" className="text-sm">{copy.pending}</p> : null}
+    {feedback.status === "confirmed" ? <p role="status" className="text-sm">{copy.responseRecorded}</p> : null}
     {feedback.status === "error" || feedback.status === "blocked" ? <p role="alert" className="text-sm">{feedback.message}</p> : null}
     {feedback.status === "uncertain" ? <div className="space-y-3 rounded-lg border p-3 text-sm">
-      <p role="alert">Your response could not be confirmed. Retry this same {feedback.attempt.decision === "disagreed" ? "disagreement" : "acknowledgment"} or check the report.</p>
-      {feedback.rejection ? <p role="status">The latest retry was rejected. {feedback.rejection}</p> : null}
+      <p role="alert">{copy.uncertain[feedback.attempt.decision]}</p>
+      {feedback.rejection ? <p role="status">{copy.latestRejected} {feedback.rejection}</p> : null}
       <Button ref={retryButton} type="button" variant="outline" disabled={pending} onClick={() => void submit(feedback.attempt, true)}>
-        Retry same response
+        {copy.retry}
       </Button>
     </div> : null}
     {feedback.status === "uncertain" || feedback.status === "blocked" ? <a className="inline-flex min-h-11 items-center text-sm underline"
-      href={href} target="_blank" rel="noreferrer">Check recorded response (opens in a new tab)</a> : null}
+      href={href} target="_blank" rel="noreferrer">{copy.check}</a> : null}
   </form>;
 }
