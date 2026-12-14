@@ -19,6 +19,23 @@ scope. Local restore verification took 1,273 ms. The seven core concurrency
 cases and the work-order and vendor supplements passed on the identical
 276-expand and seven-contract migration tree.
 
+Managed build `GI2PU9FaX8t7Yy01in0qb` passed all 25 required connected cases
+and five focused journeys. The settlement recovery returned the same receipt
+after Chromium lost the committed response. PostgreSQL found one durable
+receipt, one audit event and one outbox event, and the unrelated settlement
+was unchanged. The owner statement browser journey paged 30 relationships,
+kept one invitation control, and reopened both retained settlement links
+after a downgrade. The professional and both Spanish landlord first-use
+journeys passed. All five provider counters returned to zero and the stack
+stopped normally.
+
+The vendor fixture first read the previous tab's 25 rows before the archive
+filter finished. It now waits for the selected tab. Chromium also showed
+that the exact archive retry stayed on the current document when the GET
+included its existing fragment. The retry now sends a full GET with the
+exact filename. The first managed run and its two findings have evidence
+seal `f3806a2534769d9d7deaac9c60dbeaba7c81712316d81309138051f49f433aa5`.
+
 | Native evidence | Seal SHA-256 |
 |---|---|
 | Owner statement preparation | `678fef5b7d0e85778764c71a0e85f2f8abea0cb973a72460de23917463d8964b` |
