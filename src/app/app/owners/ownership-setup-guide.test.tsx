@@ -41,6 +41,7 @@ it("preserves the exact guide in active owner links, filters, and pagination", a
   expect(screen.getByText(property.propertyName, { exact: true })).toBeVisible();
   expect(screen.getByRole("link", { name: "Return to command center" })).toHaveAttribute("href", "/app?lang=es-MX");
   expect(screen.getByRole("link", { name: /^Fixture owner/ })).toHaveAttribute("href", `/app/owners/${ownerEntityId}?${expectedScope}`);
+  expect(screen.getByRole("link", { name: "Add an owner", exact: true })).toHaveAttribute("href", "#add-owner");
   expect(screen.getByRole("link", { name: /^Archived fixture owner/ })).toHaveAttribute("href", `/app/owners/${uuid(6)}`);
   for (const [name, expected] of [["Active", { view: "active" }], ["Página siguiente", { view: "all", after: `all.${cursor}` }]] as const) {
     const href = screen.getByRole("link", { name }).getAttribute("href")!;

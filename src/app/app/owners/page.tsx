@@ -33,16 +33,21 @@ export default async function OperatorOwnersPage({ searchParams }: { searchParam
   const total = directory.summary[view];
   const guided = setup.mode === "ready" ? setup : null;
   const extraQuery = guided ? { setupWorkspace: guided.target.organizationId, setupProperty: guided.target.propertyId } : undefined;
+  const createForm = <CreateOwnerForm key={guided ? `${guided.target.organizationId}/${guided.target.propertyId}` : "ordinary"}
+    organizationId={organizationId} disabled={disabled} setup={guided ? { ...guided.target, locale: guided.locale } : undefined} />;
 
   return <div className="space-y-6">
     <div><p className="text-sm text-muted-foreground">Operations</p><h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">Owners</h1><p className="mt-2 text-sm text-muted-foreground">The people and entities that own the properties you manage, and their statements and approvals.</p></div>
     {guided ? <OwnershipSetupNotice locale={guided.locale} propertyName={guided.target.propertyName} /> : null}
     {directory.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Owner preview</AlertTitle><AlertDescription>This sample shows the owner directory until Supabase is connected.</AlertDescription></Alert> : null}
     {directory.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Owners unavailable</AlertTitle><AlertDescription>Try again from the <Link className="underline" href={{ pathname: path, query: { ...extraQuery, view, ...(guided?.locale === "es-MX" ? { lang: guided.locale } : {}) } }}>first page</Link>. Request {directory.requestId}.</AlertDescription></Alert> : null}
-    <CreateOwnerForm key={guided ? `${guided.target.organizationId}/${guided.target.propertyId}` : "ordinary"}
-      organizationId={organizationId} disabled={disabled} setup={guided ? { ...guided.target, locale: guided.locale } : undefined} />
+    {!guided ? createForm : null}
     <Card>
-      <CardHeader><CardTitle>Owner directory</CardTitle>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Owner directory</CardTitle>
+          {guided ? <Link href="#add-owner" className="text-sm font-semibold text-primary underline">Add an owner</Link> : null}
+        </div>
         {directory.mode !== "error" ? <CardDescription>{total} {total === 1 ? "owner" : "owners"}.</CardDescription> : null}
         <QueueFilters path={path} view={view} filters={filters} locale={guided?.locale} extraQuery={extraQuery} />
       </CardHeader>
@@ -64,10 +69,11 @@ export default async function OperatorOwnersPage({ searchParams }: { searchParam
             </Link>
           </li>)}
         </ul> : directory.mode !== "error" ? <div className="px-5 py-12 text-center"><Landmark aria-hidden="true" className="mx-auto h-6 w-6 text-muted-foreground" /><p className="mt-3 text-sm text-muted-foreground">
-          {view === "all" && !afterId ? "No owners yet. Add one above, then record the property they hold." : "No owners on this page."}
+          {view === "all" && !afterId ? "No owners yet. Add one, then record the property they hold." : "No owners on this page."}
         </p></div> : null}
         {directory.mode !== "error" ? <QueuePagination path={path} view={view} afterId={afterId} nextId={directory.nextId} locale={guided?.locale} extraQuery={extraQuery} /> : null}
       </CardContent>
     </Card>
+    {guided ? <div id="add-owner" className="scroll-mt-24">{createForm}</div> : null}
   </div>;
 }
