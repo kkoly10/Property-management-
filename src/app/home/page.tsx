@@ -93,7 +93,7 @@ export default async function ResidentHomePage({ searchParams }: {
         ) : null}
 
         {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} locale={locale} canMessage />)}
-        <Link href="/home/inspections" className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">
+        <Link href={portalHref("/home/inspections", locale)} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">
           {copy.inspections}
         </Link>
 

@@ -92,6 +92,7 @@ it("localizes the ready home while rendering the current unit, exact currency, a
   }).format(new Date("2027-03-06T12:00:00.000Z"));
   expect(within(balance).getByText(`Vence el ${dueDate}`)).toBeVisible();
   expect(screen.getByRole("link", { name: "Hacer un pago" })).toHaveAttribute("href", "/payments/new?lang=es-MX");
+  expect(screen.getByRole("link", { name: "Inspecciones del estado de la vivienda" })).toHaveAttribute("href", "/home/inspections?lang=es-MX");
   expect(screen.getByRole("link", { name: /^Documentos$/ })).toHaveAttribute("href", "/documents?lang=es-MX");
   expect(screen.getByRole("link", { name: /1 solicitud abierta/ })).toHaveAttribute("href", "/maintenance?lang=es-MX");
   expect(screen.getByRole("link", { name: /2 conversaciones abiertas/ })).toHaveAttribute("href", "/messages?lang=es-MX");

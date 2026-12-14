@@ -78,6 +78,7 @@ it("shows the localized empty state for a connected owner with no finalized reco
 
   expect(screen.getByText("Todavía no hay un estado de cuenta finalizado.")).toBeVisible();
   expect(screen.getByText("No hay distribuciones registradas")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Historial de distribuciones" })).toHaveAttribute("href", "/owner/distributions?lang=es-MX");
   expect(screen.getByRole("link", { name: "Ver historial de estados de cuenta" })).toHaveAttribute("href", "/owner/statements?lang=es-MX");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

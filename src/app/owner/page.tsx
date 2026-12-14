@@ -295,7 +295,7 @@ export default async function OwnerHomePage({ searchParams }: {
             description={copy.distributionsDetail}
             actions={
               <Button asChild size="sm" variant="outline">
-                <Link href="/owner/distributions">{copy.distributionHistory}</Link>
+                <Link href={portalHref("/owner/distributions", locale)}>{copy.distributionHistory}</Link>
               </Button>
             }
             bodyClassName="p-0"
