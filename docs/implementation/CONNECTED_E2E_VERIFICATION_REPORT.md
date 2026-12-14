@@ -1,5 +1,33 @@
 # Connected browser verification
 
+## Guided ownership after the first portfolio import
+
+Connected build `sVGzefWqXnN5I7YNRfWuA` at `5b8e5e4` passed the professional
+first-use case on 285 expand and seven contract migrations. After importing
+one Canadian property and two units, the operator opened team settings and
+then the optional ownership guide from the Mexican Spanish dashboard. The
+ownership link opened the exact imported property. The operator selected an
+existing owner and entered the initially blank ownership share and effective
+date before recording the interest. The browser rejected stale workspace and
+property links and returned to the same Spanish command center.
+
+The database readback found one exact interest, zero invitations, zero portal
+relationships and zero notification jobs. All five provider counters were
+zero and the disposable stack stopped. The independent clean and populated
+PostgreSQL catalogs matched, and the authenticated read-only eligibility check
+preserved the observed records. The follow-on `9988ac8` changed one unit-test
+assertion. Its application, migration and browser fixture are byte-identical
+to the connected revision. All 2,425 unit tests passed, along with the
+embedded schema check, TypeScript and lint for the changed files.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed build, browser readback and shutdown | `af981adde17cfb149e72ce25df742ef9f34ca88d7e618ee1ce8fe1a48bcb9b9e` |
+| Clean and populated PostgreSQL qualification | `1af87459087eee5c7d655c9ecb47b38f406699d875738d6509e7550971608f70` |
+| Full unit suite, TypeScript, scoped lint and schema checks | `25369c27ec1c3f309984cb96f186524e17182934f44dc6c0d91656314952df28` |
+
+[Connected professional first use](../../e2e-local/professional-first-use.spec.ts) · [Native entitlement and property scope fixture](../../scripts/validate-first-property-ownership-setup-postgres.mjs)
+
 ## Professional team setup, maintenance history and refund recovery
 
 The exact `2cde1d9` build `v6R8CoLfpLNJSMAnFS-h3` passed two connected

@@ -235,3 +235,18 @@ the first Canadian import. The exact imported property was available as an
 access scope. The operator returned to the same Spanish dashboard and the
 readback found zero invitations and notification jobs.
 [Connected professional first use](../../e2e-local/professional-first-use.spec.ts) · [Sealed qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#professional-team-setup-maintenance-history-and-refund-recovery)
+
+## Optional ownership setup after the first portfolio
+
+The professional command center offers an optional ownership action once an
+eligible workspace has inventory and an accounting book. The action uses the
+selected property or one unambiguous authorized property without a recorded
+interest. Owners appears in English and the return link restores the selected
+dashboard language. The guided form fixes the exact property and asks the
+operator for the ownership share and effective dates.
+
+At `5b8e5e4`, the connected case opened the guide after the Spanish Canadian
+import, selected an existing owner and recorded the exact interest. The
+browser rejected stale links. The database readback verified the holding and
+confirmed zero invitations, portal relationships and notification jobs.
+[Connected ownership evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#guided-ownership-after-the-first-portfolio-import)

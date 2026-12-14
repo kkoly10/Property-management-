@@ -369,6 +369,16 @@ existing command.
 
 ## Latest local qualification
 
+The 285-expand candidate passed the optional first ownership step after the
+Spanish professional import (W3, UX-06 and UX-08). The operator selected an
+existing owner and recorded a share and effective date for the exact imported
+property through the existing form. The browser rejected stale links and
+returned to the selected workspace in Mexican Spanish. Native and connected
+readbacks found one interest and zero invitations, portal relationships or
+notification jobs. The 285 clean and upgraded catalogs matched.
+All 2,425 unit tests and the embedded schema check passed.
+[Ownership setup qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#guided-ownership-after-the-first-portfolio-import)
+
 At `e0351e9`, payment history can check an exact unresolved refund after a
 reload (T12). The connected-account lookup and receipt replay passed with a
 mocked Stripe SDK. Native PostgreSQL confirmed recovery of a fully reserved
