@@ -18,6 +18,49 @@ const pricedIntent = {
 
 it.each([
   {
+    lang: "es-MX", path: "property_manager", priceLabel: "Consulta los precios", create: "Crea un espacio de trabajo",
+    message: "Tu plan preferido venció o no está disponible. Puedes elegir un plan después de crear tu espacio de trabajo.",
+    localeQuery: "&lang=es-MX", failedRead: false,
+  },
+  {
+    lang: "en-US", path: "self_managing", priceLabel: "Review pricing", create: "Create self-managing workspace",
+    message: "The selected pricing preference expired or is unavailable. You can choose a plan after creating your workspace.",
+    localeQuery: "", failedRead: true,
+  },
+])("offers explicit pricing and unpriced choices before opening any draft ($lang)", async (entry) => {
+  if (entry.failedRead) getIntent.mockRejectedValue(new Error("read failed"));
+  else getIntent.mockResolvedValue(null);
+
+  render(await OrganizationOnboardingPage({ searchParams: Promise.resolve({
+    lang: entry.lang, path: entry.path, intent: pricedIntent.id, country: "CA", plan: "pro", period: "annual",
+  }) }));
+
+  expect(getIntent).toHaveBeenCalledExactlyOnceWith(pricedIntent.id);
+  expect(getDraft).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: entry.priceLabel })).toHaveAttribute("href", `/pricing?path=${entry.path}${entry.localeQuery}`);
+  const unpriced = screen.getByRole("link", { name: entry.create });
+  expect(unpriced).toHaveAttribute("href", `/onboarding/organization?path=${entry.path}${entry.localeQuery}`);
+  expect(unpriced).toHaveAccessibleDescription(entry.message);
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it.each(["", [pricedIntent.id, pricedIntent.id]])("does not start a default setup for an ambiguous bookmark (%s)", async (intent) => {
+  render(await OrganizationOnboardingPage({ searchParams: Promise.resolve({
+    intent, path: ["property_manager", "self_managing"], lang: ["es-MX", "en-US"],
+  }) }));
+
+  expect(getIntent).not.toHaveBeenCalled();
+  expect(getDraft).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Review pricing" })).toHaveAttribute("href", "/pricing");
+  expect(screen.getByRole("link", { name: "Open workspaces" })).toHaveAttribute("href", "/app");
+  expect(screen.queryByRole("link", { name: "Create a workspace" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
+it.each([
+  {
     lang: undefined, intent: null, path: "self_managing",
     title: "Workspace setup unavailable", description: "Reload this page before entering your workspace details.",
     retry: "Reload workspace setup", create: "Create Crecy workspace", save: "Save workspace draft",

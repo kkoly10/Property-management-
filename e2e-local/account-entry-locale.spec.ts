@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { professionalSignupSignInPath } from "../src/lib/auth/entry-locale";
 import { resolveOrganizationConsent } from "../src/lib/legal/registry";
-import { signupResumePath } from "../src/lib/marketing/acquisition";
+import { signupIntentIdFrom, signupResumePath } from "../src/lib/marketing/acquisition";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
 
 const next = "/onboarding/organization";
@@ -19,6 +21,24 @@ async function identity() {
   const result = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (result.error || !result.data.user?.email_confirmed_at) throw new Error("Could not seed confirmed synthetic account.");
   return { admin, email, password, actor: result.data.user.id };
+}
+
+function localSignupRows<T>(statement: string): T {
+  const database = new URL(process.env.CRECY_AUTH_LOCALE_E2E_DB_URL!);
+  if (database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" || !database.port
+    || database.pathname !== "/postgres" || database.search || database.hash) {
+    throw new Error("Account language evidence requires its disposable loopback database.");
+  }
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
+  try {
+    return JSON.parse(execFileSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database.href, "-f", "-"], {
+      encoding: "utf8", env, input: statement, timeout: 10_000, stdio: ["pipe", "pipe", "pipe"],
+    })) as T;
+  } catch {
+    throw new Error("Could not verify the synthetic signup records in the disposable database.");
+  }
 }
 
 test("English is the fallback and the verified operator keeps the existing sign-in destination", async ({ page, baseURL }) => {
@@ -69,6 +89,88 @@ test("an unpriced professional can sign in from Spanish signup and continue loca
   const legal = resolveOrganizationConsent({ requirePublished: true });
   if (!legal.ok) throw new Error("Could not resolve the current published legal binding.");
   await expect(page.locator('input[name="consentVersion"]')).toHaveValue(legal.binding.version);
+});
+
+test("an expired Spanish workspace bookmark requires an explicit pricing or unpriced choice", async ({ page, baseURL }, testInfo) => {
+  expect(baseURL).toBe(localOnboardingOrigin);
+  const { admin, email, password, actor } = await identity();
+  const preference = await admin.rpc("create_signup_pricing_intent", {
+    p_actor_user_id: actor, p_customer_path: "property_manager", p_plan: "pro", p_price_book: "CA", p_billing_period: "annual",
+  });
+  const intent = signupIntentIdFrom(preference.data);
+  if (preference.error || !intent || !signupIntentIdFrom(actor)) throw new Error("Could not prepare the exact disposable pricing intent.");
+
+  const unpricedSetup = "/onboarding/organization?path=property_manager&lang=es-MX";
+  const pricedBookmark = `/onboarding/organization?path=property_manager&intent=${intent}&lang=es-MX`;
+  const workspaceName = page.getByLabel("Nombre del espacio de trabajo", { exact: true });
+  const saveDraft = page.getByRole("button", { name: "Guarda el borrador", exact: true });
+  const draftSaved = page.getByText("Borrador guardado. Puedes abrir esta configuración en otro dispositivo para continuar.", { exact: true });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto(`/login?${new URLSearchParams({ next: unpricedSetup, lang: "es-MX" })}`);
+  await page.getByLabel("Correo de trabajo").fill(email);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${unpricedSetup}`);
+  await workspaceName.fill("Synthetic unpriced setup");
+  await saveDraft.press("Enter");
+  await expect(draftSaved).toBeVisible();
+
+  await page.goto(pricedBookmark);
+  await expect(page.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+  await expect(workspaceName).toHaveValue("");
+  await workspaceName.fill("Synthetic priced setup");
+  await saveDraft.press("Enter");
+  await expect(draftSaved).toBeVisible();
+
+  // Advance only this disposable intent past its normal expiration threshold.
+  const expired = localSignupRows<number>(`with expired as (
+    update private.signup_pricing_intents set expires_at = now() - interval '1 second'
+    where id = '${intent}'::uuid and actor_user_id = '${actor}'::uuid and organization_id is null returning id
+  ) select to_jsonb(count(*)) from expired;`);
+  expect(expired).toBe(1);
+
+  await page.goto(pricedBookmark);
+  await expect(page.getByRole("heading", { name: "Continúa la configuración de tu espacio de trabajo" })).toBeVisible();
+  await expect(workspaceName).toHaveCount(0);
+  await expect(saveDraft).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByText(/Plan preferido Pro|Synthetic (unpriced|priced) setup/)).toHaveCount(0);
+  const review = page.getByRole("link", { name: "Consulta los precios", exact: true });
+  await expect(review).toHaveAttribute("href", "/pricing?path=property_manager&lang=es-MX");
+  await review.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}/pricing?path=property_manager&lang=es-MX`);
+  await expect(page.getByRole("group", { name: "Lista de precios por país" })
+    .getByRole("button", { name: "Estados Unidos", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Periodo de facturación" })
+    .getByRole("button", { name: "Mensual", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await page.goBack();
+  await expect(page).toHaveURL(`${baseURL}${pricedBookmark}`);
+  const create = page.getByRole("link", { name: "Crea un espacio de trabajo", exact: true });
+  await expect(create).toHaveAccessibleDescription(/Tu plan preferido venció o no está disponible/);
+  await expect(create).toHaveAttribute("href", unpricedSetup);
+  await create.press("Enter");
+  await expect(page).toHaveURL(`${baseURL}${unpricedSetup}`);
+  await expect(workspaceName).toHaveValue("Synthetic unpriced setup");
+  await expect(page.getByLabel("Cómo administras las propiedades")).toHaveValue("property_manager");
+  await expect(page.locator('input[name="signupIntentId"]')).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+
+  const readback = localSignupRows<{ drafts: unknown[]; workspaces: number; consents: number }>(`select jsonb_build_object(
+    'drafts', (select jsonb_agg(jsonb_build_object('priced', signup_intent_id is not null,
+      'name', fields->>'displayName', 'revision', revision) order by signup_intent_id nulls first)
+      from private.organization_setup_drafts where actor_user_id = '${actor}'::uuid),
+    'workspaces', (select count(*) from public.organizations where created_by = '${actor}'::uuid),
+    'consents', (select count(*) from public.consent_records where user_id = '${actor}'::uuid and purpose_code = 'workspace_creation')
+  );`);
+  expect(readback).toEqual({
+    drafts: [
+      { priced: false, name: "Synthetic unpriced setup", revision: 1 },
+      { priced: true, name: "Synthetic priced setup", revision: 1 },
+    ],
+    workspaces: 0, consents: 0,
+  });
+  await testInfo.attach("expired workspace bookmark recovery", { contentType: "application/json", body: JSON.stringify(readback) });
 });
 
 test("a local Spanish professional sign-in link preserves a returning operator's selected workspace", async ({ page, baseURL }) => {
