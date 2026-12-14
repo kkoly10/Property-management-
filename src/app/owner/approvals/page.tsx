@@ -22,11 +22,14 @@ export default async function OwnerApprovalsPage({ searchParams }: {
   const params = await searchParams;
   const view = params.view === "history" ? "history" : "pending";
   const afterId = queueCursorId(params.after, view);
-  const workspace = await getOwnerApprovalWorkspace(view, afterId);
+  const malformedCursor = params.after !== undefined && afterId === null;
+  const workspace = malformedCursor ? null : await getOwnerApprovalWorkspace(view, afterId);
+  const invalidCursor = malformedCursor || workspace?.invalidCursor === true;
   const locale = authEntryLocale(params.lang);
   const copy = ownerApprovalCopy[locale];
   const spanish = locale === "es-MX";
   const localeQuery = spanish ? { lang: locale } : {};
+  const firstPage = { pathname: path, query: { view, ...localeQuery } };
   const filters = [{ value: "pending", label: copy.pending }, { value: "history", label: copy.history }];
   const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
 
@@ -35,25 +38,30 @@ export default async function OwnerApprovalsPage({ searchParams }: {
       <div lang={locale} className="space-y-6">
         <PageHeader
           title={copy.approvals}
-          description={workspace.mode !== "error"
+          description={workspace && workspace.mode !== "error"
             ? copy.pendingCount(workspace.summary.pending)
             : copy.listDescription}
         />
         <QueueFilters path={path} view={view} filters={filters} locale={locale} />
-        {workspace.mode === "setup" ? (
+        {workspace?.mode === "setup" ? (
           <Alert variant="info">
             <AlertTitle>{copy.preview}</AlertTitle>
             <AlertDescription>{copy.listPreview}</AlertDescription>
           </Alert>
         ) : null}
-        {workspace.mode === "error" ? (
+        {invalidCursor ? (
+          <Alert variant="info">
+            <AlertTitle>{copy.pageUnavailable}</AlertTitle>
+            <AlertDescription><Link className="font-semibold underline" href={firstPage}>{copy.restartPage}</Link></AlertDescription>
+          </Alert>
+        ) : workspace?.mode === "error" ? (
           <Alert variant="destructive">
             <AlertTitle>{copy.listUnavailable}</AlertTitle>
             <AlertDescription>
-              {copy.tryAgain} <Link className="font-semibold underline" href={{ pathname: path, query: { view, ...localeQuery } }}>{copy.firstPage}</Link>. {copy.request(workspace.requestId)}
+              {copy.tryAgain} <Link className="font-semibold underline" href={firstPage}>{copy.firstPage}</Link>. {copy.request(workspace.requestId)}
             </AlertDescription>
           </Alert>
-        ) : workspace.items.length ? (
+        ) : workspace?.items.length ? (
           <ul aria-label={copy.register} className="divide-y overflow-hidden rounded-xl border bg-card">
             {workspace.items.map((item) => {
               const detailPath = `${path}/${item.approvalRequestId}`;
@@ -85,7 +93,8 @@ export default async function OwnerApprovalsPage({ searchParams }: {
         ) : (
           <EmptyState icon={FileCheck2} title={view === "pending" ? copy.noPending : copy.noHistory} />
         )}
-        <QueuePagination path={path} view={view} afterId={afterId} nextId={workspace.nextId} locale={locale} />
+        {workspace && workspace.mode !== "error"
+          ? <QueuePagination path={path} view={view} afterId={afterId} nextId={workspace.nextId} locale={locale} /> : null}
       </div>
     </OwnerShell>
   );

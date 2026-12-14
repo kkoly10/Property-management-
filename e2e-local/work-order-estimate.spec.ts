@@ -216,6 +216,16 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       const existingApprovals = approvals();
       const existingEffects = sideEffects();
       await main.getByRole("link", { name: "Aprobaciones", exact: true }).click();
+      const staleCursorHref = `${approvalsPath}?view=pending&lang=${locale}&after=pending.${revisedA.id}`;
+      const firstPendingHref = `${approvalsPath}?view=pending&lang=${locale}`;
+      await ownerAPage.goto(staleCursorHref);
+      const cursorRecovery = main.getByRole("alert").filter({ hasText: "Esta página de aprobaciones no está disponible" });
+      const restart = cursorRecovery.getByRole("link", { name: "Volver a la primera página", exact: true });
+      await expect(restart).toHaveAttribute("href", firstPendingHref);
+      await expect(approvalsList).toHaveCount(0);
+      await expect(main.getByText("No hay aprobaciones pendientes", { exact: true })).toHaveCount(0);
+      await restart.click();
+      await expect(main.getByText("No hay aprobaciones pendientes", { exact: true })).toBeVisible();
       const historyLink = main.getByRole("link", { name: "Historial", exact: true });
       await expect(historyLink).toHaveAttribute("href", historyHref);
       await historyLink.click();
@@ -230,6 +240,10 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       expect(approvals()).toEqual(existingApprovals);
       expect(sideEffects()).toEqual(existingEffects);
       expect(journal()).toEqual(before);
+      await testInfo.attach("owner-approval-cursor-recovery", { contentType: "application/json", body: JSON.stringify({
+        locale, approvalRequestId: revisedA.id, staleCursorHref, firstPendingHref,
+        earlierApprovalId: initialA.id, exactHistoryRead: true, readSideEffects: false,
+      }) });
       await testInfo.attach("owner-approval-locale-continuity", { contentType: "application/json", body: JSON.stringify({
         locale, organizationId, workOrderId: seeded.workOrderId, originalApprovalId: initialA.id, revisedApprovalId: revisedA.id,
         foreignApprovalId: revisedB.id, originalHref, revisionHref, historyHref, expectedVersion: revisedA.version,

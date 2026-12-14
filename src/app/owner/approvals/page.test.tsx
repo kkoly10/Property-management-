@@ -109,11 +109,36 @@ it("keeps the authorized pending detail visible when independent session verific
   expect(screen.getByRole("button", { name: "Aprobar" })).toBeDisabled();
 });
 
-it("preserves English links and the view prefix when the locale is absent or repeated", async () => {
-  await openInbox({ view: "history", after: `pending.${afterId}`, lang: ["es-MX", "es-MX"] });
+it("preserves English links when the locale is absent or repeated", async () => {
+  await openInbox({ view: "history", after: `history.${afterId}`, lang: ["es-MX", "es-MX"] });
 
   expect(screen.getByRole("heading", { name: "Approvals" })).toBeVisible();
   expect(screen.getByRole("link", { name: /Replace the valve/ })).toHaveAttribute("href", `/owner/approvals/${approvalId}`);
   expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/owner/approvals?view=history");
-  expect(workspace).toHaveBeenCalledExactlyOnceWith("history", null);
+  expect(workspace).toHaveBeenCalledExactlyOnceWith("history", afterId);
+});
+
+it.each([{ after: `pending.${afterId}` }, { after: [`history.${afterId}`, `history.${approvalId}`] }, { after: "" }])(
+  "offers the same localized first page for a malformed history cursor $after without a read", async ({ after }) => {
+    await openInbox({ view: "history", after, lang: "es-MX" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Esta página de aprobaciones no está disponible");
+    expect(screen.getByRole("link", { name: "Volver a la primera página" }))
+      .toHaveAttribute("href", "/owner/approvals?view=history&lang=es-MX");
+    expect(screen.queryByRole("list", { name: "Aprobaciones del propietario" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d aprobaciones pendientes/)).not.toBeInTheDocument();
+    expect(workspace).not.toHaveBeenCalled();
+  },
+);
+
+it("offers the same Pending first page when the RPC rejects a once valid anchor", async () => {
+  workspace.mockResolvedValueOnce({
+    mode: "error", items: [], summary: { pending: 0, history: 0 }, nextId: null, invalidCursor: true,
+  });
+  await openInbox({ after: `pending.${afterId}` });
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Approval page unavailable");
+  expect(screen.getByRole("link", { name: "Return to the first page" })).toHaveAttribute("href", "/owner/approvals?view=pending");
+  expect(screen.queryByText("No pending approvals")).not.toBeInTheDocument();
+  expect(workspace).toHaveBeenCalledExactlyOnceWith("pending", afterId);
 });

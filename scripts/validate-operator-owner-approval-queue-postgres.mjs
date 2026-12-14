@@ -162,8 +162,57 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   assert.throws(() => dashboard(first.predecessor, scopedElsewhere), /PROPERTY_FILTER_SCOPE_DENIED/);
   assert.ok(managerOnAnotherProperty.attention.some(({ kind, href }) => kind === "work_order" && href.startsWith("/app/maintenance/")));
 
+  const ownerPage = (who, view, cursor = null, limit = 13) => first.command(who,
+    `get_owner_approval_page(${quote(view)},${cursor ? quote(cursor) : "null"},${limit})`);
+  const ownerActor = first.ownerA;
+  const ownExpected = (pending) => JSON.parse(run(`select jsonb_agg(id order by requested_at desc,id desc)
+    from public.owner_approval_requests where organization_id=${first.org}
+      and owner_entity_id=${quote(first.owners[0].ownerEntityId)} and (status='pending')=${pending};`));
+  const ownPending = ownExpected(true);
+  const ownHistory = ownExpected(false);
+  const ownerSummary = { pending: 110, history: 2 };
+  assert.equal(ownPending.length, ownerSummary.pending);
+  assert.equal(ownHistory.length, ownerSummary.history);
+  for (const [view, expected, limit] of [["pending", ownPending, 13], ["history", ownHistory, 1]]) {
+    const seen = [];
+    let cursor = null;
+    do {
+      const slice = ownerPage(ownerActor, view, cursor, limit);
+      assert.deepEqual(slice.summary, ownerSummary);
+      assert.ok(slice.items.length <= limit);
+      seen.push(...slice.items.map(({ approvalRequestId }) => approvalRequestId));
+      cursor = slice.nextId;
+    } while (cursor && seen.length <= expected.length);
+    assert.equal(cursor, null);
+    assert.deepEqual(seen, expected);
+  }
+
+  const firstOwnerPage = ownerPage(ownerActor, "pending");
+  const anchor = firstOwnerPage.items.at(-1);
+  assert.equal(firstOwnerPage.nextId, anchor.approvalRequestId);
+  assert.throws(() => ownerPage(ownerActor, "history", anchor.approvalRequestId), /INVALID_APPROVAL_CURSOR/);
+  assert.throws(() => ownerPage(ownerActor, "pending", ownHistory[0]), /INVALID_APPROVAL_CURSOR/);
+  assert.throws(() => ownerPage(first.ownerB, "pending", anchor.approvalRequestId), /INVALID_APPROVAL_CURSOR/);
+  assert.throws(() => ownerPage(ownerActor, "pending", otherOpen[0]), /INVALID_APPROVAL_CURSOR/);
+
+  const decided = first.command(ownerActor, `respond_to_owner_approval(${quote(anchor.approvalRequestId)},'approved',
+    'Reviewed the current estimate.',${anchor.version},${key()})`);
+  assert.equal(decided.approvalRequestVersion, anchor.version + 1);
+  assert.throws(() => ownerPage(ownerActor, "pending", anchor.approvalRequestId), /INVALID_APPROVAL_CURSOR/);
+  const updatedSummary = { pending: 109, history: 3 };
+  assert.deepEqual(ownerPage(ownerActor, "pending").summary, updatedSummary);
+  const recorded = ownerPage(ownerActor, "history");
+  assert.deepEqual(recorded.summary, updatedSummary);
+  const exact = first.command(ownerActor, `get_owner_approval_detail(${quote(anchor.approvalRequestId)})`).items[0];
+  assert.equal(exact.status, "approved");
+  assert.equal(exact.reason, "Reviewed the current estimate.");
+  assert.ok(recorded.items.some(({ approvalRequestId }) => approvalRequestId === exact.approvalRequestId));
+  assert.ok(!ownerPage(ownerActor, "history", exact.approvalRequestId).items.some(({ approvalRequestId }) => approvalRequestId === exact.approvalRequestId));
+
   console.log(JSON.stringify({ postgres, migrations, repairs: Number(countBacklog), pendingApprovals: expectedOpen.length,
     sameTimestamps: true, historicalApprovals: expectedHistory.length, replacedWorkOrderRead: true, financeOnlyDetail: true,
     propertyAndWorkspaceIsolation: true, ownerPortalPreserved: true, stablePagesAndExactTotals: true,
-    dashboardApprovalActionScope: true, dashboardReadOnlyCountsPreserved: true, exactDashboardApprovalHistory: true }));
+    dashboardApprovalActionScope: true, dashboardReadOnlyCountsPreserved: true, exactDashboardApprovalHistory: true,
+    ownerPortalCursor: { before: ownerSummary, after: updatedSummary, invalidWhenViewChanges: true,
+      otherOwnerAndWorkspaceDenied: true, sameTimestampPaging: true, exactDecisionInHistory: true } }));
 });

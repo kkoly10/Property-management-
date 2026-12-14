@@ -88,7 +88,7 @@ function normalizeItems(data: unknown): OperatorOwnerApprovalItem[] {
 
 type ApprovalPage<Item = OwnerApprovalItem> = { mode: DataMode; items: Item[]; nextId: string | null; requestId?: string };
 type OwnerApprovalView = "pending" | "history";
-type OwnerApprovalWorkspace = ApprovalPage & { summary: { pending: number; history: number } };
+type OwnerApprovalWorkspace = ApprovalPage & { summary: { pending: number; history: number }; invalidCursor?: boolean };
 export type OperatorOwnerApprovalView = "open" | "history";
 type OperatorApprovalWorkspace = ApprovalPage & { summary: { open: number; history: number }; invalidCursor?: boolean };
 type OperatorApprovalDetail = { mode: DataMode; item?: OperatorOwnerApprovalItem; maintenanceRequestId?: string | null; requestId?: string };
@@ -104,18 +104,22 @@ export async function getOwnerApprovalWorkspace(
     mode: "setup", items: view === "pending" && !afterId ? [previewApproval] : [], nextId: null,
     summary: { pending: 1, history: 0 },
   };
+  const unavailable = () => ({ mode: "error" as const, ...emptyPage, summary: { pending: 0, history: 0 }, requestId: crypto.randomUUID() });
   try {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_owner_approval_page", {
       p_view: view, p_after_id: afterId, p_limit: limit,
     });
+    if (afterId && error?.code === "22023" && error.message === "INVALID_APPROVAL_CURSOR") {
+      return { ...unavailable(), invalidCursor: true };
+    }
     if (error || !data) throw error ?? new Error("Owner approvals are unavailable.");
     return {
       mode: "ready", items: normalizeItems(data), nextId: queueRecordId(data.nextId),
       summary: { pending: Number(data.summary.pending), history: Number(data.summary.history) },
     };
   } catch {
-    return { mode: "error", ...emptyPage, summary: { pending: 0, history: 0 }, requestId: crypto.randomUUID() };
+    return unavailable();
   }
 }
 
