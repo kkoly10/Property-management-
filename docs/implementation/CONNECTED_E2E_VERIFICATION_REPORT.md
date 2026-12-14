@@ -2,6 +2,10 @@
 
 ## Owner statement preparation and recovery on 276 migrations
 
+The private Cloud preview serves `ea7ebb2` with build `vUCLX5X8GD5PrpNVuqsGj`.
+The live checks passed after switching from `954d604`, which remains the
+immediate rollback build.
+
 PostgreSQL 17.12 walked 56 authorized owner/property relationships across
 pages of 25, 25 and six. The bounded summary matched the exact statement
 detail on the book, payable, latest finalized snapshot and remitted amount.
@@ -43,7 +47,15 @@ the same archive without adding an export or review. The vendor check
 verified the exact archived record, scoped denial and stale cursor recovery.
 All five provider counters returned to zero. The same revision passed
 2,254 unit tests, lint on the changed files, full TypeScript, and the
-migration and schedule checks.
+migration and schedule checks. The standalone build `vUCLX5X8GD5PrpNVuqsGj`
+passed all 379 browser cases and its local route checks.
+
+Configured local HTTPS build `DW3Zhuj9nhlUnfdGfe30m` passed at 390px and
+1280px, with separate operator, owner, Living apex and community sessions.
+The first host run stopped on a catalog fingerprint from the previous
+schema. The rerun read the expected fingerprint from the sealed managed
+evidence and independently matched the 276-migration catalog. All five
+provider counters were zero and the disposable stack stopped normally.
 
 | Evidence | Seal SHA-256 |
 |---|---|
@@ -52,10 +64,13 @@ migration and schedule checks.
 | Core concurrency and two supplements | `330d8a9b01abb6dd9646f20c931b85f5950880cc4af3704d5bc8740407b98bea` |
 | Static and unit checks | `3128a6e7189c6cc729b962bef869a00cdb84597e9c714fb0d6b978b999833a1d` |
 | Connected Chromium and catalog | `72d78bec5bca9f073e18245823badbd259d38a899fdfb94b6ff0f22117fe0509` |
+| Standalone Chromium and route checks | `4b03d62c57a95bb966aec0634d4506a3dc82db7d180db706f8a147dd5bf33c6d` |
+| Configured HTTPS and Auth | `cf4ddb251d23fbf4e92733bc39869f8c7863b48a950f2b53fc5a08f80968cce5` |
+| Live private Cloud preview | `0f59001dface32b1cafa3724d29b1df5680840ea665511978198f6e347f11096` |
 
 ## Vendor directory and setup recovery on 275 migrations
 
-The private Cloud preview now serves `954d604` with build `raxoDlAHW4khwJxUBTwmE`.
+The private Cloud preview served `954d604` with build `raxoDlAHW4khwJxUBTwmE` at this checkpoint.
 The live route checks passed after switching from `fe2e97d`.
 
 Application revision `954d604` added the bounded vendor directory, direct

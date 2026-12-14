@@ -365,7 +365,9 @@ payables, one invitation per owner, and retained statement access after a
 plan restriction. The physical restore and all nine native cases passed.
 Connected Chromium passed 25 required cases and seven focused cases covering
 onboarding, vendor and owner registers, archive recovery, and settlement
-retry. All 2,254 unit tests passed on that application revision.
+retry. The private Cloud preview serves that application revision after all
+2,254 unit tests, 379 standalone browser cases, and both configured local
+HTTPS viewport checks passed.
 [Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#owner-statement-preparation-and-recovery-on-276-migrations)
 
 The 275-expand and seven-contract checkpoint verified the bounded vendor
