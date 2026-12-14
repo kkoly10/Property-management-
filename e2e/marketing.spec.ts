@@ -95,6 +95,13 @@ test.describe("public marketing surface", () => {
     await page.goto("/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
     await expect(page.getByRole("button", { name: "Canadá", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Anual", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const menuToggle = page.locator('label[for="marketing-menu"]');
+    const menu = page.locator("#marketing-mobile-menu");
+    await menuToggle.click();
+    await expect(menu.getByRole("link", { name: "Comenzar gratis", exact: true }))
+      .toHaveAttribute("href", "/signup?path=property_manager&lang=es-MX");
+    await expect(menu.getByRole("link", { name: "Iniciar sesión", exact: true })).toHaveAttribute("href", "/login?lang=es-MX");
+    await menuToggle.click();
     await page.getByRole("link", { name: "Ver cómo funciona para arrendadores", exact: true }).press("Enter");
     await expect(page).toHaveURL("/landlords?lang=es-MX");
 
@@ -104,7 +111,9 @@ test.describe("public marketing surface", () => {
       await expect(link).toHaveAttribute("href", "/signup?path=self_managing&lang=es-MX");
       await expect(link).toHaveAttribute("lang", "es-MX");
     }
-    await landlordSignup.first().press("Enter");
+    const footerSignup = page.locator("footer").getByRole("link", { name: "Comenzar gratis", exact: true });
+    await expect(footerSignup).toHaveAttribute("href", "/signup?path=self_managing&lang=es-MX");
+    await footerSignup.press("Enter");
     await expect(page).toHaveURL("/signup?path=self_managing&lang=es-MX");
     await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador", exact: true })).toBeVisible();
     await expect(page.locator('input[name="customerPath"]')).toHaveValue("self_managing");
@@ -114,6 +123,8 @@ test.describe("public marketing surface", () => {
 
     await page.goto("/landlords?lang=es-MX&lang=en-US");
     await expect(page.getByRole("link", { name: "Set up my rental", exact: true }).first())
+      .toHaveAttribute("href", "/signup?path=self_managing");
+    await expect(page.locator("footer").getByRole("link", { name: "Start free", exact: true }))
       .toHaveAttribute("href", "/signup?path=self_managing");
   });
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 import { MARKETING_NAV_LINKS, PRIMARY_MARKETING_ROUTES, RENTAL_SEARCH_LINK } from "@/lib/marketing/navigation";
+import { MarketingAccountLink } from "./marketing-account-link";
 
 export function SiteHeader() {
   return (
@@ -40,8 +41,8 @@ export function SiteHeader() {
           <Button asChild variant="ghost" size="sm">
             <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm"><Link href="/login">Sign in</Link></Button>
-          <Button asChild size="sm"><Link href="/signup">Start free</Link></Button>
+          <Button asChild variant="ghost" size="sm"><MarketingAccountLink route="/login">Sign in</MarketingAccountLink></Button>
+          <Button asChild size="sm"><MarketingAccountLink route="/signup">Start free</MarketingAccountLink></Button>
         </div>
 
         <label
@@ -66,8 +67,8 @@ export function SiteHeader() {
             ))}
           </nav>
           <div className="mt-5 grid grid-cols-2 gap-2">
-            <Button asChild variant="outline"><Link href="/login">Sign in</Link></Button>
-            <Button asChild><Link href="/signup">Start free</Link></Button>
+            <Button asChild variant="outline"><MarketingAccountLink route="/login">Sign in</MarketingAccountLink></Button>
+            <Button asChild><MarketingAccountLink route="/signup">Start free</MarketingAccountLink></Button>
           </div>
         </div>
       </div>

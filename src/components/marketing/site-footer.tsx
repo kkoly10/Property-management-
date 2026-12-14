@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { LEGAL_ROUTES, MARKETING_NAV_LINKS } from "@/lib/marketing/navigation";
+import { MarketingAccountLink } from "./marketing-account-link";
 
 /**
  * The public footer.
@@ -37,8 +38,8 @@ export function SiteFooter() {
           <nav aria-label="Footer account and legal">
             <h2 className="text-sm font-semibold">Account &amp; legal</h2>
             <ul className="mt-4 space-y-2.5">
-              <li><Link href="/login" className="text-sm text-muted-foreground hover:text-foreground">Log in</Link></li>
-              <li><Link href="/signup" className="text-sm text-muted-foreground hover:text-foreground">Start free</Link></li>
+              <li><MarketingAccountLink route="/login" className="text-sm text-muted-foreground hover:text-foreground">Log in</MarketingAccountLink></li>
+              <li><MarketingAccountLink route="/signup" className="text-sm text-muted-foreground hover:text-foreground">Start free</MarketingAccountLink></li>
               {LEGAL_ROUTES.map((route) => (
                 <li key={route.href}>
                   <Link href={route.href} className="text-sm text-muted-foreground hover:text-foreground">{route.label}</Link>
