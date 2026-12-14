@@ -386,7 +386,9 @@ denied unrelated references (T16). The owner directory displayed the exact
 recorded shares by effective period (T21). Native readback and the independent
 physical reopen passed. All 25 required connected cases passed on the same
 build. The exact schema also passed the seven-case native concurrency matrix
-and two supplementary cases. The fee posting contract remains open.
+and two supplementary cases. The configured HTTPS run passed both widths,
+and the disconnected build passed all 385 standalone Chromium cases and
+route probes. The fee posting contract remains open.
 [Rental and ownership evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#rental-conversations-and-dated-ownership-on-280-migrations)
 
 The ordinary document flow also passed on the exact 279 schema with a real

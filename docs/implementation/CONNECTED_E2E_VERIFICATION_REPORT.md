@@ -53,6 +53,11 @@ kept host-only cookies. Marketing, rental and community routing checks
 passed, with the exact owner statement fixture recovered on its authorized
 host. The disposable stack stopped with all five provider counters at zero.
 
+A fresh disconnected build `YtSu1fyIkcJ6eiPiCqOql` passed all 385 standalone
+Chromium cases, including the three rental conversation cases, with zero
+retries or skips. The route probes passed. The verified 280 build is retained
+in Cloud and the private preview currently serves `df40785` on 279 migrations.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Embedded schema suite | `8dbca2d2545cc7f31545444ba5d07de4436721366187c8fdf19b297d46c1a156` |
@@ -66,6 +71,7 @@ host. The disposable stack stopped with all five provider counters at zero.
 | Native PostgreSQL concurrency and supplementary cases | `4db5b0dba6216e2392dae915ec954b9f1f1d966a0ddb0d3dd816e5cb144807b1` |
 | Required connected suite on the same compiled build | `086d704142473cc84ce5e33e480812add16d8691c83abc5fa43cc40d2f6235f9` |
 | Configured HTTPS routing and host-only Auth at both widths | `80401d5ab47a1a588afa091c8aa6b44132fcfb21023c7a0760e588a80e177d87` |
+| Standalone build, 385 Chromium cases and route probes | `0ae1d1b70f4762e1ab36d538034b98a16ea6217f9bdcf13230ef4496e5e294b5` |
 
 ## Announcement history and statement recovery on 279 migrations
 
