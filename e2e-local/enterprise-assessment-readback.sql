@@ -11,7 +11,7 @@ with assessment as (
       and e.event_type='enterprise_assessment.received') as received_events,
     (select count(*) from audit.audit_events e where e.resource_id=a.id
       and e.action_code='enterprise_assessment.received') as received_audits,
-    (select count(*) from private.outbox_events e where e.aggregate_id=a.id and (
+    (select count(*) from private.outbox_events e where e.aggregate_id=a.id and e.event_type like 'enterprise_assessment.%' and (
       e.organization_id is not null or position(a.contact_email in e.payload::text)>0
         or position(a.contact_name in e.payload::text)>0
     )) as events_with_contact_or_workspace,
@@ -20,9 +20,25 @@ with assessment as (
       from audit.audit_events e where e.resource_id=a.id and e.action_code like 'enterprise_assessment.%'
         and e.after_data ? 'revision') as actions
   from assessment a
+), claims as (
+  select jsonb_build_object(
+    'assessmentId', c.assessment_id, 'organizationId', c.organization_id, 'claimedBy', c.claimed_by, 'claimedAt', c.claimed_at,
+    'auditMatches', (select coalesce(jsonb_agg(
+      e.organization_id=c.organization_id and e.actor_user_id=c.claimed_by and e.correlation_id=c.claim_key
+        and e.after_data=jsonb_build_object('assessmentId',c.assessment_id,'claimedAt',c.claimed_at)
+    ),'[]'::jsonb) from audit.audit_events e
+      where e.resource_id=c.assessment_id and e.action_code='assisted_implementation.workspace_claimed'),
+    'outboxMatches', (select coalesce(jsonb_agg(
+      e.organization_id=c.organization_id and e.correlation_id=c.claim_key
+        and e.payload=jsonb_build_object('assessmentId',c.assessment_id,'claimedAt',c.claimed_at)
+    ),'[]'::jsonb) from private.outbox_events e
+      where e.aggregate_id=c.assessment_id and e.event_type='assisted_implementation.workspace_claimed')
+  ) as receipt
+  from private.assisted_workspace_claims c join assessment a on a.id=c.assessment_id
 )
 select jsonb_build_object(
   'cases',coalesce((select jsonb_agg(to_jsonb(e) order by e.company_name) from evidence e),'[]'::jsonb),
+  'claims',coalesce((select jsonb_agg(receipt order by receipt->>'assessmentId') from claims),'[]'::jsonb),
   'workspaces',jsonb_build_object(
     'organizations',(select count(*) from public.organizations),
     'memberships',(select count(*) from public.organization_memberships),

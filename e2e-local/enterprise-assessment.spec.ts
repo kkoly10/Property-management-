@@ -6,9 +6,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { localOnboardingOrigin } from "../src/test/local-onboarding-config";
 import { enrollLocalAuthenticator } from "./financial-fixture-auth";
+import { signIn } from "./maintenance-fixture";
 
 const assessmentApi = "/api/v1/enterprise-assessments";
 const reviewQueue = "/platform/assessments";
+const assistedSettings = "/settings/assisted-implementation";
 const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const databaseUrl = process.env.CRECY_ENTERPRISE_ASSESSMENT_DB_URL!;
 const sqlLiteral = (value: string) => "'" + value.replaceAll("'", "''") + "'";
@@ -35,6 +37,10 @@ type Receipt = { reference: string; receivedAt: string };
 type AssessmentReadback = {
   cases: {
     id: string; company_name: string; status: string; accepted_at: string | null; validation_handoff_at: string | null;
+  }[];
+  claims: {
+    assessmentId: string; organizationId: string; claimedBy: string; claimedAt: string;
+    auditMatches: boolean[]; outboxMatches: boolean[];
   }[];
   workspaces: Record<string, number>;
   providers: Record<string, number>;
@@ -85,6 +91,15 @@ async function enterReview(page: Page, user: { email: string; password: string }
   await page.waitForURL((url) => url.pathname === path);
 }
 
+async function enterAssistedWorkspace(page: Page, user: { email: string; password: string }) {
+  await signIn(page, user.email, user.password, assistedSettings);
+  await expect(page.getByText("Verify your authenticator", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Assessment reference")).toHaveCount(0);
+  await page.getByRole("link", { name: "Continue to security check" }).click();
+  await enrollLocalAuthenticator(page);
+  await expect(page).toHaveURL(assistedSettings);
+}
+
 test.use({ screenshot: "off", trace: "off" });
 
 test("durable public assessment receipts survive scoped platform review, reassignment and closure", async ({ browser, page, baseURL }, testInfo) => {
@@ -93,15 +108,19 @@ test("durable public assessment receipts survive scoped platform review, reassig
   const nonce = randomUUID().slice(0, 12);
   const prefix = "Synthetic assessment " + nonce + " ";
   const authService = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
-  async function staff(role: "platform_admin" | "support_agent", label: string, suffix: string) {
-    const email = "assessment-staff-" + suffix + "-" + nonce + "@example.invalid";
+  async function verifiedIdentity(email: string) {
     const password = "local-" + randomUUID();
     const { data, error } = await authService.auth.admin.createUser({ email, password, email_confirm: true });
-    if (error || !data.user?.email_confirmed_at) throw new Error("Could not seed confirmed synthetic staff.");
+    if (error || !data.user?.email_confirmed_at) throw new Error("Could not seed the verified synthetic assessment identity.");
+    return { userId: data.user.id, email, password };
+  }
+
+  async function staff(role: "platform_admin" | "support_agent", label: string, suffix: string) {
+    const user = await verifiedIdentity("assessment-staff-" + suffix + "-" + nonce + "@example.invalid");
     const id = randomUUID();
     nativeSql("insert into private.platform_actors(id,user_id,platform_role,display_name) values (" +
-      [id, data.user.id, role, label].map(sqlLiteral).join(",") + ");");
-    return { id, userId: data.user.id, email, password, label };
+      [id, user.userId, role, label].map(sqlLiteral).join(",") + ");");
+    return { ...user, id, label };
   }
 
   const [admin, assigned, successor] = await Promise.all([
@@ -111,8 +130,6 @@ test("durable public assessment receipts survive scoped platform review, reassig
   ]);
   const readbackSql = await readFile(resolve(process.cwd(), "e2e-local/enterprise-assessment-readback.sql"), "utf8");
   const readback = () => nativeSql<AssessmentReadback>(readbackSql, { company_prefix: prefix });
-  const before = readback();
-  expect(before.cases).toEqual([]);
 
   // The intake offers bands. The fixture maps its exact example sizes to a
   // selected band and sends no exact unit count to the server.
@@ -127,6 +144,20 @@ test("durable public assessment receipts survive scoped platform review, reassig
     email: "assessment-" + label + "-" + nonce + "@example.invalid",
     range,
   }));
+  const [owner, otherOwner] = await Promise.all([verifiedIdentity(at.email), verifiedIdentity(above.email)]);
+  const organizationId = randomUUID();
+  const workspaceName = "Existing assisted workspace " + nonce;
+  nativeSql(`begin;
+    insert into public.organizations (id,display_name,slug,headquarters_country_code,default_locale,default_time_zone,customer_path,created_by)
+      values (:'organization', :'workspace', :'slug', 'US', 'en-US', 'UTC', 'property_manager', :'owner');
+    insert into public.organization_memberships (organization_id,user_id,role_code,status)
+      values (:'organization', :'owner', 'org_owner', 'active'), (:'organization', :'other_owner', 'org_owner', 'active');
+    commit;`, { organization: organizationId, workspace: workspaceName, slug: "assisted-handoff-" + nonce,
+      owner: owner.userId, other_owner: otherOwner.userId });
+  const before = readback();
+  expect(before.cases).toEqual([]);
+  expect(before.claims).toEqual([]);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/pricing");
   await expect(page.getByText("500+ units", { exact: true })).toBeVisible();
@@ -179,9 +210,15 @@ test("durable public assessment receipts survive scoped platform review, reassig
   const adminContext = await browser.newContext({ baseURL, viewport: { width: 960, height: 900 } });
   const assignedContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   const successorContext = await browser.newContext({ baseURL, viewport: { width: 768, height: 900 } });
+  const ownerContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  const otherOwnerContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
-    const [adminPage, assignedPage, successorPage] = await Promise.all([
-      adminContext.newPage(), assignedContext.newPage(), successorContext.newPage(),
+    const allowed = new Set([baseURL, new URL(apiOrigin).origin]);
+    for (const context of [ownerContext, otherOwnerContext]) {
+      await context.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+    }
+    const [adminPage, assignedPage, successorPage, ownerPage, otherOwnerPage] = await Promise.all([
+      adminContext.newPage(), assignedContext.newPage(), successorContext.newPage(), ownerContext.newPage(), otherOwnerContext.newPage(),
     ]);
     await test.step("require staff MFA and reveal the exact case only after its assignment", async () => {
       await Promise.all([enterReview(adminPage, admin, reviewQueue), enterReview(assignedPage, assigned, casePath)]);
@@ -213,6 +250,31 @@ test("durable public assessment receipts survive scoped platform review, reassig
       await expect(assignedPage.getByText("Validation handoff recorded", { exact: true })).toBeVisible();
     });
 
+    await test.step("the verified original contact links the handed-off intake from a separate owner session", async () => {
+      const { reference } = receipts[0].receipt;
+      await expect(assignedPage.getByText(/^Workspace linked /)).toHaveCount(0);
+      expect(readback().claims).toEqual([]);
+      await Promise.all([enterAssistedWorkspace(ownerPage, owner), enterAssistedWorkspace(otherOwnerPage, otherOwner)]);
+      for (const claimant of [ownerPage, otherOwnerPage]) {
+        await expect(claimant.getByText(workspaceName, { exact: true })).toBeVisible();
+        await claimant.getByLabel("Assessment reference").fill(reference);
+      }
+      await otherOwnerPage.getByRole("button", { name: "Link assessment to workspace", exact: true }).click();
+      await expect(otherOwnerPage.getByText("Check for an accepted assessment using your verified work email.", { exact: true })).toBeVisible();
+      expect(readback().claims).toEqual([]);
+
+      await ownerPage.getByRole("button", { name: "Link assessment to workspace", exact: true }).click();
+      await expect(ownerPage.getByRole("heading", { name: "Import validation", exact: true })).toBeVisible();
+      await ownerPage.reload();
+      await expect(ownerPage.getByText(reference, { exact: true })).toBeVisible();
+      await expect(ownerPage.getByRole("button", { name: "Link assessment to workspace", exact: true })).toHaveCount(0);
+      await assignedPage.reload();
+      await expect(assignedPage.getByText(/^Workspace linked /)).toBeVisible();
+      await expect(assignedPage.getByText(workspaceName, { exact: true })).toHaveCount(0);
+      await expect(assignedPage.getByText(organizationId, { exact: true })).toHaveCount(0);
+      await expect(assignedPage.getByRole("link", { name: "View import", exact: true })).toHaveCount(0);
+    });
+
     await test.step("deny the former specialist's stale action and retain exact historical review after closure", async () => {
       await adminPage.reload();
       await expect(adminPage.getByText("Validation handoff recorded", { exact: true })).toBeVisible();
@@ -228,6 +290,7 @@ test("durable public assessment receipts survive scoped platform review, reassig
 
       await enterReview(successorPage, successor, casePath);
       await expect(successorPage.getByText("Validation handoff recorded", { exact: true })).toBeVisible();
+      await expect(successorPage.getByText(/^Workspace linked /)).toBeVisible();
       await successorPage.getByRole("button", { name: "Close assessment" }).click();
       await expect(successorPage.getByText("Closed", { exact: true })).toBeVisible();
       await expect(successorPage.getByRole("button", { name: "Close assessment" })).toHaveCount(0);
@@ -239,13 +302,22 @@ test("durable public assessment receipts survive scoped platform review, reassig
       await expect(adminPage.getByText("Closed", { exact: true })).toBeVisible();
       await expect(adminPage.getByText(/Accepted for validation on/)).toBeVisible();
       await expect(adminPage.getByText(/Handoff recorded/)).toBeVisible();
+      await expect(adminPage.getByText(/^Workspace linked /)).toBeVisible();
+      await ownerPage.reload();
+      await expect(ownerPage.getByText(receipts[0].receipt.reference, { exact: true })).toBeVisible();
+      await expect(ownerPage.getByText("This assessment is available for historical review.", { exact: true })).toBeVisible();
     });
   } finally {
-    await Promise.all([adminContext.close(), assignedContext.close(), successorContext.close()]);
+    await Promise.all([adminContext.close(), assignedContext.close(), successorContext.close(),
+      ownerContext.close(), otherOwnerContext.close()]);
   }
 
   const after = readback();
-  expect(after.workspaces).toEqual(before.workspaces);
+  expect(after.workspaces).toEqual({ ...before.workspaces, assistedClaims: before.workspaces.assistedClaims + 1 });
+  expect(after.claims).toEqual([{
+    assessmentId: receipts[0].receipt.reference, organizationId, claimedBy: owner.userId, claimedAt: expect.any(String),
+    auditMatches: [true], outboxMatches: [true],
+  }]);
   expect(after.providers).toEqual(before.providers);
   expect(after.cases).toHaveLength(3);
   for (const { applicant, receipt } of receipts) {
