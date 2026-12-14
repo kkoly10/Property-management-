@@ -2,6 +2,9 @@
 
 ## Vendor directory and setup recovery on 275 migrations
 
+The private Cloud preview now serves `954d604` with build `raxoDlAHW4khwJxUBTwmE`.
+The live route checks passed after switching from `fe2e97d`.
+
 Application revision `954d604` added the bounded vendor directory, direct
 vendor detail, a scoped setup retry on the professional dashboard, and
 Spanish presentation of the exact rental record. All 2,234 unit tests
@@ -36,6 +39,11 @@ standalone build `raxoDlAHW4khwJxUBTwmE` passed all 379 browser cases.
 
 The exact 275-migration concurrency run passed the seven core PostgreSQL
 cases, the work-order recovery case, and the vendor directory case.
+Configured local HTTPS checks passed at 390px and 1280px on build
+`3IX49jQEL4bQMPnLmN6C3`. The checks exercised public routing and separate Auth
+sessions for operator, owner, Living apex and the community subdomain. The
+first host run stopped on a pinned 274 catalog digest. The rerun matched the
+verified 275 managed catalog and recorded zero provider effects.
 
 | Evidence | Seal SHA-256 |
 |---|---|
@@ -46,11 +54,13 @@ cases, the work-order recovery case, and the vendor directory case.
 | Standalone browser suite | `963a7f05e61d2af2c7bf73809af7a31c2e1c62d6e3672f9972c5d9012d5d7150` |
 | Managed connected browser suite and catalog | `6246af78389037fd0497b128adf900bd3d4c04a620cbb7c98a1a13daa165b2c3` |
 | Managed catalog baseline recheck | `b71f528d0e2b3bbb8db824b2aee483b0a6819dbfc458caf455d05a6bb34ed73b` |
+| Configured HTTPS Auth and routing | `3451c113feda79dbd54b8dee754a0cd6bd7cc834f568c30e1ccf9b7c0f712570` |
+| Live private Cloud preview | `5aae58ea4627ebc319356dcb0db829fea73d8175bcfbb168e7096ee32665acde` |
 | Native strict migration provenance | `ce2b812da0fb9501d866fd09522e23aa8fe930ad05a8de40688ad1d56a324e3d` |
 
 ## Historical access and signup recovery on 274 migrations
 
-The private Cloud preview serves `fe2e97d` with build `ON1UdvzUKjSklrJLODvRn`.
+The preceding private Cloud preview served `fe2e97d` with build `ON1UdvzUKjSklrJLODvRn`.
 The live route checks passed after switching from `cbe0c8d`.
 
 Managed build `2Tw7TSOJL5-jkBnT4rd6M` from application revision `af2ee07`
