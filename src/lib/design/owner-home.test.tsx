@@ -17,7 +17,7 @@ describe("Crecy Owner home design contract", () => {
     expect(home).toContain("<OwnerFinancialBand");
     expect(copy).toContain("Finalized statements");
     expect(copy).toContain("Recorded distributions");
-    expect(home).toContain('href="/owner/distributions"');
+    expect(home).toContain('href={portalHref("/owner/distributions", locale)}');
     expect(copy).toContain("Needs your decision");
     expect(home).not.toMatch(/from ["']@\/components\/ui\/card["']/);
   });
