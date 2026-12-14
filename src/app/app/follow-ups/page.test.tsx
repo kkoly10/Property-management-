@@ -50,6 +50,20 @@ it("shows the actual scheduled time and leads to the exact appointment without a
   expect(appointmentForm).not.toHaveBeenCalled();
 });
 
+it("links an open work order to its exact request and follow-up anchor", async () => {
+  const requestId = "50000000-0000-4000-8000-000000000005";
+  const resourceId = "60000000-0000-4000-8000-000000000006";
+  context.mockResolvedValue({ state: "active", active: { organizationId } });
+  read.mockResolvedValue({ mode: "ready", ...followUpPage.parse({ count: 1, hasMore: false, items: [{
+    kind: "work_order", requestId, resourceId, unitId, label: "Replace valve", propertyName: "Fixture property",
+    assigneeLabel: null, waitingReason: null, dueOn: null, overdue: false,
+  }] }) });
+  render(await FollowUpsPage({ searchParams: Promise.resolve({}) }));
+
+  expect(screen.getByRole("link", { name: /Replace valve/ })).toHaveAttribute("href",
+    `/app/maintenance/${requestId}?workOrder=${resourceId}#follow-up-${resourceId}`);
+});
+
 it("loads a later page with an exact appointment date and ignores a cursor without one", async () => {
   context.mockResolvedValue({ state: "active", active: { organizationId } });
   read.mockResolvedValue({ mode: "ready", ...followUpPage.parse({ count: 1, hasMore: false, items: [] }) });

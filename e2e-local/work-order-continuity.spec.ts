@@ -38,6 +38,8 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
   const order = quote(repair.workOrderId);
   const followUpsPath = "/app/follow-ups";
   const operatorPath = `/app/maintenance/${repair.requestId}`;
+  const exactOrderPath = `${operatorPath}?workOrder=${repair.workOrderId}`;
+  const exactFollowUpPath = `${exactOrderPath}#follow-up-${repair.workOrderId}`;
   const residentPath = `/maintenance/${repair.requestId}`;
   const visitPath = `/api/v1/work-orders/${repair.workOrderId}/visits`;
   const transitionPath = `/api/v1/work-orders/${repair.workOrderId}/transitions`;
@@ -98,7 +100,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     await expect(page.getByText("This page link is invalid or no longer available.", { exact: false })).toBeVisible();
     await expect(page.getByRole("link", { name: "Start at the first page", exact: true })).toHaveAttribute("href", followUpsPath);
     await expect(page.getByText("No more cases on this page.", { exact: true })).toHaveCount(0);
-    await expect(page.locator(`a[href="${operatorPath}"]`)).toHaveCount(0);
+    await expect(page.locator(`a[href="${exactFollowUpPath}"]`)).toHaveCount(0);
   }
 
   async function recordVisit(page: Page, action: keyof typeof notes, expectedVersion: number, window?: ReturnType<typeof futureWindow>) {
@@ -197,7 +199,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       const denied = await nextPage.request.post(visitPath, { data: resume, headers: { origin: baseURL! } });
       expect(denied.status()).toBe(404);
       await nextPage.goto(followUpsPath);
-      await expect(nextPage.locator(`a[href="${operatorPath}"]`)).toHaveCount(0);
+      await expect(nextPage.locator(`a[href="${exactFollowUpPath}"]`)).toHaveCount(0);
       await expectAcceptedCursor(formerPage, originalCursor);
       await expectUnavailableCursor(nextPage);
       await formerPage.goto(operatorPath);
@@ -221,20 +223,20 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
     await test.step("recover the unassigned queue item and resume the repair from the successor session", async () => {
       await expectAcceptedCursor(nextPage, originalCursor);
       await nextPage.getByRole("link", { name: "First page", exact: true }).click();
-      const exactCase = nextPage.locator(`a[href="${operatorPath}"]`);
+      const exactCase = nextPage.locator(`a[href="${exactFollowUpPath}"]`);
       await expect(exactCase).toContainText("Unassigned");
       await expect(exactCase).toContainText("Waiting for vendor");
       await expect(exactCase).toContainText(`Overdue · ${dueOn}`);
       expect(followUpFootprint()).toEqual(savedFollowUp);
       await exactCase.click();
-      await expect(nextPage).toHaveURL(new RegExp(`${operatorPath}$`));
+      await expect(nextPage).toHaveURL(new URL(exactFollowUpPath, baseURL).href);
       await expect(nextPage.getByText("The previous assignee no longer has access. Choose a new assignee.")).toBeVisible();
       await expect(nextPage.getByLabel("Follow-up date")).toHaveValue(dueOn);
       await nextPage.getByLabel("Responsible teammate").selectOption(nextStaff.membershipId);
       await nextPage.getByLabel("Follow-up date").fill(revisedDueOn);
       const panel = nextPage.locator(`#follow-up-${repair.workOrderId}`);
       const save = panel.getByRole("button", { name: "Save follow-up", exact: true });
-      const originalRequest = (url: URL) => url.href === new URL(operatorPath, baseURL).href;
+      const originalRequest = (url: URL) => url.href === new URL(exactOrderPath, baseURL).href;
       const attempts: { action: string; fields: Record<string, string> }[] = [];
       const receipts = (operationId: string) => read<Record<string, unknown>[]>(`
         select coalesce(jsonb_agg(r.response_body),'[]'::jsonb)
@@ -305,7 +307,7 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       await expect(exactCase.locator(`time[datetime="${revisedDueOn}"]`)).toHaveText(revisedDueOn);
       await expect(exactCase).toContainText("Waiting for vendor");
       await exactCase.click();
-      await expect(nextPage).toHaveURL(new RegExp(`${operatorPath}$`));
+      await expect(nextPage).toHaveURL(new URL(exactFollowUpPath, baseURL).href);
       await expect(nextPage.getByLabel("Follow-up date")).toHaveValue(revisedDueOn);
       expect(followUpFootprint()).toEqual(reassigned);
       await testInfo.attach("follow-up-cursor-scope-recovery", { contentType: "application/json", body: JSON.stringify({
@@ -490,6 +492,7 @@ test("a scoped operator recovers an older replaced work order without changing i
   const currentPath = `/app/maintenance/${repair.requestId}`;
   const historyPath = `${currentPath}/work-orders`;
   const originalPath = `${historyPath}/${repair.workOrderId}`;
+  const followUpPath = `${currentPath}?workOrder=${repair.workOrderId}#follow-up-${repair.workOrderId}`;
   const visitReason = "The original fixture vendor missed the inspection window.";
   const cancelReason = "Original fixture work order replaced after the missed visit.";
   const accepted = transition(predecessor, repair.workOrderId, 1, "accept");
@@ -498,8 +501,18 @@ test("a scoped operator recovers an older replaced work order without changing i
     ${quote(randomUUID())},'no_show',${quote(visitReason)},null,null)`, "aal1");
   expect(visit).toMatchObject({ status: "accepted", replayed: false });
 
-  await signIn(page, predecessor.email, password, currentPath);
+  await signIn(page, predecessor.email, password, "/app/follow-ups");
   const currentOriginal = page.getByRole("heading", { name: `Work order ${repair.publicReference}`, exact: true });
+  const queuedOriginal = page.locator(`a[href="${followUpPath}"]`);
+  await expect(queuedOriginal).toBeVisible();
+  const capturedFollowUpHref = await queuedOriginal.getAttribute("href");
+  expect(capturedFollowUpHref).toBe(followUpPath);
+  await queuedOriginal.click();
+  await expect(page).toHaveURL(new URL(followUpPath, baseURL).href);
+  await expect(page.locator(`#follow-up-${repair.workOrderId}`)).toBeVisible();
+  await expect(currentOriginal).toBeVisible();
+
+  await page.goto(currentPath);
   await expect(currentOriginal).toBeVisible();
   await page.getByRole("button", { name: "Cancel this work order", exact: true }).click();
   await page.getByLabel("Cancellation reason", { exact: true }).fill(cancelReason);
@@ -553,6 +566,23 @@ test("a scoped operator recovers an older replaced work order without changing i
   const before = footprint();
   expect(before.visits).toEqual([expect.objectContaining({ id: visit.eventId, action: "no_show", work_order_id: repair.workOrderId })]);
   expect(before.journals).toBe(0);
+  const originalCancellationAuditCount = read<number>(`select count(*) from audit.audit_events where organization_id=${org}
+    and action_code='work_order.status_changed' and resource_type='work_order' and resource_id=${original}
+    and after_data->>'transition'='cancel' and after_data->>'status'='canceled';`);
+  expect(originalCancellationAuditCount).toBe(1);
+
+  await test.step("reopen the original saved follow-up after its replacement", async () => {
+    await page.goto(capturedFollowUpHref!);
+    await expect(page).toHaveURL((url) => url.pathname === originalPath && !url.search);
+    await expect(currentOriginal).toBeVisible();
+    await expect(page.getByText(cancelReason, { exact: true })).toBeVisible();
+    await expect(replacementHeading).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Maintenance actions" })).toHaveCount(0);
+    expect(footprint()).toEqual(before);
+
+    await page.goto(currentPath);
+    await expect(replacementHeading).toBeVisible();
+  });
 
   const historyLink = page.getByRole("link", { name: "Work order history", exact: true });
   await expect(historyLink).toHaveAttribute("href", historyPath);
@@ -639,12 +669,14 @@ test("a scoped operator recovers an older replaced work order without changing i
   try {
     const denied = await outsider.newPage();
     await signIn(denied, successor.email, password, "/app/maintenance");
-    for (const path of [historyPath, nextUrl.href, originalPath]) {
+    for (const path of [historyPath, nextUrl.href, originalPath, capturedFollowUpHref!]) {
       await denied.goto(path);
       await expect(denied.getByRole("heading", { name: "Work order history", exact: true })).toHaveCount(0);
       await expect(denied.getByRole("heading", { name: `Work order ${repair.publicReference}`, exact: true })).toHaveCount(0);
       await expect(denied.getByText(cancelReason, { exact: true })).toHaveCount(0);
       await expect(denied.getByText(visitReason, { exact: true })).toHaveCount(0);
+      await expect(denied.getByRole("heading", { name: `Work order ${replacement.publicReference}`, exact: true })).toHaveCount(0);
+      await expect(denied.getByRole("complementary", { name: "Maintenance actions" })).toHaveCount(0);
     }
   } finally {
     await outsider.close();
@@ -652,8 +684,9 @@ test("a scoped operator recovers an older replaced work order without changing i
   expect(footprint()).toEqual(before);
 
   await testInfo.attach("work-order-history-readback", { contentType: "application/json", body: JSON.stringify({
-    pageSizes: [25, 1], originalWorkOrderId: repair.workOrderId, replacementWorkOrderId: replacement.workOrderId,
+    pageSizes: [25, 1], maintenanceRequestId: repair.requestId, originalWorkOrderId: repair.workOrderId, replacementWorkOrderId: replacement.workOrderId,
     originalVisitCount: 1, canceledOriginalApprovals: approvals.length, crossPropertyReadDenied: true, historyReadOnly: true,
     exactApprovalAndSearchLinks: true, activeSearchLinkPreserved: true,
+    capturedFollowUpHref, capturedFollowUpRestoredExact: true, originalCancellationAuditCount, crossPropertyFollowUpDenied: true,
   }) });
 });

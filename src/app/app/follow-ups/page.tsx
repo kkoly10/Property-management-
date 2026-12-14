@@ -5,7 +5,7 @@ import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { followUpCursor, inspectionAppointmentAnchor, waitingReasons, type FollowUpCursor, type FollowUpItem } from "@/lib/operations/follow-up-contract";
+import { followUpAnchor, followUpCursor, inspectionAppointmentAnchor, waitingReasons, type FollowUpCursor, type FollowUpItem } from "@/lib/operations/follow-up-contract";
 import { getOperationalAttentionPage } from "@/lib/operations/follow-ups";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ function nextQuery(item: FollowUpCursor) {
 function followUpHref(item: FollowUpItem) {
   switch (item.kind) {
     case "conversation": return `/app/messages/${item.resourceId}`;
-    case "work_order": return `/app/maintenance/${item.requestId}`;
+    case "work_order": return `/app/maintenance/${item.requestId}?workOrder=${item.resourceId}#${followUpAnchor(item.resourceId)}`;
     case "inspection_appointment": return `/app/tenancies/${item.tenancyId}/inspections#${inspectionAppointmentAnchor(item.resourceId)}`;
     case "inquiry":
     case "tour": {

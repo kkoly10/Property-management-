@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   Camera,
@@ -11,13 +11,15 @@ import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-str
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-panel";
-import { queueCursorId } from "@/lib/data/queue-cursor";
+import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
+import { getMaintenanceWorkOrderHistory } from "@/lib/data/maintenance-work-order-history";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { historicalWorkOrderHref, historicalWorkOrderStatus } from "@/lib/operations/work-order-history-path";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import { createClient } from "@/lib/supabase/server";
 import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
@@ -47,10 +49,14 @@ export default async function OperatorMaintenanceDetailPage({
   params, searchParams,
 }: {
   params: Promise<{ requestId: string }>;
-  searchParams: Promise<{ after?: string; visitBefore?: string }>;
+  searchParams: Promise<{ after?: string; visitBefore?: string; workOrder?: string | string[] }>;
 }) {
   const organizationId = await getActiveOrganizationId();
-  const [{ requestId }, query] = await Promise.all([params, searchParams]);
+  const [{ requestId: pathRequestId }, query] = await Promise.all([params, searchParams]);
+  const hasExactWorkOrder = query.workOrder !== undefined;
+  const exactWorkOrderId = queueRecordId(query.workOrder)?.toLowerCase();
+  const requestId = hasExactWorkOrder ? queueRecordId(pathRequestId)?.toLowerCase() : pathRequestId;
+  if (!requestId || (hasExactWorkOrder && (!organizationId || !exactWorkOrderId))) notFound();
   const [detail, directory] = await Promise.all([
     getOperatorWorkOrderDetail(organizationId, requestId),
     getOperatorVendorDirectory(organizationId),
@@ -76,6 +82,22 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  if (exactWorkOrderId) {
+    if (detail.mode !== "ready" || item.maintenanceRequestId !== requestId || item.organizationId !== organizationId) notFound();
+    if (workOrder?.workOrderId !== exactWorkOrderId || historicalWorkOrderStatus.safeParse(workOrder.status).success) {
+      const history = await getMaintenanceWorkOrderHistory(organizationId, requestId, { kind: "detail", workOrderId: exactWorkOrderId });
+      if (history.mode === "unavailable") {
+        return <Alert variant="destructive">
+          <AlertTitle>Work order history unavailable</AlertTitle>
+          <AlertDescription>Refresh and try again.</AlertDescription>
+        </Alert>;
+      }
+      const historyHref = history.mode === "detail" && history.order.id === exactWorkOrderId
+        ? historicalWorkOrderHref(requestId, exactWorkOrderId, history.order.status) : null;
+      if (!historyHref) notFound();
+      redirect(historyHref);
+    }
+  }
   const canAssign = item.status === "new" || item.status === "triaged"
     || (item.status === "canceled" && item.canAssignWorkOrder !== false);
   const disposition = detail.mode === "ready" && organizationId && !workOrder
