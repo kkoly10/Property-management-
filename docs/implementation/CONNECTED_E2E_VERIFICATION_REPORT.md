@@ -1,5 +1,51 @@
 # Connected browser verification
 
+## Continuity and recovery qualification on 274 migrations
+
+The private Cloud preview serves `cbe0c8d` with build `AO4HKpOQZuZlBYGkndjKv`.
+Its managed build `VUhILEQ54-Y47eSRVbUzF` passed 32 connected browser cases.
+The exact application passed 2,210 unit tests, 379 standalone browser
+cases and 137 live preview checks. Lint, TypeScript, migration and
+schedule checks passed. The previous qualified preview was `eb36726`.
+The compiled managed revision was `bc4f3c3`. Two fixture-only updates
+corrected the retained no-show and statement assertions and passed against the
+same read-only compiled build. Both disposable stacks stopped normally, and
+all five provider counters were zero.
+
+| Plan area | Local result |
+|---|---|
+| W0, T28 | A clean 274 install and a populated 272→274 upgrade matched except for the controlled fixture marker. Exactly two existing function definitions changed. PostgreSQL restored 30 verified row sets and three original files across both private buckets. The 599-byte restricted PDF matched its digest and scoped applicant/reviewer reads. AAL1, unrelated workspace and direct bucket listing were denied. |
+| W1, T16 | Owner approval cursors now bind to the current view. A real decision moved the scoped totals from 110 Pending and two History to 109 and three. The former Pending cursor required an explicit same-view restart in Spanish. The earlier decision remained available from exact History. |
+| W3, T04 and T05 | A stale consent submission now offers the currently registered terms and privacy notice with explicit review and fresh acknowledgment. The nonsecret draft and pricing intent survive. Focused tests exercised the archived-to-current binding. The connected Spanish case bound the current consent evidence to the exact workspace and kept its Canadian accounting book through device changes. |
+| W4, T09 and T10 | An interrupted no-show confirmation recovered its exact date, version and operation. One event receipt, audit and outbox entry survived. The authorized owner still completed the separate MFA release on the unfunded reservation. The funded reservation retained its accounting, deposit and signed agreement. |
+| W5, T27 | A slow storage, scanner or settlement response cannot hold the independent ready verdict in the same bounded scan wave. The worker verifies the downloaded digest and leaves an unacknowledged settlement fenced for normal recovery. Controlled timeout tests proved the healthy verdict settled early and the unconfirmed claim received no competing failure command. |
+| W6, T21 | Operators corrected the selected older statement period through the ordinary form even when a newer finalized period existed. The correction links version two to the exact earlier version. The frozen original snapshots stayed intact. The separate live payable line reflects current cash movements. The native correction fixture reconciled a balanced $550 posting and verified no provider calls. |
+| W7, T24 | The real public assessment entered the ordinary staff handoff and the original verified contact used MFA to link an existing workspace. The different verified contact was denied. Assigned staff saw only the allowed progress marker through reassignment and closure. Native readback linked the exact workspace, original case, audit and outbox event. |
+| W8, T29 and T30 | All eight real PostgreSQL concurrency checks and the owner approval supplement passed. The local MFA, runtime observation and release checker verified the exact scheduler revision and rejected the disabled delivery workers and the wrong deployment. |
+
+The 274 schema tree is `fbb42eda19ea1d9db804e186931543ea99a97b8d`.
+The physical and concurrency runs preceded a TypeScript annotation correction
+on the scan worker. The emitted worker JavaScript, migrations and native
+fixtures stayed byte-identical after that correction. The independent restore
+reopened and stopped PostgreSQL normally. Its first wrapper attempt remains
+sealed with the synthetic admission-row comparison failure. The corrected
+run verifies that the original rows stay identical, exactly two expected
+synthetic admission rows are added and all scoped fixtures survive restore.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Physical upgrade and restore | `eafb9ff5b7b438e0252fe544c1fe8302193373fe9fd5be6903f79dd51d06c3fb` |
+| T29 native matrix | `16313c9b98fce85d403f7622253047e3aba4a024d22b61d7b6871b0b0f53333e` |
+| Owner approval native supplement | `3c4dff6b57b38cb70d06eb3b9d057a2b941dd46894e22e02612ff6847e547215` |
+| Owner statement native supplement | `6103643a9d6ac7564e8021236a1316bb58b458d2195af6688f331735f45fdc54` |
+| Managed connected and runtime evidence | `834db932432eb879141244ea16b1039593f6cd95d90d4aa950374c96b179b8b2` |
+| Repository database tests | `1d3563089dd064ebbbaa7739f90bb45d85708a3807f86851e99893da65575e14` |
+| Static and unit tests | `efb62911188619ea302b89b89d9f4e3ab4d92f0a6b536d46732f5e45fd37199f` |
+| Standalone browser | `8f91fb82b7bb2f35962c1c0a1556501d9e8e5cdf1d0231a5b781075ca491dbcd` |
+| Live preview | `d7dfe66cdae8dc53eec5331eec907861f8ee948b095322aef396fe9ff80acb12` |
+
+[Plan evidence and remaining decisions](./CRECY_COMPLETION_EVIDENCE.md#decisions-and-external-evidence-still-required)
+
 ## Expanded workflow recovery on 272 migrations
 
 The managed build `IHQkFtVGhkuizu-mJNqiB` and Cloud preview build `8v5B7_Urg2Lvq8Qse8nha` share
