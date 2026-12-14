@@ -727,7 +727,7 @@ test("scanned inspection evidence supports distinct resident responses, a repair
   }
 });
 
-test("professional inspection appointments keep property-local time through scheduling and cancellation", async ({ browser, baseURL }) => {
+test("professional inspection appointments keep property-local time through scheduling and cancellation", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3129");
   const { admin, successor, password, org, episode, previousStaff, read } = await prepareLocalMaintenance();
   const path = `/app/tenancies/${episode.tenancyId}/inspections`;
@@ -780,11 +780,109 @@ test("professional inspection appointments keep property-local time through sche
     await expect(other.getByRole("heading", { level: 2, name: /^\d+ open cases?$/ })).toBeVisible();
     await expect(other.locator(`a[href="${appointmentHref}"]`)).toHaveCount(0);
 
-    const edit = appointment.locator("details").filter({ hasText: "Edit periodic appointment" });
-    await edit.locator("summary").click();
-    await edit.getByLabel("Appointment start (America/New_York)").fill(local.next);
-    await edit.getByRole("button", { name: "Save appointment changes" }).click();
-    await expect(appointment.getByText(local.next.replace("T", " "), { exact: true })).toBeVisible();
+    await test.step("recover the exact committed appointment change at 320 pixels", async () => {
+      await page.setViewportSize({ width: 320, height: 740 });
+      const edit = appointment.locator("details").filter({ hasText: "Edit periodic appointment" });
+      const time = edit.getByLabel("Appointment start (America/New_York)");
+      const staff = edit.getByLabel("Assigned staff");
+      const save = edit.getByRole("button", { name: "Save appointment changes", exact: true });
+      await edit.locator("summary").click();
+      await time.fill(local.next);
+      expect(await staff.inputValue()).toBe(previousStaff.membershipId);
+      const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === path;
+      const isAppointmentAction = (request: Request) => request.method() === "POST" && request.headers()["next-action"]
+        && actionUrl(new URL(request.url()));
+      const resource = quote(scheduled.id);
+      const readChange = () => read<{
+        appointment: { id: string; version: number; status: string; scheduledLocal: string; startsAt: string;
+          timeZone: string; assigneeMembershipId: string };
+        receipts: { operationId: string; actorScope: string; actorId: string; body: unknown }[];
+        audits: { operationId: string; actorId: string }[];
+        events: { operationId: string; version: number }[];
+      }>(`begin read only; select jsonb_build_object(
+          'appointment',jsonb_build_object('id',a.id,'version',a.version,'status',a.status,
+            'scheduledLocal',to_char(a.scheduled_local,'YYYY-MM-DD"T"HH24:MI'),'startsAt',a.starts_at,
+            'timeZone',a.time_zone,'assigneeMembershipId',a.assignee_membership_id),
+          'receipts',coalesce((select jsonb_agg(jsonb_build_object('operationId',r.idempotency_key,
+            'actorScope',r.actor_scope,'actorId',r.actor_user_id,'body',r.response_body))
+            from private.idempotency_records r where r.organization_id=a.organization_id and r.resource_id=a.id
+              and r.route='RecordTenancyInspectionAppointment' and r.state='completed' and r.response_body->>'version'='2'),'[]'::jsonb),
+          'audits',coalesce((select jsonb_agg(jsonb_build_object('operationId',h.correlation_id,'actorId',h.actor_user_id))
+            from audit.audit_events h where h.organization_id=a.organization_id and h.resource_id=a.id
+              and h.action_code='tenancy.inspection_appointment_changed'),'[]'::jsonb),
+          'events',coalesce((select jsonb_agg(jsonb_build_object('operationId',e.correlation_id,'version',e.payload->'version'))
+            from private.outbox_events e where e.organization_id=a.organization_id and e.aggregate_id=a.id
+              and e.event_type='tenancy.inspection_appointment_changed'),'[]'::jsonb)
+        ) from private.tenancy_condition_inspection_appointments a
+        where a.organization_id=${org} and a.tenancy_id=${quote(episode.tenancyId)} and a.id=${resource}; commit;`);
+      expect(readChange()).toMatchObject({ appointment: { version: 1 }, receipts: [], audits: [], events: [] });
+      let intercepted = false;
+      let submitted: Awaited<ReturnType<typeof inspectionSubmission>> | undefined;
+      let committed: ReturnType<typeof readChange> | undefined;
+      const loseFirstResponse = async (route: Route) => {
+        if (intercepted || !isAppointmentAction(route.request())) return route.fallback();
+        intercepted = true;
+        try {
+          submitted = await inspectionSubmission(route.request());
+          expect((await route.fetch({ maxRedirects: 0, maxRetries: 0 })).status()).toBe(200);
+          committed = readChange();
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      await page.route(actionUrl, loseFirstResponse);
+      const retry = edit.getByRole("button", { name: "Retry same appointment save", exact: true });
+      const check = edit.getByRole("link", { name: "Check saved appointment", exact: true });
+      try {
+        await save.click();
+        await expect(edit.getByRole("alert")).toContainText("The appointment save could not be confirmed.");
+        await expect(retry).toBeFocused();
+        await expect(check).toHaveAttribute("href", appointmentHref);
+        await expect(check).toHaveAttribute("target", "_blank");
+        await expect(save).toBeDisabled();
+        await expect(time).toBeDisabled();
+        await expect(time).toHaveValue(local.next);
+        await expect(staff).toBeDisabled();
+        await expect(staff).toHaveValue(previousStaff.membershipId);
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      } finally {
+        await page.unroute(actionUrl, loseFirstResponse);
+      }
+      if (!submitted || !committed) throw new Error("The appointment did not commit before its response was lost.");
+      const startsAt = read<string>(`select to_jsonb(${quote(local.next)}::timestamp at time zone 'America/New_York');`);
+      expect(committed.appointment).toEqual({ id: scheduled.id, version: 2, status: "scheduled", scheduledLocal: local.next,
+        startsAt, timeZone: "America/New_York", assigneeMembershipId: previousStaff.membershipId });
+      expect(committed.receipts).toEqual([{ operationId: expect.stringMatching(/^[0-9a-f-]{36}$/), actorScope: `user:${admin.id}`,
+        actorId: admin.id, body: { id: scheduled.id, version: 2, status: "scheduled" } }]);
+      const { operationId } = committed.receipts[0];
+      expect(committed.audits).toEqual([{ operationId, actorId: admin.id }]);
+      expect(committed.events).toEqual([{ operationId, version: 2 }]);
+      expect(submitted.fields.map(([, value]) => value)).toEqual(expect.arrayContaining([
+        admin.id, episode.tenancyId, scheduled.id, operationId, "1", "change", local.next, previousStaff.membershipId,
+      ]));
+
+      const [exactPage] = await Promise.all([context.waitForEvent("page"), check.click()]);
+      try {
+        await expect(exactPage).toHaveURL(appointmentHref);
+        await expect(exactPage.locator(`#${anchor} time`)).toHaveText(local.next.replace("T", " "));
+      } finally {
+        await exactPage.close();
+      }
+      await expect(retry).toBeVisible();
+      const replayResponse = page.waitForResponse((response) => Boolean(isAppointmentAction(response.request())));
+      await retry.click();
+      const replay = await replayResponse;
+      expect(replay.status()).toBe(200);
+      expect(await inspectionSubmission(replay.request())).toEqual(submitted);
+      await expect(appointment.locator("time")).toHaveText(local.next.replace("T", " "));
+      expect(readChange()).toEqual(committed);
+      expect(countMail()).toBe(mailBefore);
+      await testInfo.attach("inspection-appointment-change-recovery", { contentType: "application/json", body: JSON.stringify({
+        appointmentId: scheduled.id, version: committed.appointment.version, timeZone: committed.appointment.timeZone,
+        scheduledLocal: local.next, startsAt, receipts: committed.receipts.length, audits: committed.audits.length,
+        events: committed.events.length, exactSubmissionReplay: true, checkedInSeparateTab: true, viewportWidth: 320,
+      }) });
+    });
     await appointment.getByText("Cancel periodic appointment", { exact: true }).click();
     const reason = "The planned inspection time was released.";
     await appointment.getByLabel("Reason for canceling").fill(reason);
