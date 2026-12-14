@@ -9,6 +9,7 @@ import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { ordinaryOwnersHref, OwnershipSetupNotice, readOwnershipSetupGuide, type OwnershipSetupQuery } from "../ownership-setup-guide";
 import { AddInterestForm } from "./add-interest-form";
+import { getVerifiedOwnerReviewActorId } from "../review-actor";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ export default async function OperatorOwnerDetailPage({ params, searchParams }: 
   const owner = detail.owner;
   const disabled = detail.mode !== "ready" || !organizationId;
   const guided = setup.mode === "ready" ? setup : null;
+  const showForm = setup.mode === "ordinary" || (guided && owner?.status === "active" && !disabled);
+  const actorId = showForm && owner && !disabled ? await getVerifiedOwnerReviewActorId() : null;
   const backHref = guided ? ownershipSetupHref("/app/owners", guided.target, guided.locale) : ordinaryOwnersHref(setup.locale);
 
   return <div className="space-y-6">
@@ -50,9 +53,9 @@ export default async function OperatorOwnerDetailPage({ params, searchParams }: 
           </li>)}</ul> : <p className="px-5 py-12 text-center text-sm text-muted-foreground">No property interests recorded yet.</p>}
         </CardContent>
       </Card>
-      {setup.mode === "ordinary" || (guided && owner.status === "active" && !disabled) ? <AddInterestForm
+      {showForm ? <AddInterestForm
         key={guided ? `${guided.target.organizationId}/${guided.target.propertyId}/${ownerEntityId}` : "ordinary"}
-        organizationId={organizationId} ownerEntityId={ownerEntityId} properties={detail.properties}
+        organizationId={organizationId} actorId={actorId} ownerEntityId={ownerEntityId} properties={detail.properties}
         guidedProperty={guided?.target} disabled={disabled} /> : null}
       {guided && owner.status !== "active" ? <Alert variant="warning">
         <AlertTitle>Choose an active owner</AlertTitle>

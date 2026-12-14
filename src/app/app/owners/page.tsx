@@ -9,6 +9,7 @@ import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { CreateOwnerForm } from "./create-owner-form";
+import { getVerifiedOwnerReviewActorId } from "./review-actor";
 import { OwnershipSetupNotice, readOwnershipSetupGuide, type OwnershipSetupQuery } from "./ownership-setup-guide";
 
 export const dynamic = "force-dynamic";
@@ -30,11 +31,12 @@ export default async function OperatorOwnersPage({ searchParams }: { searchParam
   const afterId = queueCursorId(params.after, view);
   const directory = await getOperatorOwnerDirectory(organizationId, view, afterId);
   const disabled = directory.mode !== "ready" || !organizationId;
+  const actorId = !disabled ? await getVerifiedOwnerReviewActorId() : null;
   const total = directory.summary[view];
   const guided = setup.mode === "ready" ? setup : null;
   const extraQuery = guided ? { setupWorkspace: guided.target.organizationId, setupProperty: guided.target.propertyId } : undefined;
   const createForm = <CreateOwnerForm key={guided ? `${guided.target.organizationId}/${guided.target.propertyId}` : "ordinary"}
-    organizationId={organizationId} disabled={disabled} setup={guided ? { ...guided.target, locale: guided.locale } : undefined} />;
+    organizationId={organizationId} actorId={actorId} disabled={disabled} setup={guided ? { ...guided.target, locale: guided.locale } : undefined} />;
 
   return <div className="space-y-6">
     <div><p className="text-sm text-muted-foreground">Operations</p><h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">Owners</h1><p className="mt-2 text-sm text-muted-foreground">The people and entities that own the properties you manage, and their statements and approvals.</p></div>

@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import OwnerDetail from "./[ownerEntityId]/page";
 import OwnerDirectory from "./page";
 
-const mocks = vi.hoisted(() => ({ workspace: vi.fn(), target: vi.fn(), directory: vi.fn(), detail: vi.fn(), refresh: vi.fn(), redirect: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workspace: vi.fn(), target: vi.fn(), directory: vi.fn(), detail: vi.fn(), refresh: vi.fn(), redirect: vi.fn(), getUser: vi.fn() }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: mocks.workspace }));
 vi.mock("@/lib/data/ownership-setup", () => ({ getFirstPropertyOwnershipSetup: mocks.target }));
 vi.mock("@/lib/data/owners", () => ({ getOperatorOwnerDirectory: mocks.directory, getOperatorOwnerDetail: mocks.detail }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser } }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }), redirect: mocks.redirect, notFound: vi.fn() }));
 
 const uuid = (value: number) => `c1000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("fetch", fetchOperation);
   mocks.workspace.mockResolvedValue(organizationId);
+  mocks.getUser.mockResolvedValue({ data: { user: { id: uuid(10) } }, error: null });
   mocks.target.mockResolvedValue({ mode: "ready", target: { organizationId, ...property } });
   mocks.detail.mockResolvedValue(detail);
   mocks.directory.mockResolvedValue({ mode: "ready", owners: [owner, { ...owner, ownerEntityId: uuid(6),
@@ -108,7 +110,7 @@ it.each([uuid(9), "not-an-owner-id"])("continues after owner creation only when 
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Added fixture owner" } });
   expect(fetchOperation).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Add owner" }));
-  expect(await screen.findByText("Added fixture owner added")).toBeVisible();
+  expect(await screen.findByText(created === uuid(9) ? "Added fixture owner added" : "Owner result unconfirmed")).toBeVisible();
   const next = screen.queryByRole("link", { name: "Record this owner’s property share" });
   if (created === uuid(9)) expect(next).toHaveAttribute("href", `/app/owners/${created}?${expectedScope}`);
   else expect(next).not.toBeInTheDocument();
