@@ -58,7 +58,9 @@ pnpm exec playwright test --config playwright.ordinary-clamav-scan-local.config.
 The Cloud run passed with the pinned ClamAV 1.4.7 engine and verified
 official definitions. It checked the exact PDF from upload and quarantine
 through one scheduled verdict and authorized download. The receipt records
-the digest, matched audit and outbox events, and scope denials.
+the digest, matched audit and outbox events, and scope denials. A direct real
+relay check refused a benign encrypted ZIP. Clean 1 MiB and 25 MiB transfer
+and scan times were 377 ms and 2,692 ms over private loopback HTTPS.
 [Cloud scanner evidence](../../docs/implementation/CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
 
 Through the intended TLS ingress, test clean synthetic bytes, a synthetic detection fixture in a disposable test engine, an encrypted document, a digest mismatch, missing authorization, and the request size boundary. Verify a restart with cold definitions, and a definition update and engine reload with the service warm. Use fresh and warm measurements for 1 MiB, 25 MiB, and a 50 MiB boundary object where the ingress supports it. Record CPU, peak memory during update and reload, time to readiness, and transfer-plus-scan latency. The current relay budget is 10 seconds, inside the Crecy worker's 12-second relay call timeout. Docker was unavailable on the test host, so build the Linux image and measure cold start on the intended deployment platform.

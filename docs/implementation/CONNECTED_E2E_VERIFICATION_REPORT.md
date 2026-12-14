@@ -70,16 +70,19 @@ records. Only the authorized operator recovered the exact original bytes.
 A second cron call claimed nothing, with the original receipt intact.
 
 The separate loopback smoke verified TLS, a clean verdict, rejection of an
-anonymous scan, and rejection of a wrong digest for harmless bytes. Both
-runs stopped the disposable scanner, and the browser run stopped its native
-Supabase stack with zero Stripe and email effects. Hosted scanner ingress,
-definition reload, larger transfer measurements and the separately governed
-restricted evidence scanner remain release checks.
+anonymous scan, and rejection of a wrong digest for harmless bytes. A second
+real relay run returned HTTP 422 `document_unscannable` for a benign encrypted
+ZIP. Its clean 1 MiB and 25 MiB loopback transfers and scans took 377 ms and
+2,692 ms. The runners stopped their disposable scanner processes. The browser
+run also stopped its native Supabase stack with zero Stripe and email effects.
+Hosted ingress, hosted transfer measurements, definition reload and the
+separately governed restricted evidence scanner remain release checks.
 
 | Evidence | Seal SHA-256 |
 |---|---|
 | Exact engine and official signature files | `d1b8363510d6031b591b4f7554febbabb5b43da09b0af0c550455c1d283c6da9` |
 | Isolated engine and TLS smoke | `855b322de106b21b9782d21e593ed3ea0b803efd792afea2f562b1074755a24c` |
+| Encrypted archive and 1 MiB and 25 MiB loopback transfers | `5ecc96ec426fd4492f0064f372d8122140208232a9a8743e210004a63051260f` |
 | Browser, native scan records and teardown | `1a7240a14f067ffffcb43976a55814d1bd90d3b6fed4ef6b218c6f46d9c296de` |
 | Independent fixture digest and receipt verification | `c298a2bf56862b8420b6b54f4ae67ccde532565728953a4acc8a37ba98f3853b` |
 
