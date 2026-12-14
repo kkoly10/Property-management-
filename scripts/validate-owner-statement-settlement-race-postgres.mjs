@@ -247,7 +247,8 @@ async function verifyCorrectionBlockedByRemittance(psql, connect) {
   const fixture = prepareRace(psql);
   const { admin, command, successor, correction, remittance, v1, v1Id, originalRecords, originals } = fixture;
   const externalRemittanceMinor = 45000;
-  const payment = remittance(randomUUID(), externalRemittanceMinor);
+  const paymentKey = randomUUID();
+  const payment = remittance(paymentKey, externalRemittanceMinor);
   const before = financialHistory(fixture);
   const { first: paid, waitingState, second } = await runRace(connect, fixture, [
     { actor: admin, rpc: payment },
@@ -257,20 +258,53 @@ async function verifyCorrectionBlockedByRemittance(psql, connect) {
   assert.equal(paid.availableOwnerPayableMinor, originalMinor - externalRemittanceMinor);
   const after = financialHistory(fixture);
   assert.deepEqual(after.statements, before.statements);
-  for (const key of ["remittances", "journals", "receipts", "audits", "events"]) {
-    assert.equal(after[key].length, before[key].length + 1);
+  function addedRows(key, count) {
+    const existingIds = new Set(before[key].map(({ id }) => id));
+    assert.deepEqual(after[key].filter(({ id }) => existingIds.has(id)), before[key], `Original ${key} changed`);
+    const added = after[key].filter(({ id }) => !existingIds.has(id));
+    assert.equal(added.length, count, `Unexpected new ${key}`);
+    return added;
   }
-  assert.equal(after.entries.length, before.entries.length + 2);
-  assert.equal(after.journals.find(({ id }) => id === paid.journalTransactionId)?.transaction_type, "owner_remittance");
-  const entries = after.entries.filter(({ journal_transaction_id }) => journal_transaction_id === paid.journalTransactionId);
-  assert.equal(entries.length, 2);
+  const ownerId = fixture.owners[0].ownerEntityId;
+  const [record] = addedRows("remittances", 1);
+  assert.equal(record.id, paid.remittanceId);
+  assert.equal(record.statement_snapshot_id, v1.statementSnapshotId);
+  assert.equal(record.amount_minor, externalRemittanceMinor);
+  assert.equal(record.journal_transaction_id, paid.journalTransactionId);
+  const [journal] = addedRows("journals", 1);
+  assert.equal(journal.id, paid.journalTransactionId);
+  assert.equal(journal.transaction_type, "owner_remittance");
+  assert.equal(journal.source_type, "owner_remittance_record");
+  assert.equal(journal.source_id, record.id);
+  const entries = addedRows("entries", 2);
   assert.equal(entries.reduce((sum, entry) => sum + entry.debit_minor, 0), externalRemittanceMinor);
   assert.equal(entries.reduce((sum, entry) => sum + entry.credit_minor, 0), externalRemittanceMinor);
   for (const entry of entries) {
+    assert.equal(entry.journal_transaction_id, journal.id);
     assert.equal(entry.accounting_book_id, fixture.book.slice(1, -1));
     assert.equal(entry.property_id, fixture.primaryProperty);
-    assert.equal(entry.owner_entity_id, fixture.owners[0].ownerEntityId);
+    assert.equal(entry.owner_entity_id, ownerId);
   }
+  const [receipt] = addedRows("receipts", 1);
+  assert.deepEqual([receipt.route, receipt.idempotency_key, receipt.state, receipt.response_status],
+    ["RecordOwnerRemittance", paymentKey, "completed", 201]);
+  assert.deepEqual([receipt.resource_type, receipt.resource_id, receipt.actor_user_id], ["owner_remittance_record", record.id, admin.id]);
+  assert.deepEqual(receipt.response_body, paid);
+  const [audit] = addedRows("audits", 1);
+  assert.deepEqual([audit.action_code, audit.resource_type, audit.resource_id, audit.correlation_id],
+    ["owner_remittance.recorded", "owner_remittance_record", record.id, journal.correlation_id]);
+  const events = addedRows("events", 2);
+  assert.deepEqual(events.map(({ event_type }) => event_type).sort(), ["notification.requested", "owner_remittance.recorded"]);
+  for (const event of events) {
+    assert.deepEqual([event.aggregate_type, event.aggregate_id, event.correlation_id],
+      ["owner_remittance_record", record.id, journal.correlation_id]);
+  }
+  const recorded = events.find(({ event_type }) => event_type === "owner_remittance.recorded").payload;
+  assert.deepEqual([recorded.remittanceId, recorded.ownerId, recorded.propertyId, recorded.statementSnapshotId, recorded.amountMinor],
+    [record.id, ownerId, fixture.primaryProperty, v1.statementSnapshotId, externalRemittanceMinor]);
+  const notification = events.find(({ event_type }) => event_type === "notification.requested").payload;
+  assert.deepEqual([notification.recipientId, notification.resourceId, notification.templateCode],
+    [ownerId, record.id, "owner_remittance_recorded"]);
   assert.deepEqual(originalRecords(), originals);
   assert.throws(() => command(admin, correction), /OWNER_PAYABLE_BELOW_REMITTED/);
   assert.deepEqual(command(admin, payment), paid);
