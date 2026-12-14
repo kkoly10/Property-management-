@@ -112,20 +112,43 @@ test("records an external owner remittance on a selected earlier finalized serie
   await page.getByLabel("Paid date").fill(today);
   await page.getByLabel("External reference").fill("SYNTHETIC-EARLIER-SERIES-FULL");
   await page.getByLabel("Payment evidence").selectOption(documentId);
-  const posting = page.waitForResponse((response) => new URL(response.url()).pathname === remittances && response.request().method() === "POST");
+  const attempts: { key: string; actor: string; body: string; status: number; receipt: { remittanceId: string;
+    publicReference: string; journalTransactionId: string; statementSnapshotId: string; availableOwnerPayableMinor: number } }[] = [];
+  await page.route(`**${remittances}`, async (route) => {
+    const request = route.request();
+    const response = await route.fetch();
+    const receipt = await response.json();
+    attempts.push({ key: request.headers()["idempotency-key"], actor: request.headers()["x-crecy-expected-actor-id"],
+      body: request.postData()!, status: response.status(), receipt });
+    if (attempts.length === 1 && response.status() === 201) {
+      await route.fulfill({ status: 502, json: { error: "Synthetic gateway lost the committed response." } });
+    } else {
+      await route.fulfill({ response });
+    }
+  });
   await page.getByRole("button", { name: "Record funds paid outside Crecy" }).click();
-  const response = await posting;
-  expect(response.status(), await response.text()).toBe(201);
-  const body = response.request().postDataJSON();
+  await expect(page.getByText("Remittance could not be confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Remittance not recorded", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Amount (USD)")).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  const [committed] = attempts;
+  expect(committed.status).toBe(201);
+  expect(committed.actor).toBe(admin.id);
+  expect(committed.key).toMatch(/^[\da-f-]{36}$/);
+  const body = JSON.parse(committed.body);
   expect(body).toEqual({ organizationId: org.slice(1, -1), ownerEntityId, propertyId: primaryProperty,
     statementSnapshotId: earlier.statementSnapshotId, amountMinor: 110000, currencyCode: "USD", paidOn: today,
     evidenceDocumentId: documentId, externalReference: "SYNTHETIC-EARLIER-SERIES-FULL" });
-  const receipt = await response.json();
-  const replay = await page.request.post(remittances, { data: body,
-    headers: { "idempotency-key": response.request().headers()["idempotency-key"] } });
-  expect(replay.status()).toBe(201);
-  expect(await replay.json()).toEqual(receipt);
+  const receipt = committed.receipt;
+  expect(receipt).toMatchObject({ statementSnapshotId: earlier.statementSnapshotId, availableOwnerPayableMinor: 0 });
+  const { selected: liveStatement } = command(admin, `get_operator_owner_remittance_statement_series(${org},${quote(ownerEntityId)},
+    ${property},${book},${quote(earlier.statementSnapshotId)},null,20)`);
+  expect(liveStatement).toMatchObject({ statementSnapshotId: earlier.statementSnapshotId, availableToRemitMinor: 0 });
+  expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
+  await page.getByRole("button", { name: "Retry the same remittance", exact: true }).click();
   await expect(page.getByText("External remittance recorded", { exact: true })).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual(committed);
   await expect(page.getByText(`${start} – ${end} · v2`, { exact: true })).toHaveCount(1);
   await expect(page.getByText("Available on selected statement", { exact: true }).locator("..").getByText("$0.00", { exact: true })).toBeVisible();
   expect(snapshots()).toBe(original);
@@ -135,6 +158,13 @@ test("records an external owner remittance on a selected earlier finalized serie
       and e.journal_transaction_id=${quote(receipt.journalTransactionId)};`);
   expect(ledger).toEqual({ 1040: -110000, 2100: 110000 });
   expect(sql(`select count(*) from public.owner_remittance_records where organization_id=${org};`)).toBe("1");
+  const receiptId = quote(receipt.remittanceId);
+  const witnesses = read(`select jsonb_build_object(
+    'audit',(select count(*) from audit.audit_events where organization_id=${org} and resource_id=${receiptId} and action_code='owner_remittance.recorded'),
+    'outbox',(select count(*) from private.outbox_events where organization_id=${org} and aggregate_id=${receiptId} and event_type='owner_remittance.recorded'),
+    'completedKeys',(select count(*) from private.idempotency_records where organization_id=${org} and route='RecordOwnerRemittance' and resource_id=${receiptId}
+      and state='completed' and actor_scope=${quote(`user:${admin.id}`)} and idempotency_key=${quote(committed.key)}));`);
+  expect(witnesses).toEqual({ audit: 1, outbox: 1, completedKeys: 1 });
   expect(sql(`select count(*) from public.payment_attempts where organization_id=${org};`)).toBe("0");
 
   await test.step("recover the exact external receipt without widening property authority", async () => {
@@ -174,6 +204,9 @@ test("records an external owner remittance on a selected earlier finalized serie
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
     exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
     exactReceiptHistory: true, neighboringPropertyDenied: true, originalFinalizedDownloads: 2,
-    foreignStatementCursorDenied: true, exactOperatorContextAndRecentReceipt: true, providerCalls: 0 }, null, 2) + "\n");
+    foreignStatementCursorDenied: true, exactOperatorContextAndRecentReceipt: true, providerCalls: 0,
+    lostResponseStatus: 502, canonicalStatuses: attempts.map(({ status }) => status), liveAvailableBeforeRetryMinor: liveStatement.availableToRemitMinor,
+    originalRemittanceId: receipt.remittanceId, originalJournalTransactionId: receipt.journalTransactionId,
+    sameRequestKeyActorAndReceipt: true, oneAuditOutboxAndCompletedKey: true }, null, 2) + "\n");
   await testInfo.attach("older owner remittance evidence", { path: report, contentType: "application/json" });
 });

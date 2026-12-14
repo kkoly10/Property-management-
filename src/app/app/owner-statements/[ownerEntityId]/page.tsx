@@ -11,6 +11,7 @@ import { OwnerRemittanceForm } from "./owner-remittance-form";
 import { OwnerRemittanceStatementOptions } from "./owner-remittance-statement-options";
 import { OwnerStatementPreparation } from "./owner-statement-preparation";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,9 @@ export default async function OwnerStatementPreparationPage({
     : { mode: "unavailable" };
   const selected = series.mode === "ready" && series.selected?.statementSnapshotId === statementId ? series.selected : null;
   const statement = selectionRequested ? selected : owner?.latestStatement ?? null;
+  const reviewAuth = workspace.mode === "ready" && owner?.organizationId === organizationId && statement
+    ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
+  const actorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   function settlementHref(id: string | null, cursor?: string | null) {
     const search = new URLSearchParams({ propertyId: owner?.propertyId ?? "" });
     if (id) search.set("statementId", id);
@@ -68,7 +72,7 @@ export default async function OwnerStatementPreparationPage({
           <AlertTitle>Verify to record a payment</AlertTitle>
           <AlertDescription><Link className="underline" href={`/settings/security/mfa?returnTo=${encodeURIComponent(settlementHref(statementId))}`}>Verify with your authenticator</Link> to record a payment against this statement.</AlertDescription>
         </Alert> : null}
-        <OwnerRemittanceForm key={statement?.statementSnapshotId} owner={owner} statement={statement}
+        <OwnerRemittanceForm key={statement?.statementSnapshotId} owner={owner} actorId={actorId} statement={statement}
           disabled={workspace.mode !== "ready" || owner.settlementVerificationRequired} />
       </>}
     </div>

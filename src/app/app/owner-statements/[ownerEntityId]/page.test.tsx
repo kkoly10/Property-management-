@@ -1,14 +1,24 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OperatorOwnerStatementContext, OwnerRemittanceStatement } from "@/lib/data/owner-statements";
+import { ownerRemittanceActorHeader } from "@/lib/validation/owner-remittances";
+import { OwnerRemittanceForm } from "./owner-remittance-form";
 import OwnerStatementPreparationPage from "./page";
 
-const { context, listSeries, notFound } = vi.hoisted(() => ({ context: vi.fn(), listSeries: vi.fn(), notFound: vi.fn() }));
+const { context, listSeries, notFound, auth, refresh } = vi.hoisted(() => ({
+  context: vi.fn(), listSeries: vi.fn(), notFound: vi.fn(), auth: vi.fn(), refresh: vi.fn(),
+}));
 vi.mock("@/lib/data/owner-statements", () => ({
   getOperatorOwnerStatementContext: context, getOwnerRemittanceStatementSeries: listSeries,
 }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: async () => "organization" }));
-vi.mock("next/navigation", () => ({ notFound, useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: auth } }) }));
+vi.mock("next/navigation", () => ({ notFound, useRouter: () => ({ refresh }) }));
+
+const actorId = "99000000-0000-4000-8000-000000000010";
+const otherActorId = "99000000-0000-4000-8000-000000000011";
+const remittanceId = "99000000-0000-4000-8000-000000000006";
+const journalTransactionId = "99000000-0000-4000-8000-000000000007";
 
 const older: OwnerRemittanceStatement = {
   statementSnapshotId: "99000000-0000-4000-8000-000000000001",
@@ -37,6 +47,8 @@ async function open(query: { statementId?: string; after?: string } = {}) {
 }
 
 beforeEach(() => {
+  auth.mockReset().mockResolvedValue({ data: { user: { id: actorId } }, error: null });
+  refresh.mockReset();
   context.mockReset().mockResolvedValue({ mode: "ready", owner });
   notFound.mockReset().mockImplementation(() => { throw new Error("Not found"); });
   listSeries.mockReset().mockResolvedValue({ mode: "ready", items: [older], selected: null, nextId: null });
@@ -86,9 +98,10 @@ test("still shows the normal newest form when the series projection is unavailab
 test("records against the selected version and uses its exact available amount", async () => {
   context.mockResolvedValue({ mode: "ready", owner: { ...owner, ownerPayableMinor: 82475 } });
   listSeries.mockResolvedValue({ mode: "ready", items: [older], selected: older, nextId: null });
-  const remittanceId = "99000000-0000-4000-8000-000000000006";
   const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(
-    async () => Response.json({ remittanceId, publicReference: "REM-FIXTURE", amountMinor: 42475 }),
+    async (_path, { body }) => Response.json({ remittanceId, publicReference: "REM-FIXTURE", amountMinor: 42475, currencyCode: "USD",
+      statementSnapshotId: older.statementSnapshotId, journalTransactionId, paidOn: JSON.parse(String(body)).paidOn,
+      availableOwnerPayableMinor: 40000 }, { status: 201 }),
   );
   vi.stubGlobal("fetch", request);
   await open({ statementId: older.statementSnapshotId });
@@ -103,6 +116,7 @@ test("records against the selected version and uses its exact available amount",
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   const [url, input] = request.mock.calls[0];
   expect(url).toBe("/api/v1/owner-remittances");
+  expect(new Headers(input.headers).get(ownerRemittanceActorHeader)).toBe(actorId);
   expect(JSON.parse(String(input.body))).toMatchObject({ organizationId: owner.organizationId, ownerEntityId: owner.ownerEntityId,
     propertyId: owner.propertyId, statementSnapshotId: older.statementSnapshotId, amountMinor: 42475,
     evidenceDocumentId: "evidence", externalReference: "SYNTHETIC-CHECK" });
@@ -116,4 +130,48 @@ test("stops before loading statement series when the exact scoped context is abs
   await expect(open()).rejects.toThrow("Not found");
   expect(notFound).toHaveBeenCalledTimes(1);
   expect(listSeries).not.toHaveBeenCalled();
+});
+
+test("retains the exact request after response loss, a zero payable refresh and a mismatched success", async () => {
+  const paidOn = "2026-11-01";
+  const receipt = { remittanceId, publicReference: "REM-FIXTURE", amountMinor: 42475, currencyCode: "USD", paidOn,
+    statementSnapshotId: older.statementSnapshotId, journalTransactionId, availableOwnerPayableMinor: 0 };
+  const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json({ error: "Synthetic gateway error after commit" }, { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ ...receipt, amountMinor: 42474 }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", request);
+  const updatedOwner = { ...owner, ownerPayableMinor: 0 };
+  const settled = { ...older, remittedMinor: older.netOwnerPositionMinor, availableToRemitMinor: 0 };
+  const form = render(<OwnerRemittanceForm owner={owner} actorId={actorId} statement={older} disabled={false} />);
+  fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "424.75" } });
+  fireEvent.change(screen.getByLabelText("Paid date"), { target: { value: paidOn } });
+  fireEvent.change(screen.getByLabelText("External reference"), { target: { value: "SYNTHETIC-ORIGINAL" } });
+  fireEvent.click(screen.getByRole("button", { name: "Record funds paid outside Crecy" }));
+  expect(await screen.findByText("Remittance could not be confirmed")).toBeVisible();
+  expect(screen.queryByText("Remittance not recorded")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Amount (USD)")).toBeDisabled();
+  expect(refresh).not.toHaveBeenCalled();
+
+  form.rerender(<OwnerRemittanceForm owner={updatedOwner} actorId={otherActorId} statement={settled} disabled={false} />);
+  const retry = screen.getByRole("button", { name: "Retry the same remittance" });
+  expect(retry).toBeDisabled();
+  fireEvent.click(retry);
+  expect(request).toHaveBeenCalledOnce();
+
+  form.rerender(<OwnerRemittanceForm owner={updatedOwner} actorId={actorId} statement={settled} disabled={false} />);
+  expect(within(screen.getByText("Available on selected statement").parentElement!).getByText("$0.00")).toBeVisible();
+  expect(retry).toBeEnabled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(screen.queryByText("External remittance recorded")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "View recorded remittance" })).not.toBeInTheDocument();
+  fireEvent.click(retry);
+  expect(await screen.findByText("External remittance recorded")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View recorded remittance" })).toHaveAttribute("href",
+    `/app/owner-statements/owner/remittances?propertyId=property&receipt=${remittanceId}`);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+  expect(request.mock.calls[2]).toEqual(request.mock.calls[0]);
+  expect(refresh).toHaveBeenCalledOnce();
 });
