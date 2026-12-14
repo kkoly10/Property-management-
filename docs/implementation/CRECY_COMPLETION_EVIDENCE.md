@@ -369,6 +369,17 @@ existing command.
 
 ## Latest local qualification
 
+At `4b1fdd7`, connected Chromium recovered the exact recorded $25 refund
+after the initiating operator reloaded the payment after handback (T12).
+Another accountant with finance access to the same property was denied the
+check. One terminal synthetic event posted one matching balanced correction.
+The former resident retained the original $100 receipt with the new $25
+adjustment, and the browser check caused no additional financial writes.
+The tested 285-expand catalog matched before and after the case. Native
+readback verified two local synthetic payment/refund events and zero
+outbound Stripe requests. The 50 focused tests, TypeScript and lint passed.
+[Recorded refund qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#recorded-refund-recovery-after-reload)
+
 At `e3f75da`, the optional professional payment guide opened the exact
 operating entity behind the imported CAD accounting book (W3, UX-06 and
 UX-08). The connected browser repeated the Spanish portfolio import, team
@@ -399,10 +410,9 @@ payment after handback, a real revoke-versus-finalization wait and one balanced
 corrective journal. A subsequent synthetic Stripe event preserved the original
 payment and correction. The exact 284-expand clean and upgraded catalogs
 matched. All 2,410 unit tests and the embedded schema check passed. Real
-Stripe acceptance remains open. Connected browser verification of the new
-after-reload action is also open. A disposable case can stage the matching
-terminal event while the pending row is open, then exercise the original
-initiator's exact check and the same-property noninitiator's denial.
+Stripe acceptance remains open. The subsequent 285 connected case verified
+the after-reload action against a matching terminal event and current
+initiator authority.
 [Recorded refund recovery](./RUNTIME_WORKER_RECOVERY.md#check-the-recorded-refund-after-a-reload)
 
 At `cf567e8`, a clean 283-expand replay and upgrade of the sealed 282 archive

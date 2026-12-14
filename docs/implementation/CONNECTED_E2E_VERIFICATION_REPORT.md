@@ -1,5 +1,37 @@
 # Connected browser verification
 
+## Recorded refund recovery after reload
+
+Exact build `TZhkL3e0k-CFQtewfG2MX` at `4b1fdd7` passed the T12 refund
+recovery case on 285 expand and seven contract migrations. At 390px, the
+original operator reopened the $25 pending refund after handback, on the
+same $100 payment. A second accountant with finance management for the same
+property could see the recorded refund but could neither launch nor request
+its status check. The original operator kept the page open while the local
+processor applied the matching terminal event. The keyboard action returned
+the exact recorded refund and corrective journal through the authenticated
+route. The original resident reopened the same Spanish receipt from the
+receipt register and saw the $25 booked adjustment on the original $100
+payment.
+
+PostgreSQL confirmed one balanced correction to the original accounts, $75
+in active allocation, one refund audit and one outbox event. The original
+receipt and journal hashes were preserved. A comparison from immediately
+after the synthetic event through browser readback found no additional
+financial changes. The disposable runtime admitted exactly one synthetic
+Stripe connection and two scoped inbox rows, one payment event and one
+refund event. Both were processed locally and the browser made zero external
+Stripe or provider command requests. The effective catalog matched before
+and after, and the disposable stack stopped. The 50 focused route, adapter
+and form tests, TypeScript and scoped lint passed.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Managed build, browser readbacks, scoped inbox and shutdown | `34552d886e84c4100edc6c5a09e1d522f77f2eb9ae03b23756ada990e4d70598` |
+| Focused tests, TypeScript, lint and migration checks | `dd65ad74c351ce16c9bd8c6a0ddfc56247edd174a77cfb999ebf2e91fffb595b` |
+
+[Connected browser case](../../e2e-local/recorded-refund-recovery.spec.ts) · [PostgreSQL readback](../../scripts/recorded-refund-recovery-fixture.mjs)
+
 ## Guided payment setup after the first portfolio import
 
 Exact build `qazTv2_f7ba63_szUaGNR` at `e3f75da` passed the professional

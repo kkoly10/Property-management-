@@ -174,6 +174,16 @@ and lint for the changed files. The static evidence seal is
 `2d0c88d11f0470f982eb211854fd46eb80f0038102d781ac3e78c6572eebf5ec`.
 [Request and authority contract](../crecy-v4/14_P0_COMMAND_API_EVENT_CONTRACTS.md#checkrecordedproviderrefund) · [Native fixture](../../scripts/validate-provider-refund-reconciliation-postgres.mjs)
 
+The `4b1fdd7` connected run reopened the pending refund after reload, then
+checked it from the original operator's stale page after one local terminal
+event. The route returned the recorded receipt and its single corrective
+journal. An accountant with finance access to the same property could read
+the refund history and was denied the check. The former resident saw the
+same original $100 receipt and the $25 posted adjustment. Native readback
+confirmed that the browser check changed no financial records and made no
+Stripe requests. Sandbox provider acceptance remains open.
+[Connected refund verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#recorded-refund-recovery-after-reload)
+
 ## Restricted evidence queue
 
 Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.
