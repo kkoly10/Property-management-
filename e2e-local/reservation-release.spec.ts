@@ -179,7 +179,11 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
         await expect(section.getByRole("alert")).toHaveText("The move-in event could not be confirmed.");
         await expect(retry).toBeFocused();
         await expect(submit).toBeDisabled();
-        await expect(page.getByRole("heading", { name: "Release this reservation", exact: true })).toHaveCount(0);
+        await expect(section.locator('input[name="expectedVersion"]')).toHaveValue("1");
+        await expect(page.locator("#move-in-event-2")).toHaveCount(0);
+        const releaseReview = page.locator("section").filter({ has: page.getByRole("heading", { name: "Release this reservation", exact: true }) });
+        await expect(releaseReview.getByRole("link", { name: "Verify with MFA", exact: true })).toBeVisible();
+        await expect(releaseReview.getByRole("button", { name: "Release reservation", exact: true })).toHaveCount(0);
       } finally {
         await page.unroute(actionUrl, dropCommitted);
       }
