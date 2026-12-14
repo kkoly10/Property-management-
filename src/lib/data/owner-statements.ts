@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
-import { getRelationshipInvitationDelivery, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
+import { getRelationshipInvitationDelivery, INVITATION_DELIVERY_STATES, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 import { createClient } from "@/lib/supabase/server";
 import type { DataMode } from "@/lib/data/maintenance";
 
@@ -93,6 +93,36 @@ const remittanceStatementSchema = z.object({
   availableToRemitMinor: z.int().nonnegative(),
   finalizedAt: z.string(),
 });
+
+const preparationPageSize = 25;
+const preparationCursorSchema = z.object({ propertyId: z.uuid(), ownerEntityId: z.uuid() });
+type PreparationCursor = z.infer<typeof preparationCursorSchema>;
+const preparationRowSchema = z.object({
+  ...preparationCursorSchema.shape,
+  organizationId: z.uuid(), accountingBookId: z.uuid(), ownerName: z.string(), propertyName: z.string(),
+  currencyCode: z.string(), effectiveFrom: z.iso.date(), effectiveTo: z.iso.date().nullable(),
+  ownerPayableMinor: z.int(), settlementOnly: z.boolean(), inviteHere: z.boolean(), email: z.string().nullable(),
+  invitationState: z.enum(["active", "invited", "not_invited"]), invitationDelivery: z.enum(INVITATION_DELIVERY_STATES).nullable(),
+  latestStatement: remittanceStatementSchema.nullable(),
+});
+const preparationPageSchema = z.object({
+  items: z.array(preparationRowSchema).max(preparationPageSize), total: z.int().nonnegative(),
+  next: preparationCursorSchema.nullable(), invalidCursor: z.boolean(),
+});
+type PreparationPage = z.infer<typeof preparationPageSchema>;
+const emptyPreparation: PreparationPage = { items: [], total: 0, next: null, invalidCursor: false };
+
+export function ownerStatementPreparationCursor(value: unknown) {
+  if (typeof value !== "string") return null;
+  const [view, propertyId, ownerEntityId, extra] = value.split(".", 4);
+  if (view !== "all" || extra !== undefined) return null;
+  const parsed = preparationCursorSchema.safeParse({ propertyId, ownerEntityId });
+  return parsed.success ? parsed.data : null;
+}
+
+export function ownerStatementPreparationAnchor({ propertyId, ownerEntityId }: PreparationCursor) {
+  return `${propertyId}.${ownerEntityId}`;
+}
 
 const remittanceSeriesSchema = z.object({
   items: z.array(remittanceStatementSchema),
@@ -415,6 +445,34 @@ export async function getOperatorOwnerStatementWorkspace(organizationId: string 
     };
   } catch {
     return { mode: "error", owners: [], requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOperatorOwnerStatementPreparationPage(organizationId: string | null, after: PreparationCursor | null): Promise<
+  PreparationPage & { mode: DataMode; requestId?: string }
+> {
+  if (!getPublicSupabaseConfig()) {
+    const preview = preparationRowSchema.parse({ ...previewContext, inviteHere: true });
+    return { ...emptyPreparation, mode: "setup", total: 1, items: after ? [] : [preview], invalidCursor: Boolean(after) };
+  }
+  if (!organizationId) return { ...emptyPreparation, mode: "error" };
+
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_owner_statement_preparation_page", {
+      p_organization_id: organizationId, p_after_property_id: after?.propertyId ?? null,
+      p_after_owner_entity_id: after?.ownerEntityId ?? null, p_limit: preparationPageSize,
+    });
+    if (error) throw error;
+    const page = preparationPageSchema.parse(data);
+    const last = page.items.at(-1);
+    if (page.items.some((row) => row.organizationId !== organizationId.toLowerCase())
+      || (page.next && (page.items.length !== preparationPageSize || !last
+        || ownerStatementPreparationAnchor(page.next) !== ownerStatementPreparationAnchor(last)))) {
+      throw new Error("Invalid owner statement preparation page.");
+    }
+    return { ...page, mode: "ready" };
+  } catch {
+    return { ...emptyPreparation, mode: "error", requestId: crypto.randomUUID() };
   }
 }
 
