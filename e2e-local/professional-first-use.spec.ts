@@ -32,6 +32,44 @@ function serviceCommand<T>(expression: string): T {
   return nativeSql<T>(`begin; set local role service_role; select to_json(${expression}); commit;`);
 }
 
+async function withSetupReadUnavailable(relation: "public.accounting_books" | "public.properties", check: () => Promise<void>) {
+  type TableGrant = { grantee: string; grantor: string; privilege: string; grantable: boolean };
+  const readAccess = () => nativeSql<{ owner: string; canReadId: boolean; columns: string[]; grants: TableGrant[] }>(`
+    select jsonb_build_object('owner', pg_get_userbyid(c.relowner),
+      'canReadId', has_column_privilege('authenticated', c.oid, 'id', 'SELECT'),
+      'columns', coalesce((select jsonb_agg(a.attname order by a.attnum, g.grantor)
+        from pg_attribute a cross join lateral aclexplode(a.attacl) g
+        where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+          and g.grantee='authenticated'::regrole and g.privilege_type='SELECT'), '[]'::jsonb),
+      'grants', coalesce((select jsonb_agg(jsonb_build_object(
+        'grantee', pg_get_userbyid(g.grantee), 'grantor', pg_get_userbyid(g.grantor),
+        'privilege', g.privilege_type, 'grantable', g.is_grantable)
+        order by g.grantee, g.grantor, g.privilege_type, g.is_grantable)
+        from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) g), '[]'::jsonb))
+    from pg_class c where c.oid=${literal(relation)}::regclass;
+  `);
+  const originalAccess = readAccess();
+  const isAuthenticatedSelect = (grant: TableGrant) => grant.grantee === "authenticated" && grant.privilege === "SELECT";
+  const directSelect = originalAccess.grants.filter(isAuthenticatedSelect);
+  expect(originalAccess.canReadId).toBe(true);
+  expect(originalAccess.columns).toEqual([]);
+  expect(directSelect).toHaveLength(1);
+  expect(directSelect[0].grantor).toBe(originalAccess.owner);
+  const ownerRole = `"${originalAccess.owner.replaceAll('"', '""')}"`;
+  const changeAccess = (statement: string) => nativeSql<number>(`begin; set local role ${ownerRole}; ${statement}; commit; select 1;`);
+  try {
+    // Withhold one direct read in the disposable stack and leave the RPC policies intact.
+    changeAccess(`revoke select on table ${relation} from authenticated restrict`);
+    expect(readAccess()).toEqual({
+      ...originalAccess, canReadId: false, grants: originalAccess.grants.filter((grant) => !isAuthenticatedSelect(grant)),
+    });
+    await check();
+  } finally {
+    changeAccess(`grant select on table ${relation} to authenticated${directSelect[0].grantable ? " with grant option" : ""}`);
+    expect(readAccess()).toEqual(originalAccess);
+  }
+}
+
 function expectNarrow(page: Page) {
   return expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
     .toBeLessThanOrEqual(1);
@@ -128,6 +166,49 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await second.getByLabel("Legal name").fill(company);
       await second.getByRole("button", { name: "Save draft" }).click();
       await expect(second.getByRole("status").filter({ hasText: "Draft saved" })).toBeVisible();
+
+      await test.step("retry the Spanish entity page before exposing the saved draft or book actions", async () => {
+        const readSavedDraft = () => nativeSql<{
+          organizationId: string; revision: number; draft: { legalName: string }; receipt: unknown; openBooks: number;
+        }>(`
+          select jsonb_build_object('organizationId', o.id, 'revision', s.revision,
+            'draft', s.draft, 'receipt', s.operation_receipt, 'openBooks',
+            (select count(*) from public.accounting_books b where b.organization_id=o.id and b.status='open'))
+          from private.workspace_book_setup s join public.organizations o on o.id=s.organization_id
+          where o.slug=${literal(slug)} and s.updated_by=${literal(actor)}::uuid;
+        `);
+        const saved = readSavedDraft();
+        expect(saved).toMatchObject({ revision: 1, draft: { legalName: company }, receipt: null, openBooks: 0 });
+        const retryPath = "/onboarding/entity?lang=es-MX";
+        const destination = `${baseURL}${retryPath}`;
+        const notice = first.getByRole("alert").filter({ hasText: "No pudimos comprobar si este espacio de trabajo ya tiene un libro contable abierto." });
+        const retry = first.getByRole("link", { name: "Vuelve a cargar la configuración de la entidad", exact: true });
+        await withSetupReadUnavailable("public.accounting_books", async () => {
+          await first.goto(retryPath);
+          await expect(first).toHaveURL(destination);
+          await expect(notice).toBeVisible();
+          await expect(first.getByLabel("Nombre legal", { exact: true })).toHaveCount(0);
+          await expect(first.getByRole("button", { name: "Guarda el borrador", exact: true })).toHaveCount(0);
+          await expect(first.getByRole("button", { name: "Crea la entidad y el libro", exact: true })).toHaveCount(0);
+          await expect(retry).toHaveAttribute("href", retryPath);
+        });
+        const reloaded = first.waitForRequest((request) => request.isNavigationRequest() && request.method() === "GET"
+          && request.url() === destination);
+        await retry.press("Enter");
+        await reloaded;
+        await expect(first).toHaveURL(destination);
+        await expect(notice).toHaveCount(0);
+        await expect(first.getByLabel("Nombre legal", { exact: true })).toHaveValue(company);
+        await expect(first.getByLabel("Moneda funcional", { exact: true })).toHaveValue("CAD");
+        await expect(first.locator('input[name="revision"]')).toHaveValue(String(saved.revision));
+        expect(readSavedDraft()).toEqual(saved);
+        await testInfo.attach("professional entity setup read recovery", {
+          contentType: "application/json",
+          body: JSON.stringify({ locale: "es-MX", retryPath, organizationId: saved.organizationId,
+            draftRevision: saved.revision, directReadDenied: true, originalAclRestored: true,
+            writeControlsHidden: true, exactDraftRecovered: true, draftUnchanged: true, booksCreated: 0 }),
+        });
+      });
 
       await first.goto("/app?lang=es-MX");
       await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
@@ -387,48 +468,16 @@ test("a professional operator resumes setup and imports the first portfolio in S
       }
       await expectScopedDashboard();
 
-      type TableGrant = { grantee: string; grantor: string; privilege: string; grantable: boolean };
-      const readAccess = () => nativeSql<{ owner: string; canReadId: boolean; columns: string[]; grants: TableGrant[] }>(`
-        select jsonb_build_object('owner', pg_get_userbyid(c.relowner),
-          'canReadId', has_column_privilege('authenticated', c.oid, 'id', 'SELECT'),
-          'columns', coalesce((select jsonb_agg(a.attname order by a.attnum, g.grantor)
-            from pg_attribute a cross join lateral aclexplode(a.attacl) g
-            where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
-              and g.grantee='authenticated'::regrole and g.privilege_type='SELECT'), '[]'::jsonb),
-          'grants', coalesce((select jsonb_agg(jsonb_build_object(
-            'grantee', pg_get_userbyid(g.grantee), 'grantor', pg_get_userbyid(g.grantor),
-            'privilege', g.privilege_type, 'grantable', g.is_grantable)
-            order by g.grantee, g.grantor, g.privilege_type, g.is_grantable)
-            from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) g), '[]'::jsonb))
-        from pg_class c where c.oid='public.properties'::regclass;
-      `);
-      const originalAccess = readAccess();
-      const isAuthenticatedSelect = (grant: TableGrant) => grant.grantee === "authenticated" && grant.privilege === "SELECT";
-      const directSelect = originalAccess.grants.filter(isAuthenticatedSelect);
-      expect(originalAccess.canReadId).toBe(true);
-      expect(originalAccess.columns).toEqual([]);
-      expect(directSelect).toHaveLength(1);
-      expect(directSelect[0].grantor).toBe(originalAccess.owner);
-      const ownerRole = `"${originalAccess.owner.replaceAll('"', '""')}"`;
-      const changeAccess = (statement: string) => nativeSql<number>(`begin; set local role ${ownerRole}; ${statement}; commit; select 1;`);
       const notice = first.getByRole("alert").filter({ hasText: "No se pudo consultar el avance de la configuración" });
       const retry = notice.getByRole("link", { name: "Vuelve a cargar el avance de la configuración", exact: true });
-      try {
-        // Withhold one direct read in this disposable stack. The command-center RPC keeps its normal authority.
-        changeAccess("revoke select on table public.properties from authenticated restrict");
-        expect(readAccess()).toEqual({
-          ...originalAccess, canReadId: false, grants: originalAccess.grants.filter((grant) => !isAuthenticatedSelect(grant)),
-        });
+      await withSetupReadUnavailable("public.properties", async () => {
         await first.reload();
         await expect(notice).toBeVisible();
         await expectScopedDashboard();
         const retryURL = new URL((await retry.getAttribute("href"))!, baseURL);
         expect(retryURL.pathname).toBe("/app");
         expect(Object.fromEntries(retryURL.searchParams)).toEqual(selected);
-      } finally {
-        changeAccess(`grant select on table public.properties to authenticated${directSelect[0].grantable ? " with grant option" : ""}`);
-        expect(readAccess()).toEqual(originalAccess);
-      }
+      });
 
       const reloaded = first.waitForRequest((request) => request.isNavigationRequest() && request.method() === "GET"
         && matchesScope(new URL(request.url())));
