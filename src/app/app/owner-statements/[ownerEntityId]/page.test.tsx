@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OperatorOwnerStatementContext, OwnerRemittanceStatement } from "@/lib/data/owner-statements";
+import { paymentReviewActorHeader } from "@/lib/validation/finance";
 import { ownerRemittanceActorHeader } from "@/lib/validation/owner-remittances";
 import { ownerPayableBelowRemittedCode } from "@/lib/validation/owner-statements";
 import { OwnerRemittanceForm } from "./owner-remittance-form";
+import { OwnerStatementPreparation } from "./owner-statement-preparation";
 import OwnerStatementPreparationPage from "./page";
 
 const { context, listSeries, notFound, auth, refresh } = vi.hoisted(() => ({
@@ -133,6 +135,19 @@ test("stops before loading statement series when the exact scoped context is abs
   expect(listSeries).not.toHaveBeenCalled();
 });
 
+test("verifies the actor on a ready first-statement page and explains a failed verification", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false, latestStatement: null } });
+  auth.mockRejectedValueOnce(new Error("Unable to verify the account"));
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  await open();
+  expect(auth).toHaveBeenCalledOnce();
+  expect(screen.getByText("Account verification unavailable")).toBeVisible();
+  expect(screen.getByText("Refresh this page or sign in again to prepare a statement.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Recalculate" })).toBeDisabled();
+  expect(request).not.toHaveBeenCalled();
+});
+
 test("retains the exact request after response loss, a zero payable refresh and a mismatched success", async () => {
   const paidOn = "2026-11-01";
   const receipt = { remittanceId, publicReference: "REM-FIXTURE", amountMinor: 42475, currencyCode: "USD", paidOn,
@@ -183,6 +198,11 @@ const draftForOlderPeriod = {
   managementFeeMinor: 0, netOwnerPositionMinor: 55000, sourceEntryCount: 1, sourceTransactionCount: 1,
   ledgerCutoffPostedAt: "2026-10-01T00:00:00Z", lines: [], sha256Hex: draftHash,
 };
+const correctedDraft = { ...draftForOlderPeriod, finalizedVersion: {
+  statementSnapshotId: older.statementSnapshotId, versionNumber: older.versionNumber, matchesCalculation: false,
+} };
+const finalizationReceipt = { statementSnapshotId: "99000000-0000-4000-8000-000000000012",
+  statementSeriesId: older.statementSeriesId, versionNumber: 3, currencyCode: "USD", sha256Hex: draftHash };
 
 function calculateOlderPeriod() {
   fireEvent.change(screen.getByLabelText("Period start"), { target: { value: older.periodStart } });
@@ -192,12 +212,9 @@ function calculateOlderPeriod() {
 
 test("uses the exact older period's finalized version when issuing a correction", async () => {
   context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
-  const finalizeId = "99000000-0000-4000-8000-000000000012";
   const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>()
-    .mockResolvedValueOnce(Response.json({ ...draftForOlderPeriod, finalizedVersion: {
-      statementSnapshotId: older.statementSnapshotId, versionNumber: older.versionNumber, matchesCalculation: false,
-    } }))
-    .mockResolvedValueOnce(Response.json({ statementSnapshotId: finalizeId, versionNumber: 3 }, { status: 201 }));
+    .mockResolvedValueOnce(Response.json(correctedDraft))
+    .mockResolvedValueOnce(Response.json(finalizationReceipt, { status: 201 }));
   vi.stubGlobal("fetch", request);
   await open();
   expect(screen.getByText(`Latest finalized period: ${newest.periodStart} – ${newest.periodEnd}`)).toBeVisible();
@@ -209,12 +226,72 @@ test("uses the exact older period's finalized version when issuing a correction"
   expect(submit).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: "Include the later recorded expense" } });
   fireEvent.click(submit);
-  expect(await screen.findByText(new RegExp(finalizeId))).toBeVisible();
+  expect(await screen.findByText(new RegExp(finalizationReceipt.statementSnapshotId))).toBeVisible();
   expect(request.mock.calls[1][0]).toBe("/api/v1/owner-statements/finalize");
+  expect(new Headers(request.mock.calls[1][1].headers).get(paymentReviewActorHeader)).toBe(actorId);
   expect(JSON.parse(String(request.mock.calls[1][1].body))).toEqual({ organizationId: owner.organizationId,
     accountingBookId: owner.accountingBookId, ownerEntityId: owner.ownerEntityId, propertyId: owner.propertyId,
     periodStart: older.periodStart, periodEnd: older.periodEnd, expectedCalculationHash: draftHash,
     correctionReason: "Include the later recorded expense" });
+});
+
+test("keeps the correction editable after an initial scope denial and freezes the first unconfirmed submission", async () => {
+  const scopeDenied = { code: "REVIEW_SCOPE_CHANGED", error: "Return to the original account and workspace to continue." };
+  const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json(correctedDraft))
+    .mockResolvedValueOnce(Response.json(scopeDenied, { status: 409 }))
+    .mockResolvedValueOnce(new Response("Synthetic lost acknowledgement", { status: 201 }))
+    .mockResolvedValueOnce(Response.json(scopeDenied, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ...finalizationReceipt, sha256Hex: "8".repeat(64) }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json(finalizationReceipt, { status: 201 }));
+  vi.stubGlobal("fetch", request);
+  const props = { owner: { ...owner, settlementOnly: false }, disabled: false, defaultPeriodStart: older.periodStart,
+    defaultPeriodEnd: older.periodEnd };
+  const view = render(<OwnerStatementPreparation {...props} actorId={actorId} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recalculate" }));
+  await screen.findByText("Correcting version 2 for this period");
+  const reason = screen.getByLabelText("Correction reason");
+  fireEvent.change(reason, { target: { value: "Initial reviewed reason" } });
+  const submit = screen.getByRole("button", { name: "Finalize immutable snapshot" });
+  fireEvent.click(submit);
+  expect(await screen.findByText(scopeDenied.error)).toBeVisible();
+  expect(reason).toBeEnabled();
+  expect(screen.getByLabelText("Period start")).toBeEnabled();
+
+  fireEvent.change(reason, { target: { value: "Final reviewed correction reason" } });
+  fireEvent.click(submit);
+  expect(await screen.findByText("Finalization could not be confirmed")).toBeVisible();
+  expect(reason).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Recalculate" })).toBeDisabled();
+  expect(screen.getByLabelText("Period start")).toBeDisabled();
+
+  const retry = screen.getByRole("button", { name: "Retry the same finalization" });
+  view.rerender(<OwnerStatementPreparation {...props} actorId={otherActorId} />);
+  expect(retry).toBeDisabled();
+  fireEvent.click(retry);
+  expect(request).toHaveBeenCalledTimes(3);
+  view.rerender(<OwnerStatementPreparation {...props} actorId={actorId} />);
+  fireEvent.click(retry);
+  expect(await screen.findByText(scopeDenied.error)).toBeVisible();
+  expect(screen.getByText("Finalization could not be confirmed")).toBeVisible();
+  expect(reason).toBeDisabled();
+
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(screen.queryByText("Statement finalized", { exact: true })).not.toBeInTheDocument();
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  expect(await screen.findByText(new RegExp(finalizationReceipt.statementSnapshotId))).toBeVisible();
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(6);
+  const [, frozen] = request.mock.calls[2];
+  const header = new Headers(frozen.headers);
+  expect(header.get(paymentReviewActorHeader)).toBe(actorId);
+  expect(header.get("idempotency-key")).toBe(new Headers(request.mock.calls[1][1].headers).get("idempotency-key"));
+  expect(JSON.parse(String(frozen.body))).toMatchObject({ correctionReason: "Final reviewed correction reason",
+    expectedCalculationHash: draftHash, propertyId: owner.propertyId, accountingBookId: owner.accountingBookId,
+    organizationId: owner.organizationId, ownerEntityId: owner.ownerEntityId, periodStart: older.periodStart, periodEnd: older.periodEnd });
+  for (const call of request.mock.calls.slice(3)) expect(call).toEqual(request.mock.calls[2]);
 });
 
 test("offers the original export for an exact already-finalized calculation without another write", async () => {

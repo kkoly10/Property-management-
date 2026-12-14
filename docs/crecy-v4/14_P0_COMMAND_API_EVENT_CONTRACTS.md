@@ -602,10 +602,10 @@ Pricing intent records a validated plan, country and interval for the verified s
 interface FinalizeOwnerStatementRequest {
   organizationId:string; accountingBookId:string; ownerEntityId:string; propertyId:string;
   periodStart:string; periodEnd:string;
-  expectedCalculationHash:string;
+  expectedCalculationHash:string; correctionReason?:string;
 }
 interface FinalizeOwnerStatementResponse {
-  statementSnapshotId:string; currencyCode:string;
+  statementSnapshotId:string; statementSeriesId:string; versionNumber:number; currencyCode:string;
   incomeMinor:number; expenseMinor:number; managementFeeMinor:number; netOwnerPositionMinor:number;
   sha256Hex:string;
 }
@@ -614,6 +614,14 @@ interface FinalizeOwnerStatementResponse {
 Permission: `owner.manage` + `finance.manage`.  
 Rules: only posted entries; one currency/book; period stable; snapshot append-only; no payout transmission.  
 Events: `owner_statement.finalized`, `notification.requested`.
+
+The operator form sends the verified review actor using
+`x-crecy-expected-actor-id` and a UUID `idempotency-key`. The route checks
+the current actor and selected workspace before posting. A retry of an
+unconfirmed outcome carries the original book, period, owner, property,
+calculation hash, correction reason and key. The form confirms a receipt
+with the original calculation hash and currency. Explicit API calls without
+the review header continue to use the existing database authority checks.
 
 #### Review executed management agreement evidence
 

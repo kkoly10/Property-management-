@@ -44,7 +44,7 @@ export default async function OwnerStatementPreparationPage({
     : { mode: "unavailable" };
   const selected = series.mode === "ready" && series.selected?.statementSnapshotId === statementId ? series.selected : null;
   const statement = selectionRequested ? selected : owner?.latestStatement ?? null;
-  const reviewAuth = workspace.mode === "ready" && owner?.organizationId === organizationId && statement
+  const reviewAuth = workspace.mode === "ready" && owner && owner.organizationId === organizationId && (!owner.settlementOnly || statement)
     ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
   const actorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   function settlementHref(id: string | null, cursor?: string | null) {
@@ -94,7 +94,7 @@ export default async function OwnerStatementPreparationPage({
     {workspace.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Statement preview</AlertTitle><AlertDescription>Calculation and finalization are disabled until Supabase is connected.</AlertDescription></Alert> : null}
     {workspace.mode === "error" || !owner ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Statement preparation unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription></Alert> : <OwnerStatementPreparation
       key={[owner.organizationId, owner.ownerEntityId, owner.propertyId, owner.accountingBookId].join(":")}
-      owner={owner} defaultPeriodStart={period.start} defaultPeriodEnd={period.end} disabled={workspace.mode !== "ready"} />}
+      owner={owner} actorId={actorId} defaultPeriodStart={period.start} defaultPeriodEnd={period.end} disabled={workspace.mode !== "ready"} />}
     {settlement}
   </div>;
 }

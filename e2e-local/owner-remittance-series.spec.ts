@@ -8,10 +8,12 @@ import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 const remittances = "/api/v1/owner-remittances";
 const ownerCsv = (snapshotId: string) => `/api/v1/owner-statements/${snapshotId}/export`;
 const finalizeStatementPath = "/api/v1/owner-statements/finalize";
+type StatementConfirmation = { statementSnapshotId: string; statementSeriesId: string; versionNumber: number;
+  netOwnerPositionMinor: number; sha256Hex: string };
 const key = () => quote(randomUUID());
 
 test("records an external owner remittance on a selected earlier finalized series", async ({ page, browser, baseURL }, testInfo) => {
-  const { sql, read, command, admin, successor, password, org, book, property, primaryProperty, separateProperty, owners, episode, today } = await prepareLocalMaintenance();
+  const { sql, read, command, admin, successor, password, org, book, property, primaryProperty, separateProperty, owners, episode, today, nonce } = await prepareLocalMaintenance();
   const [{ ownerEntityId }, sibling] = owners;
   const schedule = quote(episode.chargeScheduleId);
   const [start, end] = sql("select current_date-12,current_date-11;").split("|");
@@ -61,14 +63,100 @@ test("records an external owner remittance on a selected earlier finalized serie
     const finalizeButton = page.getByRole("button", { name: "Finalize immutable snapshot" });
     await expect(finalizeButton).toBeDisabled();
     await page.getByLabel("Correction reason").fill(reason);
-    const posted = page.waitForResponse((response) => new URL(response.url()).pathname === finalizeStatementPath && response.request().method() === "POST");
-    await finalizeButton.click();
-    const response = await posted;
-    expect(response.status()).toBe(201);
-    expect(response.request().postDataJSON()).toMatchObject({ correctionReason: reason, periodStart: start, periodEnd: end,
-      ownerEntityId, propertyId: primaryProperty, accountingBookId: book.slice(1, -1) });
-    const corrected = await response.json() as { statementSnapshotId: string; statementSeriesId: string; versionNumber: number;
-      netOwnerPositionMinor: number; sha256Hex: string };
+    const { organizationId: alternateId } = read<{ organizationId: string }>(`set role service_role; select public.create_organization_as_actor(
+      ${quote(admin.id)},'Synthetic statement alternate',${quote(`statement-review-alt-${nonce}`)},'property_manager','US','en-US','America/New_York',
+      'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()});`);
+    const originalId = org.slice(1, -1);
+    const switcher = await page.context().newPage();
+    async function selectWorkspace(organizationId: string) {
+      const chooser = switcher.getByTestId("organization-context-unselected");
+      const options = await chooser.isVisible() ? chooser : switcher.getByTestId("organization-switcher-options");
+      await options.locator(`button[name="organizationId"][value="${organizationId}"]`).click();
+      await expect(switcher.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", organizationId);
+    }
+
+    const captured: { key: string; actor: string; body: string; status: number; receipt: unknown }[] = [];
+    const intercepted = `**${finalizeStatementPath}`;
+    const denial = page.getByText("The signed-in account or workspace changed. Return to the original account and workspace to continue.", { exact: true });
+    const unconfirmed = page.getByText("Finalization could not be confirmed", { exact: true });
+    const retry = page.getByRole("button", { name: "Retry the same finalization", exact: true });
+    let lost = false;
+    await page.route(intercepted, async (route) => {
+      const request = route.request();
+      const upstream = await route.fetch({ maxRetries: 0 });
+      captured.push({ key: request.headers()["idempotency-key"] ?? "", actor: request.headers()["x-crecy-expected-actor-id"] ?? "",
+        body: request.postData() ?? "", status: upstream.status(), receipt: await upstream.json() });
+      if (!lost && upstream.status() === 201) {
+        lost = true;
+        await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after confirmed finalization" } });
+      } else await route.fulfill({ response: upstream });
+    });
+    function correctionEffects(idempotencyKey: string) {
+      return read<{ versions: number; journals: number; audit: number; finalizedOutbox: number; notificationOutbox: number; completedKeys: number }>(`
+        with newer as (select id from reporting.owner_statement_snapshots where organization_id=${org} and statement_series_id=${quote(prior.statementSeriesId)}
+          and version_number>${prior.versionNumber})
+        select jsonb_build_object(
+          'versions',(select count(*) from newer),
+          'journals',(select count(*) from public.journal_transactions where organization_id=${org} and source_type='owner_statement_snapshot'
+            and transaction_type='owner_statement_accrual_correction' and source_id in(select id from newer)),
+          'audit',(select count(*) from audit.audit_events where organization_id=${org} and action_code='owner_statement.finalized'
+            and resource_id in(select id from newer)),
+          'finalizedOutbox',(select count(*) from private.outbox_events where organization_id=${org} and event_type='owner_statement.finalized'
+            and aggregate_id in(select id from newer)),
+          'notificationOutbox',(select count(*) from private.outbox_events where organization_id=${org} and event_type='notification.requested'
+            and aggregate_id in(select id from newer)),
+          'completedKeys',(select count(*) from private.idempotency_records where organization_id in (${org},${quote(alternateId)})
+            and route='FinalizeOwnerStatement' and state='completed' and actor_scope=${quote(`user:${admin.id}`)} and idempotency_key=${quote(idempotencyKey)}));`);
+    }
+
+    let corrected: StatementConfirmation;
+    try {
+      await switcher.goto("/app");
+      await selectWorkspace(alternateId);
+      await finalizeButton.click();
+      await expect(denial).toBeVisible();
+      await expect(page.getByLabel("Correction reason")).toBeEnabled();
+      expect(captured).toHaveLength(1);
+      expect(captured[0]).toMatchObject({ status: 409, actor: admin.id, receipt: { code: "REVIEW_SCOPE_CHANGED" } });
+      expect(captured[0].key).toMatch(/^[0-9a-f-]{36}$/);
+      expect(correctionEffects(captured[0].key)).toEqual({ versions: 0, journals: 0, audit: 0, finalizedOutbox: 0, notificationOutbox: 0, completedKeys: 0 });
+
+      await selectWorkspace(originalId);
+      await finalizeButton.click();
+      await expect(unconfirmed).toBeVisible();
+      await expect(page.getByLabel("Correction reason")).toBeDisabled();
+      expect(captured.map(({ status }) => status)).toEqual([409, 201]);
+      corrected = captured[1].receipt as StatementConfirmation;
+      const committed = correctionEffects(captured[0].key);
+      expect(committed).toEqual({ versions: 1, journals: 1, audit: 1, finalizedOutbox: 1, notificationOutbox: 1, completedKeys: 1 });
+
+      await selectWorkspace(alternateId);
+      await retry.click();
+      await expect(denial).toBeVisible();
+      await expect(unconfirmed).toBeVisible();
+      await expect(page.getByLabel("Period start")).toBeDisabled();
+      expect(correctionEffects(captured[0].key)).toEqual(committed);
+
+      await selectWorkspace(originalId);
+      await retry.click();
+      await expect(page.getByText("Statement finalized", { exact: true })).toBeVisible();
+      expect(captured.map(({ status }) => status)).toEqual([409, 201, 409, 201]);
+      const requestBytes = ({ key, actor, body }: typeof captured[number]) => ({ key, actor, body });
+      expect(captured.map(requestBytes)).toEqual(Array.from({ length: 4 }, () => requestBytes(captured[0])));
+      expect(captured[3]).toEqual(captured[1]);
+      expect(correctionEffects(captured[0].key)).toEqual(committed);
+      expect(JSON.parse(captured[0].body)).toMatchObject({ organizationId: originalId, correctionReason: reason,
+        periodStart: start, periodEnd: end, ownerEntityId, propertyId: primaryProperty, accountingBookId: book.slice(1, -1),
+        expectedCalculationHash: corrected.sha256Hex });
+      await testInfo.attach("owner-statement-correction-review", { contentType: "application/json", body: JSON.stringify({
+        snapshotId: corrected.statementSnapshotId, priorSnapshotId: prior.statementSnapshotId, reviewScope: originalId, reviewActorId: admin.id,
+        digest: corrected.sha256Hex, key: captured[0].key, statuses: captured.map(({ status }) => status),
+        lostHttpStatus: 502, sameRequestAndReceipt: true, initialDeniedEffects: 0, committed,
+      }) });
+    } finally {
+      await page.unroute(intercepted);
+      await switcher.close();
+    }
     expect(corrected).toMatchObject({ versionNumber: 2, netOwnerPositionMinor: 110000, statementSeriesId: prior.statementSeriesId });
     expect(corrected.sha256Hex).not.toBe(prior.sha256Hex);
     expect(read(`select jsonb_build_object('supersedes',supersedes_snapshot_id,'reason',correction_reason)
