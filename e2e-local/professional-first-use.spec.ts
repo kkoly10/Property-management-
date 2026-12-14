@@ -143,6 +143,24 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await first.screenshot({ path: testInfo.outputPath("390px-professional-import-first.png"), fullPage: true });
     });
 
+    await test.step("open the public assessment and return to the exact Spanish portfolio setup", async () => {
+      const book = first.getByLabel("Entidad operativa y libro contable", { exact: true });
+      const bookId = await book.inputValue();
+      expect(bookId).toMatch(/^[0-9a-f-]{36}$/);
+      const assessment = first.getByRole("link", { name: "Solicita una evaluación de implementación (formulario en inglés)", exact: true });
+      await expect(assessment).toHaveAttribute("href", "/enterprise");
+      await expect(assessment).toHaveAttribute("hreflang", "en");
+      await expect(assessment).toHaveAttribute("referrerpolicy", "no-referrer");
+      await expectNarrow(first);
+      await assessment.press("Enter");
+      await expect(first).toHaveURL(`${baseURL}/enterprise`);
+      await expect(first.getByRole("heading", { name: "Request an implementation assessment", exact: true })).toBeVisible();
+      await first.goBack();
+      await expect(first).toHaveURL(`${baseURL}/onboarding/property?lang=es-MX`);
+      await expect(book).toHaveValue(bookId);
+      expect(propertyCount()).toBe(0);
+    });
+
     await test.step("defer setup and resume it from the localized command center without creating inventory", async () => {
       await first.getByRole("link", { name: "Continúa después", exact: true }).click();
       await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);

@@ -49,6 +49,19 @@ it("localizes manual, import and continue-later handoffs without changing the se
 });
 
 it.each([
+  { parameters: english, label: "Request an implementation assessment" },
+  { parameters: spanish, label: "Solicita una evaluación de implementación (formulario en inglés)" },
+])("opens the public assessment from the professional setup choices ($label)", async ({ parameters, label }) => {
+  getAssistedCase.mockResolvedValue({ mode: "ready", workspaceCase: null });
+  render(await PropertyOnboardingPage(parameters));
+
+  const request = screen.getByRole("link", { name: label });
+  expect(request).toHaveAttribute("href", "/enterprise");
+  expect(request).toHaveAttribute("hreflang", "en");
+  expect(request).toHaveAttribute("referrerpolicy", "no-referrer");
+});
+
+it.each([
   {
     parameters: english, lang: null, unavailable: "Property draft unavailable", retry: "Reload property setup",
     helper: "Reload this step before entering property details.", create: "Create property", save: "Save property draft",
@@ -106,6 +119,7 @@ it("retains the disconnected preview without reading a workspace draft", async (
   expect(screen.getByLabelText("Entidad operativa y libro contable")).toHaveValue(books[0].id);
   expect(screen.queryByRole("button", { name: "Guarda el borrador de la propiedad" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Vuelve a cargar la configuración de la propiedad" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Solicita una evaluación de implementación/ })).not.toBeInTheDocument();
 });
 
 it.each([
@@ -136,6 +150,7 @@ it("does not offer assisted or import choices in the landlord path", async () =>
   render(await PropertyOnboardingPage({ searchParams: Promise.resolve({}) }));
   expect(getAssistedCase).not.toHaveBeenCalled();
   expect(screen.queryByRole("link", { name: "Import portfolio" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Request an implementation assessment" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Continue later" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Create property" })).toBeVisible();
 });
