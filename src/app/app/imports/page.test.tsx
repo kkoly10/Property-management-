@@ -35,6 +35,13 @@ it("shows workspace-wide totals, page links and the exact job despite a one-row 
   expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", `/app/imports?view=completed&after=completed.${nextId}`);
 });
 
+it("keeps Spanish while explicitly choosing an exact import or browsing another page", async () => {
+  render(await ImportsPage({ searchParams: Promise.resolve({ lang: "es-MX" }) }));
+  expect(screen.getByRole("link", { name: /Exact older portfolio/ })).toHaveAttribute("href", `/app/imports/${jobId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Completed (301)" })).toHaveAttribute("href", "/app/imports?view=completed&lang=es-MX");
+  expect(screen.getByRole("link", { name: "Página siguiente" })).toHaveAttribute("href", `/app/imports?view=all&lang=es-MX&after=all.${nextId}`);
+});
+
 it("keeps the current view and lets the operator restart from a stale cursor", async () => {
   rpc.mockResolvedValue({ data: { ...ready, items: [], nextId: null, invalidCursor: true }, error: null });
   render(await ImportsPage({ searchParams: Promise.resolve({ view: "attention", after: `attention.${nextId}` }) }));

@@ -5,9 +5,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCenterState, importRegisterViews } from "@/lib/data/imports";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { portalHref } from "@/lib/portal-href";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +23,16 @@ function badgeVariant(status: string): "success" | "warning" | "info" | "neutral
 }
 
 export default async function ImportsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string | string[]; after?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; after?: string | string[]; lang?: string | string[] }>;
 }) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
+  const locale = authEntryLocale(query.lang);
   const view = importRegisterViews.find((candidate) => candidate === query.view) ?? "all";
   const afterId = queueCursorId(query.after, view);
   const center = await getImportCenterState(organizationId, view, afterId);
   const invalidCursor = center.invalidCursor || (query.after !== undefined && !afterId);
-  const firstPage = { pathname: importsPath, query: { view } };
+  const firstPage = { pathname: importsPath, query: { view, ...(locale === "es-MX" ? { lang: locale } : {}) } };
+  const startImport = portalHref(`${importsPath}/new`, locale);
   const summary = center.summary;
   const metrics = [
     { count: summary.total, label: "Import jobs", Icon: Upload, style: "bg-secondary text-secondary-foreground" },
@@ -49,7 +53,7 @@ export default async function ImportsPage({ searchParams }: {
           <h1 className="mt-1 text-3xl font-semibold tracking-[-0.035em]">Import center</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Stage spreadsheet data, resolve row errors, and commit the batch.</p>
         </div>
-        <Button asChild><Link href="/app/imports/new"><Plus aria-hidden="true" className="h-4 w-4" />New import</Link></Button>
+        <Button asChild><Link href={startImport}><Plus aria-hidden="true" className="h-4 w-4" />New import</Link></Button>
       </div>
       {center.mode === "setup" ? <Alert variant="info">
         <CircleAlert aria-hidden="true" className="h-5 w-5" />
@@ -69,7 +73,7 @@ export default async function ImportsPage({ searchParams }: {
             </CardContent>
           </Card>)}
         </div>
-        <QueueFilters path={importsPath} view={view} filters={filters} />
+        <QueueFilters path={importsPath} view={view} filters={filters} locale={locale} />
         {invalidCursor ? <Alert variant="info">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>Import page unavailable</AlertTitle>
@@ -77,7 +81,7 @@ export default async function ImportsPage({ searchParams }: {
         </Alert> : center.items.length ? <Card className="overflow-hidden">
           <ul aria-label="Import jobs" className="divide-y">
             {center.items.map((job) => <li key={job.id}>
-              <Link href={`${importsPath}/${job.id}`} className="flex flex-col gap-4 p-5 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
+              <Link href={portalHref(`${importsPath}/${job.id}`, locale)} className="flex flex-col gap-4 p-5 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"><Upload aria-hidden="true" className="h-5 w-5" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2"><span className="break-words font-semibold">{job.sourceTitle}</span><Badge variant={badgeVariant(job.status)}>{job.status}</Badge></span>
@@ -87,13 +91,13 @@ export default async function ImportsPage({ searchParams }: {
               </Link>
             </li>)}
           </ul>
-          <QueuePagination path={importsPath} view={view} afterId={afterId} nextId={center.nextId} />
+          <QueuePagination path={importsPath} view={view} afterId={afterId} nextId={center.nextId} locale={locale} />
         </Card> : <Card>
           <CardContent className="py-16 text-center">
             <Upload aria-hidden="true" className="mx-auto h-8 w-8 text-muted-foreground" />
             <h2 className="mt-4 font-semibold">{view === "all" && !afterId ? "No imports yet" : "No imports on this page"}</h2>
             {afterId ? <Link href={firstPage} className="mt-2 inline-block text-sm font-medium text-primary underline">Return to the first page</Link>
-              : view === "all" ? <><p className="mt-2 text-sm text-muted-foreground">Start with a scanned portfolio spreadsheet.</p><Button asChild className="mt-6"><Link href="/app/imports/new">Start import</Link></Button></> : null}
+              : view === "all" ? <><p className="mt-2 text-sm text-muted-foreground">Start with a scanned portfolio spreadsheet.</p><Button asChild className="mt-6"><Link href={startImport}>Start import</Link></Button></> : null}
           </CardContent>
         </Card>}
       </>}

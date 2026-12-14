@@ -27,6 +27,9 @@ export type ImportSourcePage = z.infer<typeof importSourcePage> & {
   mode: "setup" | "ready" | "error"; organizationId: string | null;
 };
 export type ImportCenterState = z.infer<typeof importJobPage> & { mode: "setup" | "ready" | "error"; requestId?: string };
+export type FirstPortfolioImportResume =
+  | { mode: "exact"; jobId: string }
+  | { mode: "none" | "multiple" | "unavailable" };
 export type ImportJobDetail = {
   id: string; organizationId: string; importType: string; status: string; sourceDocumentId: string;
   sourceDocumentVersionId: string | null;
@@ -41,6 +44,28 @@ const previewImportSource = {
   id: "91000000-0000-4000-8000-000000000001", title: "Portfolio template — July", filename: "portfolio-july.csv",
   versionId: "91000000-0000-4000-8000-000000000002", versionNumber: 1,
 };
+
+const readyImportIds = z.array(z.object({ id: z.uuid() })).max(2);
+
+export async function getFirstPortfolioImportResume(organizationId: string): Promise<FirstPortfolioImportResume> {
+  if (!getPublicSupabaseConfig()) return { mode: "unavailable" };
+  try {
+    const supabase = await createClient();
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user) return { mode: "unavailable" };
+
+    const { data, error } = await supabase.from("import_jobs").select("id")
+      .eq("organization_id", organizationId).eq("created_by", auth.user.id).eq("import_type", "portfolio").eq("status", "ready")
+      .not("validation_hash", "is", null).not("validated_at", "is", null).is("committed_at", null).limit(2);
+    const result = readyImportIds.safeParse(data);
+    if (error || !result.success) return { mode: "unavailable" };
+    if (result.data.length === 0) return { mode: "none" };
+    if (result.data.length === 2) return { mode: "multiple" };
+    return { mode: "exact", jobId: result.data[0].id };
+  } catch {
+    return { mode: "unavailable" };
+  }
+}
 
 export async function getImportSourcePage(
   organizationId: string | null, afterId: string | null, documentId: string | null,

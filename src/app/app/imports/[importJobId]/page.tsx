@@ -12,6 +12,7 @@ import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCancellation, getImportJobDetail } from "@/lib/data/imports";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
+import { portalHref } from "@/lib/portal-href";
 import { importTypes } from "@/lib/validation/imports";
 import { IMPORT_COPY, SPANISH_IMPORT_HEADINGS, SPANISH_IMPORT_STATUS, SPANISH_ROW_ACTION } from "../import-copy";
 
@@ -81,7 +82,7 @@ export default async function ImportDetailPage({ params, searchParams }: {
   ] as const;
   return (
     <div lang={locale} className="mx-auto max-w-7xl space-y-6">
-      <Button asChild variant="ghost" size="sm"><Link href="/app/imports"><ArrowLeft aria-hidden="true" className="h-4 w-4" />{copy.center}</Link></Button>
+      <Button asChild variant="ghost" size="sm"><Link href={portalHref("/app/imports", locale)}><ArrowLeft aria-hidden="true" className="h-4 w-4" />{copy.center}</Link></Button>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">

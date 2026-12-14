@@ -2,10 +2,11 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardState } from "@/lib/data/dashboard";
 
-const { getDashboard, getContext, getSetup, getRental } = vi.hoisted(() => ({
-  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(),
+const { getDashboard, getContext, getSetup, getRental, getImportResume } = vi.hoisted(() => ({
+  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(), getImportResume: vi.fn(),
 }));
 vi.mock("@/lib/data/dashboard", () => ({ getDashboardState: getDashboard }));
+vi.mock("@/lib/data/imports", () => ({ getFirstPortfolioImportResume: getImportResume }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: getRental }));
 vi.mock("@/components/app/rental-overview", () => ({ RentalOverview: ({ locale }: { locale: string }) => <h1 lang={locale}>Rental workspace fixture</h1> }));
 vi.mock("@/lib/organization/context", () => ({
@@ -42,6 +43,7 @@ beforeEach(() => {
   getContext.mockResolvedValue({ state: "active", active });
   getDashboard.mockResolvedValue(dashboard);
   getSetup.mockResolvedValue({ hasBook: true, hasInventory: false, pricing: { plan: "pro", country: "CA", period: "annual" } });
+  getImportResume.mockResolvedValue({ mode: "none" });
 });
 afterEach(cleanup);
 
@@ -74,6 +76,23 @@ it("defaults to the existing English workspace when language is absent or ambigu
   const apply = screen.getByRole<HTMLButtonElement>("button", { name: /^Apply$/ });
   expect(new FormData(apply.form!).has("lang")).toBe(false);
   expect(screen.queryByText("Continue workspace setup")).not.toBeInTheDocument();
+  expect(getImportResume).not.toHaveBeenCalled();
+});
+
+it("offers the validated import in the selected professional workspace alongside ordinary setup", async () => {
+  const jobId = "ab000000-0000-4000-8000-000000000013";
+  getImportResume.mockResolvedValueOnce({ mode: "exact", jobId });
+  await open({ lang: "es-MX" });
+  expect(getImportResume).toHaveBeenCalledExactlyOnceWith(organizationId);
+  expect(screen.getByRole("link", { name: "Revisa la importación validada" })).toHaveAttribute("href", `/app/imports/${jobId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Configura tu portafolio" })).toHaveAttribute("href", "/onboarding/property?lang=es-MX");
+});
+
+it("keeps the open-book prerequisite and does not look for an import without it", async () => {
+  getSetup.mockResolvedValueOnce({ hasBook: false, hasInventory: false, pricing: null });
+  await open({ lang: "es-MX" });
+  expect(getImportResume).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Configura el libro contable" })).toHaveAttribute("href", "/onboarding/entity?lang=es-MX");
 });
 
 it("renders the landlord's existing workspace instead of the professional dashboard", async () => {
@@ -83,4 +102,5 @@ it("renders the landlord's existing workspace instead of the professional dashbo
   expect(getRental).toHaveBeenCalledOnce();
   expect(getDashboard).not.toHaveBeenCalled();
   expect(getSetup).not.toHaveBeenCalled();
+  expect(getImportResume).not.toHaveBeenCalled();
 });

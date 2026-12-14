@@ -24,6 +24,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
+import { getFirstPortfolioImportResume } from "@/lib/data/imports";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
@@ -86,6 +87,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       ? getWorkspaceSetup(context.active.organizationId, false)
       : null,
   ]);
+  const importResume = context.active?.customerPath === "property_manager" && setup?.hasBook && !setup.hasInventory
+    ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
   const filters = {
     ...parsed.filters,
     propertyId: dashboard.scope.propertyId ?? parsed.filters.propertyId,
@@ -144,7 +147,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       />
 
       {setup && !setup.hasInventory ? (
-        <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={locale} />
+        <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={locale} importResume={importResume} />
       ) : null}
 
       {dashboard.mode === "setup" ? (

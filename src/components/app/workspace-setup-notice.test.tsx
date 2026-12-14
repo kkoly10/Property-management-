@@ -23,3 +23,15 @@ it("keeps the existing English continuation addresses", () => {
   view.rerender(<WorkspaceSetupNotice hasBook={true} locale="en-US" pricing={null} />);
   expect(screen.getByRole("link", { name: "Set up portfolio" })).toHaveAttribute("href", "/onboarding/property");
 });
+
+it("leaves the choice to the operator if more than one validated import is available", () => {
+  render(<WorkspaceSetupNotice hasBook={true} locale="es-MX" pricing={null} importResume={{ mode: "multiple" }} />);
+  expect(screen.getByRole("link", { name: "Abre el centro de importaciones" })).toHaveAttribute("href", "/app/imports?lang=es-MX");
+  expect(screen.queryByRole("link", { name: "Revisa la importación validada" })).not.toBeInTheDocument();
+});
+
+it("describes an unavailable resume lookup while leaving ordinary setup usable", () => {
+  render(<WorkspaceSetupNotice hasBook={true} locale="en-US" pricing={null} importResume={{ mode: "unavailable" }} />);
+  expect(screen.getByText(/Saved import progress is unavailable/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Set up portfolio" })).toHaveAttribute("href", "/onboarding/property");
+});

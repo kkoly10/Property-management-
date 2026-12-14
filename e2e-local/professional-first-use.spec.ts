@@ -289,13 +289,45 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(second.getByRole("button", { name: "Guarda todo el lote", exact: true })).toBeEnabled();
       await expectNarrow(second);
       await second.screenshot({ path: testInfo.outputPath("768px-professional-import-ready.png"), fullPage: true });
-      await second.getByRole("button", { name: "Guarda todo el lote", exact: true }).click();
-      await expect(second.getByText("Se guardó el lote completo.", { exact: true })).toBeVisible();
-      await second.getByRole("link", { name: "Abre el centro de operaciones", exact: true }).click();
-      await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
-      await expect(second.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
-      await expect(second.getByRole("option", { name: `${propertyName} · CAD`, exact: true })).toHaveCount(1);
-      await expect(second.getByRole("link", { name: "Configura tu portafolio", exact: true })).toHaveCount(0);
+    });
+
+    await test.step("resume the exact saved validation from the command center on the other device", async () => {
+      const readValidation = () => nativeSql<{
+        jobs: number; properties: number; status: string; validationHash: string; sourceVersionId: string; committedAt: string | null;
+      }>(`select jsonb_build_object(
+        'jobs',(select count(*) from public.import_jobs i where i.organization_id=j.organization_id),
+        'properties',(select count(*) from public.properties p where p.organization_id=j.organization_id),
+        'status',j.status,'validationHash',j.validation_hash,'sourceVersionId',j.source_document_version_id,'committedAt',j.committed_at)
+        from public.import_jobs j join public.organizations o on o.id=j.organization_id
+        where j.id=${literal(jobId)}::uuid and o.slug=${literal(slug)} and j.created_by=${literal(actor)}::uuid;`);
+      const validated = readValidation();
+      expect(validated).toEqual({ jobs: 1, properties: 0, status: "ready", validationHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        sourceVersionId: versionId, committedAt: null });
+
+      await first.goto("/app?lang=es-MX");
+      await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+      await expect(first.getByRole("link", { name: "Configura tu portafolio", exact: true })).toBeVisible();
+      const exactImport = first.getByRole("link", { name: "Revisa la importación validada", exact: true });
+      await expect(exactImport).toHaveAttribute("href", `/app/imports/${jobId}?lang=es-MX`);
+      await exactImport.press("Enter");
+      await expect(first).toHaveURL(`${baseURL}/app/imports/${jobId}?lang=es-MX`);
+      await expect(first.locator("#mapping-propertyName")).toHaveValue("Property");
+      await expect(first.getByText(validated.validationHash, { exact: true })).toBeVisible();
+      await expect(first.getByRole("link", { name: "Descarga la versión original", exact: true }))
+        .toHaveAttribute("href", `/api/v1/documents/${uploadedDocumentId}/download?versionId=${versionId}`);
+      await expect(first.getByRole("button", { name: "Guarda todo el lote", exact: true })).toBeEnabled();
+      expect(readValidation()).toEqual(validated);
+      await testInfo.attach("Professional first import dashboard recovery", { contentType: "application/json",
+        body: JSON.stringify({ ...validated, jobId, locale: "es-MX", validationUnchanged: true }) });
+
+      await first.getByRole("button", { name: "Guarda todo el lote", exact: true }).click();
+      await expect(first.getByText("Se guardó el lote completo.", { exact: true })).toBeVisible();
+      await first.getByRole("link", { name: "Abre el centro de operaciones", exact: true }).click();
+      await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+      await expect(first.getByRole("option", { name: `${propertyName} · CAD`, exact: true })).toHaveCount(1);
+      await expect(first.getByRole("link", { name: "Configura tu portafolio", exact: true })).toHaveCount(0);
+      await expect(exactImport).toHaveCount(0);
     });
 
     await test.step("read back the actor-scoped Pro intent, Growth trial, exact source version and import receipt", async () => {
