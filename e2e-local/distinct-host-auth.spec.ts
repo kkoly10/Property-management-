@@ -1,4 +1,4 @@
-import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -12,8 +12,19 @@ const signedOutCopy: Record<Audience, string> = {
   operator: "Continue to your operator workspace.", owner: "Continue to your owner portal.", resident: "Continue to your resident portal.",
 };
 
+async function storedHostSessionCookies(context: BrowserContext, origin: string) {
+  const hostname = new URL(origin).hostname;
+  // The URL-filtered Playwright cookie list also matches a parent host-only cookie by suffix.
+  return (await context.cookies()).filter(({ name, domain }) => authCookieName.test(name) && domain === hostname);
+}
+
 async function sessionCookies(context: BrowserContext, origin: string) {
-  return (await context.cookies([origin])).filter(({ name }) => authCookieName.test(name)).map(({ domain, path, sameSite }) => ({ domain, path, sameSite }));
+  return (await storedHostSessionCookies(context, origin)).map(({ domain, path, sameSite }) => ({ domain, path, sameSite }));
+}
+
+async function sentSessionCookiePairs(request: Request) {
+  const header = (await request.allHeaders()).cookie ?? "";
+  return header.split(";").map((pair) => pair.trim()).filter((pair) => authCookieName.test(pair.split("=", 1)[0]));
 }
 
 async function confirmOnHost(page: Page, audience: Audience, tokenHash: string, origin = distinctAuthSurfaces[audience].origin) {
@@ -155,7 +166,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
         const community = distinctRoutingSurfaces.community;
         const priorResidentCookies = await sessionCookies(context, distinctAuthSurfaces.resident.origin);
         expect(await sessionCookies(context, community)).toHaveLength(0);
-        expect((await page.goto(`${community}/home`))?.status()).toBe(200);
+        const communityLogin = await page.goto(`${community}/home`);
+        expect(communityLogin?.status()).toBe(200);
+        const firstCommunityRequest = communityLogin?.request().redirectedFrom();
+        if (!firstCommunityRequest) throw new Error("The community's protected page did not redirect to sign-in.");
+        expect(firstCommunityRequest.url()).toBe(`${community}/home`);
+        expect((await sentSessionCookiePairs(firstCommunityRequest)).length).toBe(0);
         const communitySignIn = new URL(page.url());
         expect(communitySignIn.origin).toBe(community);
         expect(communitySignIn.pathname).toBe("/login");
@@ -169,6 +185,16 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
           domain === new URL(community).hostname && path === "/" && sameSite === "Lax")).toBe(true);
         await expect(page.locator("html")).toHaveAttribute("data-crecy-surface", "living");
         const communityDestination = await verifyScopedSurface(page, "resident", community);
+        const storedCommunityPairs = new Set((await storedHostSessionCookies(context, community))
+          .map(({ name, value }) => `${name}=${value}`));
+        const apexHome = `${distinctAuthSurfaces.resident.origin}/home`;
+        const apexReturn = await page.goto(apexHome);
+        expect(apexReturn?.status()).toBe(200);
+        expect(page.url()).toBe(apexHome);
+        if (!apexReturn) throw new Error("The Living apex was unavailable after community sign-in.");
+        const apexRequestPairs = await sentSessionCookiePairs(apexReturn.request());
+        expect(apexRequestPairs.length).toBeGreaterThan(0);
+        expect(apexRequestPairs.some((pair) => storedCommunityPairs.has(pair))).toBe(false);
         expect(await sessionCookies(context, distinctAuthSurfaces.resident.origin)).toEqual(priorResidentCookies);
         for (const origin of [distinctRoutingSurfaces.marketing, distinctRoutingSurfaces.www, distinctRoutingSurfaces.rentals]) {
           expect(await sessionCookies(context, origin)).toHaveLength(0);
@@ -183,7 +209,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
         await testInfo.attach("distinct-host-configured-routing", { contentType: "application/json", body: JSON.stringify({
           revision: config.revision, buildId: config.buildId, viewport, ...publicRouting, publicHostsWithoutSessionCookies: true,
           community: { origin: community, signedOutAfterLivingApexSignIn: true, ...communityConfirmation,
-            scopedDestination: communityDestination, hostOnlySession: true, cookieChunks: communityCookies.length },
+            scopedDestination: communityDestination, hostOnlySession: true, cookieChunks: communityCookies.length,
+            noApexCookieOnCommunityRequest: true, noCommunityCookieOnApexRequest: true },
         }, null, 2) });
         await context.close();
       } finally {
