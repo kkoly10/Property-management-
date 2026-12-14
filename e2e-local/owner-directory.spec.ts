@@ -53,7 +53,7 @@ async function expectCursor(page: Page, view: string, owner?: Owner) {
     && url.searchParams.get("after") === (owner ? `${view}.${owner.id}` : null));
 }
 
-test("the operator owner directory pages, filters and opens exact records with workspace isolation", async ({ browser, baseURL }) => {
+test("the operator owner directory pages, filters and opens exact records with workspace isolation", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3188");
   expect(localSql(databaseUrl, "show server_version;")).toMatch(/^17\./);
   const service = createClient(apiOrigin, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false } });
@@ -66,7 +66,7 @@ test("the operator owner directory pages, filters and opens exact records with w
     if (!result.data.user?.email_confirmed_at || result.error) throw new Error(`Could not create synthetic identity ${label}.`);
     identities.push({ id: result.data.user.id, email });
   }
-  const { sql, admin, predecessor, ownerA, ownerB, separateProperty, org, command } =
+  const { sql, admin, predecessor, ownerA, ownerB, separateProperty, org, command, owners } =
     prepareMaintenancePostgresFixture(localSql, databaseUrl, identities);
   const tailEmail = `directory-tail-${nonce}@example.invalid`;
   sql(`insert into public.owner_entities(organization_id,display_name,entity_type,status,email)
@@ -82,8 +82,16 @@ test("the operator owner directory pages, filters and opens exact records with w
   expect(all[pageSize-1].name).toBe(all[pageSize].name);
   const tail = all.at(-1)!;
   expect(tail.name).toBe(tailName);
+  const shares = [
+    { effectiveFrom: "2025-01-01", effectiveTo: "2025-06-30", fraction: "0.60123456", share: "60.123456%", coOwnerFraction: "0.39876544", coOwnerShare: "39.876544%" },
+    { effectiveFrom: "2025-07-01", effectiveTo: "2025-12-31", fraction: "0.60876543", share: "60.876543%", coOwnerFraction: "0.39123457", coOwnerShare: "39.123457%" },
+  ];
+  // The archived owner retains two historic interests. Each period totals exactly 100% with the other owner.
   sql(`insert into public.ownership_interests(organization_id,property_id,owner_entity_id,ownership_fraction,effective_from,effective_to)
-    values(${org},${quote(separateProperty)},${quote(tail.id)},1,current_date-90,current_date-30);`);
+    values ${shares.flatMap(({ effectiveFrom, effectiveTo, fraction, coOwnerFraction }) => [
+      `(${org},${quote(separateProperty)},${quote(tail.id)},${quote(fraction)},${quote(effectiveFrom)},${quote(effectiveTo)})`,
+      `(${org},${quote(separateProperty)},${quote(owners[0].ownerEntityId)},${quote(coOwnerFraction)},${quote(effectiveFrom)},${quote(effectiveTo)})`,
+    ]).join(",")};`);
 
   const { organizationId: foreignOrg } = JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(
     ${quote(ownerB.id)},'Foreign directory fixture',${quote(`foreign-directory-${nonce}`)},'property_manager','US','en-US','America/New_York',
@@ -146,9 +154,19 @@ test("the operator owner directory pages, filters and opens exact records with w
       await expect(page).toHaveURL((url) => url.pathname === ownerHref(tail));
       await expect(page.getByRole("heading", { name: tailName, exact: true })).toBeVisible();
       await expect(page.getByText(tailEmail, { exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Handoff fixture separate", exact: true })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Management agreements", exact: true }))
-        .toHaveAttribute("href", `${ownerHref(tail)}/management-agreements?property=${separateProperty}`);
+      const holdings = page.getByRole("listitem").filter({
+        has: page.getByRole("heading", { name: "Handoff fixture separate", exact: true }),
+      });
+      await expect(holdings).toHaveCount(shares.length);
+      for (const { effectiveFrom, effectiveTo, share, coOwnerShare } of shares) {
+        const holding = holdings.filter({ hasText: `${effectiveFrom} → ${effectiveTo}` });
+        await expect(holding.getByText(share, { exact: true })).toBeVisible();
+        await expect(holding.getByRole("link", { name: "Management agreements", exact: true }))
+          .toHaveAttribute("href", `${ownerHref(tail)}/management-agreements?property=${separateProperty}`);
+        await expect(page.getByText(coOwnerShare, { exact: true })).toHaveCount(0);
+      }
+      await expect(page.getByText(/already allocated|121%/i)).toHaveCount(0);
+      await expect(page.getByText("Statements require 100% combined ownership on each date with posted income or expenses.")).toBeVisible();
     });
 
     await test.step("keep scoped staff, owner portal and sibling-workspace access independent", async () => {
@@ -174,6 +192,16 @@ test("the operator owner directory pages, filters and opens exact records with w
       await expectRows(otherPage, [foreign], 1);
       expect((await otherPage.goto(ownerHref(tail)))?.status()).toBe(404);
       await expect(otherPage.getByText(tailEmail, { exact: true })).toHaveCount(0);
+      for (const { share } of shares) {
+        await expect(scopedPage.getByText(share, { exact: true })).toHaveCount(0);
+        await expect(otherPage.getByText(share, { exact: true })).toHaveCount(0);
+      }
+    });
+    await testInfo.attach("operator-owner-effective-shares", {
+      contentType: "application/json",
+      body: JSON.stringify({ ownerEntityId: tail.id, propertyId: separateProperty,
+        effectiveShares: shares.map(({ effectiveFrom, effectiveTo, share }) => ({ effectiveFrom, effectiveTo, share })),
+        noInferredPropertyTotal: true, coOwnerSharesExcluded: true, scopedStaffDenied: true, foreignWorkspaceDenied: true }),
     });
   } finally {
     await Promise.all([operator.close(), scope.close(), portal.close(), other.close()]);
