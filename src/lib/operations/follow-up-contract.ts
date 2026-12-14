@@ -28,6 +28,69 @@ export const followUpDetail = z.object({
   })),
 });
 
+const followUpSubmission = z.object({
+  organizationId: z.uuid(),
+  expectedActorId: z.uuid(),
+  kind: followUpKind,
+  resourceId: z.uuid(),
+  requestId: z.uuid().nullable(),
+  expectedRevision: z.string().regex(/^\d{1,9}$/).transform(Number),
+  operationId: z.uuid(),
+  assignee: z.union([z.uuid(), z.literal("")]),
+  dueOn: z.union([z.iso.date(), z.literal("")]),
+  waiting: z.union([waitingReason, z.literal("")]),
+});
+export type FollowUpSubmission = z.infer<typeof followUpSubmission>;
+
+export function parseFollowUpSubmission(form: FormData) {
+  return followUpSubmission.safeParse({
+    organizationId: form.get("organizationId"), expectedActorId: form.get("expectedActorId"),
+    kind: form.get("kind"), resourceId: form.get("resourceId"), requestId: form.get("requestId"),
+    expectedRevision: form.get("expectedRevision"), operationId: form.get("operationId"),
+    assignee: form.get("assignee"), dueOn: form.get("dueOn"), waiting: form.get("waiting"),
+  });
+}
+
+const followUpStoredValues = followUpDetail.pick({ revision: true, assigneeMembershipId: true, dueOn: true, waitingReason: true });
+const followUpSaveReceipt = followUpStoredValues.extend({
+  organizationId: z.uuid(),
+  actorId: z.uuid(),
+  kind: followUpKind,
+  resourceId: z.uuid(),
+  operationId: z.uuid(),
+});
+
+export type FollowUpSaveResult =
+  | { status: "confirmed"; receipt: z.infer<typeof followUpSaveReceipt> }
+  | { status: "rejected"; message: string }
+  | { status: "unconfirmed" };
+
+function matchesFollowUpValues(values: z.infer<typeof followUpStoredValues>, expected: FollowUpSubmission) {
+  return values.revision === expected.expectedRevision + 1
+    && values.assigneeMembershipId === (expected.assignee || null)
+    && values.dueOn === (expected.dueOn || null)
+    && values.waitingReason === (expected.waiting || null);
+}
+
+export function readFollowUpStoredValues(value: unknown, expected: FollowUpSubmission) {
+  const result = followUpStoredValues.safeParse(value);
+  return result.success && matchesFollowUpValues(result.data, expected) ? result.data : null;
+}
+
+export function confirmsFollowUpSave(value: unknown, expected: FollowUpSubmission) {
+  const receipt = followUpSaveReceipt.safeParse(value);
+  return receipt.success && receipt.data.organizationId === expected.organizationId
+    && receipt.data.actorId === expected.expectedActorId
+    && receipt.data.kind === expected.kind
+    && receipt.data.resourceId === expected.resourceId
+    && receipt.data.operationId === expected.operationId
+    && matchesFollowUpValues(receipt.data, expected);
+}
+
+export function followUpAnchor(resourceId: string) {
+  return `follow-up-${resourceId}`;
+}
+
 const writableFollowUpPosition = z.object({
   kind: followUpKind,
   resourceId: z.uuid(),

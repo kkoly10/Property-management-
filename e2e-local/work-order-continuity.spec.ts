@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { seedOperatorResidentDirectoryTenancies } from "../scripts/operator-resident-directory-fixture.mjs";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
+import { submittedNextActionFields } from "./submitted-next-action-form";
 
 type VisitCommand = {
   organizationId: string;
@@ -231,8 +232,65 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       await expect(nextPage.getByLabel("Follow-up date")).toHaveValue(dueOn);
       await nextPage.getByLabel("Responsible teammate").selectOption(nextStaff.membershipId);
       await nextPage.getByLabel("Follow-up date").fill(revisedDueOn);
-      await nextPage.getByRole("button", { name: "Save follow-up", exact: true }).click();
-      await expect.poll(followUp).toMatchObject({ revision: 2, assignee_membership_id: nextStaff.membershipId, due_on: revisedDueOn, waiting_reason: "vendor" });
+      const panel = nextPage.locator(`#follow-up-${repair.workOrderId}`);
+      const save = panel.getByRole("button", { name: "Save follow-up", exact: true });
+      const originalRequest = (url: URL) => url.href === new URL(operatorPath, baseURL).href;
+      const attempts: { action: string; fields: Record<string, string> }[] = [];
+      const receipts = (operationId: string) => read<Record<string, unknown>[]>(`
+        select coalesce(jsonb_agg(r.response_body),'[]'::jsonb)
+        from private.idempotency_records r where r.organization_id=${org} and r.actor_user_id=${quote(successor.id)}
+          and r.route='RecordOperationalFollowUp' and r.resource_id=${order}
+          and r.state='completed' and r.idempotency_key=${quote(operationId)};`);
+      await nextPage.route(originalRequest, async (route) => {
+        const request = route.request();
+        const action = request.headers()["next-action"];
+        if (request.method() !== "POST" || !action) return route.continue();
+        const fields = await submittedNextActionFields(request);
+        attempts.push({ action, fields });
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.status()).toBe(200);
+        if (attempts.length === 1) await route.abort("connectionreset");
+        else await route.fulfill({ response });
+      });
+      try {
+        await save.click();
+        await expect(panel.getByRole("alert")).toContainText("The follow-up could not be confirmed.");
+        await expect(panel.getByLabel("Responsible teammate")).toBeDisabled();
+        await expect(panel.getByLabel("Follow-up date")).toHaveValue(revisedDueOn);
+        await expect(panel.getByLabel("Follow-up date")).toBeDisabled();
+        await expect(panel.getByLabel("Waiting for", { exact: true })).toHaveValue("vendor");
+        await expect(panel.getByRole("link", { name: "Check this follow-up" })).toHaveAttribute("href", `#follow-up-${repair.workOrderId}`);
+        expect(attempts).toHaveLength(1);
+        const submitted = attempts[0].fields;
+        expect(submitted).toEqual({ organizationId: previousWindow.organization_id, expectedActorId: successor.id,
+          kind: "work_order", resourceId: repair.workOrderId, requestId: repair.requestId, expectedRevision: "1",
+          operationId: expect.stringMatching(/^[0-9a-f-]{36}$/), assignee: nextStaff.membershipId, dueOn: revisedDueOn, waiting: "vendor" });
+        const committed = followUpFootprint();
+        expect(committed.record).toMatchObject({ revision: 2, assignee_membership_id: nextStaff.membershipId, due_on: revisedDueOn, waiting_reason: "vendor" });
+        const operationReceipts = receipts(submitted.operationId);
+        expect(operationReceipts).toEqual([{ revision: 2, assigneeMembershipId: nextStaff.membershipId, dueOn: revisedDueOn, waitingReason: "vendor" }]);
+        expect(committed.audits).toHaveLength(savedFollowUp.audits.length + 1);
+        expect(committed.outbox).toHaveLength(savedFollowUp.outbox.length + 1);
+
+        const retried = waitForPost(nextPage, operatorPath);
+        const retryButton = panel.getByRole("button", { name: "Retry same follow-up", exact: true });
+        await retryButton.click();
+        expect((await retried).status()).toBe(200);
+        await expect(retryButton).toHaveCount(0);
+        await expect(save).toBeEnabled();
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+        expect(followUpFootprint()).toEqual(committed);
+        expect(receipts(submitted.operationId)).toEqual(operationReceipts);
+        await testInfo.attach("exact-follow-up-save-recovery", { contentType: "application/json", body: JSON.stringify({
+          workOrderId: repair.workOrderId, maintenanceRequestId: repair.requestId, expectedRevision: 1, revision: committed.record?.revision,
+          dueOn: revisedDueOn, confirmedAssigneeMembershipId: nextStaff.membershipId, receiptCount: operationReceipts.length,
+          auditCount: committed.audits.length - savedFollowUp.audits.length, outboxCount: committed.outbox.length - savedFollowUp.outbox.length,
+          identicalReplay: true, originalOperatorDenied: true,
+        }) });
+      } finally {
+        await nextPage.unroute(originalRequest);
+      }
 
       const reassigned = followUpFootprint();
       expect(reassigned.record?.revision).toBe(2);

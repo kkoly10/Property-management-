@@ -10,7 +10,9 @@ export async function getOperationalFollowUp(organizationId: string, kind: Follo
   });
   if (error) return null;
   const result = followUpDetail.safeParse(data);
-  return result.success ? result.data : null;
+  if (!result.success) return null;
+  const auth = result.data.isOpen ? await supabase.auth.getUser().catch(() => null) : null;
+  return { ...result.data, actorId: auth && !auth.error ? auth.data.user?.id ?? null : null };
 }
 
 export async function getOperationalAttentionPage(organizationId: string, cursor: FollowUpCursor | null) {
