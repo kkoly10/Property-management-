@@ -62,6 +62,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.trim().slice(0, 80) : "";
   const requestedVersion = queueRecordId(query.evidenceVersion);
   const appointments = inspectionAppointments.safeParse(appointmentResult?.data);
+  const noticeRecord = canManage && record?.finalizedAt && record.purpose === "move_out" ? record : null;
   const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions, auth] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
@@ -72,10 +73,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     }) : null,
     record?.finalizedAt ? client.rpc("list_condition_inspection_repairs", { ...scope, p_inspection_id: record.id }) : null,
     record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
-    canManage && record?.finalizedAt && record.purpose === "move_out"
-      ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: record.id }) : null,
+    noticeRecord ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: noticeRecord.id }) : null,
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
-    editing || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
+    editing || noticeRecord || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
   ]);
   const actorId = auth?.error ? null : auth?.data.user?.id;
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
@@ -181,7 +181,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     {record && notices.success && notices.data.recipients.length && notices.data.entries.length ? (
       <section className="space-y-4 rounded-xl border p-4 sm:p-5">
         <h2 className="text-lg font-semibold">Deposit notices</h2>
-        <InspectionDepositNoticeForm organizationId={organizationId} tenancyId={tenancyId.data} inspectionId={record.id} options={notices.data} />
+        {actorId ? <InspectionDepositNoticeForm organizationId={organizationId} actorId={actorId} tenancyId={tenancyId.data}
+          inspectionId={record.id} options={notices.data} />
+          : <p role="alert" className="text-sm">Sign in again to share a deposit notice.</p>}
       </section>
     ) : null}
     {appointments.success ? <InspectionAppointmentPanel key={`${organizationId}/${actorId ?? "unverified"}/${tenancyId.data}`}

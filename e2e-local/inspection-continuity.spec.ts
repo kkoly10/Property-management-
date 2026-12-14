@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
+import { submittedNextActionFields } from "./submitted-next-action-form";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVQAAAABJRU5ErkJggg==", "base64");
 const checksum = createHash("sha256").update(png).digest("hex");
@@ -673,15 +674,84 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       expect(depositEntries()).toEqual(posted);
       expect(correctionEffects()).toEqual(effects);
 
+      type NoticeCommit = {
+        notices: { id: string; delivery_id: string; entry_id: string; explanation: string; shared_by: string; shared_at: string }[];
+        audits: { actorId: string; correlationId: string; evidence: object }[];
+        events: { correlationId: string; payload: object }[];
+      };
+      const noticeCommit = () => read<NoticeCommit>(`select jsonb_build_object(
+        'notices',coalesce((select jsonb_agg(to_jsonb(n) order by n.id)
+          from private.inspection_deposit_notices n where n.entry_id=e.id),'[]'::jsonb),
+        'audits',coalesce((select jsonb_agg(jsonb_build_object('actorId',a.actor_user_id,'correlationId',a.correlation_id,
+          'evidence',a.after_data) order by a.id)
+          from audit.audit_events a where a.organization_id=e.organization_id and a.resource_id=e.id
+          and a.action_code='tenancy.deposit_notice_shared'),'[]'::jsonb),
+        'events',coalesce((select jsonb_agg(jsonb_build_object('correlationId',o.correlation_id,'payload',o.payload) order by o.id)
+          from private.outbox_events o where o.organization_id=e.organization_id and o.aggregate_id=e.id
+          and o.event_type='tenancy.deposit_notice_shared'),'[]'::jsonb))
+        from private.tenancy_deposit_entries e where e.organization_id=${org} and e.tenancy_id=${tenancy} and e.id=${quote(correctionId)};`);
+      expect(noticeCommit()).toEqual({ notices: [], audits: [], events: [] });
       await operator.goto(reportPath);
-      await operator.getByLabel("Resident", { exact: true }).selectOption({ label: "Fixture Resident" });
-      await operator.getByLabel("Deposit entry", { exact: true }).selectOption(correctionId);
-      await operator.getByLabel("Explanation for the resident").fill(correctionNotice);
-      await operator.getByRole("button", { name: "Share deposit notice", exact: true }).click();
-      await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
-      const shared = noticeRecord(correctionId);
+      const noticeRecipient = operator.getByLabel("Resident", { exact: true });
+      const noticeEntry = operator.getByLabel("Deposit entry", { exact: true });
+      const explanation = operator.getByLabel("Explanation for the resident", { exact: true });
+      const share = operator.getByRole("button", { name: "Share deposit notice", exact: true });
+      const retryNotice = operator.getByRole("button", { name: "Retry same notice", exact: true });
+      const expectedNoticeFields = { organizationId, expectedActorId: admin.id, tenancyId, inspectionId,
+        deliveryId: recipientDeliveryId, entryId: correctionId, explanation: correctionNotice };
+      const noticeActionUrl = (url: URL) => url.origin === baseURL && url.pathname === inspectionPath
+        && url.searchParams.get("inspection") === inspectionId;
+      const noticeRequests: { action: string; fields: Record<string, string> }[] = [];
+      let committedNotice: NoticeCommit | undefined;
+      const loseCommittedNotice = async (route: Route) => {
+        const request = route.request();
+        const action = request.headers()["next-action"];
+        if (request.method() !== "POST" || !action) return route.fallback();
+        const fields = await submittedNextActionFields(request);
+        noticeRequests.push({ action, fields });
+        expect(fields).toEqual(expectedNoticeFields);
+        const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+        expect(response.status()).toBe(200);
+        if (noticeRequests.length === 1) {
+          try {
+            committedNotice = noticeCommit();
+            expect(committedNotice.notices).toEqual([expect.objectContaining({
+              id: expect.stringMatching(/^[0-9a-f-]{36}$/), delivery_id: recipientDeliveryId, entry_id: correctionId,
+              explanation: correctionNotice, shared_by: admin.id, shared_at: expect.any(String),
+            })]);
+          } finally {
+            await route.abort("connectionreset");
+          }
+        } else {
+          await route.fulfill({ response });
+        }
+      };
+      await operator.route(noticeActionUrl, loseCommittedNotice);
+      try {
+        await noticeRecipient.selectOption({ label: "Fixture Resident" });
+        await noticeEntry.selectOption(correctionId);
+        await explanation.fill(correctionNotice);
+        await share.click();
+        await expect(operator.getByText("The deposit notice could not be confirmed. Retry the same notice.", { exact: true })).toBeVisible();
+        await expect(retryNotice).toBeFocused();
+        await expect(noticeRecipient).toHaveValue(recipientDeliveryId);
+        await expect(noticeEntry).toHaveValue(correctionId);
+        await expect(explanation).toHaveValue(correctionNotice);
+        for (const control of [noticeRecipient, noticeEntry, explanation, share]) await expect(control).toBeDisabled();
+        await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toHaveCount(0);
+        await retryNotice.click();
+        await expect(operator.getByText("Deposit notice shared in the resident portal.", { exact: true })).toBeVisible();
+        expect(noticeRequests).toEqual([noticeRequests[0], noticeRequests[0]]);
+      } finally {
+        await operator.unroute(noticeActionUrl, loseCommittedNotice);
+      }
+      const persistedNotice = noticeCommit();
+      expect(persistedNotice).toEqual(committedNotice);
+      const shared = persistedNotice.notices[0];
+      expect(persistedNotice.audits).toEqual([{ actorId: admin.id, correlationId: shared.id,
+        evidence: { noticeId: shared.id, deliveryId: recipientDeliveryId } }]);
+      expect(persistedNotice.events).toEqual([{ correlationId: shared.id, payload: { noticeId: shared.id } }]);
       const afterShare = correctionEffects();
-      expect(shared).toMatchObject({ delivery_id: recipientDeliveryId, explanation: correctionNotice, shared_by: admin.id });
       expect(afterShare).toEqual({ ...effects, notices: 1 });
       expect(noticeRecord(deposit.deductionId)).toEqual(originalNotice);
       await Promise.all([primary.reload(), secondary.goto(`${residentPath}?inspection=${deliveries[coResident.id]}`)]);
@@ -704,6 +774,12 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       expect(ledgerFootprint()).toBe(originalLedger);
       expect(depositEntries()).toEqual(posted);
 
+      await testInfo.attach("deposit correction notice replay", { contentType: "application/json", body: JSON.stringify({
+        organizationId, tenancyId, inspectionId, entryId: correctionId, recipientDeliveryId, noticeId: shared.id, actorId: admin.id,
+        attempts: noticeRequests.length, matchedSubmittedFields: true, committedBeforeResponseLoss: true,
+        noticeRows: persistedNotice.notices.length, noticeAudit: persistedNotice.audits.length, noticeOutbox: persistedNotice.events.length,
+        financeRowsUnchanged: true, otherRecipientDenied: true,
+      }) });
       await testInfo.attach("former resident deposit correction replay", { contentType: "application/json", body: JSON.stringify({
         organizationId, tenancyId, actorId: first.actorId, deductionId: deposit.deductionId, refundId, correctionId,
         operationKey: submitted.operationKey, expectedVersion: submitted.expectedVersion, receiptVersion: first.receipt.version,

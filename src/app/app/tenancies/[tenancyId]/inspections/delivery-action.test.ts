@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { attachInspectionEvidence } from "./delivery-action";
+import { attachInspectionEvidence, shareInspectionDepositNotice } from "./delivery-action";
 
 const { getOrganization, getUser, rpc, revalidate } = vi.hoisted(() => ({
   getOrganization: vi.fn(), getUser: vi.fn(), rpc: vi.fn(), revalidate: vi.fn(),
@@ -83,5 +83,68 @@ it("treats loss of the command or the scoped persisted read as uncertain", async
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
   rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+const deliveryId = "70000000-0000-4000-8000-000000000007";
+const entryId = "80000000-0000-4000-8000-000000000008";
+const noticeId = "90000000-0000-4000-8000-000000000009";
+const explanation = "Corrects the previous deduction.";
+const notice = { organizationId, tenancyId, inspectionId, expectedActorId: actorId, deliveryId, entryId, explanation };
+
+function noticeForm() {
+  const fields = new FormData();
+  for (const [name, value] of Object.entries({ ...notice, explanation: `  ${explanation}  ` })) fields.set(name, value);
+  return fields;
+}
+
+it("returns the same scoped receipt with the canonical notice ID on exact replay", async () => {
+  rpc.mockResolvedValue({ data: noticeId, error: null });
+  const form = noticeForm();
+  const expected = { status: "success", receipt: { ...notice, noticeId } };
+  expect(await shareInspectionDepositNotice(form)).toEqual(expected);
+  expect(await shareInspectionDepositNotice(form)).toEqual(expected);
+  const invocation = ["share_inspection_deposit_notice", { ...scope,
+    p_delivery_id: deliveryId, p_entry_id: entryId, p_explanation: explanation }];
+  expect(rpc.mock.calls).toEqual([invocation, invocation]);
+  const revalidations = [[`/app/tenancies/${tenancyId}/inspections`], ["/home/inspections"]];
+  expect(revalidate.mock.calls).toEqual([...revalidations, ...revalidations]);
+});
+
+it("rejects a changed workspace or operator before sharing the notice", async () => {
+  getOrganization.mockResolvedValueOnce({ state: "active", active: { organizationId: tenancyId } });
+  expect(await shareInspectionDepositNotice(noticeForm())).toMatchObject({ status: "error", message: expect.stringContaining("workspace changed") });
+  expect(getUser).not.toHaveBeenCalled();
+  getUser.mockResolvedValueOnce({ data: { user: { id: documentId } }, error: null });
+  expect(await shareInspectionDepositNotice(noticeForm())).toMatchObject({ status: "error", message: expect.stringContaining("original operator") });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+it.each([
+  { code: "42501", message: "DEPOSIT_NOTICE_RECIPIENT_UNAVAILABLE" },
+  { code: "P0002", message: "DEPOSIT_NOTICE_ENTRY_UNAVAILABLE" },
+  { code: "22023", message: "DEPOSIT_NOTICE_INPUT_INVALID" },
+  { code: "23505", message: "DEPOSIT_NOTICE_ALREADY_SHARED" },
+])("returns the existing business refusal for $message", async (error) => {
+  rpc.mockResolvedValueOnce({ data: null, error });
+  expect(await shareInspectionDepositNotice(noticeForm())).toMatchObject({ status: "error", message:
+    error.code === "23505" ? expect.stringContaining("already been shared") : expect.any(String) });
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(revalidate).not.toHaveBeenCalled();
+});
+
+it("leaves unknown responses uncertain and never revalidates without a recognized notice receipt", async () => {
+  getUser.mockResolvedValueOnce({ data: { user: null }, error: { name: "AuthRetryableFetchError" } });
+  expect(await shareInspectionDepositNotice(noticeForm())).toEqual({ status: "uncertain" });
+  expect(rpc).not.toHaveBeenCalled();
+
+  rpc.mockRejectedValueOnce(new TypeError("Disconnected"))
+    .mockResolvedValueOnce({ data: "not-a-notice-id", error: null })
+    .mockResolvedValueOnce({ data: { noticeId }, error: null })
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST000" } });
+  for (let i = 0; i < 4; i++) {
+    expect(await shareInspectionDepositNotice(noticeForm())).toEqual({ status: "uncertain" });
+  }
   expect(revalidate).not.toHaveBeenCalled();
 });

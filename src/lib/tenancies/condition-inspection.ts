@@ -141,6 +141,27 @@ export const depositNoticeOptions = z.object({
   entries: z.array(depositNoticeEntry.extend({ id: z.uuid(), version: z.number().int().positive() })),
   recipients: z.array(z.object({ deliveryId: z.uuid(), label: z.string() })),
 });
+export const depositNoticeSubmission = z.object({
+  organizationId: z.uuid(), tenancyId: z.uuid(), inspectionId: z.uuid(), expectedActorId: z.uuid(),
+  deliveryId: z.uuid(), entryId: z.uuid(), explanation: z.string().trim().min(10).max(1000),
+});
+export type DepositNoticeSubmission = z.infer<typeof depositNoticeSubmission>;
+export const depositNoticeId = z.uuid();
+export type DepositNoticeReceipt = DepositNoticeSubmission & { noticeId: string };
+const depositNoticeReceipt = depositNoticeSubmission.extend({
+  noticeId: depositNoticeId, explanation: z.string().min(10).max(1000),
+}).strict();
+
+export function matchesDepositNoticeReceipt(value: unknown, expected: DepositNoticeSubmission) {
+  const parsed = depositNoticeReceipt.safeParse(value);
+  if (!parsed.success) return false;
+  const receipt = parsed.data;
+  return receipt.organizationId === expected.organizationId && receipt.tenancyId === expected.tenancyId
+    && receipt.inspectionId === expected.inspectionId && receipt.expectedActorId === expected.expectedActorId
+    && receipt.deliveryId === expected.deliveryId && receipt.entryId === expected.entryId
+    && receipt.explanation === expected.explanation;
+}
+
 export const residentDepositNotices = z.array(depositNoticeEntry.extend({
   id: z.uuid(), explanation: z.string(), correctedNoticeId: z.uuid().nullable(), hasCorrection: z.boolean(),
 }));
