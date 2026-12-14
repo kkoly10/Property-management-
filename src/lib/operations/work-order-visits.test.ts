@@ -13,6 +13,12 @@ describe("work-order visit times", () => {
     expect(formatWorkOrderVisitTime("2026-07-15T14:20:00Z", "invalid-zone")).toMatch(/2:20\s*PM UTC$/);
   });
 
+  it("localizes presentation without changing the property zone or UTC fallback", () => {
+    expect(formatWorkOrderVisitTime("2026-07-15T14:20:00Z", "America/New_York", "es-MX")).toMatch(/10:20/);
+    expect(formatWorkOrderVisitTime("2026-07-15T14:20:00Z", "invalid-zone", "es-MX")).toMatch(/(?:14:20|2:20\s*p\.\s*m\.).*UTC/);
+    expect(formatWorkOrderVisitTime("invalid", "America/New_York", "es-MX")).toBe("Hora no disponible");
+  });
+
   it("serializes valid intervals as exact instants and rejects invalid or reversed times", () => {
     expect(deviceVisitWindow("2026-07-15T09:20-07:00", "2026-07-15T10:20-07:00")).toEqual({
       scheduledStart: "2026-07-15T16:20:00.000Z", scheduledEnd: "2026-07-15T17:20:00.000Z",

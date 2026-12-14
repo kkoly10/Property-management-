@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { maintenanceCopy } from "@/lib/operations/resident-maintenance-copy";
 import { residentDocumentsCopy } from "@/app/documents/resident-documents-copy";
 
 const paths = [
@@ -43,7 +44,9 @@ describe("Crecy Living route-family propagation", () => {
 
   it("gives maintenance a resident-specific task and progress structure", () => {
     expect(maintenance).not.toMatch(/from ["']@\/components\/ui\/card["']/);
-    expect(maintenance).toContain("Your maintenance requests");
+    expect(maintenance).toContain("aria-label={copy.register}");
+    expect(maintenanceCopy["en-US"].register).toBe("Your maintenance requests");
+    expect(maintenanceCopy["es-MX"].register).toBe("Tus solicitudes de mantenimiento");
     expect(maintenanceDetail).toContain("<LivingRequestProgress");
     expect(maintenanceDetail).not.toMatch(/from ["']@\/components\/ui\/card["']/);
   });

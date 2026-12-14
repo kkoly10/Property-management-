@@ -12,11 +12,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/lib/supabase/client";
 import { maintenanceRequestReceipt, maintenanceRequestRejection, type MaintenanceRequestReceipt } from "@/lib/validation/maintenance";
 import type { MaintenanceTenancy } from "@/lib/data/maintenance";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { maintenanceCategories, maintenanceCopy } from "@/lib/operations/resident-maintenance-copy";
+import { portalHref } from "@/lib/portal-href";
+import { maintenanceFormCopy, spanishMaintenanceRejections } from "./maintenance-form-copy";
 
 type SubmissionState = "idle" | "compressing" | "uploading" | "submitting" | "unconfirmed" | "complete" | "error";
 type Submission = { key: string; body: string };
 const draftKey = "crecy:maintenance-request-draft:v1";
-const uncertainSubmission = "The request could not be confirmed. Confirm the same request to check whether it was received.";
+class MaintenanceValidationError extends Error {}
 
 async function sha256Hex(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -67,7 +71,14 @@ async function uploadEvidence(file: File, tenancy: MaintenanceTenancy, title: st
   return finalized.documentId;
 }
 
-export function MaintenanceRequestForm({ tenancies, disabled }: { tenancies: MaintenanceTenancy[]; disabled: boolean }) {
+export function MaintenanceRequestForm({
+  tenancies, disabled, locale = "en-US",
+}: {
+  tenancies: MaintenanceTenancy[];
+  disabled: boolean;
+  locale?: AuthEntryLocale;
+}) {
+  const copy = maintenanceFormCopy[locale];
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const submission = useRef<Submission | null>(null);
@@ -102,10 +113,10 @@ export function MaintenanceRequestForm({ tenancies, disabled }: { tenancies: Mai
     const tenancy = tenancies.find((item) => item.tenancyId === form.get("tenancyId"));
     const title = String(form.get("title") ?? "").trim();
     const files = form.getAll("evidence").filter((value): value is File => value instanceof File && value.size > 0);
-    if (!tenancy) throw new Error("Choose the home that needs service.");
-    if (files.length > 5) throw new Error("Attach no more than five photos.");
+    if (!tenancy) throw new MaintenanceValidationError(copy.missingHome);
+    if (files.length > 5) throw new MaintenanceValidationError(copy.tooManyPhotos);
     if (files.some((file) => !["image/jpeg", "image/png"].includes(file.type) || file.size > 10 * 1024 * 1024)) {
-      throw new Error("Photos must be PNG or JPEG files no larger than 10 MB each.");
+      throw new MaintenanceValidationError(copy.invalidPhoto);
     }
 
     setState("compressing");
@@ -147,22 +158,26 @@ export function MaintenanceRequestForm({ tenancies, disabled }: { tenancies: Mai
       }
       if (!accepted) {
         const rejection = response.status >= 400 && response.status < 500 ? maintenanceRequestRejection.safeParse(result) : null;
-        if (rejection?.success && !retry) {
+        const rejectionMessage = rejection?.success
+          ? locale === "es-MX" ? spanishMaintenanceRejections[rejection.data.code] : rejection.data.error
+          : null;
+        if (rejectionMessage && !retry) {
           submission.current = null;
           setState("error");
-          setMessage(rejection.data.error);
+          setMessage(rejectionMessage);
           return;
         }
         setState("unconfirmed");
-        setMessage(rejection?.success ? `${rejection.data.error} The original request is still unconfirmed.` : uncertainSubmission);
+        setMessage(rejectionMessage ? `${rejectionMessage} ${copy.stillUnconfirmed}` : copy.uncertainty);
       }
     } catch (error) {
       if (submission.current) {
         setState("unconfirmed");
-        setMessage(uncertainSubmission);
+        setMessage(copy.uncertainty);
       } else {
         setState("error");
-        setMessage(error instanceof Error ? error.message : "The request could not be prepared.");
+        setMessage(error instanceof MaintenanceValidationError || (locale === "en-US" && error instanceof Error)
+          ? error.message : copy.prepareFailed);
       }
     } finally {
       inFlight.current = false;
@@ -172,29 +187,29 @@ export function MaintenanceRequestForm({ tenancies, disabled }: { tenancies: Mai
       // The confirmed receipt is still usable when browser storage is unavailable.
       try { localStorage.removeItem(draftKey); } catch { /* Storage is optional. */ }
       setState("complete");
-      setMessage(`${accepted.publicReference} was sent to your property team.`);
-      router.push(`/maintenance/${accepted.maintenanceRequestId}`);
+      setMessage(copy.sent(accepted.publicReference));
+      router.push(portalHref(`/maintenance/${accepted.maintenanceRequestId}`, locale));
       router.refresh();
     }
   }
 
-  const submitLabel = state === "compressing" ? "Compressing photos…" : state === "uploading" ? "Uploading privately…"
-    : state === "submitting" ? "Sending request…" : state === "unconfirmed" ? "Confirm submission" : "Submit request";
+  const submitLabel = state === "compressing" ? copy.compressing : state === "uploading" ? copy.uploading
+    : state === "submitting" ? copy.submitting : state === "unconfirmed" ? copy.confirm : copy.submit;
   return <form ref={formRef} onSubmit={handleSubmit} onChange={saveDraft} className="space-y-5">
     <div className="grid gap-5 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="maintenance-home">Home</Label><NativeSelect id="maintenance-home" name="tenancyId" required disabled={locked}>{tenancies.map((item) => <option key={item.tenancyId} value={item.tenancyId}>{item.propertyName} · Unit {item.unitCode}</option>)}</NativeSelect></div>
-      <div className="space-y-2"><Label htmlFor="maintenance-category">Category</Label><NativeSelect id="maintenance-category" name="category" required disabled={locked}><option value="plumbing">Plumbing</option><option value="electrical">Electrical</option><option value="heating_cooling">Heating or cooling</option><option value="appliance">Appliance</option><option value="pest">Pest</option><option value="safety">Safety concern</option><option value="other">Other</option></NativeSelect></div>
+      <div className="space-y-2"><Label htmlFor="maintenance-home">{copy.home}</Label><NativeSelect id="maintenance-home" name="tenancyId" required disabled={locked}>{tenancies.map((item) => <option key={item.tenancyId} value={item.tenancyId}>{item.propertyName} · {maintenanceCopy[locale].unit} {item.unitCode}</option>)}</NativeSelect></div>
+      <div className="space-y-2"><Label htmlFor="maintenance-category">{copy.category}</Label><NativeSelect id="maintenance-category" name="category" required disabled={locked}>{Object.entries(maintenanceCategories[locale]).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></div>
     </div>
-    <div className="space-y-2"><Label htmlFor="maintenance-title">What needs attention?</Label><Input id="maintenance-title" name="title" required minLength={3} maxLength={160} placeholder="Kitchen sink is leaking" disabled={locked} /></div>
-    <div className="space-y-2"><Label htmlFor="maintenance-description">Describe the issue</Label><Textarea id="maintenance-description" name="description" required minLength={10} maxLength={4000} placeholder="Tell us when it started, where it is, and what you have already tried." disabled={locked} /></div>
+    <div className="space-y-2"><Label htmlFor="maintenance-title">{copy.title}</Label><Input id="maintenance-title" name="title" required minLength={3} maxLength={160} placeholder={copy.titleHint} disabled={locked} /></div>
+    <div className="space-y-2"><Label htmlFor="maintenance-description">{copy.description}</Label><Textarea id="maintenance-description" name="description" required minLength={10} maxLength={4000} placeholder={copy.descriptionHint} disabled={locked} /></div>
     <div className="grid gap-5 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="maintenance-priority">How urgent does it feel?</Label><NativeSelect id="maintenance-priority" name="priorityRequested" defaultValue="medium" disabled={locked}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></NativeSelect><p className="text-xs leading-5 text-muted-foreground">This is your requested priority. The property team sets the official priority after review.</p></div>
-      <div className="space-y-2"><Label htmlFor="maintenance-evidence">Photos (optional)</Label><Input id="maintenance-evidence" name="evidence" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={(event) => setFileCount(event.target.files?.length ?? 0)} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{fileCount ? `${fileCount} selected · ` : ""}Up to 5 PNG or JPEG photos. Images are compressed before upload.</p></div>
+      <div className="space-y-2"><Label htmlFor="maintenance-priority">{copy.urgency}</Label><NativeSelect id="maintenance-priority" name="priorityRequested" defaultValue="medium" disabled={locked}>{Object.entries(copy.priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect><p className="text-xs leading-5 text-muted-foreground">{copy.priorityHint}</p></div>
+      <div className="space-y-2"><Label htmlFor="maintenance-evidence">{copy.photos}</Label><Input id="maintenance-evidence" name="evidence" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={(event) => setFileCount(event.target.files?.length ?? 0)} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{fileCount ? `${copy.photoCount(fileCount)} · ` : ""}{copy.photoHint}</p></div>
     </div>
-    <div className="space-y-2"><Label htmlFor="maintenance-access">Access instructions (optional)</Label><Textarea id="maintenance-access" name="accessPermission" maxLength={500} placeholder="Call before entering; the dog will be secured." disabled={locked} className="min-h-20" /></div>
-    <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">Preferred visit window (optional)</legend><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="preferred-start">From</Label><Input id="preferred-start" name="preferredStart" type="datetime-local" disabled={locked} /></div><div className="space-y-2"><Label htmlFor="preferred-end">Until</Label><Input id="preferred-end" name="preferredEnd" type="datetime-local" disabled={locked} /></div></div></fieldset>
-    <Alert variant="warning"><ShieldCheck className="h-5 w-5" /><AlertTitle>For emergencies, call local emergency services</AlertTitle><AlertDescription>Do not use this form for fire, gas odor, active flooding, or an immediate threat to life or safety. Then contact your property’s emergency line.</AlertDescription></Alert>
-    {message ? <Alert variant={state === "error" ? "destructive" : "info"}>{state === "complete" ? <CheckCircle2 className="h-5 w-5" /> : <Camera className="h-5 w-5" />}<AlertTitle>{state === "error" ? "Request not sent" : state === "unconfirmed" ? "Submission unconfirmed" : "Request submitted"}</AlertTitle><AlertDescription>{message}</AlertDescription></Alert> : null}
+    <div className="space-y-2"><Label htmlFor="maintenance-access">{copy.access}</Label><Textarea id="maintenance-access" name="accessPermission" maxLength={500} placeholder={copy.accessHint} disabled={locked} className="min-h-20" /></div>
+    <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">{copy.window}</legend><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="preferred-start">{copy.from}</Label><Input id="preferred-start" name="preferredStart" type="datetime-local" disabled={locked} /></div><div className="space-y-2"><Label htmlFor="preferred-end">{copy.until}</Label><Input id="preferred-end" name="preferredEnd" type="datetime-local" disabled={locked} /></div></div></fieldset>
+    <Alert variant="warning"><ShieldCheck className="h-5 w-5" /><AlertTitle>{copy.emergencyTitle}</AlertTitle><AlertDescription>{copy.emergency}</AlertDescription></Alert>
+    {message ? <Alert variant={state === "error" ? "destructive" : "info"}>{state === "complete" ? <CheckCircle2 className="h-5 w-5" /> : <Camera className="h-5 w-5" />}<AlertTitle>{state === "error" ? copy.failed : state === "unconfirmed" ? copy.unconfirmed : copy.complete}</AlertTitle><AlertDescription>{message}</AlertDescription></Alert> : null}
     <Button type="submit" size="lg" className="w-full" disabled={disabled || busy || state === "complete"}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}{submitLabel}</Button>
   </form>;
 }

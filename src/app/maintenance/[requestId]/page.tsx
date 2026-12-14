@@ -6,32 +6,29 @@ import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getResidentMaintenanceDetail } from "@/lib/data/maintenance";
-import { formatWorkOrderVisitTime, visitLabels } from "@/lib/operations/work-order-visits";
+import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
+import { portalHref } from "@/lib/portal-href";
+import { maintenanceCategoryLabel, maintenanceCopy, maintenanceStatuses } from "@/lib/operations/resident-maintenance-copy";
 
 export const dynamic = "force-dynamic";
 
-const statusLabel: Record<string, string> = {
-  submitted: "Submitted",
-  reviewed: "Reviewed",
-  scheduled: "Scheduled",
-  being_repaired: "Being repaired",
-  waiting_for_confirmation: "Waiting for confirmation",
-  completed: "Completed",
-  closed: "Closed",
-  canceled: "Canceled",
-};
-
-function VisitWindow({ start, end, timeZone }: { start: string; end: string; timeZone?: string }) {
-  return <><time dateTime={start}>{formatWorkOrderVisitTime(start, timeZone)}</time>
-    {" to "}<time dateTime={end}>{formatWorkOrderVisitTime(end, timeZone)}</time></>;
+function VisitWindow({ start, end, timeZone, locale }: { start: string; end: string; timeZone?: string; locale: AuthEntryLocale }) {
+  return <><time dateTime={start}>{formatWorkOrderVisitTime(start, timeZone, locale)}</time>
+    {maintenanceCopy[locale].visitRange}<time dateTime={end}>{formatWorkOrderVisitTime(end, timeZone, locale)}</time></>;
 }
 
 export default async function ResidentMaintenanceDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ requestId: string }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
-  const { requestId } = await params;
+  const [{ requestId }, query] = await Promise.all([params, searchParams]);
+  const locale = authEntryLocale(query.lang);
+  const copy = maintenanceCopy[locale];
+  const statusLabel = maintenanceStatuses[locale];
   const result = await getResidentMaintenanceDetail(requestId);
   if (!result.item && result.mode !== "error") notFound();
   const { item, scheduledVisit, latestVisitUpdate: visit } = result;
@@ -39,21 +36,21 @@ export default async function ResidentMaintenanceDetailPage({
     ? { start: visit.scheduledStart, end: visit.scheduledEnd } : null;
   const recordedReplacement = replacement && (replacement.start !== scheduledVisit?.start || replacement.end !== scheduledVisit?.end)
     ? replacement : null;
-  const formatPropertyTime = (value: string) => formatWorkOrderVisitTime(value, item?.propertyTimeZone);
+  const formatPropertyTime = (value: string) => formatWorkOrderVisitTime(value, item?.propertyTimeZone, locale);
 
   return (
-    <LivingShell maxWidth="max-w-3xl">
-      <div className="space-y-6">
-        <Link href="/maintenance" className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+    <LivingShell locale={locale} maxWidth="max-w-3xl">
+      <div lang={locale} className="space-y-6">
+        <Link href={portalHref("/maintenance", locale)} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          Requests
+          {copy.requests}
         </Link>
 
         {result.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Request unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {result.requestId}.</AlertDescription>
+            <AlertTitle>{copy.unavailableDetail}</AlertTitle>
+            <AlertDescription>{copy.tryAgain} {copy.requestReference} {result.requestId}.</AlertDescription>
           </Alert>
         ) : null}
 
@@ -69,55 +66,55 @@ export default async function ResidentMaintenanceDetailPage({
               <h1 className="mt-3 text-[1.9rem] font-semibold leading-[1.12] tracking-[-0.04em] sm:text-[2.15rem]">{item.title}</h1>
               <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
                 <MapPin aria-hidden="true" className="h-4 w-4" />
-                {item.propertyName} · Unit {item.unitCode}
+                {item.propertyName} · {copy.unit} {item.unitCode}
               </p>
             </header>
 
-            <LivingRequestProgress status={item.residentVisibleStatus} />
+            <LivingRequestProgress locale={locale} status={item.residentVisibleStatus} />
 
-            {scheduledVisit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Scheduled visit">
-              <h2 className="font-semibold">Scheduled visit</h2>
-              <p className="text-sm"><VisitWindow {...scheduledVisit} timeZone={item.propertyTimeZone} /></p>
+            {scheduledVisit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label={copy.scheduledVisit}>
+              <h2 className="font-semibold">{copy.scheduledVisit}</h2>
+              <p className="text-sm"><VisitWindow {...scheduledVisit} timeZone={item.propertyTimeZone} locale={locale} /></p>
             </section> : null}
 
-            {visit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label="Visit update">
-              <h2 className="font-semibold">Latest recorded visit update</h2>
-              <p className="text-sm">{visitLabels[visit.action]} · <time dateTime={visit.recordedAt}>{formatPropertyTime(visit.recordedAt)}</time></p>
+            {visit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label={copy.visitUpdate}>
+              <h2 className="font-semibold">{copy.latestVisit}</h2>
+              <p className="text-sm">{copy.visitLabels[visit.action]} · <time dateTime={visit.recordedAt}>{formatPropertyTime(visit.recordedAt)}</time></p>
               {recordedReplacement ? (
                 <p className="text-sm">
-                  Recorded replacement window <VisitWindow {...recordedReplacement} timeZone={item.propertyTimeZone} />
+                  {copy.replacement} <VisitWindow {...recordedReplacement} timeZone={item.propertyTimeZone} locale={locale} />
                 </p>
               ) : null}
             </section> : null}
 
             <section className="overflow-hidden rounded-[1.05rem] border bg-card">
               <div className="border-b px-5 py-4 sm:px-6">
-                <p className="text-sm font-semibold">What you reported</p>
+                <p className="text-sm font-semibold">{copy.reportDetails}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {item.category.replaceAll("_", " ")} · submitted <time dateTime={item.createdAt}>{formatPropertyTime(item.createdAt)}</time>
+                  {maintenanceCategoryLabel(item.category, locale)} · {copy.submitted} <time dateTime={item.createdAt}>{formatPropertyTime(item.createdAt)}</time>
                 </p>
               </div>
               <div className="px-5 py-5 sm:px-6">
                 <p className="whitespace-pre-wrap text-sm leading-7">{item.description}</p>
                 <dl className="mt-5 divide-y border-y">
                   <div className="grid gap-1 py-3 sm:grid-cols-[170px_minmax(0,1fr)]">
-                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Camera aria-hidden="true" className="h-4 w-4" />Photos</dt>
-                    <dd className="text-sm">{item.evidenceCount} {item.evidenceCount === 1 ? "photo" : "photos"} attached</dd>
+                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><Camera aria-hidden="true" className="h-4 w-4" />{copy.photos}</dt>
+                    <dd className="text-sm">{copy.photoCount(item.evidenceCount)} {copy.attached(item.evidenceCount)}</dd>
                   </div>
                   <div className="grid gap-1 py-3 sm:grid-cols-[170px_minmax(0,1fr)]">
-                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><KeyRound aria-hidden="true" className="h-4 w-4" />Access instructions</dt>
-                    <dd className="text-sm">{item.accessPermission ?? "None recorded"}</dd>
+                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><KeyRound aria-hidden="true" className="h-4 w-4" />{copy.access}</dt>
+                    <dd className="text-sm">{item.accessPermission ?? copy.none}</dd>
                   </div>
                   <div className="grid gap-1 py-3 sm:grid-cols-[170px_minmax(0,1fr)]">
-                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" />Preferred visits</dt>
+                    <dt className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><CalendarDays aria-hidden="true" className="h-4 w-4" />{copy.preferred}</dt>
                     <dd className="text-sm">
                       {item.preferredTimes.length ? (
                         <ul className="space-y-1">
                           {item.preferredTimes.map(({ start, end }, index) => (
-                            <li key={`${start}/${end}/${index}`}><VisitWindow start={start} end={end} timeZone={item.propertyTimeZone} /></li>
+                            <li key={`${start}/${end}/${index}`}><VisitWindow start={start} end={end} timeZone={item.propertyTimeZone} locale={locale} /></li>
                           ))}
                         </ul>
-                      ) : "No preferred window recorded"}
+                      ) : copy.noPreferred}
                     </dd>
                   </div>
                 </dl>
@@ -126,8 +123,8 @@ export default async function ResidentMaintenanceDetailPage({
 
             <Alert variant="info">
               <CircleAlert aria-hidden="true" className="h-5 w-5" />
-              <AlertTitle>Your property team controls the official triage priority</AlertTitle>
-              <AlertDescription>Status updates appear here without exposing private vendor details, internal notes, or cost information.</AlertDescription>
+              <AlertTitle>{copy.triageTitle}</AlertTitle>
+              <AlertDescription>{copy.triageDescription}</AlertDescription>
             </Alert>
           </>
         ) : null}

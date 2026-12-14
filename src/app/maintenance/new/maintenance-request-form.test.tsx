@@ -121,3 +121,36 @@ it("keeps the draft editable after a known first refusal and uses a new key for 
   expect(corrected.headers["idempotency-key"]).not.toBe(first.headers["idempotency-key"]);
   expect(JSON.parse(corrected.body)).toHaveProperty("title", "Kitchen sink tap leaking");
 });
+
+it("localizes safe refusals and retries the exact Spanish request after an uncertain send", async () => {
+  const serverError = "Raw server response that should not appear in Spanish.";
+  const fetchRequest = vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: serverError, code: "EVIDENCE_NOT_AVAILABLE" }, { status: 422 }))
+    .mockRejectedValueOnce(new Error("Connection lost"))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", fetchRequest);
+  render(<MaintenanceRequestForm tenancies={[tenancy]} disabled={false} locale="es-MX" />);
+  const title = screen.getByRole("textbox", { name: "¿Qué necesita atención?" });
+  fireEvent.change(title, { target: { value: "Fuga en el fregadero" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Describe el problema" }), { target: { value: "El fregadero de la cocina tiene una fuga." } });
+  fireEvent.change(screen.getByRole("combobox", { name: "¿Qué tan urgente te parece?" }), { target: { value: "high" } });
+  expect(screen.getByRole("option", { name: "Plomería" })).toHaveValue("plumbing");
+
+  fireEvent.click(screen.getByRole("button", { name: "Enviar solicitud" }));
+  expect(await screen.findByText("Una foto no está disponible. Revisa los archivos adjuntos e inténtalo de nuevo.")).toBeVisible();
+  expect(screen.queryByText(serverError)).not.toBeInTheDocument();
+  expect(title).toBeEnabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Enviar solicitud" }));
+  expect(await screen.findByText("Envío sin confirmar")).toBeVisible();
+  expect(title).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar el envío" }));
+  expect(await screen.findByText("Solicitud enviada")).toBeVisible();
+  const [rejected, submitted, replayed] = fetchRequest.mock.calls;
+  expect(rejected[1].headers["idempotency-key"]).not.toBe(submitted[1].headers["idempotency-key"]);
+  expect(replayed).toEqual(submitted);
+  expect(JSON.parse(submitted[1].body)).toMatchObject({
+    tenancyId: tenancy.tenancyId, title: "Fuga en el fregadero", category: "plumbing", priorityRequested: "high",
+  });
+  expect(push).toHaveBeenCalledExactlyOnceWith(`/maintenance/${receipt.maintenanceRequestId}?lang=es-MX`);
+});

@@ -44,21 +44,31 @@ test("closure readiness leads to a property-scoped disposition and retains the r
   let requestId: string;
   const operatorPath = () => `/app/maintenance/${requestId}`;
   const residentPath = () => `/maintenance/${requestId}`;
+  const residentDetailUrl = () => `${residentPath()}?lang=es-MX`;
   const liveCount = () => ownerPage.getByRole("heading", { name: "Open operations", exact: true }).locator("xpath=../..")
     .locator("dt").filter({ hasText: blockerLabel }).locator("xpath=following-sibling::dd");
 
   try {
     await test.step("submit the original request from the resident portal", async () => {
-      await signIn(residentPage, resident.email, password, "/maintenance/new");
-      await residentPage.getByLabel("What needs attention?").fill(title);
-      await residentPage.getByLabel("Describe the issue").fill(original);
+      await signIn(residentPage, resident.email, password, "/home");
+      await residentPage.goto("/home?lang=es-MX");
+      await residentPage.getByRole("main").getByRole("link", { name: /Solicitudes de mantenimiento/ }).click();
+      await expect(residentPage).toHaveURL(`${origin}/maintenance?lang=es-MX`);
+      await expect(residentPage.getByRole("heading", { name: "Solicitudes de mantenimiento", exact: true })).toBeVisible();
+      await residentPage.getByRole("link", { name: "Reportar un problema", exact: true }).first().click();
+      await expect(residentPage).toHaveURL(`${origin}/maintenance/new?lang=es-MX`);
+      await expect(residentPage.getByRole("heading", { name: "Reportar un problema", exact: true })).toBeVisible();
+      await expect(residentPage.getByRole("combobox", { name: "Categoría", exact: true })).toHaveValue("plumbing");
+      await residentPage.getByLabel("¿Qué necesita atención?").fill(title);
+      await residentPage.getByLabel("Describe el problema").fill(original);
       const submitted = residentPage.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/maintenance-requests"
         && response.request().method() === "POST");
-      await residentPage.getByRole("button", { name: "Submit request", exact: true }).click();
+      await residentPage.getByRole("button", { name: "Enviar solicitud", exact: true }).click();
       const response = await submitted;
       expect(response.status(), await response.text()).toBe(201);
       ({ maintenanceRequestId: requestId } = await response.json());
-      await expect(residentPage).toHaveURL(url => url.pathname === residentPath());
+      await expect(residentPage).toHaveURL(`${origin}${residentDetailUrl()}`);
+      await expect(residentPage.getByRole("list", { name: "Avance de la solicitud de mantenimiento" })).toBeVisible();
       await expect(residentPage.getByRole("heading", { name: title })).toBeVisible();
       await expect(residentPage.getByText(original, { exact: true })).toBeVisible();
     });
@@ -110,13 +120,23 @@ test("closure readiness leads to a property-scoped disposition and retains the r
 
     await test.step("verify safe resident history, live and saved counts, and the exact receipt", async () => {
       await residentPage.reload();
-      await expect(residentPage.getByText("The property team closed this request.", { exact: true })).toBeVisible();
+      const closed = residentPage.getByText("El equipo de la propiedad cerró esta solicitud.", { exact: true });
+      await expect(closed).toBeVisible();
       await expect(residentPage.getByText(original, { exact: true })).toBeVisible();
       await expect(residentPage.getByText(reason, { exact: true })).toHaveCount(0);
       await expect(residentPage.getByText("Duplicate request", { exact: true })).toHaveCount(0);
-      await expect(residentPage.getByText("Completed", { exact: true })).toHaveCount(0);
-      await residentPage.goto("/maintenance?view=history");
-      await expect(residentPage.locator(`a[href="${residentPath()}"]`)).toBeVisible();
+      await expect(residentPage.getByText("Completada", { exact: true })).toHaveCount(0);
+      await residentPage.getByRole("link", { name: "Solicitudes", exact: true }).click();
+      await expect(residentPage).toHaveURL(`${origin}/maintenance?lang=es-MX`);
+      await residentPage.getByRole("link", { name: "Historial", exact: true }).click();
+      await expect(residentPage).toHaveURL(`${origin}/maintenance?view=history&lang=es-MX`);
+      await residentPage.locator(`a[href="${residentDetailUrl()}"]`).click();
+      await expect(residentPage).toHaveURL(`${origin}${residentDetailUrl()}`);
+      await expect(closed).toBeVisible();
+      await expect(residentPage.getByText(original, { exact: true })).toBeVisible();
+      await expect(residentPage.getByText(reason, { exact: true })).toHaveCount(0);
+      await expect.poll(() => residentPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        .toBeLessThanOrEqual(1);
 
       await ownerPage.goto(readinessPath);
       await expect(liveCount()).toHaveText("0");
@@ -138,6 +158,14 @@ test("closure readiness leads to a property-scoped disposition and retains the r
       expect(receipt).toEqual({ report: original, status: "closed", version: 2, outcome: "duplicate", note: reason,
         actor: predecessor.id, workOrders: 0, audits: 1, events: 1 });
       expect(organizationStatus()).toBe(initialOrganizationStatus);
+      await testInfo.attach("resident-maintenance-language-continuity", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          locale: "es-MX", viewport: 390, homeToComposer: true, exactSubmittedDetail: true,
+          exactClosedHistoryDetail: true, preservesAuthoredReport: true, hidesInternalDisposition: true,
+          receiptVersion: 2, closureAudit: 1, closureEvent: 1, workOrders: 0,
+        }),
+      });
     });
   } finally {
     await Promise.all(contexts.map(context => context.close()));

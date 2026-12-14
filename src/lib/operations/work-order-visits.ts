@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 
 export const visitAction = z.enum(["no_show", "reschedule", "parts_delay", "resume_after_parts"]);
 export type VisitAction = z.infer<typeof visitAction>;
@@ -12,17 +13,20 @@ export const visitLabels: Record<VisitAction, string> = {
 const visitTimeOptions: Intl.DateTimeFormatOptions = {
   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
 };
-const utcVisitTime = new Intl.DateTimeFormat("en-US", { ...visitTimeOptions, timeZone: "UTC" });
+const utcVisitTime = {
+  "en-US": new Intl.DateTimeFormat("en-US", { ...visitTimeOptions, timeZone: "UTC" }),
+  "es-MX": new Intl.DateTimeFormat("es-MX", { ...visitTimeOptions, timeZone: "UTC" }),
+};
 
-export function formatWorkOrderVisitTime(value: string, propertyTimeZone?: string): string {
+export function formatWorkOrderVisitTime(value: string, propertyTimeZone?: string, locale: AuthEntryLocale = "en-US"): string {
   const time = new Date(value);
-  if (!Number.isFinite(time.getTime())) return "Time unavailable";
+  if (!Number.isFinite(time.getTime())) return locale === "es-MX" ? "Hora no disponible" : "Time unavailable";
   try {
-    if (propertyTimeZone) return new Intl.DateTimeFormat("en-US", { ...visitTimeOptions, timeZone: propertyTimeZone }).format(time);
+    if (propertyTimeZone) return new Intl.DateTimeFormat(locale, { ...visitTimeOptions, timeZone: propertyTimeZone }).format(time);
   } catch {
     // Older data may lack a supported property zone. UTC gives an explicit, stable fallback.
   }
-  return utcVisitTime.format(time);
+  return utcVisitTime[locale].format(time);
 }
 
 export function deviceVisitWindow(start: string, end: string) {
