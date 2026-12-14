@@ -1,5 +1,35 @@
 # Connected browser verification
 
+## Connected workflow recovery on 272 migrations
+
+The managed `ee59634` application build `uQ0x-8EAHJViuqHvygf2L` passed 25 required
+connected cases in 15 files, four database readbacks, four replay readbacks and
+the exact Spanish Messaging witness. Four focused cases passed on the first
+stack. The archive case passed on a fresh stack with fixture revision `3404006`
+and the same read-only build. The first archive run stopped at an outdated test
+navigation step. The first retry reached the older pages and hit a duplicate
+challenge timestamp while verifying two different accounts in local GoTrue.
+The final fixture followed the archive Back link and verified those accounts
+sequentially. All three stacks stopped normally. The five payment and delivery
+provider counters were zero. The integrated seal has SHA-256
+`bc85f548da38968dd75d2acd2b93daede25bb359d1ddc54e6939730c436e54f8`.
+
+| Plan case | Connected result |
+|---|---|
+| T01, UX-05 | The landlord resumed the same Spanish first rental after visiting notification preferences and the privacy center. The browser retained the exact unit and preferences revision. PostgreSQL recorded zero privacy requests from the visit. |
+| T11 | An MFA-verified owner applied the externally signed rent change on its reviewed effective date. The browser lost the first committed response and replayed the same request and operation key. Readback found one transition, receipt, audit and event. The original approved PDF remained available from the exact history link. |
+| T18, T30 | The Spanish dual-role account used local TOTP and closed its other session. Its current refreshable session and an unrelated account’s refreshable session were retained. Both Owner and Living returned to the exact Spanish preferences page. The preference version stayed fixed during session recovery. |
+| T21 | The operator recorded an existing external $1,100 remittance. The outstanding balance had already reached zero when a lost response was retried. The browser recovered the original receipt with the same request and key. PostgreSQL verified one remittance and its original journal under the exact statement series. |
+| T26 | The verified owner reopened the exact saved readiness, archive checksum, case and intake version before and after a newer review. Later receipts remained paged under the originating owner. A second owner in the same workspace and an owner in another workspace received a 404 on the original readiness link. |
+
+The full static run verified 2,129 unit cases, lint, TypeScript, migrations and
+scheduler configuration. Test-only revisions corrected the archive browser
+fixture and added the new archive detail to the derived phone route suite.
+The managed binary, native schema and application source are identical across
+these test revisions.
+
+[Rental preferences fixture](../../e2e-local/landlord-first-use.spec.ts) · [Renewal fixture](../../e2e-local/signed-rent-renewal.spec.ts) · [Session fixture](../../e2e-local/portal-preferences.spec.ts) · [Remittance fixture](../../e2e-local/owner-remittance-series.spec.ts) · [Archive fixture](../../e2e-local/portfolio-archive.spec.ts)
+
 ## Qualified rental and approval recovery preview on December 14, 2026
 
 The Cloud preview serves `c4fe712` with build `vdDkHY5H73gtwiZUgni4b`.

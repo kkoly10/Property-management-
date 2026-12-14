@@ -242,6 +242,31 @@ The read left the stored records unchanged. The native inbox and restore
 evidence seals have SHA-256 `8cde3e3b5bcffacfae95f591976613d9886af327c976820be32abb61f20c2cc0` and `f78ba3622b55f4d94aff2c97efdc589300db8ea36c87bb73b51db42aa71c632a`.
 [Operator inbox fixture](../../scripts/validate-operator-conversation-inbox-postgres.mjs) · [Connected inbox case](../../e2e-local/work-order-continuity.spec.ts)
 
+## Native 272-migration qualification
+
+PostgreSQL 17.12 passed clean replay and a populated 270-to-272 upgrade with the
+two reviewed forward migrations. The catalog comparison found the exact
+attention reader change and the authenticated saved-readiness reader. The
+reopened physical archive retained 30 linked record sets, the selected queue
+and closure rows, both private Storage files and the original bucket settings.
+Independent verification sealed the database result after the preview
+listeners disappeared during the first wrapper. The existing preview was
+restarted and checked separately. The physical verification seal has SHA-256
+`2620727a0565b100282a8c71d6fa1579b257179b9b3d04770e2dc8a0da7bea81`.
+
+The exact saved-archive reader recovered the earlier readiness after a later
+revision and a replacement case. The native tour fixture kept the original
+appointment and one exact queue row after staff acknowledged a pending time
+change. Confirming the replacement cleared that row. Property scope, exact
+cursor validation and elapsed appointment exclusion were verified. These
+focused native results have SHA-256
+`68a5720fc9f154c28deac1a4a08c13d5763850e2f00044ba0be32f2c1954d5c7`.
+
+All seven concurrency fixtures and the work-order supplement passed on the
+same 272 expand plus seven contract migrations. Their seal has SHA-256
+`e70ebf95f9714601ab558e97bcec74e2a05b5fb3be22f8011b1c3366f041a6f4`.
+[Archive readiness fixture](../../scripts/validate-workspace-archive-review-postgres.mjs) · [Tour attention fixture](../../scripts/validate-requested-tour-attention-postgres.mjs)
+
 ## Authenticated portfolio load
 
 Authenticated Chromium and HTTP samples at 150, 500 and 1,000 synthetic units
@@ -304,6 +329,17 @@ original owner distribution and statement during billing restriction.
 The earlier physical restore and PostgreSQL races apply to the same 270 plus
 seven migration set. Hosted and provider qualification remain open.
 [Connected and live results](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-rental-and-approval-recovery-preview-on-december-14-2026)
+
+## Connected session, renewal, remittance and archive recovery
+
+The shared 272 application passed all 25 required connected cases and five
+focused cases. Qualified recovery included a localized authenticated session
+handoff, a landlord’s exact preferences and privacy return, signed renewal
+application, recording an existing owner remittance, and reopening the
+original saved archive readiness. The renewal and remittance tests replayed
+the original request and each recovered one committed outcome through the
+existing command.
+[Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#connected-workflow-recovery-on-272-migrations)
 
 ## Readiness layers
 

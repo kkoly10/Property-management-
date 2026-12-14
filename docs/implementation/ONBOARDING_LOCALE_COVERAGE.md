@@ -187,3 +187,14 @@ setup status in Spanish or English. A signed rental receipt can reopen the
 original readable PDF. The localized controls preserve the original authored
 evidence and issued artifacts.
 [Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-rental-and-approval-recovery-preview-on-december-14-2026)
+
+## Account security and the first-rental return
+
+The connected Spanish Owner and Living settings kept the exact preference
+return through account sessions. Local authenticator enrollment and
+confirmation verified the intended account and closed only its other
+refreshable session. The Spanish first-rental flow also preserved the exact
+rental path and locale through personal notification settings and the privacy
+center. PostgreSQL verified the original preferences and zero new privacy
+requests from that visit.
+[Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#connected-workflow-recovery-on-272-migrations)
