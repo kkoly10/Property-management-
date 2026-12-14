@@ -1,5 +1,44 @@
 # Connected browser verification
 
+## Current-schema concurrency and cross-host qualification
+
+Exact revision `180994a` passed the current T29 real PostgreSQL matrix on
+285 expand and seven contract migrations. The seven required cases covered
+signing, lease activation, activation versus closure, handback, payment
+reservation, staff accounting and worker cutover. Both supplemental cases,
+work-order recovery and the vendor directory, passed on the same schema.
+Every case finished with its owned PostgreSQL state cleaned up. The sealed
+private preview and rollback builds passed the identity check before and
+after the run.
+
+Strict build `fszO2KmEfVH6QSWjwy_ws` passed all 25 connected cases in 15
+files with zero failures or skips. Four native readbacks covered the main
+connected journey, deposit evidence, inspection and support, and the exact
+lease version. The run also matched the maintenance, message, manual
+correction, write-off and support replay evidence. It verified the expected
+provider-unavailable response in five workflows. All provider counters
+remained zero.
+
+The separately configured HTTPS build `dN5bLwx3xMZX4mQlT2lmN` passed both
+cases at 390px and 1280px. The public, rentals, operator, owner and Living
+hosts and the Living community subdomain resolved to the expected surfaces.
+Local Auth kept operator, owner and resident sessions scoped to their
+respective hosts. The browser read the exact seeded owner statement and
+rejected the planned cross-host access. Both managed phases matched the
+effective catalog and private Storage configuration, recorded zero provider
+calls and stopped their disposable stacks. The HTTPS run independently
+verified the reopened archive of the exact strict server and its retained
+build and static fingerprints.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Exact 285 native concurrency and supplements | `0833faab24652ab1775d00190acdca1af233d2cdd2dd2fbf4ccb3d9ac29b85fd` |
+| Strict browser build, 25 cases, native readbacks and shutdown | `0c1922efa278462d76b26d726f8f5b24966ecfd8044eb9b9b245ad0e335ac13f` |
+| Verified strict archive and exact build handoff | `0da448baec63e1389387364f48a5ac5e676aeb694e1fff718429c4a087adcb0d` |
+| Configured HTTPS build, statement readback, session scope and shutdown | `6685767e931fe7f778467a3d0eab4ca1949007a703d2ddd14c331b3c3a0f12c5` |
+
+[Strict connected suite](../../playwright.connected.full.config.ts) · [Configured host and Auth cases](../../e2e-local/distinct-host-auth.spec.ts)
+
 ## Listing publication recovery after a reservation pause
 
 Exact build `ylWI3ZOmSdpQn8dG_HLj6` at `bdc4b5f` passed the T09 listing
