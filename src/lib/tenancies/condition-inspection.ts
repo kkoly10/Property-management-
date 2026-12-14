@@ -116,6 +116,19 @@ export const inspectionEvidence = z.object({
   choices: z.array(inspectionEvidenceVersion),
 });
 
+export const inspectionEvidenceAttachment = z.object({
+  organizationId: z.uuid(), tenancyId: z.uuid(), inspectionId: z.uuid(),
+  versionId: z.uuid(), expectedActorId: z.uuid(),
+});
+export type InspectionEvidenceAttachment = z.infer<typeof inspectionEvidenceAttachment>;
+
+export function matchesInspectionEvidenceAttachment(value: unknown, expected: InspectionEvidenceAttachment) {
+  const receipt = inspectionEvidenceAttachment.safeParse(value);
+  return receipt.success && receipt.data.organizationId === expected.organizationId && receipt.data.tenancyId === expected.tenancyId
+    && receipt.data.inspectionId === expected.inspectionId && receipt.data.versionId === expected.versionId
+    && receipt.data.expectedActorId === expected.expectedActorId;
+}
+
 const depositNoticeEntry = z.object({
   kind: z.enum(["deduction", "refund", "correction"]),
   amountMinor: z.string().regex(/^\d+$/),

@@ -147,7 +147,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     {record && evidence.success ? <section className="space-y-4 rounded-xl border p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Linked evidence</h2>
       {evidence.data.attached.length ? <ul className="divide-y">
-        {evidence.data.attached.map((file) => <li className="py-2 text-sm" key={file.versionId}>
+        {evidence.data.attached.map((file) => <li id={`linked-inspection-evidence-${file.versionId}`} className="scroll-mt-24 py-2 text-sm" key={file.versionId}>
           {file.available ? <a className="underline underline-offset-4"
             href={`/api/v1/documents/${file.documentId}/download?versionId=${file.versionId}`}>{file.title} · version {file.version}</a>
             : <span>{file.title} · version {file.version} unavailable</span>}
@@ -156,10 +156,12 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
       {evidence.data.canAttach && evidence.data.attached.length >= 12 ? <p className="text-sm text-muted-foreground">This draft has the maximum of 12 linked evidence versions.</p> : null}
       {evidence.data.canAttach && evidence.data.attached.length < 12 && evidencePage?.canAttach !== false ? <>
         <p className="text-sm text-muted-foreground">Upload photos or a signed PDF in the <Link className="underline" href={`/app/tenancies/${tenancyId.data}/closeout`}>deposit register</Link>. Attach the scanned version before finalizing.</p>
-        <InspectionEvidenceForm key={`${organizationId}/${tenancyId.data}/${record.id}`} organizationId={organizationId} tenancyId={tenancyId.data}
-          inspectionId={record.id} linkedCount={evidence.data.attached.length} initialPage={evidencePage} initialQuery={evidenceSearch}
+        {actorId ? <InspectionEvidenceForm key={`${actorId}/${organizationId}/${tenancyId.data}/${record.id}`}
+          organizationId={organizationId} tenancyId={tenancyId.data} actorId={actorId} inspectionId={record.id}
+          linkedCount={evidence.data.attached.length} initialPage={evidencePage} initialQuery={evidenceSearch}
           requestedVersion={alreadyLinked ? undefined : requestedVersion ?? undefined}
           invalidSelection={query.evidenceVersion !== undefined && !requestedVersion} />
+          : <p role="alert" className="text-sm">Sign in again to attach evidence to this inspection.</p>}
       </> : null}
     </section> : null}
     {record && repairs.success && (findings.length || repairs.data.length) ? (

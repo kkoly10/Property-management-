@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
-import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { inspectionEvidence, inspectionEvidenceAttachment, type InspectionEvidenceAttachment } from "@/lib/tenancies/condition-inspection";
 
 const delivery = z.object({ organizationId: z.uuid(), tenancyId: z.uuid(), inspectionId: z.uuid(), relationshipId: z.uuid() });
 
@@ -24,19 +25,50 @@ export async function deliverInspection(_state: ActionState, form: FormData): Pr
   return { status: "success", message: "Report shared in the resident portal." };
 }
 
-export async function attachInspectionEvidence(_state: ActionState, form: FormData): Promise<ActionState> {
-  const input = delivery.omit({ relationshipId: true }).extend({ versionId: z.uuid() }).safeParse(Object.fromEntries(form));
+export type InspectionEvidenceResult =
+  | { status: "success"; receipt: InspectionEvidenceAttachment }
+  | { status: "error"; message: string }
+  | { status: "uncertain" };
+
+export async function attachInspectionEvidence(form: FormData): Promise<InspectionEvidenceResult> {
+  const input = inspectionEvidenceAttachment.safeParse(Object.fromEntries(form));
   if (!input.success) return { status: "error", message: "Select a scanned evidence version." };
-  const { organizationId, tenancyId, inspectionId, versionId } = input.data;
-  if (await getActiveOrganizationId() !== organizationId) return { status: "error", message: "The workspace changed. Reopen the inspection in its workspace." };
-  const client = await createClient();
-  const { error } = await client.rpc("attach_condition_inspection_evidence", {
-    p_organization_id: organizationId, p_tenancy_id: tenancyId, p_inspection_id: inspectionId, p_version_id: versionId,
-  });
-  if (error) return { status: "error", message: error.message === "INSPECTION_FINALIZED"
-    ? "This report is finalized. Its evidence is locked." : "The evidence could not be attached. Check the file and inspection scope." };
-  revalidatePath(`/app/tenancies/${tenancyId}/inspections`);
-  return { status: "success", message: "Evidence attached." };
+  const { organizationId, tenancyId, inspectionId, versionId, expectedActorId } = input.data;
+  try {
+    const context = await getOrganizationContext();
+    if (context.state === "error") return { status: "uncertain" };
+    if (context.state !== "active" || context.active.organizationId !== organizationId) {
+      return { status: "error", message: "The workspace changed. Reopen the inspection in its workspace." };
+    }
+    const client = await createClient();
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError?.name === "AuthRetryableFetchError") return { status: "uncertain" };
+    if (authError || auth.user?.id !== expectedActorId) {
+      return { status: "error", message: "Sign in as the original operator to finish attaching this evidence." };
+    }
+
+    const scope = { p_organization_id: organizationId, p_tenancy_id: tenancyId, p_inspection_id: inspectionId };
+    const { error } = await client.rpc("attach_condition_inspection_evidence", { ...scope, p_version_id: versionId });
+    if (error?.message === "INSPECTION_FINALIZED") {
+      return { status: "error", message: "This report is finalized. Its evidence is locked." };
+    }
+    if (error?.message === "INSPECTION_EVIDENCE_LIMIT") {
+      return { status: "error", message: "This draft already has 12 linked evidence versions." };
+    }
+    if (error?.code === "42501" || error?.code === "P0002") {
+      return { status: "error", message: "The evidence could not be attached. Check the file and inspection scope." };
+    }
+    if (error) return { status: "uncertain" };
+
+    const linked = await client.rpc("get_condition_inspection_evidence", scope);
+    const readback = inspectionEvidence.safeParse(linked.data);
+    if (linked.error || !readback.success || !readback.data.attached.some((file) => file.versionId === versionId)) {
+      return { status: "uncertain" };
+    }
+    return { status: "success", receipt: input.data };
+  } catch {
+    return { status: "uncertain" };
+  }
 }
 
 export async function createInspectionRepair(_state: ActionState, form: FormData): Promise<ActionState> {

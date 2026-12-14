@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Request, type Route } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
@@ -12,6 +12,21 @@ async function expectChoices(select: Locator, versionIds: string[]) {
   const choices = select.locator('option:not([value=""])');
   await expect(choices).toHaveCount(versionIds.length);
   expect(await choices.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(versionIds);
+}
+
+async function attachmentSubmission(request: Request) {
+  const headers = request.headers();
+  const action = headers["next-action"];
+  const contentType = headers["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) {
+    throw new Error("The inspection attachment did not submit a multipart server action.");
+  }
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  return { action, fields: Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("The attachment request should only refer to an existing version.");
+    return [name, value];
+  }) };
 }
 
 test("an operator finds exact off-page inspection evidence and the finalized report keeps its pinned bytes", async ({ page, baseURL }, testInfo) => {
@@ -86,7 +101,7 @@ test("an operator finds exact off-page inspection evidence and the finalized rep
   const before = effects();
 
   const allowed = new Set([baseURL, new URL(api).origin]);
-  await page.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+  await page.context().route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
   expect((await actor.auth.signInWithPassword({ email: predecessor.email, password })).error).toBeNull();
   await signIn(page, predecessor.email, password, inspectionPath);
@@ -172,12 +187,80 @@ test("an operator finds exact off-page inspection evidence and the finalized rep
     expect(read<number>(`select to_json(count(*)) from private.condition_inspection_evidence where inspection_id=${inspection};`)).toBe(0);
   });
 
-  await test.step("use the normal draft action and fetch the pinned private bytes", async () => {
+  const attachmentCounts = () => read<{ bindings: number; attachments: number; audits: number }>(`begin read only;
+    select jsonb_build_object(
+      'bindings',(select count(*) from private.tenancy_deposit_evidence b where b.organization_id=${org}
+        and b.tenancy_id=${tenancy} and b.evidence_version_id=${quote(chosen)}),
+      'attachments',(select count(*) from private.condition_inspection_evidence e where e.inspection_id=${inspection}
+        and e.evidence_version_id=${quote(chosen)} and e.evidence_sha256=${quote(digest)} and e.linked_by=${quote(predecessor.id)}),
+      'audits',(select count(*) from audit.audit_events e where e.organization_id=${org} and e.resource_id=${inspection}
+        and e.action_code='condition_inspection.evidence_attached' and e.after_data->>'versionId'=${quote(chosen)}));
+    commit;`);
+  const linkedHref = `${inspectionPath}?inspection=${inspectionId}&evidenceVersion=${chosen}#linked-inspection-evidence-${chosen}`;
+
+  await test.step("recover the exact attached private version after a committed response is lost", async () => {
     expect(await findEvidence(filename)).toMatchObject({ total: 1, items: [{ versionId: chosen }] });
     await expectChoices(scanned, [chosen]);
     await scanned.selectOption(chosen);
-    await attach.click();
+    expect(attachmentCounts()).toEqual({ bindings: 0, attachments: 0, audits: 0 });
+    const endpoint = (url: URL) => url.origin === baseURL && url.pathname === inspectionPath;
+    const isAttachment = (request: Request) => request.method() === "POST"
+      && Boolean(request.headers()["next-action"]) && endpoint(new URL(request.url()));
+    let first: Awaited<ReturnType<typeof attachmentSubmission>> | undefined;
+    let committed: ReturnType<typeof attachmentCounts> | undefined;
+    const dropCommitted = async (route: Route) => {
+      if (first || !isAttachment(route.request())) return route.fallback();
+      try {
+        first = await attachmentSubmission(route.request());
+        expect(first.fields.map(([, value]) => value)).toEqual(expect.arrayContaining([
+          organizationId, tenancyId, inspectionId, chosen, predecessor.id,
+        ]));
+        expect((await route.fetch({ maxRedirects: 0, maxRetries: 0 })).status()).toBe(200);
+        committed = attachmentCounts();
+        expect(committed).toEqual({ bindings: 1, attachments: 1, audits: 1 });
+      } finally {
+        await route.abort("connectionreset");
+      }
+    };
+    await page.route(endpoint, dropCommitted);
+    const retry = linked.getByRole("button", { name: "Retry same attachment", exact: true });
+    try {
+      await attach.click();
+      await expect(linked.getByRole("alert")).toHaveText("The evidence attachment could not be confirmed.");
+      await expect(retry).toBeFocused();
+      await expect(scanned).toHaveValue(chosen);
+      await expect(scanned).toBeDisabled();
+      await expect(search).toBeDisabled();
+      await expect(linked.getByText("Evidence attached.", { exact: false })).toHaveCount(0);
+    } finally {
+      await page.unroute(endpoint, dropCommitted);
+    }
+    if (!first || !committed) throw new Error("The attachment did not commit before the response was interrupted.");
+
+    const readback = linked.getByRole("link", { name: "Check linked evidence (opens in a new tab)", exact: true });
+    await expect(readback).toHaveAttribute("href", linkedHref);
+    const [history] = await Promise.all([page.context().waitForEvent("page"), readback.click()]);
+    try {
+      await expect(history).toHaveURL(linkedHref);
+      await expect(history.locator(`#linked-inspection-evidence-${chosen}`).getByRole("link")).toHaveAttribute("href", downloadPath);
+      expect(attachmentCounts()).toEqual(committed);
+    } finally {
+      await history.close();
+    }
+
+    const replayed = page.waitForResponse((response) => isAttachment(response.request()));
+    await retry.click();
+    const response = await replayed;
+    expect(response.status()).toBe(200);
+    expect(await attachmentSubmission(response.request())).toEqual(first);
+    await expect(linked.getByRole("link", { name: "View linked evidence", exact: true })).toHaveAttribute("href", linkedHref);
     await expectPinnedBytes();
+    expect(attachmentCounts()).toEqual(committed);
+    await testInfo.attach("inspection-evidence-attach-recovery", {
+      contentType: "application/json",
+      body: JSON.stringify({ tenancyId, inspectionId, versionId: chosen, documentId, sha256: digest, ...committed,
+        committedBeforeResponseLoss: true, identicalAttachment: true, exactScopedReadback: true }),
+    });
   });
 
   await test.step("finalize normally, keep the existing link and reject another eligible attachment", async () => {
@@ -187,6 +270,9 @@ test("an operator finds exact off-page inspection evidence and the finalized rep
     await expect(scanned).toHaveCount(0);
     await expect(search).toHaveCount(0);
     await expectPinnedBytes();
+    const beforeReplay = attachmentCounts();
+    expect((await attachDirect(chosen)).error).toBeNull();
+    expect(attachmentCounts()).toEqual(beforeReplay);
     const { error } = await attachDirect(unlinked);
     expect(error).toMatchObject({ code: "23514", message: "INSPECTION_FINALIZED" });
   });
