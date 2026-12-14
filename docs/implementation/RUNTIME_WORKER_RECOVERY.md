@@ -142,6 +142,38 @@ The embedded schema check and 29 focused unit tests also passed. Their
 evidence seal is `c45f003069f37dcdccd4b633c7a246a9d32358098aa38f6ce3c003710da1df07`.
 [Migration](../../supabase/migrations/20261214085300_retain_unresolved_provider_refund_operations.sql) · [Native fixture](../../scripts/validate-provider-refund-retention-postgres.mjs)
 
+### Check the recorded refund after a reload
+
+Payment history offers **Check Stripe status** for an exact unresolved
+refund to its initiating operator while they retain finance management
+access to the property. The check uses the recorded refund ID and current
+workspace. The Stripe adapter reads refunds under the registered connected
+account and charge, then verifies the refund's Crecy references, amount and
+currency. An unconfirmed result leaves the recorded refund available for
+reconciliation.
+An exact match enters the established refund completion transaction after
+another scope check.
+
+At `e0351e9`, a mocked Stripe SDK run recovered an older partial refund from
+the scope and refund IDs alone. It returned the same receipt on the next
+check with one provider read and one completion. Real PostgreSQL 17.12
+verified that an initiating operator could recover the recorded refund after
+handback even with the full payment reserved. The replay refused conflicting
+provider bindings. A finalization attempt waited for staff revocation and
+was denied after the revoke committed. The authorized path posted one
+balanced $25 corrective journal, preserved the original payment posting and
+replayed the receipt. A later synthetic `refund.updated` event was ignored
+because the refund was already terminal.
+
+The independent 284-expand clean replay matched the populated upgrade. The
+upgrade reopened the sealed 282 archive and matched the verified 283 catalog
+before applying 284. Both disposable clusters stopped. The native
+evidence seal is `5b61be6bd61452cb7a29b8756e366e0118920b6e56c2a74bbb9d6f00c05fc430`.
+All 2,410 unit tests passed, along with the embedded schema check, TypeScript
+and lint for the changed files. The static evidence seal is
+`2d0c88d11f0470f982eb211854fd46eb80f0038102d781ac3e78c6572eebf5ec`.
+[Request and authority contract](../crecy-v4/14_P0_COMMAND_API_EVENT_CONTRACTS.md#checkrecordedproviderrefund) · [Native fixture](../../scripts/validate-provider-refund-reconciliation-postgres.mjs)
+
 ## Restricted evidence queue
 
 Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.

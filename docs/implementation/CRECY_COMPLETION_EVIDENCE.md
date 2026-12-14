@@ -369,14 +369,24 @@ existing command.
 
 ## Latest local qualification
 
+At `e0351e9`, payment history can check an exact unresolved refund after a
+reload (T12). The connected-account lookup and receipt replay passed with a
+mocked Stripe SDK. Native PostgreSQL confirmed recovery of a fully reserved
+payment after handback, a real revoke-versus-finalization wait and one balanced
+corrective journal. A subsequent synthetic Stripe event preserved the original
+payment and correction. The exact 284-expand clean and upgraded catalogs
+matched. All 2,410 unit tests and the embedded schema check passed. Real
+Stripe acceptance remains open.
+[Recorded refund recovery](./RUNTIME_WORKER_RECOVERY.md#check-the-recorded-refund-after-a-reload)
+
 At `cf567e8`, a clean 283-expand replay and upgrade of the sealed 282 archive
 qualified the refund cleanup change. The old sweep purged two unresolved
 mappings in a rolled-back control. The new sweep preserved exact requested
 and pending refunds. Their retries reused the same recorded refunds and
 left journals, audit and outbox records intact. The clean and upgraded
 catalogs matched, and the embedded schema check and 29 focused unit tests
-passed. Previously purged mappings still require recovery by the recorded
-refund and provider evidence. [Refund retention evidence](./RUNTIME_WORKER_RECOVERY.md#preserve-unresolved-refunds-during-cleanup)
+passed. Previously purged mappings can be checked by their recorded refund
+ID in payment history. [Refund retention evidence](./RUNTIME_WORKER_RECOVERY.md#preserve-unresolved-refunds-during-cleanup)
 
 The exact `4222a1e` connected case opened the original canceled work order
 from both search and its approval record (D07 and T16). The active order's
