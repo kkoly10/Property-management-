@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { strFromU8, unzipSync } from "fflate";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
-import { enrollLocalAuthenticator } from "./financial-fixture-auth";
+import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth";
 import { signIn } from "./maintenance-fixture";
 
 const origin = "http://localhost:3253";
@@ -431,15 +431,81 @@ test("a former resident reopens their verified privacy receipt and account expor
     ${quote(owner.id)},${quote(workspaceName)},${quote(`privacy-history-${nonce}`)},'property_manager','US','en-US','UTC',
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${quote(randomUUID())});`);
   const org = quote(organizationId);
-  const personId = randomUUID();
+  const [personId, neighborPersonId, propertyId, unitId, documentId] = Array.from({ length: 5 }, randomUUID);
   const holdMarker = `private-fixture-hold-${nonce}`;
+  const documentTitle = `Retained delivery ${nonce}`;
   const readOrganization = () => read<{ status: string; allowsNewWork: boolean }>(`select jsonb_build_object('status',o.status,
     'allowsNewWork',w.allows_new_work) from public.organizations o join private.workspace_work_admission w on w.organization_id=o.id where o.id=${org};`);
+  const ownerCommand = <T,>(call: string) => read<T>(`begin; set local role authenticated;
+    set local request.jwt.claims=${quote(JSON.stringify({ sub: owner.id, aal: "aal2", role: "authenticated" }))};
+    select public.${call}; commit;`);
+  const { accountingBookId, operatingEntityId } = ownerCommand<{ accountingBookId: string; operatingEntityId: string }>(
+    `create_operating_entity_and_book(${org},'Archive fixture company','Archive fixture','US','company','USD','Archive fixture book',${quote(randomUUID())})`);
+  const book = quote(accountingBookId);
+  const property = quote(propertyId);
+  const unit = quote(unitId);
   read(`begin;
-    insert into public.people(id,organization_id,first_name,last_name) values(${quote(personId)},${org},'Synthetic','Former resident');
+    insert into public.properties(id,organization_id,operating_entity_id,accounting_book_id,country_profile_id,name,property_type,country_code,address_line1,time_zone)
+      values(${property},${org},${quote(operatingEntityId)},${book},(select id from public.country_profiles where code='US_NATIONAL'),
+        'Retained fixture property','single_family','US','Synthetic archive address','UTC');
+    insert into public.units(id,organization_id,property_id,unit_code) values(${unit},${org},${property},'A1');
+    insert into public.people(id,organization_id,first_name,last_name)
+      values(${quote(personId)},${org},'Synthetic','Former resident'),(${quote(neighborPersonId)},${org},'Synthetic','Successor resident');
     insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
-      values(${quote(former.id)},${org},'resident_person',${quote(personId)},'active');
+      values(${quote(former.id)},${org},'resident_person',${quote(personId)},'active'),
+        (${quote(neighbor.id)},${org},'resident_person',${quote(neighborPersonId)},'active');
     commit;`);
+  const seedClosedEpisode = (person: string, label: string, from: number, to: number) => {
+    const [household, lease, account] = Array.from({ length: 3 }, () => quote(randomUUID()));
+    const tenancyId = randomUUID();
+    read(`begin;
+      insert into public.households(id,organization_id,display_name) values(${household},${org},${quote(label)});
+      insert into public.household_members(organization_id,household_id,person_id,starts_on)
+        values(${org},${household},${quote(person)},current_date+(${from}));
+      insert into public.receivable_accounts(id,organization_id,accounting_book_id,public_reference,currency_code)
+        values(${account},${org},${book},${account},'USD');
+      insert into public.leases(id,organization_id,property_id,unit_id,household_id,country_profile_id,start_date,end_date,rent_amount_minor,currency_code,status)
+        values(${lease},${org},${property},${unit},${household},(select country_profile_id from public.properties where id=${property}),
+          current_date+(${from}),current_date+(${to}),100,'USD','expired');
+      insert into public.tenancies(id,organization_id,property_id,unit_id,household_id,lease_id,receivable_account_id,possession_start,possession_end,status)
+        values(${quote(tenancyId)},${org},${property},${unit},${household},${lease},${account},current_date+(${from}),current_date+(${to}),'closed');
+      commit;`);
+    return tenancyId;
+  };
+  // The later resident retains a relationship to their own episode after both tenancies end.
+  const formerTenancy = seedClosedEpisode(personId, "Former fixture household", -90, -61);
+  const successorTenancy = seedClosedEpisode(neighborPersonId, "Successor fixture household", -60, -1);
+  read(`insert into public.documents(id,organization_id,property_id,unit_id,tenancy_id,document_type,title,created_by)
+    values(${quote(documentId)},${org},${property},${unit},${quote(formerTenancy)},'policy',${quote(documentTitle)},${quote(owner.id)});`);
+  const pdfs = [
+    { id: randomUUID(), filename: "addressed-original.pdf", bytes: syntheticPdf("Exact addressed fixture original") },
+    { id: randomUUID(), filename: "undelivered-revision.pdf", bytes: syntheticPdf("Private undelivered fixture revision") },
+  ];
+  const [original, revision] = pdfs;
+  for (const [index, file] of pdfs.entries()) {
+    const storagePath = `organizations/${organizationId}/tenancy/${formerTenancy}/${file.id}/${file.filename}`;
+    const upload = await service.storage.from("private-documents").upload(storagePath, file.bytes, { contentType: "application/pdf", upsert: false });
+    expect(upload.error).toBeNull();
+    read(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,uploaded_by,upload_status,supersedes_version_id)
+      values(${quote(file.id)},${org},${quote(documentId)},${index + 1},'private-documents',${quote(storagePath)},'application/pdf',
+        ${file.bytes.length},${quote(hash(file.bytes))},${quote(file.filename)},${quote(owner.id)},'clean',${index ? quote(original.id) : "null"});`);
+  }
+  const { documentDeliveryId: deliveryId } = ownerCommand<{ documentDeliveryId: string }>(`deliver_document_with_purpose(
+    ${org},${quote(original.id)},'resident_person',${quote(personId)},'portal',null,${quote(randomUUID())},false)`);
+  const retainedDelivery = () => read(`select jsonb_build_object(
+    'delivery',(select to_jsonb(d) from public.document_deliveries d where d.organization_id=${org} and d.id=${quote(deliveryId)}),
+    'versions',(select jsonb_agg(to_jsonb(v) order by v.version_number) from public.document_versions v where v.organization_id=${org} and v.document_id=${quote(documentId)}),
+    'acknowledgements',(select count(*) from public.document_acknowledgements a where a.organization_id=${org} and a.document_delivery_id=${quote(deliveryId)}),
+    'audit',(select count(*) from audit.audit_events e where e.organization_id=${org} and e.resource_id=${quote(deliveryId)}),
+    'outbox',(select count(*) from private.outbox_events e where e.organization_id=${org} and e.aggregate_id=${quote(deliveryId)}));`);
+  const deliveryBefore = retainedDelivery();
+  expect(deliveryBefore).toMatchObject({
+    delivery: { organization_id: organizationId, recipient_user_id: former.id, document_version_id: original.id,
+      status: "delivered", delivery_channel: "portal" },
+    versions: [{ id: original.id, upload_status: "clean" }, { id: revision.id, upload_status: "clean" }],
+    acknowledgements: 0, audit: 1, outbox: 1,
+  });
   const otherCase = read<{ privacyRequestId: string }>(`begin; set local role authenticated;
     set local request.jwt.claims=${quote(JSON.stringify({ sub: neighbor.id, aal: "aal2", role: "authenticated" }))};
     select public.submit_privacy_request(null,'export',null,${quote(randomUUID())}); commit;`);
@@ -448,6 +514,7 @@ test("a former resident reopens their verified privacy receipt and account expor
     'documentVersions',(select count(*) from public.document_versions where organization_id=${org}),
     'journals',(select count(*) from public.journal_transactions where organization_id=${org}),
     'invitations',(select count(*) from public.invitations where organization_id=${org}),
+    'notificationJobs',(select count(*) from private.notification_jobs where organization_id=${org}),
     'stripeConnections',(select count(*) from public.provider_connections),
     'paymentWebhooks',(select count(*) from private.provider_webhook_events),
     'billingWebhooks',(select count(*) from private.platform_billing_events),
@@ -461,11 +528,13 @@ test("a former resident reopens their verified privacy receipt and account expor
   const accountFile = (id: string) => `${privacyApi}/${id}/account-export`;
   const residentContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   const lowContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  const neighborContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   try {
     const resident = await residentContext.newPage();
     const low = await lowContext.newPage();
+    const successor = await neighborContext.newPage();
     const allowed = new Set([baseURL, new URL(api).origin]);
-    for (const actorPage of [page, resident, low]) {
+    for (const actorPage of [page, resident, low, successor]) {
       await actorPage.route("**/*", (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
     }
     const controller = resident.getByLabel("Who should review this?");
@@ -519,6 +588,50 @@ test("a former resident reopens their verified privacy receipt and account expor
       await expect(page.getByRole("heading", { name: "Workspace intake is paused" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Privacy cases with a recorded hold", exact: true }).locator("xpath=../following-sibling::dd")).toHaveText("1");
       expect(readOrganization()).toEqual({ status: "closing", allowsNewWork: false });
+    });
+
+    const historicalDelivery = await test.step("the former recipient can reopen only the addressed version while intake is paused", async () => {
+      const documentPath = "/documents";
+      const detail = `${documentPath}?delivery=${deliveryId}`;
+      const download = `/api/v1/document-deliveries/${deliveryId}/download`;
+      const versionDownload = (versionId: string) => `/api/v1/documents/${documentId}/download?versionId=${versionId}`;
+      await resident.goto(detail);
+      const card = resident.getByRole("heading", { name: documentTitle, exact: true }).locator("xpath=ancestor::article");
+      await expect(card.getByText(/v1$/)).toBeVisible();
+      await expect(card.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", download);
+      const prepared = await resident.request.get(download, { maxRedirects: 0 });
+      expect(prepared.status()).toBe(303);
+      expect(prepared.headers()["cache-control"]).toBe("private, no-store");
+      const signed = new URL(prepared.headers().location!);
+      expect(signed.origin).toBe(new URL(api).origin);
+      const file = await resident.request.get(signed.href, { maxRedirects: 0 });
+      expect(file.status()).toBe(200);
+      expect(await file.body()).toEqual(original.bytes);
+      expect((await resident.request.get(`${download}?version=${revision.id}`, { maxRedirects: 0 })).status()).toBe(409);
+      expect((await resident.request.get(versionDownload(revision.id), { maxRedirects: 0 })).status()).toBe(404);
+
+      await signIn(successor, neighbor.email, password, documentPath);
+      await successor.goto(detail);
+      await expect(successor.getByText("Delivery unavailable", { exact: true })).toBeVisible();
+      await expect(successor.getByRole("heading", { name: documentTitle, exact: true })).toHaveCount(0);
+      await expect(successor.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
+      expect((await successor.request.get(download, { maxRedirects: 0 })).status()).toBe(404);
+      expect((await successor.request.get(versionDownload(original.id), { maxRedirects: 0 })).status()).toBe(404);
+
+      const scope = read(`select jsonb_build_object('unitId',f.unit_id,'successorUnitId',s.unit_id,
+        'formerTenancyId',f.id,'successorTenancyId',s.id,'formerTenancyStatus',f.status,'successorTenancyStatus',s.status,
+        'formerRelationship',fr.status,'successorRelationship',sr.status)
+        from public.tenancies f join public.tenancies s on s.organization_id=f.organization_id and s.id=${quote(successorTenancy)}
+        join public.household_members fm on fm.organization_id=f.organization_id and fm.household_id=f.household_id
+        join public.household_members sm on sm.organization_id=s.organization_id and sm.household_id=s.household_id
+        join public.user_relationships fr on fr.organization_id=f.organization_id and fr.relationship_id=fm.person_id and fr.user_id=${quote(former.id)}
+        join public.user_relationships sr on sr.organization_id=s.organization_id and sr.relationship_id=sm.person_id and sr.user_id=${quote(neighbor.id)}
+        where f.organization_id=${org} and f.id=${quote(formerTenancy)};`);
+      expect(scope).toEqual({ unitId, successorUnitId: unitId, formerTenancyId: formerTenancy,
+        successorTenancyId: successorTenancy, formerTenancyStatus: "closed", successorTenancyStatus: "closed",
+        formerRelationship: "revoked", successorRelationship: "active" });
+      return { scope, deliveryId, originalVersionId: original.id, originalSha256: hash(original.bytes),
+        deniedRevision: true, deniedSuccessor: true };
     });
 
     const personal = await test.step("the former resident reopens their verified receipt and downloads their own platform account data", async () => {
@@ -603,15 +716,16 @@ test("a former resident reopens their verified privacy receipt and account expor
     });
 
     expect(retained()).toEqual(retainedBefore);
+    expect(retainedDelivery()).toEqual(deliveryBefore);
     expect(read<number>(`select to_json(count(*)) from public.privacy_requests where requester_user_id=${quote(former.id)};`)).toBe(2);
     expect(readOrganization()).toEqual({ status: "closing", allowsNewWork: false });
     const after = effects();
     expect(after).toEqual(before);
     await testInfo.attach("former-privacy-archive-readback", { contentType: "application/json", body: JSON.stringify({
-      organizationId, previousId, holdId, personal, archive, deniedPlatformSibling: true, deniedOwnerAccountExport: true, deniedLowAssurance: true,
+      organizationId, previousId, holdId, personal, archive, historicalDelivery, deniedPlatformSibling: true, deniedOwnerAccountExport: true, deniedLowAssurance: true,
       exactOperatorReplay: true, noFreshOperatorIntake: true, originalRequestAndHoldUnchanged: true, before, after,
     }, null, 2) });
   } finally {
-    await Promise.all([residentContext.close(), lowContext.close()]);
+    await Promise.all([residentContext.close(), lowContext.close(), neighborContext.close()]);
   }
 });
