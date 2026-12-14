@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ workspace: vi.fn(), intake: vi.fn() }));
@@ -26,10 +26,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it("opens the exact Spanish listing editor using the rental currency and return path", async () => {
+  mocks.intake.mockResolvedValue("no_policy");
   render(await RentalListingManagementPage({ params, searchParams: Promise.resolve({ lang: "es-MX" }) }));
   expect(mocks.workspace).toHaveBeenCalledExactlyOnceWith(unitId);
+  expect(mocks.intake).toHaveBeenCalledExactlyOnceWith(workspace.organizationId, unitId);
   expect(screen.getByRole("heading", { name: "Prepara un anuncio para tu renta" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
   expect(screen.getByRole("link", { name: "Volver a mi renta" })).toHaveAttribute("href", `/app/rentals/${unitId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Ver solicitudes verificadas (en inglés)" })).toHaveAttribute("href", `/app/rentals/${unitId}/applications`);
+  const intake = within(screen.getByRole("region", { name: "Recepción de solicitudes" }));
+  expect(intake.getByText("Solo datos de contacto y mudanza")).toBeVisible();
+  expect(intake.getByText("Para recibir documentos privados se necesita una política aprobada para esta propiedad.")).toBeVisible();
   expect(screen.getByLabelText("Título del anuncio")).toHaveValue("Exact rental");
   expect(screen.getByLabelText("Renta mensual (CAD)")).toHaveValue("");
   expect(screen.queryByRole("button", { name: "Publica el enlace para compartir" })).toBeNull();
@@ -45,6 +51,10 @@ it.each([
   render(await RentalListingManagementPage({ params, searchParams: Promise.resolve({ lang }) }));
   expect(screen.getByRole("heading", { name: "Find a renter without waiting for marketplace traffic" })).toBeVisible();
   expect(screen.getByRole("link", { name: back })).toHaveAttribute("href", `/app/rentals/${unitId}`);
+  if (!canApply) {
+    expect(mocks.intake).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Application requirements" })).toBeNull();
+  }
 });
 
 it("offers a same-rental Spanish reload after an unavailable workspace read and withholds the editor", async () => {

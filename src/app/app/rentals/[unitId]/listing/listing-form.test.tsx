@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 import { RentalListingForm } from "./listing-form";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
 
 const ORG = "91000000-0000-4000-8000-000000000091";
@@ -35,11 +36,11 @@ const photo: ListingPhotoOption = {
   altText: "Private basement entrance", sortOrder: 0, attached: true,
 };
 
-function mount(initialListing: RentalListingRow | null = listing, initialPhotos = [photo]) {
+function mount(initialListing: RentalListingRow | null = listing, initialPhotos = [photo], locale: AuthEntryLocale = "en-US") {
   return render(<RentalListingForm
     organizationId={ORG} unitId={UNIT} unitName="Basement apartment" currencyCode="USD"
     initialListing={initialListing} initialPhotos={initialPhotos}
-    shareOrigin="https://rent.crecyos.com" disabled={false}
+    shareOrigin="https://rent.crecyos.com" disabled={false} locale={locale}
   />);
 }
 
@@ -108,6 +109,26 @@ describe("shareable listing recovery", () => {
     expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).details.applicationRequirements).toEqual(applicationRequirements);
   });
 
+  it("preserves Spanish-authored criteria and the evidence codes through the localized editor", async () => {
+    const requirements = {
+      criteriaText: "Revisamos los comprobantes de ingresos que presentes.",
+      requiredDocumentTypes: ["income_evidence"],
+      acceptedAlternatives: "También aceptamos una carta de oferta.",
+    };
+    mocks.fetch.mockResolvedValueOnce(okay({ listingId: LISTING, publicId: PUBLIC, status: "draft", visibility: "unlisted", version: 3,
+      applicationRequirements: { ...requirements, requirementsVersion: VERSION } }));
+    mount(listing, [photo], "es-MX");
+    fireEvent.change(screen.getByLabelText("Criterios de ingresos, crédito y otros aspectos"), { target: { value: requirements.criteriaText } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Recibos de nómina u otros comprobantes de ingresos" }));
+    fireEvent.change(screen.getByLabelText("Alternativas aceptadas"), { target: { value: requirements.acceptedAlternatives } });
+    fireEvent.click(screen.getByText("Mira cómo aparecerán los requisitos (etiquetas en inglés)"));
+    expect(screen.getByText("What to provide").closest("[lang]")).toHaveAttribute("lang", "en-US");
+    expect(screen.getByText(requirements.criteriaText, { selector: "p" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+    fireEvent.click(screen.getByRole("button", { name: "Guarda el borrador" }));
+    await screen.findByText("Se guardó el borrador. El anuncio seguirá privado hasta que lo publiques.");
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).details.applicationRequirements).toEqual(requirements);
+  });
+
   it("retries an ambiguous draft save with the same payload and idempotency key", async () => {
     mocks.fetch
       .mockResolvedValueOnce(okay({ error: "upstream timeout" }, 502))
@@ -154,6 +175,40 @@ describe("shareable listing recovery", () => {
 });
 
 describe("listing discovery controls", () => {
+  it("keeps publishing and search enrollment separate in the Spanish editor", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(okay({ listingId: LISTING, publicId: PUBLIC, status: "published", visibility: "unlisted", version: 3 }))
+      .mockResolvedValueOnce(okay({ listingId: LISTING, publicId: PUBLIC, status: "published", visibility: "discoverable", version: 4 }))
+      .mockResolvedValueOnce(okay({ listingId: LISTING, publicId: PUBLIC, status: "published", visibility: "unlisted", version: 5 }))
+      .mockResolvedValueOnce(okay({ listingId: LISTING, publicId: PUBLIC, status: "paused", visibility: "unlisted", version: 6 }));
+    mount(listing, [photo], "es-MX");
+    const searchAction = "Agrega a la búsqueda de Crecy";
+    expect(screen.queryByRole("button", { name: searchAction })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Publica el enlace para compartir" }));
+    await screen.findByText("El anuncio se publicó para compartir por enlace y queda fuera de la búsqueda de Crecy.");
+    expect(screen.getByText("Publicado", { exact: true })).toBeVisible();
+    const shareLink = `https://rent.crecyos.com/l/${PUBLIC}`;
+    expect(screen.getByLabelText("Enlace del anuncio para compartir")).toHaveValue(shareLink);
+    expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/rental-listings/status");
+    expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ organizationId: ORG, listingId: LISTING, expectedVersion: 2, status: "published" });
+
+    fireEvent.click(screen.getByRole("button", { name: searchAction }));
+    await screen.findByText("Visible en la búsqueda de Crecy");
+    expect(mocks.fetch.mock.calls[1][0]).toBe("/api/v1/rental-listings/visibility");
+    expect(JSON.parse(mocks.fetch.mock.calls[1][1].body)).toEqual({ organizationId: ORG, listingId: LISTING, expectedVersion: 3, visibility: "discoverable" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Quita de la búsqueda de Crecy" }));
+    await screen.findByText("Se quitó el anuncio de la búsqueda de Crecy. El enlace directo sigue funcionando.");
+    expect(screen.getByLabelText("Enlace del anuncio para compartir")).toHaveValue(shareLink);
+    expect(JSON.parse(mocks.fetch.mock.calls[2][1].body)).toMatchObject({ expectedVersion: 4, visibility: "unlisted" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pausa el anuncio" }));
+    await screen.findByText("Se pausó el anuncio. Su enlace dejó de funcionar.");
+    expect(screen.getByText("En pausa", { exact: true })).toBeVisible();
+    expect(screen.queryByRole("button", { name: searchAction })).toBeNull();
+    expect(JSON.parse(mocks.fetch.mock.calls[3][1].body)).toMatchObject({ expectedVersion: 5, status: "paused" });
+  });
+
   it("requires an explicit action to add and remove a published listing from Crecy search", async () => {
     const published: RentalListingRow = {
       ...listing,

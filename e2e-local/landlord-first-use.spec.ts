@@ -370,6 +370,10 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       });
     }
     if (journey.action === "find_renter") {
+      const intake = second.getByRole("region", { name: "Recepción de solicitudes", exact: true });
+      await expect(intake.getByText("Solo datos de contacto y mudanza", { exact: true })).toBeVisible();
+      await expect(intake.getByText("Para recibir documentos privados se necesita una política aprobada para esta propiedad.", { exact: true })).toBeVisible();
+      await expect(second.getByRole("link", { name: "Ver solicitudes verificadas (en inglés)", exact: true })).toHaveAttribute("href", `${exactRental}/applications`);
       const save = second.getByRole("button", { name: "Guarda el borrador", exact: true });
       const rent = second.getByLabel("Renta mensual (CAD)", { exact: true });
       await save.press("Enter");
@@ -381,6 +385,11 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       await second.locator("#listing-available").fill(available);
       const description = "Espacio con entrada independiente y área de lavado compartida.";
       await second.getByLabel("Descripción", { exact: true }).fill(description);
+      const criteria = "Revisamos los comprobantes de ingresos que presentes.";
+      const criteriaInput = second.getByLabel("Criterios de ingresos, crédito y otros aspectos", { exact: true });
+      const incomeEvidence = second.getByRole("checkbox", { name: "Recibos de nómina u otros comprobantes de ingresos", exact: true });
+      await criteriaInput.fill(criteria);
+      await incomeEvidence.check();
       const saved = second.waitForResponse((reply) => new URL(reply.url()).pathname === "/api/v1/rental-listings" && reply.request().method() === "POST");
       await save.click();
       const listingResponse = await saved;
@@ -391,18 +400,25 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       expect(draft).toMatchObject({ status: "draft", visibility: "unlisted", version: 1 });
       const publicPage = await request.get(`${baseURL}/l/${draft.publicId}`, { maxRedirects: 0 });
       expect(publicPage.status()).toBe(404);
-      expect(await publicPage.text()).not.toContain(description);
+      const publicBody = await publicPage.text();
+      expect(publicBody).not.toContain(description);
+      expect(publicBody).not.toContain(criteria);
       await second.reload();
       await expect(second).toHaveURL(`${baseURL}${firstActionPath}`);
       await expect(second.getByText("Borrador privado", { exact: true })).toBeVisible();
       await expect(second.getByLabel("Descripción", { exact: true })).toHaveValue(description);
       await expect(rent).toHaveValue("1450.25");
+      await expect(criteriaInput).toHaveValue(criteria);
+      await expect(incomeEvidence).toBeChecked();
+      await expect(intake.getByText("Solo datos de contacto y mudanza", { exact: true })).toBeVisible();
       await expect(second.getByRole("button", { name: "Publica el enlace para compartir", exact: true })).toBeDisabled();
       await expect(second.getByRole("button", { name: "Add to Crecy discovery", exact: true })).toHaveCount(0);
+      await expect(second.getByRole("button", { name: "Agrega a la búsqueda de Crecy", exact: true })).toHaveCount(0);
       const listingReadback = databaseRead(`
         select jsonb_build_object('unitId',l.unit_id,'status',l.status,'visibility',l.visibility,'version',l.version,
           'accountingBookId',b.id,'bookCurrency',b.functional_currency_code,
           'listingCurrency',l.currency_code,'rentMinor',l.rent_amount_minor,'country',p.country_code,
+          'applicationRequirements',l.application_requirements,
           'publishedAt',l.published_at,'discoveredAt',l.discovered_at,
           'listingRows',(select count(*) from public.rental_listings l2 where l2.organization_id=l.organization_id),
           'photoRows',(select count(*) from public.rental_listing_photos ph where ph.listing_id=l.id),
@@ -415,6 +431,8 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       expect(listingReadback).toMatchObject({ unitId: result.unitId, status: "draft", visibility: "unlisted", version: 1,
         accountingBookId: readback.rental.accountingBookId,
         bookCurrency: "CAD", listingCurrency: "CAD", rentMinor: 145025, country: "CA",
+        applicationRequirements: { criteriaText: criteria, requiredDocumentTypes: ["income_evidence"], acceptedAlternatives: "",
+          requirementsVersion: expect.stringMatching(/^[0-9a-f-]{36}$/) },
         publishedAt: null, discoveredAt: null, listingRows: 1, photoRows: 0, saves: 1 });
       await testInfo.attach("Spanish private listing readback", {
         body: JSON.stringify({ listing: listingReadback, anonymousStatus: publicPage.status() }), contentType: "application/json",

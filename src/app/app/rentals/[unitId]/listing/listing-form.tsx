@@ -13,7 +13,7 @@ import { ApplicationRequirements } from "@/components/rentals/application-requir
 import { createClient } from "@/lib/supabase/client";
 import { exactMoneyMinor } from "@/lib/validation/homeowner-lease";
 import {
-  applicationEvidenceLabels, applicationEvidenceTypes, applicationRequirementsSnapshotSchema,
+  applicationEvidenceTypes, applicationRequirementsSnapshotSchema,
   LISTING_ALTERNATIVES_MAX_LENGTH, LISTING_CRITERIA_MAX_LENGTH,
   type ApplicationEvidenceType, type ApplicationRequirementsInput, type ApplicationRequirementsSnapshot,
 } from "@/lib/validation/rental-listing";
@@ -249,10 +249,7 @@ export function RentalListingForm({
       applyResult(result);
       statusOperationRef.current = null;
       setUncertain(null);
-      setMessage(status === "published"
-        ? "Listing published as unlisted/shareable. It is not in Crecy marketplace search."
-        : status === "paused" ? "Listing paused. The share link no longer opens the listing."
-        : "Listing closed. Its share link no longer opens the listing.");
+      setMessage(copy.statusUpdated[status]);
       if (status === "closed") router.refresh();
     } catch (caught) {
       const definite = caught instanceof RequestFailure && caught.status < 500;
@@ -321,9 +318,7 @@ export function RentalListingForm({
       applyResult(result);
       visibilityOperationRef.current = null;
       setUncertain(null);
-      setMessage(visibility === "discoverable"
-        ? "Listing added to Crecy discovery. Renters can now find it in Crecy search."
-        : "Listing removed from Crecy discovery. The direct share link still works.");
+      setMessage(visibility === "discoverable" ? copy.discovery.added : copy.discovery.removed);
     } catch (caught) {
       const definite = caught instanceof RequestFailure && caught.status < 500;
       if (definite) {
@@ -332,9 +327,7 @@ export function RentalListingForm({
       } else {
         setUncertain("visibility");
       }
-      setError(definite
-        ? (caught instanceof Error ? caught.message : "Discovery could not be changed.")
-        : "Crecy could not confirm the discovery change. Retry the exact same action.");
+      setError(definite ? listingError(caught, locale, copy.discovery.rejected) : copy.discovery.unconfirmed);
     } finally { setBusy(false); }
   }
 
@@ -439,27 +432,21 @@ export function RentalListingForm({
 
       {listing ? (
         <section className="rounded-xl border bg-card p-5">
-          <div lang={privateStatus ? locale : "en"} className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{privateStatus ? copy.shareStatus : "Share status"}</p>
-              <p className="mt-1 text-lg font-semibold capitalize">{privateStatus ? copy.draftState : listing.status}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">{copy.shareStatus}</p>
+              <p className="mt-1 text-lg font-semibold capitalize">{copy.statusNames[listing.status]}</p>
               <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                {listing.status === "published" && listing.visibility === "discoverable"
-                  ? "Anyone with the link can view this listing, and renters can also find it in Crecy search."
-                  : listing.status === "published"
-                    ? "Anyone with the link can view this listing. It is not included in Crecy search."
-                    : listing.status === "paused" ? "The saved listing is not viewable from its public link or search."
-                    : listing.status === "closed" ? "This listing is closed permanently."
-                    : copy.draftVisibility}
+                {copy.statusVisibility[listing.status === "published" && listing.visibility === "discoverable" ? "discoverable" : listing.status]}
               </p>
             </div>
             <span className="w-fit rounded-full border px-3 py-1.5 text-xs font-semibold">
-              {privateStatus ? copy.draftBadge : listing.visibility === "discoverable" ? "Visible in Crecy search" : "Unlisted / shareable"}
+              {privateStatus ? copy.draftBadge : listing.visibility === "discoverable" ? copy.discovery.badge : copy.unlistedBadge}
             </span>
           </div>
           {shareUrl ? (
             <div className="mt-5 flex flex-col gap-2 border-t pt-4 sm:flex-row">
-              <Input aria-label={privateStatus ? copy.draftUrl : "Shareable listing URL"} lang={privateStatus ? locale : "en"} value={shareUrl} readOnly className="font-mono text-xs" />
+              <Input aria-label={privateStatus ? copy.draftUrl : copy.shareableUrl} value={shareUrl} readOnly className="font-mono text-xs" />
               <Button type="button" variant="outline" disabled={interactionLocked} onClick={async () => {
                 await navigator.clipboard.writeText(shareUrl); setMessage(copy.copied);
               }}><Copy aria-hidden="true" className="h-4 w-4" />{copy.copy}</Button>
@@ -469,11 +456,9 @@ export function RentalListingForm({
             </div>
           ) : null}
           {listing.status === "published" ? (
-            <div lang="en" className="mt-4 flex flex-col gap-3 rounded-lg bg-muted/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-4 flex flex-col gap-3 rounded-lg bg-muted/45 p-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-xl text-sm leading-6 text-muted-foreground">
-                {listing.visibility === "discoverable"
-                  ? "Crecy search is on for this listing. Removing it from discovery keeps the direct share link working."
-                  : "Crecy search is off. Turn it on only when you want renters to discover this listing inside Crecy."}
+                {listing.visibility === "discoverable" ? copy.discovery.on : copy.discovery.off}
               </p>
               <Button
                 type="button"
@@ -482,8 +467,8 @@ export function RentalListingForm({
                 onClick={() => changeVisibility(listing.visibility === "discoverable" ? "unlisted" : "discoverable")}
               >
                 {listing.visibility === "discoverable"
-                  ? <><EyeOff aria-hidden="true" className="h-4 w-4" />Remove from discovery</>
-                  : <><Search aria-hidden="true" className="h-4 w-4" />Add to Crecy discovery</>}
+                  ? <><EyeOff aria-hidden="true" className="h-4 w-4" />{copy.discovery.remove}</>
+                  : <><Search aria-hidden="true" className="h-4 w-4" />{copy.discovery.add}</>}
               </Button>
             </div>
           ) : null}
@@ -538,41 +523,41 @@ export function RentalListingForm({
         </div>
       </section>
 
-      {canApply ? <section lang="en" className="space-y-5 border-t pt-7" aria-labelledby="listing-requirements-heading">
+      {canApply ? <section className="space-y-5 border-t pt-7" aria-labelledby="listing-requirements-heading">
         <div>
-          <h2 id="listing-requirements-heading" className="text-xl font-semibold">Application requirements</h2>
+          <h2 id="listing-requirements-heading" className="text-xl font-semibold">{copy.requirements.heading}</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Tell renters what you review and what they can provide. These details appear on the public listing.
+            {copy.requirements.description}
           </p>
         </div>
         <div>
-          <Label htmlFor="listing-criteria">Income, credit, and other criteria</Label>
+          <Label htmlFor="listing-criteria">{copy.requirements.criteria}</Label>
           <Textarea id="listing-criteria" className="mt-2 min-h-24" maxLength={LISTING_CRITERIA_MAX_LENGTH}
             value={form.criteriaText} disabled={interactionLocked}
             onChange={(event) => edit("criteriaText", event.target.value)} />
         </div>
         <fieldset className="space-y-1" disabled={interactionLocked}>
-          <legend className="mb-1 text-sm font-semibold">Required evidence</legend>
+          <legend className="mb-1 text-sm font-semibold">{copy.requirements.evidence}</legend>
           {applicationEvidenceTypes.map((type) => (
             <label key={type} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-1 text-sm">
               <input type="checkbox" checked={form.requiredDocumentTypes.includes(type)}
                 className="size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
                 onChange={(event) => edit("requiredDocumentTypes", event.target.checked
                   ? [...form.requiredDocumentTypes, type] : form.requiredDocumentTypes.filter((item) => item !== type))} />
-              {applicationEvidenceLabels[type]}
+              {copy.requirements.evidenceLabels[type]}
             </label>
           ))}
         </fieldset>
         <div>
-          <Label htmlFor="listing-accepted-alternatives">Accepted alternatives</Label>
+          <Label htmlFor="listing-accepted-alternatives">{copy.requirements.alternatives}</Label>
           <Textarea id="listing-accepted-alternatives" className="mt-2 min-h-20" maxLength={LISTING_ALTERNATIVES_MAX_LENGTH}
             value={form.acceptedAlternatives} disabled={interactionLocked}
             onChange={(event) => edit("acceptedAlternatives", event.target.value)}
-            placeholder="For example, an offer letter in place of paystubs." />
+            placeholder={copy.requirements.alternativesPlaceholder} />
         </div>
         {applicationRequirements ? (
           <details className="rounded-xl border bg-muted/25 p-4">
-            <summary className="cursor-pointer text-sm font-semibold">Preview what renters will see</summary>
+            <summary className="cursor-pointer text-sm font-semibold">{copy.requirements.preview}</summary>
             <div className="mt-3"><ApplicationRequirements requirements={applicationRequirements} /></div>
           </details>
         ) : null}
@@ -663,9 +648,9 @@ export function RentalListingForm({
           <p className="mt-4 text-sm text-muted-foreground">{copy.cleanPhotoRequired}</p>
         ) : null}
         {listing?.status === "published" && shareUrl ? (
-          <p lang="en" className="mt-4 text-sm text-muted-foreground">
+          <p className="mt-4 text-sm text-muted-foreground">
             <Link2 aria-hidden="true" className="mr-1 inline h-4 w-4" />
-            This URL is shareable, not private. Anyone who receives it can view the published listing.
+            {copy.shareNotice}
           </p>
         ) : null}
       </section>

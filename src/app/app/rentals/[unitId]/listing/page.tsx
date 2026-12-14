@@ -38,18 +38,18 @@ export default async function RentalListingManagementPage({
   const shareOrigin = `https://${hostConfig().rentals}`;
   return (
     <div lang={locale} className="mx-auto max-w-5xl space-y-8">
-      <div lang="en" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-primary">
-        <Link lang={locale} href={rentalDetailsPath(unitId, locale)}>{workspace.canApply ? copy.back : "Back to unit leasing"}</Link>
-        <Link href={`/app/rentals/${unitId}/inquiries`}>View verified questions</Link>
-        <Link href={`/app/rentals/${unitId}/tours`}>View tour requests</Link>
-        <Link href={`/app/rentals/${unitId}/applications`}>View verified applications</Link>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-primary">
+        <Link href={rentalDetailsPath(unitId, locale)}>{workspace.canApply ? copy.back : "Back to unit leasing"}</Link>
+        <Link href={`/app/rentals/${unitId}/inquiries`}>{copy.verifiedQuestions}</Link>
+        <Link href={`/app/rentals/${unitId}/tours`}>{copy.tourRequests}</Link>
+        <Link href={`/app/rentals/${unitId}/applications`}>{copy.verifiedApplications}</Link>
       </div>
       <header className="max-w-3xl">
         <p className="text-sm font-semibold text-primary">{copy.label}</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em]">{copy.heading}</h1>
         <p className="mt-3 text-base leading-7 text-muted-foreground">{copy.introduction}</p>
       </header>
-      {intake ? <div lang="en"><PrivateDocumentIntake status={intake} /></div> : null}
+      {intake ? <PrivateDocumentIntake status={intake} locale={locale} /> : null}
       <RentalListingForm
         key={workspace.listing?.id ?? "new-listing"}
         organizationId={workspace.organizationId ?? "00000000-0000-4000-8000-000000000001"}
