@@ -11,11 +11,22 @@ export const distinctAuthOrigins = {
   NEXT_PUBLIC_RENTALS_ORIGIN: "https://rent.crecy-routing.test",
   NEXT_PUBLIC_LIVING_ROOT_DOMAIN: "crecy-living.test",
 };
-const origins = new Set([
+export const distinctRoutingSurfaces = {
+  marketing: distinctAuthOrigins.NEXT_PUBLIC_MARKETING_ORIGIN,
+  www: "https://www.crecy-routing.test",
+  rentals: distinctAuthOrigins.NEXT_PUBLIC_RENTALS_ORIGIN,
+  community: "https://maple.crecy-living.test",
+  vendor: "https://vendor.crecy-routing.test",
+  reservedCommunity: "https://admin.crecy-living.test",
+  unknown: "https://unlisted-routing.test",
+};
+export const distinctAuthRequestOrigins = [
   distinctAuthOrigins.NEXT_PUBLIC_SITE_URL,
   distinctAuthOrigins.NEXT_PUBLIC_OWNER_ORIGIN,
   `https://${distinctAuthOrigins.NEXT_PUBLIC_LIVING_ROOT_DOMAIN}`,
-]);
+  ...Object.values(distinctRoutingSurfaces),
+];
+const origins = new Set(distinctAuthRequestOrigins);
 const externalProviderVariables = /^(?:RESEND_|STRIPE_|CRECY_.*(?:STRIPE|SCAN)|SUPABASE_AUTH_HOOK_SECRET)/;
 
 /** @param {string} origin @param {string | undefined} method */

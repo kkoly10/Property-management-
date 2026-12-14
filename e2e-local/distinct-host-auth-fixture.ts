@@ -5,7 +5,9 @@ import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { allowsDistinctAuthRequest, distinctAuthBuildEnvironment, distinctAuthOrigins, distinctAuthRendererPort } from "./distinct-host-auth-renderer.mjs";
+import {
+  allowsDistinctAuthRequest, distinctAuthBuildEnvironment, distinctAuthOrigins, distinctAuthRendererPort, distinctAuthRequestOrigins,
+} from "./distinct-host-auth-renderer.mjs";
 
 export const distinctAuthSurfaces = {
   operator: { origin: distinctAuthOrigins.NEXT_PUBLIC_SITE_URL, home: "/app", emailVariable: "E2E_EMAIL", chrome: "os" },
@@ -13,7 +15,7 @@ export const distinctAuthSurfaces = {
   resident: { origin: `https://${distinctAuthOrigins.NEXT_PUBLIC_LIVING_ROOT_DOMAIN}`, home: "/home", emailVariable: "E2E_RESIDENT_EMAIL", chrome: "living" },
 } as const;
 
-const allowed = new Set<string>(Object.values(distinctAuthSurfaces).map(({ origin }) => origin));
+const allowed = new Set<string>(distinctAuthRequestOrigins);
 const forwarding = ["accept", "accept-language", "cookie", "rsc", "next-url", "next-router-prefetch", "next-router-state-tree"];
 
 export function distinctAuthEnvironment() {
