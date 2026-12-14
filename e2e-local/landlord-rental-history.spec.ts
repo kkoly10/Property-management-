@@ -136,6 +136,17 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
     await target.getByLabel("Contraseña", { exact: true }).fill(actor.password);
     await target.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
   }
+  async function recoverOriginalPdf(episode: typeof first) {
+    const link = page.getByRole("link", { name: "Descarga el PDF original del contrato firmado", exact: true });
+    const expected = `/api/v1/documents/${episode.pdf.documentId}/download?versionId=${episode.pdf.versionId}`;
+    await expect(link).toHaveAttribute("href", expected);
+    const href = await link.getAttribute("href");
+    if (!href) throw new Error("The exact signed PDF link lost its destination.");
+    const verified = await page.request.get(href);
+    expect(verified.status()).toBe(200);
+    expect(checksum(await verified.body())).toBe(episode.hash);
+  }
+
   async function reviewHandover(episode: typeof first, status: "Iniciada" | "Programada") {
     const handover = page.getByRole("link", { name: "Revisa la entrega de llaves", exact: true });
     const target = `/app/tenancies/${episode.tenancyId}/move-in?lang=es-MX#physical-handover`;
@@ -163,6 +174,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   await signIn(landlord, page, exact(first.setupId));
   await expect(page).toHaveURL(`${baseURL}${exact(first.setupId)}`);
   await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está configurada" })).toBeVisible();
+  await recoverOriginalPdf(first);
   await reviewHandover(first, "Iniciada");
   const historyLink = page.getByRole("link", { name: "Consultar el historial de la renta" });
   await expect(historyLink).toHaveAttribute("href", `${history}?lang=es-MX`);
@@ -192,11 +204,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   await expect(page).toHaveURL(`${baseURL}${exact(next.setupId)}`);
   await expect(page.getByRole("heading", { name: "Tu renta con contrato firmado está programada" })).toBeVisible();
   await reviewHandover(next, "Programada");
-  for (const episode of [first, next]) {
-    const pdf = await page.request.get(`/api/v1/documents/${episode.pdf.documentId}/download?versionId=${episode.pdf.versionId}`);
-    expect(pdf.status()).toBe(200);
-    expect(checksum(await pdf.body())).toBe(episode.hash);
-  }
+  await recoverOriginalPdf(next);
 
   const newSetup = `${setup}?new=1&lang=es-MX`;
   async function openBlankSetup(label: string) {
@@ -234,6 +242,7 @@ test("a landlord recovers the exact rental history in Spanish by keyboard", asyn
   expect(snapshot()).toEqual(prior);
   await writeFile(testInfo.outputPath("landlord-rental-history-evidence.json"), JSON.stringify({
     postgres, locales: ["es-MX", "en-US"], keyboardOpenedExactCase: true, staleCursorRecovered: true, unrelatedWorkspaceDenied: true,
-    openedBlankSpanishSetupFromReceiptAndRental: true, openedExactSpanishPhysicalHandover: true, originalState: prior, unchangedAfterHistoryReads: true,
+    openedBlankSpanishSetupFromReceiptAndRental: true, openedExactSpanishPhysicalHandover: true,
+    originalSignedPdfsRecoveredFromReceipts: true, originalState: prior, unchangedAfterHistoryReads: true,
   }, null, 2), { mode: 0o600 });
 });

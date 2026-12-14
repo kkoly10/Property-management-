@@ -14,7 +14,7 @@ const receiptCopy = {
     scheduledDetail: "The agreement and rent schedule are saved. Record the actual key handover separately when it takes place.",
     recordedDetail: "The agreement, renter records and rent schedule are saved together. No online payment was taken.",
     firstCharge: "First rent charge managed in Crecy", opening: "Opening position recorded at setup",
-    credit: " credit", owed: " owed", zero: " — nothing owed", back: "Return to my rental", another: "Record another tenancy",
+    credit: " credit", owed: " owed", zero: " — nothing owed", back: "Return to my rental", another: "Record another tenancy", originalPdf: "Download original signed lease PDF",
   },
   "es-MX": {
     scheduled: "Tu renta con contrato firmado está programada", closed: "Configuración de una renta anterior", active: "Tu renta con contrato firmado está configurada",
@@ -22,14 +22,16 @@ const receiptCopy = {
     recordedDetail: "Se guardaron el contrato, los registros de inquilinos y el calendario de cobros. No se hizo ningún pago en línea.",
     firstCharge: "Primer cargo de renta que se llevará en Crecy", opening: "Saldo inicial registrado",
     credit: " a favor", owed: " pendiente", zero: " — sin saldo pendiente", back: "Volver a mi renta", another: "Registra otra renta con contrato firmado",
+    originalPdf: "Descarga el PDF original del contrato firmado",
   },
 };
 
-export function LeaseSetupComplete({ result, possessionStatus = result.possessionStatus, organizationId, unitId, residents = [], applicationBound = false, locale = "en-US" }: {
+export function LeaseSetupComplete({ result, possessionStatus = result.possessionStatus, organizationId, unitId, residents = [], applicationBound = false, locale = "en-US", signedPdfHref }: {
   result: LeaseActivationResult; organizationId: string; unitId: string; residents?: ResidentDirectoryRow[];
   possessionStatus?: LeaseActivationResult["possessionStatus"] | null;
   applicationBound?: boolean;
   locale?: AuthEntryLocale;
+  signedPdfHref?: string;
 }) {
   const copy = receiptCopy[locale];
   const status = possessionStatus === "scheduled" ? "scheduled" : possessionStatus === "closed" ? "closed" : "active";
@@ -42,6 +44,9 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
       <div><dt className="text-sm text-muted-foreground">{copy.firstCharge}</dt><dd className="mt-2 font-semibold">{result.firstChargeDueDate}</dd></div>
       <div><dt className="text-sm text-muted-foreground">{copy.opening}</dt><dd className="mt-2 font-semibold">{opening}{balance}</dd></div>
     </dl>
+    {signedPdfHref && !applicationBound && <Button variant="outline" asChild>
+      <a lang={locale} href={signedPdfHref}>{copy.originalPdf}</a>
+    </Button>}
     {possessionStatus !== "closed" ? <section lang="en" className="space-y-4"><h2 className="text-xl font-semibold">Invite your renters</h2>
       <p className="text-sm leading-6 text-muted-foreground">Invitations are separate from setup. An email problem never recreates the lease or its charges. After acceptance, the renter can access the selected agreement in Crecy Living.</p>
       {result.people.map(person => { const resident = residents.find(row => row.personId === person.personId);

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getResidentDirectory } from "@/lib/data/leasing";
+import { signedLeaseReceiptPdf } from "@/lib/tenancies/signed-lease-receipt";
 import { leaseSetupStateSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
 import { leaseEpisodeSelectorSchema } from "@/lib/validation/homeowner-lease";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
@@ -37,6 +38,7 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
   }
   const organizationId = workspace.organization?.organizationId ?? "20000000-0000-4000-8000-000000000002";
   let initial: LeaseSetupState;
+  let signedPdfHref: string | undefined;
   if (preview) initial = { setupId: null, revision: 0, draft: null, result: null, status: "draft", documents: [], currency: "USD",
     localDate: new Date().toISOString().slice(0, 10), propertyId: "10000000-0000-4000-8000-000000000001" };
   else {
@@ -48,6 +50,10 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
     const parsed = leaseSetupStateSchema.safeParse(data);
     if (error || !parsed.success) return <SetupUnavailable message={copy.savedUnavailable} locale={locale} href={retryPath} retry={copy.reload} />;
     initial = parsed.data;
+    if (workspace.organization?.customerPath === "self_managing" && initial.status === "activated" && initial.result) {
+      signedPdfHref = await signedLeaseReceiptPdf(client, { organizationId, propertyId: initial.propertyId, unitId,
+        tenancyId: initial.result.tenancyId, versionId: initial.result.documentVersionId });
+    }
   }
   if (!preview && !unit && !initial.result) notFound();
   const residents = initial.result ? await getResidentDirectory(organizationId, { tenancyId: initial.result.tenancyId }) : null;
@@ -59,7 +65,8 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
     <Link href={backHref} className="text-sm font-medium text-primary">
       {professional ? "Back to applications" : !preview && !unit ? historyCopy.backToHistory : copy.back}
     </Link>
-    {initial.result ? <LeaseSetupComplete result={initial.result} possessionStatus={initial.possessionStatus} organizationId={organizationId} unitId={unitId} residents={residents?.residents} applicationBound={professional} locale={locale} /> : <>
+    {initial.result ? <LeaseSetupComplete result={initial.result} possessionStatus={initial.possessionStatus} organizationId={organizationId} unitId={unitId} residents={residents?.residents}
+      applicationBound={professional} locale={locale} signedPdfHref={signedPdfHref} /> : <>
       <header><h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>
         <p className="mt-3 text-muted-foreground">{unit?.unit_code ?? <span lang="en">Sample basement</span>} · {initial.currency}. {copy.draftHelp}</p></header>
       {preview && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
