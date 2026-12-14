@@ -16,7 +16,7 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
   const active = context.state === "active" ? context.active : null;
   const setup = active ? await getWorkspaceSetup(active.organizationId, active.customerPath === "self_managing") : null;
   const hasBook = setup?.mode === "ready" && setup.hasBook;
-  const draft = active && active.customerPath !== "self_managing" && !hasBook
+  const draft = active && active.customerPath !== "self_managing" && setup?.mode === "ready" && !setup.hasBook
     ? await getWorkspaceBookDraft(active.organizationId) : null;
   return (
     <Card lang={locale}>
@@ -37,8 +37,14 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
             country={active?.headquartersCountryCode} draft={draft ?? undefined} idempotencyKey={crypto.randomUUID()} />
         ) : active ? (
           <div className="space-y-3">
-            <p role="alert" className="text-sm">{copy.draftUnavailable}</p>
-            <Button variant="outline" asChild><Link href={onboardingEntryPath("/onboarding/entity", locale) ?? "/onboarding/entity"}>{copy.retryDraft}</Link></Button>
+            <p id="entity-setup-unavailable" role="alert" className="text-sm">
+              {setup?.mode === "unavailable" ? copy.bookProgressUnavailable : copy.draftUnavailable}
+            </p>
+            <Button variant="outline" asChild>
+              <a href={onboardingEntryPath("/onboarding/entity", locale) ?? "/onboarding/entity"} aria-describedby="entity-setup-unavailable">
+                {copy.retryDraft}
+              </a>
+            </Button>
           </div>
         ) : (
           <p className="text-sm">{copy.selectWorkspace} <Link href={workspaceHomePath(locale)} className="font-semibold text-primary underline">{copy.openWorkspaces}</Link></p>
