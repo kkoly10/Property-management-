@@ -369,6 +369,16 @@ existing command.
 
 ## Latest local qualification
 
+At `cc793eb`, a populated native PostgreSQL 17.12 fixture advanced from 286 to
+287 expand migrations with seven contract migrations. Concurrent room and
+whole-home declarations for one self-managed property serialized at the
+property boundary. The fixture also confirmed that an older mixed property
+withheld new publication, claims and move-in. Its signed evidence and schedule
+remained available, the blocked tenancy generated zero starts or charges, and
+an unrelated tenancy started in the same limit-one batch. Existing exact
+receipts and authorized handback remained accessible. The evidence manifest
+SHA-256 is `c9873f1bba689bb22d0db274f8d4c11c9f94f490f20b5ce1addf0b846269761e`.
+
 At `4013a8a`, a connected owner-statement correction preserved the reviewed
 actor and workspace through workspace switches and a lost success reply.
 The exact replay recovered one statement and balanced correction journal
