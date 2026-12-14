@@ -66,3 +66,12 @@ in the same workspace could open neither the list nor the exact order from
 outside the property scope. Native readback matched all observed records
 before and after the reads.
 [Connected history case](../../e2e-local/work-order-continuity.spec.ts) · [Sealed qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#professional-team-setup-maintenance-history-and-refund-recovery)
+
+The exact `4222a1e` follow-on build `WQfXe9qrT0PDI_ZR84uzv` passed the same
+connected history case on 282 expand and seven contract migrations. Search
+and the earlier approval record both opened the original canceled order.
+Searching the replacement opened its maintenance request. The exact role,
+pagination and unchanged native-record assertions passed again. The stack
+stopped with all five provider counters at zero. The evidence seal is
+`7946d5db53f1e68b0ae7568e534ee8572d5ffee8d6974ea28a221c6554ebd53c`.
+[Connected exact links](../../e2e-local/work-order-continuity.spec.ts)

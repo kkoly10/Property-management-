@@ -369,6 +369,21 @@ existing command.
 
 ## Latest local qualification
 
+At `cf567e8`, a clean 283-expand replay and upgrade of the sealed 282 archive
+qualified the refund cleanup change. The old sweep purged two unresolved
+mappings in a rolled-back control. The new sweep preserved exact requested
+and pending refunds. Their retries reused the same recorded refunds and
+left journals, audit and outbox records intact. The clean and upgraded
+catalogs matched, and the embedded schema check and 29 focused unit tests
+passed. Previously purged mappings still require recovery by the recorded
+refund and provider evidence. [Refund retention evidence](./RUNTIME_WORKER_RECOVERY.md#preserve-unresolved-refunds-during-cleanup)
+
+The exact `4222a1e` connected case opened the original canceled work order
+from both search and its approval record (D07 and T16). The active order's
+search result opened its maintenance request. The run used the verified
+282 schema, denied the off-property operator, preserved the exact history and
+recorded zero provider activity. [Work-order link evidence](./MAINTENANCE_WORK_ORDER_CONTINUITY.md#canceled-and-replaced-work-orders)
+
 At `2cde1d9`, the optional first team action passed connected verification
 after the Spanish professional import (UX-06 and UX-08). The operator opened
 the exact workspace and imported property scope without sending an invitation.

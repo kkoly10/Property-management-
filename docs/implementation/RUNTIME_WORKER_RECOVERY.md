@@ -119,6 +119,29 @@ The two intentionally unconfigured mail and scan routes recorded HTTP 503 and re
 notification jobs. All five provider counters stayed at zero.
 [Connected route test](../../e2e-local/scheduled-runtime.spec.ts)
 
+## Preserve unresolved refunds during cleanup
+
+The operational sweep retains the original request mapping for an exact
+refund in `requested` or `pending`. A same-key retry keeps the original
+refund and connected-account reference. Terminal refunds and other expired
+mappings remain eligible for the normal sweep. An expired provider retry
+window still requires reconciliation against the recorded refund.
+
+At `cf567e8`, PostgreSQL 17.12 reproduced the old purge of both unresolved
+mappings and rolled it back on a private copy of the sealed 282 database.
+After applying the 283rd expand migration, the sweep retained both mappings,
+purged six unrelated or mismatched mappings, and continued to expire terminal
+ones. Exact retries returned the original refunds and rejected changed request
+parameters. The retries left the financial, audit, and outbox records intact.
+A separate synthetic $25 refund posted one balanced correction and preserved
+the original receipt and journal. The clean and upgraded catalogs matched,
+with only the sweeper body changed and routine identities and grants preserved.
+Both disposable clusters stopped. The native evidence seal is
+`2112bb7a9969f145b51dd99c4167ce83f9462a07f55c0ae02f11e8f1951852f0`.
+The embedded schema check and 29 focused unit tests also passed. Their
+evidence seal is `c45f003069f37dcdccd4b633c7a246a9d32358098aa38f6ce3c003710da1df07`.
+[Migration](../../supabase/migrations/20261214085300_retain_unresolved_provider_refund_operations.sql) · [Native fixture](../../scripts/validate-provider-refund-retention-postgres.mjs)
+
 ## Restricted evidence queue
 
 Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.
