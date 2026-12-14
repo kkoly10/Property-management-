@@ -49,6 +49,10 @@ const queueRows = {
   rental_tour_requests: [canceledTour, currentTour, endedTour, ongoingTour, pendingChangeTour],
 };
 type QueueTable = keyof typeof queueRows;
+type QueueRow = {
+  id: string; status: string; created_at: string; public_reference?: string;
+  cancelled_at?: string | null; confirmed_end_at?: string; renter_change_pending?: boolean;
+};
 const columns = "id,status,created_at,public_reference";
 const tourColumns = columns + ",cancelled_at,confirmed_end_at,renter_change_pending";
 const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
@@ -89,9 +93,10 @@ beforeEach(() => {
     const cancellation = params.get("cancelled_at");
     const logic = params.get("or") ?? "";
     const window = /confirmed_end_at\.(gt|lte)\.([^,)]+)/.exec(logic);
-    const matching = queueRows[table].filter((row) => {
+    const rows: QueueRow[] = queueRows[table];
+    const matching = rows.filter((row) => {
       if (!statuses.includes(row.status)) return false;
-      if (table !== "rental_tour_requests" || !("confirmed_end_at" in row) || !window) return true;
+      if (table !== "rental_tour_requests" || !row.confirmed_end_at || !window) return true;
       const ended = Date.parse(row.confirmed_end_at) <= Date.parse(window[2]);
       if (window[1] === "gt") return cancellation === "is.null" && row.cancelled_at === null
         && (row.status === "requested" || !ended || row.renter_change_pending);
