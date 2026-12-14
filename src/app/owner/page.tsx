@@ -241,7 +241,7 @@ export default async function OwnerHomePage({ searchParams }: {
             title={copy.decisions}
             description={approvals.mode === "error" ? copy.decisionsUnavailable : pendingApprovalCount
               ? copy.pendingCount(pendingApprovalCount) : copy.noDecisions}
-            actions={<Link href="/owner/approvals" className="text-sm font-semibold text-primary hover:underline">{copy.viewApprovals}</Link>}
+            actions={<Link href={portalHref("/owner/approvals", locale)} className="text-sm font-semibold text-primary hover:underline">{copy.viewApprovals}</Link>}
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
@@ -251,7 +251,7 @@ export default async function OwnerHomePage({ searchParams }: {
                   {pendingApprovals.map((item) => (
                     <Link
                       key={item.approvalRequestId}
-                      href={`/owner/approvals/${item.approvalRequestId}`}
+                      href={portalHref(`/owner/approvals/${item.approvalRequestId}`, locale)}
                       className="group block px-5 py-4 transition-colors hover:bg-[var(--brand-subtle)]"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -371,7 +371,7 @@ export default async function OwnerHomePage({ searchParams }: {
         <div className="flex flex-wrap gap-2 border-t pt-5">
           <Button asChild variant="outline" size="sm"><Link href={portalHref("/owner/documents", locale)}>{copy.documents}</Link></Button>
           <Button asChild variant="outline" size="sm"><Link href="/owner/messages">{copy.messages}</Link></Button>
-          <Button asChild variant="ghost" size="sm"><Link href="/owner/preferences">{copy.notificationPreferences}</Link></Button>
+          <Button asChild variant="ghost" size="sm"><Link href={portalHref("/owner/preferences", locale)}>{copy.notificationPreferences}</Link></Button>
         </div>
       </div>
     </OwnerShell>

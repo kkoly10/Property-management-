@@ -82,6 +82,20 @@ it("shows the localized empty state for a connected owner with no finalized reco
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("carries Spanish to the scoped approvals and account preferences", async () => {
+  const approvalId = "70000000-0000-4000-8000-000000000005";
+  getApprovals.mockResolvedValue({ mode: "ready", summary: { pending: 1 }, items: [{
+    approvalRequestId: approvalId, scope: "Replace the fixture valve", propertyName: "North Court", unitCode: "302",
+    ownerName: statement.ownerName, workOrderReference: "WO-TEST", amountMinor: 12500, currencyCode: "CAD",
+    requestedAt: "2026-12-01T09:00:00Z",
+  }] });
+  await open("es-MX");
+
+  expect(screen.getByRole("link", { name: "Ver aprobaciones" })).toHaveAttribute("href", "/owner/approvals?lang=es-MX");
+  expect(screen.getByRole("link", { name: /Replace the fixture valve/ })).toHaveAttribute("href", `/owner/approvals/${approvalId}?lang=es-MX`);
+  expect(screen.getByRole("link", { name: "Preferencias de notificaciones" })).toHaveAttribute("href", "/owner/preferences?lang=es-MX");
+});
+
 it("labels unavailable statements and distributions without asserting the records are empty", async () => {
   getStatements.mockResolvedValue({ mode: "error", items: [], remittances: [], requestId: "statement-001" });
   await open("es-MX");

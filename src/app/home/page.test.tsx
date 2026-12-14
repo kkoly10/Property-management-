@@ -91,12 +91,12 @@ it("localizes the ready home while rendering the current unit, exact currency, a
     month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
   }).format(new Date("2027-03-06T12:00:00.000Z"));
   expect(within(balance).getByText(`Vence el ${dueDate}`)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Hacer un pago" })).toHaveAttribute("href", "/payments/new");
+  expect(screen.getByRole("link", { name: "Hacer un pago" })).toHaveAttribute("href", "/payments/new?lang=es-MX");
   expect(screen.getByRole("link", { name: /^Documentos$/ })).toHaveAttribute("href", "/documents?lang=es-MX");
-  expect(screen.getByRole("link", { name: /1 solicitud abierta/ })).toHaveAttribute("href", "/maintenance");
+  expect(screen.getByRole("link", { name: /1 solicitud abierta/ })).toHaveAttribute("href", "/maintenance?lang=es-MX");
   expect(screen.getByRole("link", { name: /2 conversaciones abiertas/ })).toHaveAttribute("href", "/messages?lang=es-MX");
   expect(screen.getByText("Fallido")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Intentar de nuevo" })).toHaveAttribute("href", "/payments/new?retry=recorded-failed-payment");
+  expect(screen.getByRole("link", { name: "Intentar de nuevo" })).toHaveAttribute("href", "/payments/new?retry=recorded-failed-payment&lang=es-MX");
   expect(getBalance).toHaveBeenCalledExactlyOnceWith();
 });
 
@@ -118,7 +118,7 @@ it.each([
     expect(screen.getByText(attempt.publicReference, { exact: false })).toHaveTextContent(awaiting);
   }
   expect(screen.getByText(posted.publicReference, { exact: false })).toHaveTextContent(new Date(receivedAt).toLocaleDateString(lang));
-  expect(screen.getByRole("link", { name: retry })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}`);
+  expect(screen.getByRole("link", { name: retry })).toHaveAttribute("href", `/payments/new?retry=${failedPayment.paymentId}${lang === "es-MX" ? "&lang=es-MX" : ""}`);
   const language = lang === "es-MX" ? "&lang=es-MX" : "";
   expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}?from=resident-home${language}`);
   expect(screen.getByRole("link", { name: lang === "es-MX" ? "Historial de recibos" : "Receipt history" }))

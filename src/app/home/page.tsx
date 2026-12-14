@@ -136,7 +136,7 @@ export default async function ResidentHomePage({ searchParams }: {
                   </p>
                   <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
                     <span>{home.currencyCode}</span>
-                    <Link href="/payments/new" className="font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
+                    <Link href={portalHref("/payments/new", locale)} className="font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
                   </div>
                 </div>
 
@@ -152,7 +152,7 @@ export default async function ResidentHomePage({ searchParams }: {
                     {home.nextDueDate ? copy.due(shortDate(home.nextDueDate, locale)) : copy.nextChargeNotPosted}
                   </p>
                   <Button asChild className="mt-5 w-full sm:w-auto">
-                    <Link href="/payments/new">
+                    <Link href={portalHref("/payments/new", locale)}>
                       {copy.makePayment} <ArrowRight aria-hidden="true" className="h-4 w-4" />
                     </Link>
                   </Button>
@@ -180,7 +180,7 @@ export default async function ResidentHomePage({ searchParams }: {
               ))}
             </ul>
             {pastTenancies.some((item) => item.nextDueAmountMinor && item.nextDueAmountMinor > 0) ? (
-              <Link href="/payments/new" className="text-sm font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
+              <Link href={portalHref("/payments/new", locale)} className="text-sm font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
             ) : null}
           </section>
         ) : null}
@@ -193,7 +193,7 @@ export default async function ResidentHomePage({ searchParams }: {
             </header>
             <div className="divide-y">
               <ResidentTaskRow
-                href="/maintenance"
+                href={portalHref("/maintenance", locale)}
                 icon={Wrench}
                 title={copy.maintenance}
                 detail={maintenance.mode === "error"
@@ -267,7 +267,7 @@ export default async function ResidentHomePage({ searchParams }: {
             </div>
             <div className="flex flex-wrap justify-end gap-1">
               <Button asChild variant="ghost" size="sm"><Link href={receiptLanguageHref(receiptHistoryPath, locale)}>{copy.receiptHistory}</Link></Button>
-              <Button asChild variant="ghost" size="sm"><Link href="/payments/new">{copy.payments}</Link></Button>
+              <Button asChild variant="ghost" size="sm"><Link href={portalHref("/payments/new", locale)}>{copy.payments}</Link></Button>
             </div>
           </header>
 
@@ -302,7 +302,7 @@ export default async function ResidentHomePage({ searchParams }: {
                       <>
                         <Badge variant="warning">{copy.failed}</Badge>
                         <Button asChild size="sm" variant="outline">
-                          <Link href={`/payments/new?retry=${payment.paymentId}`}>{copy.tryAgain}</Link>
+                          <Link href={`/payments/new?${new URLSearchParams({ retry: payment.paymentId, ...(locale === "es-MX" ? { lang: locale } : {}) })}`}>{copy.tryAgain}</Link>
                         </Button>
                       </>
                     ) : (
