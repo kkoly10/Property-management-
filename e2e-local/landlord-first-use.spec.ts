@@ -327,7 +327,7 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
       join public.accounting_books b on b.id=p.accounting_book_id and b.organization_id=o.id
       join private.inventory_setup_drafts d on d.organization_id=o.id and d.actor_user_id='${actor}'
         and d.form_kind='rental' and d.receipt->>'unitId'=u.id::text and d.fields='{}'::jsonb
-      where u.id='${result.unitId}';`) as { rental: unknown; optionalSetup: unknown };
+      where u.id='${result.unitId}';`) as { rental: { accountingBookId: string }; optionalSetup: unknown };
     expect(readback.rental).toMatchObject({
       workspaceLocale: "fr-CA", country: "CA", currency: "CAD", firstAction: journey.action, name: space,
       accountingBookId: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -380,7 +380,7 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
         join public.accounting_books b on b.id=p.accounting_book_id and b.organization_id=l.organization_id
         where l.id='${draft.listingId}' and l.unit_id='${result.unitId}';`);
       expect(listingReadback).toMatchObject({ unitId: result.unitId, status: "draft", visibility: "unlisted", version: 1,
-        accountingBookId: (readback as { accountingBookId: string }).accountingBookId,
+        accountingBookId: readback.rental.accountingBookId,
         bookCurrency: "CAD", listingCurrency: "CAD", rentMinor: 145025, country: "CA",
         publishedAt: null, discoveredAt: null, listingRows: 1, photoRows: 0, saves: 1 });
       await testInfo.attach("Spanish private listing readback", {
