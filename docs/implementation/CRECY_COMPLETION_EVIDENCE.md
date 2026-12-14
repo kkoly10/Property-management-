@@ -462,6 +462,14 @@ upload field on the import picker. The revised fixture uploads through
 Documents. The first managed run seal is
 `1087d1e6baea72bd79fdcdf59ffdc97d00ff0c4f5203f6154c15c3643453bf8e`.
 
+The revised case reopened the original release receipt after recording the
+later validation and denied the sibling receipt. The managed evidence binds
+the passing rerun to the other nine cases through the unchanged application
+source and their exact fixture sources. All 25 required cases and ten
+focused cases have passing local evidence. The combined seal is
+`7a751d3f84e0533bf5e717b784a7b9d32483d7a7d0aab8c86d5aa9dd5aa6b00d`.
+All 2,289 unit tests passed on the same application source.
+
 The opt-in Storage parity capture compared table ownership, RLS flags and
 grants in the same migration ledger snapshot. The local fixture confirmed
 that changing those flags or grants failed the new comparison while the
