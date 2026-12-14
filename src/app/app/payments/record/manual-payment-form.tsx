@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ManualPaymentOption } from "@/lib/data/finance";
-import { manualPaymentActorHeader } from "@/lib/validation/finance";
+import { paymentReviewActorHeader } from "@/lib/validation/finance";
 
 const receiptSchema = z.object({ paymentId: z.uuid(), publicReference: z.string().min(1), receiptDocumentId: z.uuid(), reconciliationStatus: z.string().min(1) });
 const rejectionSchema = z.object({ error: z.string().min(1) });
@@ -59,7 +59,7 @@ export function ManualPaymentForm({ options, organizationId, actorId, disabled }
     try {
       const response = await fetch("/api/v1/manual-payments", {
         method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key,
-          [manualPaymentActorHeader]: submitted.actorId }, body: submitted.body,
+          [paymentReviewActorHeader]: submitted.actorId }, body: submitted.body,
       });
       if (!response.ok && !rejectionStatuses.has(response.status)) { markUnconfirmed(); return; }
       const body: unknown = await response.json();

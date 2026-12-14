@@ -1,4 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { test, expect, type Page } from "@playwright/test";
+import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 
 // Connected-mode E2E — receivable write-off + payment correction (both post reversing journals).
 // Driven through the operator UI (the ledger tables are insert-revoked from browser roles, so
@@ -8,23 +11,71 @@ const EMAIL = process.env.E2E_EMAIL;
 const PASSWORD = process.env.E2E_PASSWORD;
 const PAYMENT = process.env.E2E_PAYMENT_ID;
 const TENANCY = process.env.E2E_PAYMENT_TENANCY_ID;
+const ORGANIZATION = process.env.E2E_ORG_ID;
+const reviewFixture = { email: process.env.E2E_WRITE_OFF_REVIEW_EMAIL, password: process.env.E2E_WRITE_OFF_REVIEW_PASSWORD,
+  actorId: process.env.E2E_WRITE_OFF_REVIEW_ACTOR_ID, alternateOrg: process.env.E2E_WRITE_OFF_REVIEW_ALTERNATE_ORG_ID,
+  database: process.env.E2E_WRITE_OFF_REVIEW_DATABASE_URL };
 const CONFIGURED = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && EMAIL && PASSWORD);
 test.skip(!CONFIGURED, "Set the connected env to run this leg.");
 
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: import("@playwright/test").Page, next: string) {
+async function signIn(page: Page, next: string, email = EMAIL, password = PASSWORD) {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await page.locator("#email").fill(EMAIL!);
-  await page.locator("#password").fill(PASSWORD!);
+  await page.locator("#email").fill(email!);
+  await page.locator("#password").fill(password!);
   await page.getByRole("button", { name: /sign in/i }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30_000 });
 }
 
-test("operator writes off the uncollectible September charge (6300 DR / 1100 CR)", async ({ page }) => {
+async function selectOrganization(page: Page, organizationId: string) {
+  await page.getByTestId("organization-switcher-options").locator(`button[name="organizationId"][value="${organizationId}"]`).click();
+  await expect(page.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", organizationId);
+}
+
+function writeOffReadback(database: URL, secondOrg: string, chargeId: string, key: string) {
+  const orgs = `(${quote(ORGANIZATION)},${quote(secondOrg)})`;
+  const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("PG")) delete env[name];
+  const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", database.href, "-f", "-"], {
+    env, encoding: "utf8", timeout: 15_000, input: `begin read only; with journals as (
+      select id,organization_id,created_by from public.journal_transactions
+      where organization_id in ${orgs} and transaction_type='receivable_write_off' and idempotency_key=${quote(`receivable-write-off:${key}`)}
+    ) select jsonb_build_object(
+      'charge',(select jsonb_build_object('status',status,'journal',voided_by_transaction_id,'minor',amount_minor)
+        from public.charges where organization_id=${quote(ORGANIZATION)} and tenancy_id=${quote(TENANCY)} and id=${quote(chargeId)}),
+      'journals',(select coalesce(jsonb_agg(jsonb_build_object('id',id,'organizationId',organization_id,'actorId',created_by) order by id),'[]') from journals),
+      'audits',(select count(*) from audit.audit_events a join journals j on j.organization_id=a.organization_id and j.id::text=a.after_data->>'journalTransactionId'
+        where a.action_code='receivable.written_off'),
+      'outbox',(select count(*) from private.outbox_events o join journals j on j.organization_id=o.organization_id and j.id::text=o.payload->>'journalTransactionId'
+        where o.event_type='receivable.written_off'),
+      'operations',(select count(*) from private.idempotency_records r where r.organization_id in ${orgs}
+        and r.route='WriteOffReceivable' and r.idempotency_key=${quote(key)})); commit;`,
+  });
+  if (result.status !== 0) throw new Error("The disposable write-off readback failed.");
+  return JSON.parse(result.stdout);
+}
+
+test("operator writes off the uncollectible September charge (6300 DR / 1100 CR)", async ({ page }, testInfo) => {
   test.skip(!TENANCY, "Set E2E_PAYMENT_TENANCY_ID for the write-off leg.");
-  await signIn(page, "/app/payments");
+  const reviewed = Object.values(reviewFixture).some(Boolean);
+  const alternate = reviewFixture.alternateOrg;
+  let database: URL | null = null;
+  if (reviewed) {
+    test.slow();
+    if (Object.values(reviewFixture).some((value) => !value) || !ORGANIZATION || alternate === ORGANIZATION) {
+      throw new Error("The local reviewed write-off fixture is incomplete.");
+    }
+    database = new URL(reviewFixture.database!);
+    const api = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
+    if (database.protocol !== "postgresql:" || database.hostname !== "127.0.0.1" || !database.port
+      || database.pathname !== "/postgres" || database.search || database.hash || api.hostname !== "127.0.0.1"
+      || api.origin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) throw new Error("Use disposable loopback fixtures for the reviewed write-off.");
+  }
+  await signIn(page, "/app/payments", reviewFixture.email, reviewFixture.password);
   await page.waitForURL(/\/app\/payments/, { timeout: 30_000 });
+  if (reviewed) await selectOrganization(page, ORGANIZATION!);
   const section = page.locator("#write-offs");
   const selection = `/app/payments?writeOffTenancy=${TENANCY}#write-offs`;
   await section.getByRole("link", { name: /Write off uncollectible for/ }).and(section.locator(`a[href="${selection}"]`)).click();
@@ -36,26 +87,74 @@ test("operator writes off the uncollectible September charge (6300 DR / 1100 CR)
   const reason = "Resident vacated; September balance uncollectible (E2E)";
   await section.getByLabel("Reason", { exact: true }).fill(reason);
 
-  const attempts: Array<{ key: string | undefined; body: string | null; status: number; receipt: unknown }> = [];
+  const attempts: Array<{ key: string; body: string | null; actor: string | undefined; status: number; receipt: unknown }> = [];
+  let dropped = false;
   await page.route("**/api/v1/receivable-write-offs", async (route) => {
     const request = route.request();
     const response = await route.fetch({ maxRetries: 0 });
-    attempts.push({ key: request.headers()["idempotency-key"], body: request.postData(),
+    attempts.push({ key: request.headers()["idempotency-key"] ?? "", body: request.postData(), actor: request.headers()["x-crecy-expected-actor-id"],
       status: response.status(), receipt: await response.json() });
-    if (attempts.length === 1) await route.abort("failed");
-    else await route.fulfill({ response });
+    if (!dropped && response.status() === 201) {
+      dropped = true;
+      await route.abort("failed");
+    } else await route.fulfill({ response });
   });
 
-  await section.getByRole("button", { name: "Write off", exact: true }).click();
-  await expect(section.getByText("Write-off outcome unconfirmed", { exact: true })).toBeVisible();
-  await expect(section.getByText("Not written off", { exact: true })).toHaveCount(0);
-  await section.getByRole("button", { name: "Retry write-off", exact: true }).click();
-  await expect(section.getByText(/Wrote off/i)).toBeVisible({ timeout: 30_000 });
-  expect(attempts).toHaveLength(2);
-  expect(attempts[0]).toMatchObject({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), status: 201,
-    receipt: { tenancyId: TENANCY, chargeCount: 1, chargeIds: [chargeId], journalTransactionId: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
-  expect(JSON.parse(attempts[0].body!)).toMatchObject({ tenancyId: TENANCY, chargeIds: [chargeId], reason });
-  expect(attempts[1]).toEqual(attempts[0]);
+  const submitWriteOff = section.getByRole("button", { name: "Write off", exact: true });
+  const retry = section.getByRole("button", { name: "Retry write-off", exact: true });
+  const uncertain = section.getByText("Write-off outcome unconfirmed", { exact: true });
+  const denied = section.getByText("The signed-in account or workspace changed. Return to the original account and workspace to continue.", { exact: true });
+  const switcher = reviewed ? await page.context().newPage() : null;
+  const readback = () => writeOffReadback(database!, alternate!, chargeId, attempts[0].key);
+  try {
+    if (switcher) {
+      await switcher.goto("/app");
+      await selectOrganization(switcher, alternate!);
+      await submitWriteOff.click();
+      await expect(denied).toBeVisible();
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0]).toMatchObject({ status: 409, receipt: { code: "REVIEW_SCOPE_CHANGED" }, actor: reviewFixture.actorId });
+      expect(readback()).toMatchObject({ charge: { status: "open", journal: null }, journals: [], audits: 0, outbox: 0, operations: 0 });
+      await selectOrganization(switcher, ORGANIZATION!);
+    }
+    await submitWriteOff.click();
+    await expect(uncertain).toBeVisible();
+    await expect(section.getByText("Not written off", { exact: true })).toHaveCount(0);
+    const first = attempts.find(({ status }) => status === 201)!;
+    expect(first).toMatchObject({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), status: 201,
+      receipt: { tenancyId: TENANCY, chargeCount: 1, chargeIds: [chargeId], journalTransactionId: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
+    expect(JSON.parse(first.body!)).toMatchObject({ tenancyId: TENANCY, chargeIds: [chargeId], reason });
+    const journalId = (first.receipt as { journalTransactionId: string }).journalTransactionId;
+    const committed = reviewed ? readback() : null;
+    if (switcher) {
+      expect(committed).toMatchObject({ charge: { status: "written_off", journal: journalId },
+        journals: [{ id: journalId, organizationId: ORGANIZATION, actorId: reviewFixture.actorId }], audits: 1, outbox: 1, operations: 1 });
+      await selectOrganization(switcher, alternate!);
+      await retry.click();
+      await expect(denied).toBeVisible();
+      await expect(uncertain).toBeVisible();
+      expect(attempts[2]).toMatchObject({ status: 409, receipt: { code: "REVIEW_SCOPE_CHANGED" } });
+      expect(readback()).toEqual(committed);
+      await selectOrganization(switcher, ORGANIZATION!);
+    }
+    await retry.click();
+    await expect(section.getByText(/Wrote off/i)).toBeVisible({ timeout: 30_000 });
+    expect(attempts.map(({ status }) => status)).toEqual(reviewed ? [409, 201, 409, 201] : [201, 201]);
+    const exact = ({ key, body, actor }: typeof attempts[number]) => ({ key, body, actor });
+    expect(attempts.map(exact)).toEqual(Array.from({ length: attempts.length }, () => exact(first)));
+    expect(attempts.at(-1)).toEqual(first);
+    if (reviewed) {
+      expect(readback()).toEqual(committed);
+      await testInfo.attach("write-off-reviewed-context", { contentType: "application/json", body: JSON.stringify({
+        organizationId: ORGANIZATION, actorId: reviewFixture.actorId, tenancyId: TENANCY, chargeId, journalTransactionId: journalId,
+        idempotencyKey: first.key, upstreamStatuses: attempts.map(({ status }) => status), exactRequest: true,
+        deniedBeforePosting: true, originalReceiptRecovered: true, oneJournalAndAuditAndOutbox: true,
+      }) });
+    }
+  } finally {
+    await page.unroute("**/api/v1/receivable-write-offs");
+    await switcher?.close();
+  }
 });
 
 test("operator reverses the mistaken manual payment (reversal journal)", async ({ page }, testInfo) => {

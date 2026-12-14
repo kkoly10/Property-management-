@@ -488,6 +488,24 @@ Permission: property-scoped `finance.manage`.
 Rules: allocations sum equals payment; required reason; evidence required above configurable threshold; duplicate external reference warning/conflict; balanced journal; immutable audit.  
 Events: `manual_payment.recorded`, `payment.allocated`, `receipt.generated`, `reconciliation_exception.created`.
 
+#### Write off a receivable
+
+`POST /api/v1/receivable-write-offs` accepts the organization, tenancy, one
+to 100 distinct charge IDs, and a reason. The command requires current
+property-scoped `finance.manage` and rechecks the exact charges, remaining
+balances, accounting book, receivable, and payment reservations. It records
+the outstanding amount in a balanced journal and returns the tenancy,
+receivable, journal, amount, currency, and exact charge IDs. Its existing
+audit and outbox event are `receivable.written_off`.
+
+The operator form submits the reviewed actor with `x-crecy-expected-actor-id`
+and a UUID `Idempotency-Key`. The route checks the verified actor and active
+workspace before posting and returns HTTP 409 with `REVIEW_SCOPE_CHANGED`
+when either differs. The form keeps the original request and key after an
+unconfirmed result and checks the returned receipt against the reviewed
+tenancy and charge set. Authorized callers can also use the existing
+explicit-organization request without the review header.
+
 ### 4.13 SubmitMaintenanceRequest
 
 `POST /api/v1/maintenance-requests`

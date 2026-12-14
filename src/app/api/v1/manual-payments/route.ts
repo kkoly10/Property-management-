@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import { getOrganizationContext } from "@/lib/organization/context";
+import { paymentReviewIssue } from "@/lib/organization/payment-review";
 import { createClient } from "@/lib/supabase/server";
-import { manualPaymentActorHeader, recordManualPaymentSchema } from "@/lib/validation/finance";
+import { recordManualPaymentSchema } from "@/lib/validation/finance";
 
 const rejectedPaymentSqlStates = new Set(["22003", "22007", "22023", "23502", "23503", "23505", "23514", "28000", "40001", "42501", "P0002"]);
 
@@ -23,16 +22,11 @@ export async function POST(request: Request) {
     if (authError || !auth.user) return errorResponse("Sign in to record a payment.", 401);
 
     const payment = parsed.data;
-    const reviewed = request.headers.get(manualPaymentActorHeader);
     const idempotencyKey = request.headers.get("idempotency-key");
-    if (reviewed !== null) {
-      const expected = z.uuid().safeParse(reviewed);
-      if (!expected.success || !z.uuid().safeParse(idempotencyKey).success) return errorResponse("Reopen this payment form before continuing.", 400);
-      if (expected.data !== auth.user.id) return lostReviewScope();
-      const context = await getOrganizationContext();
-      if (context.state === "error") return unconfirmed();
-      if (context.state !== "active" || context.active.organizationId !== payment.organizationId) return lostReviewScope();
-    }
+    const review = await paymentReviewIssue(request, auth.user.id, payment.organizationId, idempotencyKey);
+    if (review === "invalid") return errorResponse("Reopen this payment form before continuing.", 400);
+    if (review === "changed") return lostReviewScope();
+    if (review === "unavailable") return unconfirmed();
 
     const { data, error } = await supabase.rpc("record_manual_payment", {
       p_organization_id: payment.organizationId,

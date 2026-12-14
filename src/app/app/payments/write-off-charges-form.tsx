@@ -9,18 +9,20 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { CurrencyCode, WriteOffCharge } from "@/lib/data/finance";
+import { matchingWriteOffReceipt, paymentReviewActorHeader } from "@/lib/validation/finance";
 import { readWriteOffChargePage } from "./write-off-actions";
 
 type ChargePage = { charges: WriteOffCharge[]; nextId: string | null; total: number };
 const maximumCharges = 100;
-const resultSchema = z.object({ writtenOffMinor: z.int().positive(), chargeCount: z.int().min(1).max(maximumCharges),
-  currencyCode: z.enum(["USD", "CAD", "MXN"]) });
 const errorSchema = z.object({ error: z.string().min(1) });
 const rejectionStatuses = new Set([400, 401, 403, 404, 409, 422]);
 type SubmissionError = { kind: "rejected"; message: string } | { kind: "unconfirmed"; message?: string };
+type WriteOffOperation = { key: string; body: string; unconfirmed: boolean; actorId: string; organizationId: string;
+  tenancyId: string; currencyCode: CurrencyCode; chargeIds: string[] };
 
-export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, initialPage, returnHref, disabled }: {
-  organizationId: string; tenancyId: string; currencyCode: CurrencyCode; initialPage: ChargePage; returnHref: string; disabled: boolean;
+export function WriteOffChargesForm({ organizationId, actorId, tenancyId, currencyCode, initialPage, returnHref, disabled }: {
+  organizationId: string; actorId: string | null; tenancyId: string; currencyCode: CurrencyCode;
+  initialPage: ChargePage; returnHref: string; disabled: boolean;
 }) {
   const money = useMemo(() => (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: currencyCode }).format(amount / 100), [currencyCode]);
   const [chargePage, setChargePage] = useState(initialPage);
@@ -31,8 +33,8 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<SubmissionError | null>(null);
-  const [result, setResult] = useState<z.infer<typeof resultSchema> | null>(null);
-  const operation = useRef<{ key: string; body: string; unconfirmed: boolean } | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof matchingWriteOffReceipt>>(null);
+  const operation = useRef<WriteOffOperation | null>(null);
 
   const chargeIds = Object.keys(selected).sort();
   const selectedTotal = Object.values(selected).reduce((total, remainingMinor) => total + remainingMinor, 0);
@@ -63,17 +65,22 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || pending || loadingPage || !chargeIds.length || reason.trim().length < 3) return;
-    setPending(true); setError(null);
-    const submitted = operation.current ??= { key: crypto.randomUUID(), unconfirmed: false,
+    if (disabled || !actorId || pending || loadingPage || !chargeIds.length || reason.trim().length < 3) return;
+    const submitted = operation.current ??= { key: crypto.randomUUID(), unconfirmed: false, actorId, organizationId, tenancyId, currencyCode, chargeIds,
       body: JSON.stringify({ organizationId, tenancyId, chargeIds, reason: reason.trim() }) };
+    if (submitted.actorId !== actorId || submitted.organizationId !== organizationId || submitted.tenancyId !== tenancyId) {
+      setError({ kind: submitted.unconfirmed ? "unconfirmed" : "rejected", message: "Return to the original account and workspace to continue." });
+      return;
+    }
+    setPending(true); setError(null);
     function markUnconfirmed(message?: string) {
       submitted.unconfirmed = true;
       setError({ kind: "unconfirmed", message });
     }
     try {
       const response = await fetch("/api/v1/receivable-write-offs", {
-        method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key },
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key,
+          [paymentReviewActorHeader]: submitted.actorId },
         body: submitted.body,
       });
       if (!response.ok && !rejectionStatuses.has(response.status)) { markUnconfirmed(); return; }
@@ -84,9 +91,9 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
         else markUnconfirmed(rejection.success ? rejection.data.error : undefined);
         return;
       }
-      const receipt = resultSchema.safeParse(body);
-      if (!receipt.success || receipt.data.currencyCode !== currencyCode) { markUnconfirmed(); return; }
-      setResult(receipt.data);
+      const receipt = matchingWriteOffReceipt(body, submitted.tenancyId, submitted.chargeIds);
+      if (response.status !== 201 || !receipt || receipt.currencyCode !== submitted.currencyCode) { markUnconfirmed(); return; }
+      setResult(receipt);
     } catch {
       markUnconfirmed();
     } finally {
@@ -129,7 +136,7 @@ export function WriteOffChargesForm({ organizationId, tenancyId, currencyCode, i
       </div>
       <div className="flex gap-2">
         {pending ? null : <Button asChild variant="ghost" size="sm"><Link href={returnHref}>Cancel</Link></Button>}
-        <Button type="submit" variant="destructive" size="sm" disabled={disabled || pending || loadingPage || !chargeIds.length || reason.trim().length < 3}>
+        <Button type="submit" variant="destructive" size="sm" disabled={disabled || !actorId || pending || loadingPage || !chargeIds.length || reason.trim().length < 3}>
           {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />}{error?.kind === "unconfirmed" ? "Retry write-off" : "Write off"}
         </Button>
       </div>

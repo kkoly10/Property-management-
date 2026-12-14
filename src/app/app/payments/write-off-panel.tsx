@@ -5,8 +5,8 @@ import type { WriteOffPage } from "@/lib/data/finance";
 import { writeOffSearch } from "@/lib/data/operator-write-off-query";
 import { WriteOffChargesForm } from "./write-off-charges-form";
 
-export function WriteOffPanel({ page, retained, afterId, invalid }: {
-  page: WriteOffPage; retained: URLSearchParams; afterId: string | null; invalid: boolean;
+export function WriteOffPanel({ page, retained, actorId, afterId, invalid }: {
+  page: WriteOffPage; retained: URLSearchParams; actorId: string | null; afterId: string | null; invalid: boolean;
 }) {
   if (!invalid && !page.unavailable && !page.selected && !page.tenancies.length && !afterId) return null;
 
@@ -23,8 +23,9 @@ export function WriteOffPanel({ page, retained, afterId, invalid }: {
         </p> : page.selected && page.organizationId ? <div className="space-y-3 px-5 py-5 sm:px-6">
           <p className="font-semibold">{page.selected.householdName}</p>
           <p className="text-sm text-muted-foreground">{page.selected.propertyName} · Unit {page.selected.unitCode}{page.selected.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
+          {page.mode === "ready" && !actorId ? <p role="alert" className="text-sm text-muted-foreground">Reopen this page with your signed-in account before writing off a charge.</p> : null}
           <WriteOffChargesForm key={`${page.organizationId}.${page.selected.tenancyId}`} organizationId={page.organizationId}
-            tenancyId={page.selected.tenancyId} currencyCode={page.selected.currencyCode} disabled={page.mode !== "ready"}
+            actorId={actorId} tenancyId={page.selected.tenancyId} currencyCode={page.selected.currencyCode} disabled={page.mode !== "ready" || !actorId}
             initialPage={{ charges: page.charges, total: page.total, nextId: page.nextId }} returnHref={href()} />
         </div> : <>
           {page.tenancies.length ? <>

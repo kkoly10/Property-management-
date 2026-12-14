@@ -88,9 +88,9 @@ if (includeDepositNotices && sql("select to_regclass('private.inspection_deposit
   throw new Error("Apply the inspection deposit notices migration before seeding the opt-in fixture.");
 }
 
-const [operator, onboarding, switcher, resident, owner, support] = await Promise.all([
+const [operator, onboarding, switcher, resident, owner, support, reviewedWriteOff] = await Promise.all([
   createActor("operator"), createActor("onboarding"), createActor("switcher"), createActor("resident"), createActor("owner"),
-  createActor("support"),
+  createActor("support"), createActor("write-off-review"),
 ]);
 const mainOrg = workspace(operator, `Strict Operations ${run}`, `strict-operations-${run}`);
 const secondName = `Strict Second Harbor ${run}`;
@@ -108,11 +108,19 @@ function createProperty(command, name, address) {
 const firstSwitchProperty = `E2E First Property ${run}`;
 const secondSwitchProperty = `E2E Second Property ${run}`;
 createProperty(operatorCommands(switcher, firstOrg), firstSwitchProperty, "101 First Fixture Lane");
-createProperty(operatorCommands(switcher, secondOrg), secondSwitchProperty, "102 Second Fixture Lane");
+const alternateProperty = createProperty(operatorCommands(switcher, secondOrg), secondSwitchProperty, "102 Second Fixture Lane");
 
 const inWorkspace = operatorCommands(operator, mainOrg);
 const property = createProperty(inWorkspace, "E2E Harbor Court", "100 Fixture Street");
 const propertyId = property.propertyId;
+// These scoped test memberships give the same browser actor two valid selections without sending invitations.
+sql(`with memberships as (
+  insert into public.organization_memberships(organization_id,user_id,role_code,status) values
+    (${argumentsSql([mainOrg, reviewedWriteOff.id, "accountant", "active"])}),
+    (${argumentsSql([secondOrg, reviewedWriteOff.id, "accountant", "active"])}) returning organization_id,id
+) insert into public.membership_property_scopes(organization_id,membership_id,property_id)
+select organization_id,id,case when organization_id=${sqlLiteral(mainOrg)} then ${sqlLiteral(propertyId)}::uuid
+  else ${sqlLiteral(alternateProperty.propertyId)}::uuid end from memberships;`);
 const unitId = inWorkspace("create_unit", propertyId, null, "E2E-101", "Apartment", 2, 1, 950, key()).unitId;
 const spareUnitId = inWorkspace("create_unit", propertyId, null, "E2E-102", "Apartment", 1, 1, 800, key()).unitId;
 const ownerEntityId = inWorkspace("create_owner_entity", "E2E Property Owner", "company", null, null, key()).ownerEntityId;
@@ -217,6 +225,11 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
   E2E_EMAIL: operator.email,
   E2E_PASSWORD: operator.password,
+  E2E_WRITE_OFF_REVIEW_EMAIL: reviewedWriteOff.email,
+  E2E_WRITE_OFF_REVIEW_PASSWORD: reviewedWriteOff.password,
+  E2E_WRITE_OFF_REVIEW_ACTOR_ID: reviewedWriteOff.id,
+  E2E_WRITE_OFF_REVIEW_ALTERNATE_ORG_ID: secondOrg,
+  E2E_WRITE_OFF_REVIEW_DATABASE_URL: database.href,
   E2E_ONBOARDING_EMAIL: onboarding.email,
   E2E_ONBOARDING_PASSWORD: onboarding.password,
   E2E_SWITCH_EMAIL: switcher.email,

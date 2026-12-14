@@ -7,8 +7,8 @@ import type { OperatorSettlementReconciliation, SettlementReconciliationQuery } 
 import type { WriteOffQuery } from "@/lib/data/operator-write-off-query";
 import PaymentsPage from "./page";
 
-const { workspace, balancesPage, reconciliation, writeOffOptions, properties, activeOrganization } = vi.hoisted(() => ({
-  workspace: vi.fn(), balancesPage: vi.fn(), reconciliation: vi.fn(), writeOffOptions: vi.fn(), properties: vi.fn(), activeOrganization: vi.fn(),
+const { workspace, balancesPage, reconciliation, writeOffOptions, properties, activeOrganization, getUser } = vi.hoisted(() => ({
+  workspace: vi.fn(), balancesPage: vi.fn(), reconciliation: vi.fn(), writeOffOptions: vi.fn(), properties: vi.fn(), activeOrganization: vi.fn(), getUser: vi.fn(),
 }));
 vi.mock("@/lib/data/finance", () => ({
   getOperatorPaymentWorkspace: async (id: string, query: PaymentRegisterQuery) => {
@@ -22,6 +22,7 @@ vi.mock("@/lib/data/operator-settlement-reconciliation", async (importOriginal) 
 }));
 vi.mock("@/lib/data/payment-exports", () => ({ getPaymentExportProperties: properties }));
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const id = (number: number) => `99000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
@@ -77,6 +78,7 @@ beforeEach(() => {
   writeOffOptions.mockReset().mockResolvedValue(readyWriteOffs());
   reconciliation.mockReset().mockResolvedValue(readyReconciliation());
   properties.mockReset().mockResolvedValue([]);
+  getUser.mockReset().mockResolvedValue({ data: { user: { id: id(91) } }, error: null });
 });
 afterEach(cleanup);
 
@@ -265,6 +267,22 @@ test("pages write-off tenancies without loading charge controls and preserves th
     "href", `/app/payments?paymentReference=PAY-001&balanceTenancy=${id(43)}&writeOffAfter=write-offs.${id(40)}#write-offs`,
   );
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(getUser).not.toHaveBeenCalled();
+});
+
+test("only enables a selected write-off with a verified operator", async () => {
+  const selected = { tenancyId: id(40), propertyName: "Fixture Court", unitCode: "101", householdName: "Former household",
+    tenancyStatus: "closed", currencyCode: "USD" } as const;
+  writeOffOptions.mockResolvedValue(readyWriteOffs({ selected, total: 1,
+    charges: [{ chargeId: id(41), description: "Former rent", dueDate: "2026-09-20", remainingMinor: 1500 }] }));
+  getUser.mockResolvedValueOnce({ data: { user: null }, error: new Error("Authentication unavailable") });
+  const unavailable = await open({ writeOffTenancy: selected.tenancyId });
+  expect(screen.getByRole("alert")).toHaveTextContent("Reopen this page with your signed-in account");
+  expect(screen.getByRole("checkbox", { name: /Former rent/ })).toBeDisabled();
+  unavailable.unmount();
+  await open({ writeOffTenancy: selected.tenancyId });
+  expect(screen.getByRole("checkbox", { name: /Former rent/ })).toBeEnabled();
+  expect(getUser).toHaveBeenCalledTimes(2);
 });
 
 test("keeps a waived or resolved batch unreconciled after the last exception leaves the queue", async () => {

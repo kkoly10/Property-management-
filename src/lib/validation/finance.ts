@@ -13,7 +13,7 @@ const manualPaymentAllocationSchema = z.object({
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
-export const manualPaymentActorHeader = "x-crecy-expected-actor-id";
+export const paymentReviewActorHeader = "x-crecy-expected-actor-id";
 
 export const recordManualPaymentSchema = z.object({
   organizationId: z.uuid(),
@@ -184,6 +184,20 @@ export const writeOffReceivableSchema = z.object({
   chargeIds: z.array(z.uuid()).min(1).max(100).refine((ids) => new Set(ids).size === ids.length, "List each charge only once."),
   reason: z.string().trim().min(3).max(1000),
 }).strict();
+
+const writeOffReceiptSchema = z.object({
+  receivableAccountId: z.uuid(), tenancyId: z.uuid(), journalTransactionId: z.uuid(),
+  writtenOffMinor: z.int().positive(), currencyCode: z.enum(["USD", "CAD", "MXN"]),
+  chargeCount: z.int().min(1).max(100), chargeIds: z.array(z.uuid()).min(1).max(100),
+});
+
+export function matchingWriteOffReceipt(value: unknown, tenancyId: string, chargeIds: string[]) {
+  const receipt = writeOffReceiptSchema.safeParse(value);
+  const expected = [...new Set(chargeIds.map((id) => id.toLowerCase()))].sort();
+  if (!receipt.success || receipt.data.tenancyId.toLowerCase() !== tenancyId.toLowerCase()
+    || receipt.data.chargeCount !== expected.length || receipt.data.chargeIds.length !== expected.length) return null;
+  return receipt.data.chargeIds.map((id) => id.toLowerCase()).sort().every((id, index) => id === expected[index]) ? receipt.data : null;
+}
 
 export type GenerateRecurringChargesInput = z.infer<typeof generateRecurringChargesSchema>;
 export type RecordManualPaymentInput = z.infer<typeof recordManualPaymentSchema>;

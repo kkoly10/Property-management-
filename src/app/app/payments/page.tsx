@@ -98,9 +98,13 @@ export default async function PaymentsPage({ searchParams }: {
   const { register, collected, review } = workspace;
   const { settlements, exceptions, conflicts } = reconciliation;
   const readableSettlementHistories = new Set(settlements.items.filter((batch) => batch.canReadResolutionHistory).map((batch) => batch.settlementId));
-  const resolutionAuth = workspace.mode === "ready" && exceptions.items.length
+  const canReviewResolution = workspace.mode === "ready" && exceptions.items.length > 0;
+  const canReviewWriteOff = Boolean(organizationId && organizationId === writeOffPage.organizationId
+    && writeOffPage.mode === "ready" && writeOffPage.selected && !writeOffPage.unavailable && !writeOff.invalid);
+  const reviewAuth = canReviewResolution || canReviewWriteOff
     ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
-  const resolutionActorId = resolutionAuth?.error ? null : resolutionAuth?.data.user?.id ?? null;
+  const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
+  const resolutionActorId = canReviewResolution ? reviewActorId : null;
   const balanceInput = receivableRegisterInput(query);
   const balanceSearch = balanceInput.invalid || receivables.unavailable ? new URLSearchParams() : receivableRegisterSearch(balanceInput);
   const paymentSearch = new URLSearchParams();
@@ -495,7 +499,7 @@ export default async function PaymentsPage({ searchParams }: {
         propertyId={balanceInput.propertyId} afterId={balanceInput.afterId} tenancyId={balanceInput.tenancyId} />
 
       <WriteOffPanel page={writeOffPage} retained={new URLSearchParams([...paymentSearch, ...balanceSearch, ...reconciliationState])}
-        afterId={writeOff.afterId} invalid={writeOff.invalid} />
+        actorId={canReviewWriteOff ? reviewActorId : null} afterId={writeOff.afterId} invalid={writeOff.invalid} />
     </div>
   );
 }
