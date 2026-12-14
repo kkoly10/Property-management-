@@ -198,3 +198,14 @@ rental path and locale through personal notification settings and the privacy
 center. PostgreSQL verified the original preferences and zero new privacy
 requests from that visit.
 [Connected results](./CONNECTED_E2E_VERIFICATION_REPORT.md#connected-workflow-recovery-on-272-migrations)
+
+## Returning to the workspace in Mexican Spanish
+
+An existing professional operator returning through verified signup can open
+their current workspaces or create a separate workspace in Mexican Spanish.
+The current-workspaces link now opens the Spanish dashboard. When the
+property setup book list cannot load, both landlord and professional
+operators can return to the dashboard in the language they selected. Unit
+tests checked the Spanish destination and preserved the English default.
+The 38 focused tests passed with TypeScript and scoped ESLint. The evidence
+seal is `f8184e398f4383acd6755f307857c0e7216185b6de30ba0d71688226f7669249`.

@@ -164,3 +164,28 @@ blocked-phase p95 uses 12 samples. The first-page column is one sample per
 portfolio. The evidence seal is
 `2c6d22ab694a2f68b8d710adf537993d9bf6ce873a3808d466f5e394a6ddf680`.
 [Native fixture](../../scripts/validate-professional-portfolio-postgres.mjs)
+
+## PostgreSQL recheck on 282 migrations
+
+Revision `62fbe32` replayed 282 expand and seven contract migrations in
+disposable PostgreSQL 17.12. The 500- and 1,000-unit fixtures used local
+entitlement overrides. Each finalized five owner statements, posted the
+expected second-cycle charges and left zero unbalanced journals or provider
+calls.
+
+| Units | First portfolio repair page | Scoped repair p50 / p95 while rent was blocked | Exact owner draft p50 / p95 while rent was blocked |
+|---:|---:|---:|---:|
+| 500 | 68 ms | 82.97 / 113.85 ms | 20.66 / 31.82 ms |
+| 1,000 | 116 ms | 145.56 / 288.26 ms | 42.13 / 57.92 ms |
+
+In the separate 150-versus-10 run, the smaller workspace posted 10 balanced
+charges while the larger workspace still waited for its rent lock. After
+release, the larger workspace posted 150 balanced charges. Cross-workspace
+repair and statement reads were denied in both directions. Both workspaces
+used their ordinary limits and all five provider event and delivery counters
+were zero.
+
+Each blocked phase used 12 PostgreSQL wall-clock samples on the shared local
+executor. Hosted performance budgets and provider costs remain release
+decisions. The evidence seal is
+`6d58d222aafb223045fd2691287535875dafe94e1748b87a3da6c5b1a40018b4`.
