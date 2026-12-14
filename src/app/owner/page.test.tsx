@@ -12,7 +12,7 @@ const { getStatements, getApprovals } = vi.hoisted(() => ({
 vi.mock("@/lib/data/owner-statements", () => ({ getOwnerStatementWorkspace: getStatements }));
 vi.mock("@/lib/data/owner-approvals", () => ({ getOwnerApprovalWorkspace: getApprovals }));
 vi.mock("@/lib/data/announcements", () => ({
-  getRecipientAnnouncementWorkspace: async () => ({ mode: "ready", items: [] }),
+  getRecipientAnnouncementPreview: async () => ({ mode: "ready", items: [], total: 0 }),
 }));
 vi.mock("@/components/owner/owner-shell", () => ({
   OwnerShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,

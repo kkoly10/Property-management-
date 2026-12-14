@@ -17,13 +17,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
-import { getRecipientAnnouncementWorkspace } from "@/lib/data/announcements";
+import { getRecipientAnnouncementPreview } from "@/lib/data/announcements";
 import { getResidentBalance } from "@/lib/data/finance";
 import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { getConversationWorkspace } from "@/lib/data/messaging";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
 import { portalHref } from "@/lib/portal-href";
+import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
 import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
 import { receiptHistoryPath, receiptLanguageHref } from "./receipts/receipt-presentation";
 
@@ -47,7 +48,7 @@ export default async function ResidentHomePage({ searchParams }: {
   const [params, summary, announcements, maintenance, conversations, communities, moveIns] = await Promise.all([
     searchParams,
     getResidentBalance(),
-    getRecipientAnnouncementWorkspace(),
+    getRecipientAnnouncementPreview("resident_person", 3),
     getResidentMaintenanceWorkspace(),
     getConversationWorkspace(),
     getResidentLivingCommunityPresentations(),
@@ -227,7 +228,12 @@ export default async function ResidentHomePage({ searchParams }: {
                 <h2 id="community-updates-title" className="text-base font-semibold tracking-[-0.015em]">{copy.communityUpdates}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{copy.communityUpdatesDetail}</p>
               </div>
-              {announcements.items.length ? <Badge variant="default">{announcements.items.length}</Badge> : null}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {announcements.total > 0 && <Badge variant="default">{new Intl.NumberFormat(locale).format(announcements.total)}</Badge>}
+                <Link href={recipientAnnouncementHref("resident", locale)} className="text-sm font-semibold text-primary hover:underline">
+                  {recipientAnnouncementCopy[locale].history}
+                </Link>
+              </div>
             </header>
 
             {announcements.mode === "error" ? (
@@ -237,14 +243,18 @@ export default async function ResidentHomePage({ searchParams }: {
               </div>
             ) : announcements.items.length ? (
               <div className="divide-y">
-                {announcements.items.slice(0, 3).map((item) => (
+                {announcements.items.map((item) => (
                   <article key={item.deliveryId} className="px-5 py-4 sm:px-6">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-medium text-primary">{item.propertyName ?? copy.management}</p>
-                      <time className="text-[11px] text-muted-foreground">{new Date(item.publishedAt).toLocaleDateString(locale)}</time>
+                      {item.publishedAt && <time dateTime={item.publishedAt} className="text-[11px] text-muted-foreground">
+                        {new Date(item.publishedAt).toLocaleDateString(locale, { timeZone: "UTC" })}
+                      </time>}
                     </div>
-                    <h3 className="mt-2 text-sm font-semibold">{item.title}</h3>
-                    <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.bodyText}</p>
+                    <h3 className="mt-2 text-sm font-semibold">
+                      <Link href={recipientAnnouncementHref("resident", locale, item.deliveryId)} prefetch={false} className="hover:underline" lang={item.locale}>{item.title}</Link>
+                    </h3>
+                    <p lang={item.locale} className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{item.bodyText}</p>
                   </article>
                 ))}
               </div>

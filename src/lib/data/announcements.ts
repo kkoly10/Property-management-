@@ -56,18 +56,30 @@ export function announcementCursorToken(cursor: AnnouncementCursor) {
   return `${cursor.announcementId}.${cursor.updatedAt}`;
 }
 
-export type RecipientAnnouncement = {
-  announcementId: string;
-  deliveryId: string;
-  propertyId: string | null;
-  propertyName: string | null;
-  title: string;
-  bodyText: string;
-  locale: string;
-  audienceType: AnnouncementAudience;
-  deliveryStatus: string;
-  deliveredAt: string | null;
-  publishedAt: string;
+const recipientAnnouncement = z.object({
+  announcementId: z.uuid(),
+  deliveryId: z.uuid(),
+  propertyId: z.uuid().nullable(),
+  propertyName: z.string().nullable(),
+  title: z.string(),
+  locale: z.string(),
+  audienceType: announcementAudience,
+  deliveryStatus: z.enum(["queued", "sent", "delivered", "failed", "suppressed", "read"]),
+  deliveredAt: dateTime.nullable(),
+  publishedAt: dateTime.nullable(),
+});
+const recipientAnnouncementDetail = recipientAnnouncement.extend({ bodyText: z.string() });
+const deliveryPageMetadata = {
+  total: z.int().nonnegative(),
+  nextId: z.uuid().nullable(),
+  invalidCursor: z.boolean(),
+};
+
+export type RecipientAnnouncementRelationship = "resident_person" | "owner_entity";
+type RecipientResult = { mode: DataMode; requestId?: string };
+export type RecipientAnnouncement = z.infer<typeof recipientAnnouncement>;
+type RecipientAnnouncementPage<T> = RecipientResult & {
+  total: number; items: T[]; nextId: string | null; invalidCursor: boolean;
 };
 
 const previewProperty: AnnouncementProperty = {
@@ -88,29 +100,6 @@ const previewSummary: OperatorAnnouncement = {
   updatedAt: "2026-07-24T15:00:00Z",
   version: 2,
 };
-
-const nullableString = (value: unknown) => value === null || value === undefined ? null : String(value);
-const list = (data: unknown, key: string) => {
-  const value = (data as Record<string, unknown> | null)?.[key];
-  return Array.isArray(value) ? value : [];
-};
-
-function normalizeRecipientAnnouncement(value: unknown): RecipientAnnouncement {
-  const item = value as Record<string, unknown>;
-  return {
-    announcementId: String(item.announcementId),
-    deliveryId: String(item.deliveryId),
-    propertyId: nullableString(item.propertyId),
-    propertyName: nullableString(item.propertyName),
-    title: String(item.title),
-    bodyText: String(item.bodyText),
-    locale: String(item.locale),
-    audienceType: String(item.audienceType) as AnnouncementAudience,
-    deliveryStatus: String(item.deliveryStatus),
-    deliveredAt: nullableString(item.deliveredAt),
-    publishedAt: String(item.publishedAt),
-  };
-}
 
 const emptyPage = { summary: { all: 0, pending: 0, history: 0 }, items: [], nextCursor: null, invalidCursor: false };
 
@@ -190,35 +179,69 @@ export async function getOperatorAnnouncementComposerOptions(organizationId: str
   }
 }
 
-export async function getRecipientAnnouncementWorkspace(): Promise<{
-  mode: DataMode;
-  items: RecipientAnnouncement[];
-  requestId?: string;
-}> {
-  if (!getPublicSupabaseConfig()) {
-    return {
-      mode: "setup",
-      items: [{
-        announcementId: previewSummary.announcementId,
-        deliveryId: "b0000000-0000-4000-8000-000000000001",
-        propertyId: previewSummary.propertyId,
-        propertyName: previewSummary.propertyName,
-        title: previewSummary.title,
-        bodyText: previewBody,
-        locale: previewSummary.locale,
-        audienceType: previewSummary.audienceType,
-        deliveryStatus: "delivered",
-        deliveredAt: previewSummary.publishedAt,
-        publishedAt: previewSummary.publishedAt!,
-      }],
-    };
-  }
+const previewDelivery: RecipientAnnouncement = {
+  announcementId: previewSummary.announcementId,
+  deliveryId: "b0000000-0000-4000-8000-000000000001",
+  propertyId: previewSummary.propertyId,
+  propertyName: previewSummary.propertyName,
+  title: previewSummary.title,
+  locale: previewSummary.locale,
+  audienceType: previewSummary.audienceType,
+  deliveryStatus: "delivered",
+  deliveredAt: previewSummary.publishedAt,
+  publishedAt: previewSummary.publishedAt,
+};
+const emptyDeliveryPage = { total: 0, items: [], nextId: null, invalidCursor: false };
+
+async function readRecipientAnnouncementPage<T extends RecipientAnnouncement>(
+  itemSchema: z.ZodType<T>, relationship: RecipientAnnouncementRelationship, limit: number,
+  afterId: string | null, includeBody: boolean, preview: T,
+): Promise<RecipientAnnouncementPage<T>> {
+  if (!getPublicSupabaseConfig()) return {
+    ...emptyDeliveryPage, mode: "setup", total: 1, items: afterId ? [] : [preview], invalidCursor: Boolean(afterId),
+  };
+
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_recipient_announcement_workspace");
-    if (error || !data) throw error ?? new Error("Announcements are unavailable.");
-    return { mode: "ready", items: list(data, "items").map(normalizeRecipientAnnouncement) };
+    const { data, error } = await supabase.rpc("get_recipient_announcement_page", {
+      p_relationship_type: relationship, p_after_delivery_id: afterId, p_limit: limit, p_include_body: includeBody,
+    });
+    if (error) throw error;
+    const result = z.object({ ...deliveryPageMetadata, items: z.array(itemSchema).max(limit) }).parse(data);
+    if ((result.nextId && (result.items.length !== limit || result.items.at(-1)?.deliveryId !== result.nextId))
+      || (result.invalidCursor && (result.items.length > 0 || result.nextId))) {
+      throw new Error("Invalid announcement delivery page.");
+    }
+    return { ...result, mode: "ready" };
   } catch {
-    return { mode: "error", items: [], requestId: crypto.randomUUID() };
+    return { ...emptyDeliveryPage, mode: "error", requestId: crypto.randomUUID() };
+  }
+}
+
+export function getRecipientAnnouncementPreview(relationship: RecipientAnnouncementRelationship, limit: 3 | 4) {
+  return readRecipientAnnouncementPage(recipientAnnouncementDetail, relationship, limit, null, true, { ...previewDelivery, bodyText: previewBody });
+}
+
+export function getRecipientAnnouncementHistory(relationship: RecipientAnnouncementRelationship, afterId: string | null) {
+  return readRecipientAnnouncementPage(recipientAnnouncement, relationship, 25, afterId, false, previewDelivery);
+}
+
+export async function getRecipientAnnouncementDetail(relationship: RecipientAnnouncementRelationship, id: string): Promise<
+  RecipientResult & { item: z.infer<typeof recipientAnnouncementDetail> | null }
+> {
+  if (!z.uuid().safeParse(id).success) return { mode: "ready", item: null };
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", item: id === previewDelivery.deliveryId ? { ...previewDelivery, bodyText: previewBody } : null,
+  };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_recipient_announcement_detail", { p_relationship_type: relationship, p_delivery_id: id });
+    if (error) throw error;
+    const item = recipientAnnouncementDetail.nullable().parse(data);
+    if (item && item.deliveryId !== id) throw new Error("Invalid announcement delivery.");
+    return { mode: "ready", item };
+  } catch {
+    return { mode: "error", item: null, requestId: crypto.randomUUID() };
   }
 }
