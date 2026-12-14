@@ -453,8 +453,14 @@ remained stable. The native matrix seal is
 
 The candidate also preserves a vendor payment or correction submission after
 an interrupted response and shows the landlord setup steps before workspace
-creation. These changes passed focused tests and full TypeScript. Connected
-fixtures exercise a real local reversal and the first-time landlord path.
+creation. These changes passed focused tests, full TypeScript, and their
+connected fixtures. The reversal recovered the same submission and receipt
+and recorded one journal, one audit and one outbox event. The first managed
+run passed 25 required and nine focused cases. The retained possession case
+reached the original release before its later-upload step looked for an
+upload field on the import picker. The revised fixture uploads through
+Documents. The first managed run seal is
+`1087d1e6baea72bd79fdcdf59ffdc97d00ff0c4f5203f6154c15c3643453bf8e`.
 
 The opt-in Storage parity capture compared table ownership, RLS flags and
 grants in the same migration ledger snapshot. The local fixture confirmed
@@ -472,6 +478,11 @@ fixture walked 59 authorized records across pages of 25, 25 and nine. It
 verified scope, stale cursor recovery, the original recipient isolation,
 and zero write effects. Its seal is
 `b6257d0dfeab5a46f827d5a3e83b43c46e53facdd3f8b56d983a10fe4373e81d`.
+
+The 277-to-278 physical replay added four routines and one index. Its
+reopened restore preserved the earlier catalog, 30 linked record sets and
+three private Storage objects. Its seal is
+`a0b2c18a35113d4c613c26ffbfc4c7863b48a950f2b53fc5a08f80968cce5`.
 
 ## Decisions and external evidence still required
 
