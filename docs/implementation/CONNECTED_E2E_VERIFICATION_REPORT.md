@@ -19,6 +19,13 @@ upgrade and reopen. The private preview still serves the previous 279 schema.
 The 280 expand migration precedes deployment of the application that reads the
 new fields.
 
+A separate populated upgrade began with 101 existing inquiry replies, a
+verified capability and an existing queued notice. The 280 migration
+preserved those records and the original authority. Before and after paging
+returned the same reply IDs in the same order. Both authorized readers
+received the new total, and unrelated organization, reference and cursor
+checks passed.
+
 Fresh build `RhPjSxKeoSJpl2U-JY8My` at `afa14708` passed both focused
 Chromium cases with the 280 schema. A renter redeemed the synthetic private
 link at 320px, received the first 100 of 101 replies, and used the server
@@ -29,13 +36,29 @@ periods, with the co-owner's separate shares outside the selected record.
 Scoped staff and another workspace were denied. All five provider counters
 stayed at zero, and the managed stack stopped.
 
+All 2,308 unit tests passed. TypeScript, scoped ESLint, migration ordering
+and the four scheduled job definitions also passed their repository checks.
+The exact schema passed seven real PostgreSQL concurrency cases covering
+signing, activation, closure, handback, payment, staff accounting authority
+and workers. The two supplementary work-order and vendor directory cases
+also passed.
+
+A second isolated run mounted the same build read-only and passed all 25
+required connected cases. The browser and PostgreSQL readbacks passed, the
+disposable stack stopped, and the five provider counters stayed at zero.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Embedded schema suite | `8dbca2d2545cc7f31545444ba5d07de4436721366187c8fdf19b297d46c1a156` |
+| Embedded schema suite with the current signing fixture | `85cfca06796a6698c12d9fb74e5215b5b70aa397b0cec4aadef616a46c07f474` |
 | Native PostgreSQL operational queues | `d7d2a6b79e23335bac291c2d6d355531c5c44c7417a577885fb5ca2a403a02cd` |
 | Populated upgrade and independently reopened archive | `21eb41d907a6c7d59b502dc3069bfe4e18d84c717d0317a573898a0b6640eee1` |
+| Populated inquiry thread upgrade and exact retained access | `21a376f217d9268cd4a3fad497b17317ad3a97a23e8efa228ed372b4f71d15b5` |
 | Production build and both connected Chromium cases | `942cf5c662735ce56b4ee78259405558f5a28133f7619ad25673824d2008ccb5` |
 | Exact connected owner and renter readbacks | `c72b8a165c6a446f41ec81d55ec2f5b522715dff5e74203bc71e4c27e719f140` |
+| Full unit suite and static checks | `1bc89030212ac8fe08889fcb69b75b0ab3c25b724623d43cf2e94b72caadbd62` |
+| Native PostgreSQL concurrency and supplementary cases | `4db5b0dba6216e2392dae915ec954b9f1f1d966a0ddb0d3dd816e5cb144807b1` |
+| Required connected suite on the same compiled build | `086d704142473cc84ce5e33e480812add16d8691c83abc5fa43cc40d2f6235f9` |
 
 ## Announcement history and statement recovery on 279 migrations
 
