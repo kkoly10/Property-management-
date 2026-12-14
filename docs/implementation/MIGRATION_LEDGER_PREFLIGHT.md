@@ -351,6 +351,13 @@ normal capture query. All 21 ledger tests passed. The native evidence manifest
 has SHA-256 `ce2b812da0fb9501d866fd09522e23aa8fe930ad05a8de40688ad1d56a324e3d`.
 Owner-reviewed baseline reconciliation and approval remain open.
 
+At `f862596`, all 24 ledger tests passed on the 275-expand source. The
+PostgreSQL 17.12 fixture captured a nonblank statement, SQL `NULL`, an empty
+array, and an array containing only null and whitespace elements. Total and
+nonblank counts came from the same read-only snapshot as each ledger digest.
+The evidence manifest has SHA-256
+`59673677903014c7b8ae53878658e3d3042def3f1eeb3f11ab4e374081b87184`.
+
 ### Owner review of the shared digest and routine bodies
 
 The 15 exact routine identities in the archived observation match the local
