@@ -22,16 +22,37 @@ async function signIn(page: import("@playwright/test").Page, email: string, pass
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30_000 });
 }
 
-test("operator publishes a property-resident announcement", async ({ page }) => {
+test("operator publishes a property-resident announcement", async ({ page }, testInfo) => {
   await signIn(page, EMAIL!, PASSWORD!, "/app/announcements");
   await page.waitForURL(/\/app\/announcements/, { timeout: 30_000 });
   await page.locator("#announcement-property").selectOption({ index: 0 });
   await page.locator("#announcement-audience").selectOption("property_residents");
   await page.locator("#announcement-title").fill(TITLE);
   await page.locator("#announcement-body").fill(BODY);
+  const publishedResponse = page.waitForResponse((response) =>
+    response.request().method() === "POST" && /^\/api\/v1\/announcements\/[^/]+\/publish$/.test(new URL(response.url()).pathname));
   await page.getByRole("button", { name: /Publish announcement/i }).click();
-  // The published announcement appears in the history list (title rendered as text, not an input value).
-  await expect(page.getByText(TITLE).first()).toBeVisible({ timeout: 30_000 });
+  const response = await publishedResponse;
+  expect(response.status()).toBe(200);
+  const published = await response.json() as { announcementId: string; deliveryCount: number; version: number };
+  expect(published.deliveryCount).toBeGreaterThan(0);
+
+  await page.getByRole("link", { name: /^History \(\d+\)$/ }).click();
+  const exactLink = page.getByRole("link", { name: TITLE, exact: true });
+  await expect(exactLink).toBeVisible({ timeout: 30_000 });
+  await expect(exactLink).toHaveAttribute("href", `/app/announcements/${published.announcementId}?view=history`);
+  await expect(page.getByText(BODY, { exact: true })).toHaveCount(0);
+  await exactLink.click();
+  await expect(page.getByRole("heading", { name: TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(BODY, { exact: true })).toBeVisible();
+  await expect(page.getByText(new RegExp(`\\b${published.deliveryCount} deliver(?:y|ies) · v${published.version}$`))).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Announcements", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/announcements\?view=history$/);
+  await testInfo.attach("announcement-register-readback", {
+    contentType: "application/json",
+    body: JSON.stringify({ announcementId: published.announcementId, deliveryCount: published.deliveryCount,
+      version: published.version, compactHistory: true, exactBodyPreserved: true, returnedToHistory: true }),
+  });
 });
 
 test("resident sees the announcement on the Crecy Living home", async ({ page }) => {
