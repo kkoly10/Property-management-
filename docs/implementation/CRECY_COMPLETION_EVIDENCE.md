@@ -359,6 +359,12 @@ existing command.
 
 ## Latest local qualification
 
+The 276-expand and seven-contract schema bounded the operator owner statement
+register. Native PostgreSQL verified all 56 authorized relationships, exact
+payables, one invitation per owner, and retained statement access after a
+plan restriction. The physical restore and all nine native cases passed.
+[Exact native evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#owner-statement-preparation-and-recovery-on-276-migrations)
+
 The 275-expand and seven-contract checkpoint verified the bounded vendor
 directory, exact archived vendor access, the professional dashboard retry,
 and both Spanish landlord first actions. The physical upgrade and restore,

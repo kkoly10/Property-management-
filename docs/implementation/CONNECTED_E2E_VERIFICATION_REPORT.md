@@ -1,5 +1,30 @@
 # Connected browser verification
 
+## Owner statement preparation and recovery on 276 migrations
+
+PostgreSQL 17.12 walked 56 authorized owner/property relationships across
+pages of 25, 25 and six. The bounded summary matched the exact statement
+detail on the book, payable, latest finalized snapshot and remitted amount.
+One owner appeared on multiple pages and had one invitation control. The
+native check denied stale and foreign cursors, limited delivery information
+by role, and kept two finalized settlement records reachable after a plan
+downgrade. Reading the register left the financial records unchanged.
+
+The physical upgrade from the sealed 275-migration backup added one
+authenticated read routine and its ownership-interest index. The prior
+routine owners and grants, 30 linked record sets, and three private Storage
+objects were preserved. The separate restore reopened the restricted
+599-byte PDF with the same digest and the original applicant and reviewer
+scope. Local restore verification took 1,273 ms. The seven core concurrency
+cases and the work-order and vendor supplements passed on the identical
+276-expand and seven-contract migration tree.
+
+| Native evidence | Seal SHA-256 |
+|---|---|
+| Owner statement preparation | `678fef5b7d0e85778764c71a0e85f2f8abea0cb973a72460de23917463d8964b` |
+| Physical migration and restore | `98b3eafe94dd573e64ec778efaa0e798b9566af071cadc8d93f192c42b460461` |
+| Core concurrency and two supplements | `330d8a9b01abb6dd9646f20c931b85f5950880cc4af3704d5bc8740407b98bea` |
+
 ## Vendor directory and setup recovery on 275 migrations
 
 The private Cloud preview now serves `954d604` with build `raxoDlAHW4khwJxUBTwmE`.
