@@ -1,5 +1,23 @@
 # Connected browser verification
 
+## Returning landlord workspace choice recovery
+
+Build `RYtfmk_hOEOHkupQd9aQ3` at `d944b84` passed the connected T02 case on
+the 286 expand and seven contract migration set. On the 390px Mexican Spanish
+chooser, a synthetic account's selected landlord membership expired after
+render. Submitting the stale choice focused the localized unavailable message
+and left the active workspace cookie unset. The reload link performed a fresh
+navigation back to the same localized page. The remaining rental workspace
+appeared, the expired choice disappeared, and neither of the account's two
+remaining memberships was selected automatically.
+
+The original actor still passed local Auth, exact workspace selection, and
+draft recovery on the same build. The native readback preserved both original
+drafts and recorded zero rental writes. The stack stopped with all five
+provider counters at zero. The connected seal is
+`7fd22d93fdde3938b39b4585f34df5a5b5b31eae4288c1b99e99e151079f0143`.
+[Returning landlord fixture](../../e2e-local/landlord-workspace-resume.spec.ts)
+
 ## Workspace scheduler and cross-host qualification on 286 migrations
 
 The exact `eb09d26` application and schema passed all seven required T29

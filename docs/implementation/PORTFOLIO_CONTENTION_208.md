@@ -253,3 +253,32 @@ limits require representative measurements. [Native scheduler fixture](../../scr
 |---|---|
 | Same 150-plus-10 New York workload on the workspace planner | `bc438da99f9be196f27736639c6bf85b6db44c0574629e7eb1329d577df1a8b6` |
 | Focused native scheduler and replay | `df7c27350e8a8c8831696c244620a977a7142c5a9f580d4b955b127851e4855a` |
+
+## Workspace rent backlogs over simulated hourly runs
+
+Two independent PostgreSQL 17.12 replays used the exact `eb09d26` scheduler
+and the 286 expand and seven contract migration set. Each used the production
+500-schedule cap for the New York zone and began with ten schedules in a
+quieter workspace. During five simulated hourly runs, the larger workspace's
+first schedule remained locked through the first two runs. The quieter
+workspace posted all ten charges on the first run. Both larger backlogs then
+drained after release, without duplicate periods or unbalanced journals.
+The fixture replayed the original receipts and recorded zero provider calls
+or worker errors. It also read maintenance history and owner statement drafts
+through scoped staff roles during the lock and drain. Cross-workspace reads
+were denied.
+
+| Busy schedules | Warm planner p50 / p95 | Observed PostgreSQL peak PSS | Simulated time to post the busy schedules |
+|---:|---:|---:|---:|
+| 500 | 12.43 / 18.33 ms | 84.3 MiB | 120 minutes |
+| 1,000 | 19.61 / 22.32 ms | 77.0 MiB | 120 to 180 minutes |
+
+The planner measurement uses 14 samples per case. The hourly values follow
+the simulated clock. PostgreSQL memory is the sampled proportional set size
+of the isolated processes. The two window steps in the captured selector
+estimated two rows or fewer for 510 and 1,010 actual rows. The captured
+selector plans wrote zero temporary blocks. The sealed result contains the
+nested plans, per-run request and response sizes, and scoped read timings.
+Hosted consumption, throughput and timing limits still require representative
+measurements. The combined seal is
+`08eeaac8766247911640bec03202570606ef08c5479bcf2a6b92f8aa431ce7a9`.

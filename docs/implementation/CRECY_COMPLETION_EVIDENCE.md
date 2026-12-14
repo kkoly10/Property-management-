@@ -369,6 +369,28 @@ existing command.
 
 ## Latest local qualification
 
+At `d944b84`, a returning landlord on a 390px Spanish browser submitted a
+workspace choice whose membership had expired after the page opened. The
+chooser focused the unavailable message and left the active workspace unset.
+Reloading the chooser showed the remaining rental workspace. The
+connected test also reopened the original draft and preserved both original
+workspaces' records. The reload keeps the locale and carries the verified
+setup intent when present.
+[Returning landlord evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#returning-landlord-workspace-choice-recovery)
+
+The full test process passed all 2,521 unit tests in 345 files. TypeScript
+and scoped lint also passed. The unit evidence records the zero test-process
+exit and separately records the outer command's exit during post-run handling.
+The static seal is `45e4442ea7317a177067986cb020bbc41244bbc53bfca7714e297eae0c0e3034`.
+
+The workspace rent planner was also measured at the full 500-schedule zone
+cap in independent 500-plus-10 and 1,000-plus-10 PostgreSQL cases on the same
+286 migration set. The quieter workspace posted all ten charges on the first
+of five simulated hourly runs while the larger workspace remained locked.
+Both larger backlogs drained after release, with balanced journals, exact
+receipt replay and zero provider activity.
+[Sustained scheduler workload](./PORTFOLIO_CONTENTION_208.md#workspace-rent-backlogs-over-simulated-hourly-runs)
+
 At `eb09d26`, the hourly rent worker used workspace and property-time-zone
 batches and pinned the exact due period before calling the shared posting
 command. In the same New York 150-versus-10 fixture, the smaller workspace
