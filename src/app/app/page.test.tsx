@@ -2,11 +2,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardState } from "@/lib/data/dashboard";
 
-const { getDashboard, getContext, getSetup, getRental, getImportResume, getTeamSetup } = vi.hoisted(() => ({
-  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(), getImportResume: vi.fn(), getTeamSetup: vi.fn(),
+const { getDashboard, getContext, getSetup, getRental, getImportResume, getTeamSetup, getOwnershipSetup } = vi.hoisted(() => ({
+  getDashboard: vi.fn(), getContext: vi.fn(), getSetup: vi.fn(), getRental: vi.fn(), getImportResume: vi.fn(),
+  getTeamSetup: vi.fn(), getOwnershipSetup: vi.fn(),
 }));
 vi.mock("@/lib/data/dashboard", () => ({ getDashboardState: getDashboard }));
 vi.mock("@/lib/data/imports", () => ({ getFirstPortfolioImportResume: getImportResume }));
+vi.mock("@/lib/data/ownership-setup", () => ({ getFirstPropertyOwnershipSetup: getOwnershipSetup }));
 vi.mock("@/lib/data/staff", () => ({ getFirstTeamSetup: getTeamSetup }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: getRental }));
 vi.mock("@/components/app/rental-overview", () => ({ RentalOverview: ({ locale }: { locale: string }) => <h1 lang={locale}>Rental workspace fixture</h1> }));
@@ -35,7 +37,7 @@ const dashboard: DashboardState = {
   attention: [], propertyPerformance: [], activity: [],
 };
 
-async function open(query: Record<string, string | string[]> = {}) {
+async function open(query: Record<string, string | string[] | undefined> = {}) {
   return render(await DashboardPage({ searchParams: Promise.resolve(query) }));
 }
 
@@ -46,6 +48,7 @@ beforeEach(() => {
   getSetup.mockResolvedValue({ mode: "ready", hasBook: true, hasInventory: false, pricing: { plan: "pro", country: "CA", period: "annual" } });
   getImportResume.mockResolvedValue({ mode: "none" });
   getTeamSetup.mockResolvedValue("none");
+  getOwnershipSetup.mockResolvedValue({ mode: "none" });
 });
 afterEach(cleanup);
 
@@ -151,8 +154,44 @@ it("does not read team setup for a mismatched dashboard workspace", async () => 
   await open();
 
   expect(getTeamSetup).not.toHaveBeenCalled();
+  expect(getOwnershipSetup).not.toHaveBeenCalled();
   expect(screen.queryByRole("link", { name: "Open team settings" })).not.toBeInTheDocument();
 });
+
+it("offers the optional ownership step in Mexican Spanish for the exact first property", async () => {
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+  getOwnershipSetup.mockResolvedValueOnce({ mode: "ready", target: { organizationId, propertyId, propertyName: "Toronto House" } });
+  await open({ lang: "es-MX" });
+
+  expect(getOwnershipSetup).toHaveBeenCalledExactlyOnceWith(organizationId, null);
+  expect(screen.getByText("Registra la titularidad (opcional)")).toBeVisible();
+  expect(screen.getByText(/participación en Toronto House/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abre la configuración de propietarios (en inglés)" })).toHaveAttribute(
+    "href", `/app/owners?setupWorkspace=${organizationId}&setupProperty=${propertyId}&lang=es-MX`,
+  );
+});
+
+it("retries ownership status inside the same selected property and accounting book", async () => {
+  getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+  getDashboard.mockResolvedValueOnce({ ...dashboard, scope: { ...dashboard.scope, propertyId, accountingBookId } });
+  getOwnershipSetup.mockResolvedValueOnce({ mode: "unavailable" });
+  await open({ propertyId, bookId: accountingBookId });
+
+  expect(getOwnershipSetup).toHaveBeenCalledExactlyOnceWith(organizationId, propertyId);
+  const retry = screen.getByRole<HTMLAnchorElement>("link", { name: "Reload ownership setup status" });
+  expect(new URL(retry.href).searchParams.get("propertyId")).toBe(propertyId);
+  expect(new URL(retry.href).searchParams.get("bookId")).toBe(accountingBookId);
+  expect(screen.queryByRole("link", { name: "Open owner setup" })).not.toBeInTheDocument();
+});
+
+it.each([{ propertyId }, { propertyId: [propertyId, organizationId] }, { bookId: accountingBookId }])(
+  "does not substitute a different property for an unresolved scope %j", async (query) => {
+    getSetup.mockResolvedValueOnce({ mode: "ready", hasBook: true, hasInventory: true, pricing: null });
+    await open(query);
+    expect(getOwnershipSetup).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Open owner setup" })).not.toBeInTheDocument();
+  },
+);
 
 it("offers the validated import in the selected professional workspace alongside ordinary setup", async () => {
   const jobId = "ab000000-0000-4000-8000-000000000013";

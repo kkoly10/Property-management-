@@ -3,12 +3,13 @@ import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 
 export function QueueFilters({
-  path, view, filters, locale,
+  path, view, filters, locale, extraQuery,
 }: {
   path: string;
   view: string;
   filters: ReadonlyArray<{ value: string; label: string }>;
   locale?: AuthEntryLocale;
+  extraQuery?: Record<string, string>;
 }) {
   const spanish = locale === "es-MX";
   const localeQuery = spanish ? { lang: locale } : {};
@@ -16,7 +17,7 @@ export function QueueFilters({
     <nav aria-label={spanish ? "Filtros de la lista" : "Queue filters"} className="flex flex-wrap gap-2">
       {filters.map((filter) => (
         <Button key={filter.value} asChild size="sm" variant={view === filter.value ? "default" : "outline"}>
-          <Link href={{ pathname: path, query: { view: filter.value, ...localeQuery } }} aria-current={view === filter.value ? "page" : undefined}>
+          <Link href={{ pathname: path, query: { ...extraQuery, view: filter.value, ...localeQuery } }} aria-current={view === filter.value ? "page" : undefined}>
             {filter.label}
           </Link>
         </Button>
@@ -26,17 +27,18 @@ export function QueueFilters({
 }
 
 export function QueuePagination({
-  path, view, afterId, nextId, locale,
+  path, view, afterId, nextId, locale, extraQuery,
 }: {
   path: string;
   view: string;
   afterId: string | null;
   nextId: string | null;
   locale?: AuthEntryLocale;
+  extraQuery?: Record<string, string>;
 }) {
   if (!afterId && !nextId) return null;
   const spanish = locale === "es-MX";
-  const query = spanish ? { view, lang: locale } : { view };
+  const query = { ...extraQuery, view, ...(spanish ? { lang: locale } : {}) };
   return (
     <nav aria-label={spanish ? "Páginas" : "Queue pages"} className="flex flex-wrap gap-2 px-5 py-4">
       {afterId ? (

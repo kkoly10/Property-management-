@@ -8,6 +8,7 @@ import {
   CircleAlert,
   CircleCheckBig,
   Filter,
+  Landmark,
   Settings2,
   UsersRound,
 } from "lucide-react";
@@ -26,9 +27,11 @@ import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
 import { getFirstPortfolioImportResume } from "@/lib/data/imports";
+import { getFirstPropertyOwnershipSetup } from "@/lib/data/ownership-setup";
 import { getFirstTeamSetup } from "@/lib/data/staff";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
+import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
 import { getWorkspaceSetup } from "@/lib/organization/setup";
 
@@ -99,10 +102,17 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   ]);
   const importResume = context.active?.customerPath === "property_manager" && setup?.mode === "ready" && setup.hasBook && !setup.hasInventory
     ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
-  const teamSetup = organizationId && context.active?.organizationId === organizationId
+  const scopedProperty = dashboard.scope.propertyId;
+  const canUseOwnershipScope = (params.propertyId === undefined
+    || Boolean(scopedProperty && parsed.filters.propertyId?.toLowerCase() === scopedProperty.toLowerCase()))
+    && (Boolean(scopedProperty) || !parsed.filters.accountingBookId);
+  const [teamSetup, ownershipSetup] = organizationId && context.active?.organizationId === organizationId
     && context.active.customerPath === "property_manager" && dashboard.mode === "ready"
     && dashboard.scope.organizationId === organizationId && setup?.mode === "ready" && setup.hasBook && setup.hasInventory
-    ? await getFirstTeamSetup(organizationId) : "none";
+    ? await Promise.all([
+      getFirstTeamSetup(organizationId),
+      canUseOwnershipScope ? getFirstPropertyOwnershipSetup(organizationId, scopedProperty) : null,
+    ]) : ["none", null] as const;
   const teamSettingsParams = new URLSearchParams({ workspace: organizationId ?? "", ...(locale === "es-MX" ? { lang: locale } : {}) });
   const filters = {
     ...parsed.filters,
@@ -194,6 +204,28 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           <AlertDescription>
             <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
               {copy.retryTeamSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {ownershipSetup?.mode === "ready" ? (
+        <Alert variant="info">
+          <Landmark aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.ownershipSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.ownershipSetupHelp(ownershipSetup.target.propertyName)}</p>
+            <a href={ownershipSetupHref("/app/owners", ownershipSetup.target, locale)} hrefLang="en"
+              className="font-semibold underline underline-offset-4">{copy.ownershipSetupLink}</a>
+          </AlertDescription>
+        </Alert>
+      ) : ownershipSetup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.ownershipSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryOwnershipSetup}
             </a>
           </AlertDescription>
         </Alert>
