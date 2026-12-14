@@ -85,5 +85,7 @@ export async function createPropertyAction(previous: PropertySetupState, formDat
   } catch {
     return { status: "error", revision, message: copy.unavailable };
   }
-  redirect(`/app/properties/${propertyId}`);
+  const next = new URLSearchParams({ fromSetup: "1" });
+  if (locale === "es-MX") next.set("lang", locale);
+  redirect(`/app/properties/${propertyId}?${next}`);
 }

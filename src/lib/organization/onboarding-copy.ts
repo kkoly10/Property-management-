@@ -4,8 +4,11 @@ import { GROWTH_TRIAL_DAYS, growthTrialLabel } from "@/lib/billing/trial";
 import type { PricingIntent } from "@/lib/marketing/acquisition";
 import { PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
-export function workspaceHomePath(locale: AuthEntryLocale) {
-  return locale === "es-MX" ? "/app?lang=es-MX" : "/app";
+export function workspaceHomePath(locale: AuthEntryLocale, propertyId?: string) {
+  const search = new URLSearchParams();
+  if (propertyId) search.set("propertyId", propertyId);
+  if (locale === "es-MX") search.set("lang", locale);
+  return search.size ? `/app?${search}` : "/app";
 }
 
 export function setupPricingLabel(locale: AuthEntryLocale, pricing: PricingIntent) {

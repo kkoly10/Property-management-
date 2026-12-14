@@ -18,9 +18,11 @@ import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getOperatorLivingCommunityProfile } from "@/lib/data/living-community";
 import { getPropertyWorkspace, propertyTenancyViews, type PropertyWorkspaceTenancy, type PropertyWorkspaceUnit } from "@/lib/data/property-workspace";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { ScheduledReservationStart } from "./scheduled-reservation-start";
 
 export const dynamic = "force-dynamic";
@@ -71,9 +73,13 @@ export default async function PropertyWorkspacePage({
   searchParams,
 }: {
   params: Promise<{ propertyId: string }>;
-  searchParams: Promise<{ unit_created?: string; unitAfter?: string; tenancyView?: string; tenancyAfter?: string }>;
+  searchParams: Promise<{
+    unit_created?: string; unitAfter?: string; tenancyView?: string; tenancyAfter?: string;
+    fromSetup?: string | string[]; lang?: string | string[];
+  }>;
 }) {
   const [{ propertyId }, query] = await Promise.all([params, searchParams]);
+  const locale = authEntryLocale(query.lang);
   const view = propertyTenancyViews.find((option) => option === query.tenancyView) ?? "current";
   const unitAfterId = queueRecordId(query.unitAfter);
   const tenancyAfterId = queueCursorId(query.tenancyAfter, view);
@@ -96,6 +102,9 @@ export default async function PropertyWorkspacePage({
   }
 
   const { property, units, tenancies } = result.workspace;
+  const setupHandoff = query.fromSetup === "1" && result.mode === "ready" && property.status !== "archived"
+    && context.state === "active" && context.active.organizationId === property.organizationId
+    && context.active.customerPath === "property_manager";
   const showLeasing = context.state === "active" && context.active.organizationId === property.organizationId
     && context.active.customerPath === "property_manager" && ["org_owner", "org_admin", "property_manager", "leasing_agent"].includes(context.active.roleCode);
   const unitLeasingLink = (unit: PropertyWorkspaceUnit) => showLeasing && unit.status === "active"
@@ -105,7 +114,10 @@ export default async function PropertyWorkspacePage({
   const tenancyCursorInvalid = Boolean(query.tenancyAfter && !tenancyAfterId) || (tenancies?.invalidCursor ?? false);
   const pageHref = (hash: "units" | "residents", unitAfter: string | null, tenancyView: typeof view, tenancyAfter: string | null) => ({
     pathname: `/app/properties/${property.id}`, hash,
-    query: { unitAfter: unitAfter ?? undefined, tenancyView, tenancyAfter: tenancyAfter ? `${tenancyView}.${tenancyAfter}` : undefined },
+    query: {
+      unitAfter: unitAfter ?? undefined, tenancyView, tenancyAfter: tenancyAfter ? `${tenancyView}.${tenancyAfter}` : undefined,
+      ...(setupHandoff ? { fromSetup: "1", lang: locale === "es-MX" ? locale : undefined } : {}),
+    },
   });
   const listedTenancies = tenancies ? tenancies.counts.current + tenancies.counts.scheduled : null;
   const possession = tenancies?.possessionCounts;
@@ -161,6 +173,16 @@ export default async function PropertyWorkspacePage({
           </Button>
         ) : undefined}
       />
+
+      {setupHandoff ? (
+        <div lang={locale} className="space-y-1 border-b pb-4 text-sm">
+          {locale === "es-MX" ? <p className="text-muted-foreground">Los detalles de la propiedad están en inglés.</p> : null}
+          <Link href={workspaceHomePath(locale, property.id)} className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline underline-offset-4">
+            {locale === "es-MX" ? "Continúa al centro de operaciones" : "Continue to command center"}
+            <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </Link>
+        </div>
+      ) : null}
 
       {result.mode === "setup" ? (
         <Alert variant="info">

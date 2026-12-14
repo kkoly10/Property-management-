@@ -760,12 +760,54 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     await expect(propertyBook).toHaveValue(book.data!.id);
     await expect(propertyTimeZone).toHaveValue("America/Vancouver");
     await createProperty.click();
-    await expect(second).toHaveURL(new RegExp(`${baseURL}/app/properties/[0-9a-f-]+$`));
-    const property = await admin.from("properties").select("name,country_code,accounting_book_id,time_zone")
-      .eq("organization_id", receipt.data.organization_id).single();
-    expect(property).toMatchObject({ error: null, data: {
-      name: "Synthetic Ontario Property", country_code: "CA", accounting_book_id: book.data?.id, time_zone: "America/Vancouver",
-    } });
+    const organizationId = receipt.data.organization_id;
+    const readManualProperty = () => localSignupRows<{
+      propertyId: string; organizationId: string; accountingBookId: string; currency: string;
+      propertyName: string; country: string; timeZone: string;
+      properties: number; propertyCreateAudits: number; units: number; tenancies: number; charges: number;
+      listings: number; invitations: number; notificationJobs: number;
+    }>(`select jsonb_build_object('propertyId',p.id,'organizationId',p.organization_id,'accountingBookId',b.id,
+      'currency',b.functional_currency_code,'propertyName',p.name,'country',p.country_code,'timeZone',p.time_zone,
+      'properties',(select count(*) from public.properties x where x.organization_id=p.organization_id),
+      'propertyCreateAudits',(select count(*) from audit.audit_events a where a.organization_id=p.organization_id
+        and a.resource_id=p.id and a.actor_user_id='${actor}'::uuid and a.action_code='property.created'),
+      'units',(select count(*) from public.units u where u.organization_id=p.organization_id),
+      'tenancies',(select count(*) from public.tenancies t where t.organization_id=p.organization_id),
+      'charges',(select count(*) from public.charges c where c.organization_id=p.organization_id),
+      'listings',(select count(*) from public.rental_listings r where r.organization_id=p.organization_id),
+      'invitations',(select count(*) from public.invitations i where i.organization_id=p.organization_id),
+      'notificationJobs',(select count(*) from private.notification_jobs n where n.organization_id=p.organization_id))
+      from public.properties p join public.accounting_books b on b.organization_id=p.organization_id and b.id=p.accounting_book_id
+      where p.organization_id='${organizationId}'::uuid;`);
+    await expect(second).toHaveURL((url) => url.pathname.startsWith("/app/properties/") && url.searchParams.get("fromSetup") === "1");
+    const property = readManualProperty();
+    expect(property).toMatchObject({ organizationId, accountingBookId: book.data?.id, propertyName: "Synthetic Ontario Property",
+      currency: "CAD", country: "CA", timeZone: "America/Vancouver", properties: 1, propertyCreateAudits: 1,
+      units: 0, tenancies: 0, charges: 0, listings: 0, invitations: 0, notificationJobs: 0 });
+    await expect(second).toHaveURL(`${baseURL}/app/properties/${property.propertyId}?fromSetup=1&lang=es-MX`);
+    await expect(second.getByRole("heading", { name: property.propertyName, exact: true })).toBeVisible();
+    const continueSetup = second.getByRole("link", { name: "Continúa al centro de operaciones" });
+    const commandCenter = `/app?propertyId=${property.propertyId}&lang=es-MX`;
+    await expect(continueSetup).toHaveAttribute("href", commandCenter);
+    await second.reload();
+    await expect(continueSetup).toBeVisible();
+    await continueSetup.press("Enter");
+    await expect(second).toHaveURL(`${baseURL}${commandCenter}`);
+    const heading = second.getByRole("heading", { name: "Centro de operaciones", exact: true });
+    await expect(heading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    await expect(second.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", organizationId);
+    const scope = second.getByRole("region", { name: "Filtros del centro de operaciones" });
+    await expect(scope.getByLabel("Propiedad", { exact: true })).toHaveValue(property.propertyId);
+    await expect(scope.getByLabel("Propiedad", { exact: true }).locator("option:checked")).toHaveText(`${property.propertyName} · CAD`);
+    const ownershipScope = new URLSearchParams({ setupWorkspace: organizationId, setupProperty: property.propertyId, lang: "es-MX" });
+    await expect(second.getByRole("link", { name: "Abre la configuración de propietarios (en inglés)" }))
+      .toHaveAttribute("href", `/app/owners?${ownershipScope}`);
+    expect(readManualProperty()).toEqual(property);
+    await testInfo.attach("Spanish manual property setup handoff", {
+      contentType: "application/json",
+      body: JSON.stringify({ ...property, locale: "es-MX", activeWorkspacePreserved: true,
+        exactGuidedOwnershipLink: true, handoffReadOnly: true }),
+    });
     await testInfo.attach("Spanish workspace consent and draft readback", {
       contentType: "application/json",
       body: JSON.stringify({ organizationId: receipt.data.organization_id, consentVersion: receipt.data.legal_document_version,
