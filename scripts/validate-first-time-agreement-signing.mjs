@@ -23,6 +23,8 @@ export async function validateFirstTimeAgreementSigning(db, {
   }
   const coLessee = namedCoLessee || jointFirstTime ? randomUUID() : null;
   const coLesseeEmail = `${prefix}additional-renter@example.test`;
+  const coLesseeMember = { firstName:"Other", lastName:"Renter", email:coLesseeEmail, phoneE164:"",
+    primaryContact:false, financiallyResponsible:true };
   const email = `${prefix}first-time-renter@example.test`;
   if (!applicationPdfReview) await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now())",
     [owner, `${prefix}signing-owner@example.test`, outsider, `${prefix}wrong-account@example.test`]);
@@ -186,6 +188,7 @@ export async function validateFirstTimeAgreementSigning(db, {
   let draft = await save(await getDraft(), { endDate: end, startDate: start, firstChargeDueDate: start,
     rentAmount: "1000.00", openingBalance: "0", documentVersionId: "", occupancy: "future" });
   if (applicationPdfReview) {
+    if (jointFirstTime) draft = await save(draft,{ members:[draft.draft.members[0],coLesseeMember] });
     const [alternateDocument, alternateVersion] = [randomUUID(),randomUUID()];
     await db.exec("reset role");
     await db.query(`insert into public.documents(id,organization_id,property_id,unit_id,document_type,title,created_by)
@@ -204,13 +207,11 @@ export async function validateFirstTimeAgreementSigning(db, {
     [organizationId, application, prepared.setupId, prepared.applicationVersion, revision, id, selected],
   );
   if (coLessee) {
-    const member = { firstName:"Other", lastName:"Renter", email:coLesseeEmail, phoneE164:"",
-      primaryContact:false, financiallyResponsible:true };
     if (jointFirstTime) {
-      draft = await save(draft,{ members:[draft.draft.members[0],{ ...member,email:`${prefix}signing-owner@example.test` }] });
+      draft = await save(draft,{ members:[draft.draft.members[0],{ ...coLesseeMember,email:`${prefix}signing-owner@example.test` }] });
       await expectDatabaseError(() => send(), "INVALID_AGREEMENT_PARTIES");
     }
-    draft = await save(draft,{ members:[draft.draft.members[0],member] });
+    draft = await save(draft,{ members:[draft.draft.members[0],coLesseeMember] });
     const terms = await rpc("get_rental_application_signing_setup($1,$2)", [organizationId,application]);
     assert(terms.requiredRenterEmails.length===2 && terms.requiredRenterEmails.includes(coLesseeEmail)
       && terms.requiredRenterEmails.includes(email), "Approved terms did not expose the exact required renter set to the owner.");

@@ -70,7 +70,7 @@ async function seed() {
   return seed;
 }
 
-async function seedReview() {
+async function seedReview(jointFirstTime = false) {
   assert.match(run("show server_version;"), /^17\./, "Use the native PostgreSQL 17 qualification stack.");
   const encoded = JSON.parse(readFileSync(0, "utf8"));
   assert.ok(Array.isArray(encoded) && encoded.length === 2
@@ -91,7 +91,7 @@ async function seedReview() {
   const owner = await identity("owner");
   const unrelated = await identity("unrelated");
   const review = await validateFirstTimeAgreementSigning(nativeFixtureAdapter(), {
-    assert, expectDatabaseError: (execute, code) => assert.rejects(execute, new RegExp(code)), professional: true,
+    assert, expectDatabaseError: (execute, code) => assert.rejects(execute, new RegExp(code)), professional: true, jointFirstTime,
     applicationPdfReview: { ownerId: owner.id, sourceSha256, alternateSha256,
       sourceSizeBytes: files[0].length, alternateSizeBytes: files[1].length },
   });
@@ -135,12 +135,65 @@ function inspectReview(applicationId) {
   return JSON.parse(run(`select jsonb_build_object(
     'status',a.status,'applicationVersion',a.version,'setupId',s.id,'setupRevision',s.revision,
     'agreements',(select count(*) from private.rental_agreements r where r.organization_id=a.organization_id),
-    'signingJobs',(select count(*) from private.notification_jobs j where j.organization_id=a.organization_id and j.template_code like 'rental_agreement_%')
+    'signingJobs',(select count(*) from private.notification_jobs j where j.organization_id=a.organization_id and j.template_code like 'rental_agreement_%'),
+    'deliveries',(select count(*) from private.notification_deliveries)
   ) from public.rental_applications a join private.homeowner_lease_setups s on s.organization_id=a.organization_id
     and s.source_rental_application_id=a.id where a.id=${quoted(applicationId)};`));
 }
 
+function expireReview(agreementId) {
+  assert.match(agreementId, /^[0-9a-f-]{36}$/);
+  return JSON.parse(run(`begin;
+    with expiring as (
+      update private.rental_agreements a set expires_at=clock_timestamp()+interval '250 milliseconds'
+      from private.rental_agreement_application_links l join public.organizations o on o.id=l.organization_id
+      where a.id=${quoted(agreementId)} and l.agreement_id=a.id and a.organization_id=o.id
+        and o.slug like 'application-pdf-%-signing-fixture' and a.status='open' and a.expires_at>now()
+        and (select count(*) from private.rental_agreement_signatures s where s.agreement_id=a.id)=1
+      returning a.id,a.expires_at
+    ), slots as (
+      update private.rental_agreement_signer_claims c set expires_at=e.expires_at
+      from expiring e where c.agreement_id=e.id and c.claimed_by is null returning c.id
+    )
+    select to_json(count(*)) from slots;
+    select pg_sleep(0.3);
+    commit;`));
+}
+
+function inspectReissue(agreementId) {
+  assert.match(agreementId, /^[0-9a-f-]{36}$/);
+  const evidence = JSON.parse(run(`select jsonb_build_object(
+    'status',case when a.status='open' and a.expires_at<=now() then 'expired' else a.status::text end,
+    'setupId',l.setup_id,'setupRevision',l.approved_setup_revision,'applicationId',l.application_id,
+    'sourceVersionId',a.source_version_id,'sourceSha256',a.source_sha256,'evidenceSha256',a.evidence_sha256,
+    'signatures',(select coalesce(jsonb_agg(jsonb_build_object(
+      'actor',s.user_id,'signedAt',s.signed_at,'consentVersion',s.consent_version) order by s.user_id),'[]'::jsonb)
+      from private.rental_agreement_signatures s where s.agreement_id=a.id),
+    'invitations',(select jsonb_agg(jsonb_build_object('slotId',c.id,'jobId',n.id,'status',n.status,'claimedBy',c.claimed_by,
+      'recipientDigest',encode(sha256(convert_to(c.expected_email,'UTF8')),'hex'),
+      'credentialDigest',encode(sha256(convert_to(c.token_hash,'UTF8')),'hex')) order by c.is_primary desc)
+      from private.rental_agreement_signer_claims c join private.notification_jobs n on n.id=c.notification_job_id
+      where c.agreement_id=a.id),
+    'issueAudits',(select count(*) from audit.audit_events e where e.resource_id=a.id and e.action_code='rental_agreement.issued'),
+    'issueEvents',(select count(*) from private.outbox_events e where e.aggregate_id=a.id and e.event_type='rental_agreement.issued'),
+    'filings',(select count(*) from private.rental_agreement_filings f where f.agreement_id=a.id),
+    'tenancies',(select count(*) from public.tenancies t where t.organization_id=a.organization_id),
+    'deliveries',(select count(*) from private.notification_deliveries))
+    from private.rental_agreements a join private.rental_agreement_application_links l on l.agreement_id=a.id
+    join public.organizations o on o.id=a.organization_id and o.slug like 'application-pdf-%-signing-fixture'
+    where a.id=${quoted(agreementId)};`));
+  if (evidence.status !== "expired") return evidence;
+  const hashes = JSON.parse(run(`select jsonb_agg(token_hash order by is_primary desc)
+    from private.rental_agreement_signer_claims where agreement_id=${quoted(agreementId)};`));
+  const expiredClaimDenials = hashes.map((hash) => run(`set role service_role;
+    select public.begin_rental_application_signer_access(${quoted(hash)},false) is null;`) === "t");
+  return { ...evidence, expiredClaimDenials };
+}
+
 const [command, id] = process.argv.slice(2);
-const fixtures = { seed, inspect, "seed-review": seedReview, "inspect-review": inspectReview };
-if (!Object.hasOwn(fixtures, command)) throw new Error("Choose seed, inspect, seed-review or inspect-review for the local agreement fixture.");
+const fixtures = {
+  seed, inspect, "seed-review": () => seedReview(), "seed-joint-review": () => seedReview(true),
+  "inspect-review": inspectReview, "expire-review": expireReview, "inspect-reissue": inspectReissue,
+};
+if (!Object.hasOwn(fixtures, command)) throw new Error("Unknown local agreement fixture command.");
 process.stdout.write(JSON.stringify(await fixtures[command](id)) + "\n");
