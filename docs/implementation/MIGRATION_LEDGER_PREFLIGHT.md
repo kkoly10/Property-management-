@@ -323,4 +323,8 @@ had one local candidate file each across 151 pinned Git roots. An offline
 comparison checked the local file bytes and line-ending and whitespace
 variants, with zero additional matches. The evidence manifest has SHA-256
 `e0b39d2190cde74ebca35d12d366c25f9d9fcdf975a3b2ec92d06e67b44c3fbe`.
+Strict review rejects the empty array digest as statement evidence. The native
+PostgreSQL 17.12 test observed both SQL `NULL` and an empty array through the
+normal capture query. All 21 ledger tests passed. The native evidence manifest
+has SHA-256 `ce2b812da0fb9501d866fd09522e23aa8fe930ad05a8de40688ad1d56a324e3d`.
 Owner-reviewed baseline reconciliation and approval remain open.
