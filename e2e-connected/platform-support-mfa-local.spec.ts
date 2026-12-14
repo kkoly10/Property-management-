@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { connectedSupabaseOrigin } from "../src/test/connected-target";
+import { supportExpectedActorHeader } from "../src/lib/validation/platform-support";
 
 const org = process.env.E2E_ORG_ID;
 const email = process.env.E2E_PLATFORM_EMAIL;
@@ -35,7 +36,37 @@ function authenticatorCode(secret: string) {
   return String((hmac.readUInt32BE(offset) & 0x7fff_ffff) % 1_000_000).padStart(6, "0");
 }
 
-test("synthetic platform actor enrolls MFA and opens and ends audited local support @external", async ({ page, baseURL }) => {
+async function interruptSupportResponse(page: Page, path: string, status: number) {
+  const requests: { body: string | null; key: string; actor: string }[] = [];
+  const receipts: { supportSessionId: string; organizationId: string; status: string }[] = [];
+  await page.route(path, async (route) => {
+    const request = route.request();
+    requests.push({ body: request.postData(), key: request.headers()["idempotency-key"], actor: request.headers()[supportExpectedActorHeader] });
+    const response = await route.fetch();
+    expect(response.status()).toBe(status);
+    receipts.push(await response.json());
+    if (requests.length === 1) {
+      await route.fulfill({ status: 502, json: { error: "Synthetic gateway response after commit" } });
+      return;
+    }
+    if (requests.length === 2) {
+      await route.fulfill({ response, json: { ...receipts[1], organizationId: "00000000-0000-4000-8000-000000000001" } });
+      return;
+    }
+    await route.fulfill({ response });
+  });
+  return () => {
+    expect(requests).toHaveLength(3);
+    expect(requests[0].key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(requests[0].actor).toMatch(/^[0-9a-f-]{36}$/);
+    expect(requests).toEqual(Array.from({ length: 3 }, () => requests[0]));
+    expect(receipts).toEqual(Array.from({ length: 3 }, () => receipts[0]));
+    expect(receipts[0].organizationId).toBe(org);
+    return receipts[0];
+  };
+}
+
+test("synthetic platform actor enrolls MFA and recovers audited local support commands @external", async ({ page, baseURL }) => {
   const target = new URL(connectedSupabaseOrigin(process.env));
   expect(loopbackHosts.has(target.hostname) && loopbackHosts.has(new URL(baseURL!).hostname),
     "The synthetic enrollment journey requires a loopback app and Supabase instance.").toBe(true);
@@ -60,17 +91,37 @@ test("synthetic platform actor enrolls MFA and opens and ends audited local supp
 
   const open = page.getByRole("button", { name: "Open audited support session" });
   await expect(open).toBeVisible();
+  const opened = await interruptSupportResponse(page, "**/api/v1/platform/support-sessions", 201);
   await page.getByLabel("Support reason (required, audited)").fill("Local synthetic release qualification");
   await page.getByLabel("Session length").selectOption("15");
   await open.click();
+  await expect(page.getByText("Support session opening unconfirmed")).toBeVisible();
+  await expect(page.getByLabel("Support reason (required, audited)")).toBeDisabled();
+  await expect(page.getByLabel("Session length")).toBeDisabled();
+  const retryOpen = page.getByRole("button", { name: "Retry opening support session" });
+  await Promise.all([page.waitForResponse((response) => response.url().endsWith("/support-sessions")), retryOpen.click()]);
+  await expect(retryOpen).toBeEnabled();
+  await retryOpen.click();
   await expect(page.getByText(/Support session active for/)).toBeVisible();
+  const original = opened();
   await expect(page.getByText("Sanitized diagnostics · read-only", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Overview" })).toBeVisible();
   await expect(page.getByText(process.env.E2E_EMAIL!, { exact: true })).toHaveCount(0);
   await page.reload();
+  const ended = await interruptSupportResponse(page, `**/api/v1/platform/support-sessions/${original.supportSessionId}/end`, 200);
   await expect(page.getByRole("button", { name: "End session" })).toBeVisible();
   await page.getByRole("button", { name: "End session" }).click();
+  await expect(page.getByText(/Support session closure unconfirmed/)).toBeVisible();
+  const retryEnd = page.getByRole("button", { name: "Retry ending session" });
+  await Promise.all([page.waitForResponse((response) => response.url().endsWith(`/${original.supportSessionId}/end`)), retryEnd.click()]);
+  await expect(retryEnd).toBeEnabled();
+  await retryEnd.click();
   await expect(open).toBeVisible();
+  expect(ended()).toMatchObject({ supportSessionId: original.supportSessionId, status: "ended" });
   await expect(page.getByText(/Support session active for/)).toHaveCount(0);
   await expect(page.getByText("Sanitized diagnostics · read-only", { exact: true })).toHaveCount(0);
+  await test.info().attach("local-support-exact-receipt", {
+    body: JSON.stringify({ organizationId: original.organizationId, supportSessionId: original.supportSessionId, openedAndEnded: true }),
+    contentType: "application/json",
+  });
 });
