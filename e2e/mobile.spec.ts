@@ -47,6 +47,7 @@ const SEGMENT_FIXTURES: Record<string, string> = {
   "[unitId]": "80000000-0000-4000-8000-000000000008",
   "[importJobId]": "preview-import",
   "[requestId]": "a0000000-0000-4000-8000-000000000001",
+  "[[...workOrder]]": "c0000000-0000-4000-8000-000000000001",
   "[conversationId]": "f0000000-0000-4000-8000-000000000001",
   "[ownerEntityId]": "b0000000-0000-4000-8000-000000000001",
   "[paymentId]": "50000000-0000-4000-8000-000000000005",
@@ -85,19 +86,30 @@ function routes(): string[] {
     // `/dev/*` is the development-only email preview surface and fails closed in production.
     .filter((route) => !route.startsWith("/dev/"));
 
-  return [...new Set(patterns)].sort().map((pattern) => {
-    if (!pattern.includes("[")) return pattern;
+  return [...new Set(patterns)].sort().flatMap((pattern) => {
     const override = ROUTE_FIXTURES[pattern];
-    const path = pattern.replace(/\[[^\]]+\]/g, (segment) => {
-      const value = override?.id ?? SEGMENT_FIXTURES[segment];
-      if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so this route is covered on a phone.`);
-      return value;
+    const tail = pattern.match(/\/(\[\[\.\.\.[^/]+\]\])$/);
+    let variants = [pattern];
+    if (tail) {
+      const segment = tail[1];
+      const value = SEGMENT_FIXTURES[segment];
+      if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so both forms are covered on a phone.`);
+      const base = pattern.slice(0, -tail[0].length);
+      variants = [base || "/", `${base}/${value}`];
+    }
+    return variants.map((variant) => {
+      const path = variant.replace(/\[[^\]]+\]/g, (segment) => {
+        const value = override?.id ?? SEGMENT_FIXTURES[segment];
+        if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so this route is covered on a phone.`);
+        return value;
+      });
+      return override?.search ? `${path}?${new URLSearchParams(override.search)}` : path;
     });
-    return override?.search ? `${path}?${new URLSearchParams(override.search)}` : path;
   });
 }
 
 const ALL_ROUTES = routes();
+const workOrderHistory = `/app/maintenance/${SEGMENT_FIXTURES["[requestId]"]}/work-orders`;
 
 /**
  * The page is wider than the phone if the document's content box is.
@@ -154,6 +166,11 @@ test.describe("every page fits a phone", () => {
       if (route === "/app/payments/settlements/90000000-0000-4000-8000-000000000009/history") {
         expect(response?.status(), "Private settlement history requires an authorized workspace").toBe(404);
         await expect(page.getByText("SET-3F7A91C224BE", { exact: true })).toHaveCount(0);
+        return;
+      }
+      if (route === workOrderHistory || route === `${workOrderHistory}/${SEGMENT_FIXTURES["[[...workOrder]]"]}`) {
+        expect(response?.status(), "Private work order history requires an authorized workspace").toBe(404);
+        await expect(page.getByRole("heading", { name: /^Work order (history|WO-)/ })).toHaveCount(0);
         return;
       }
       if (isApplicantStatus) {
