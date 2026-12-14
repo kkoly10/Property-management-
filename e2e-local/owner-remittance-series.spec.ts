@@ -6,6 +6,8 @@ import { enrollLocalAuthenticator, syntheticPdf } from "./financial-fixture-auth
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
 
 const remittances = "/api/v1/owner-remittances";
+const ownerCsv = (snapshotId: string) => `/api/v1/owner-statements/${snapshotId}/export`;
+const finalizeStatementPath = "/api/v1/owner-statements/finalize";
 const key = () => quote(randomUUID());
 
 test("records an external owner remittance on a selected earlier finalized series", async ({ page, browser, baseURL }, testInfo) => {
@@ -28,16 +30,70 @@ test("records an external owner remittance on a selected earlier finalized serie
   }
   postRent(start);
   const prior = finalize(start, end);
-  postRent(end);
-  const earlier = finalize(start, end, ownerEntityId, quote("Include the second posted rent charge"));
   const newest = finalize(today, today);
-  const siblingStatement = finalize(start, end, sibling.ownerEntityId);
-  expect(earlier).toMatchObject({ versionNumber: 2, netOwnerPositionMinor: 110000, statementSeriesId: prior.statementSeriesId });
   expect(newest.netOwnerPositionMinor).toBe(0);
+  const path = `/app/owner-statements/${ownerEntityId}?propertyId=${primaryProperty}`;
+  await signIn(page, admin.email, password, path);
+  const earlier = await test.step("finalize a changed older period without replacing the newest statement", async () => {
+    const reason = "Include the second posted rent charge";
+    const originalCsvs = await Promise.all([prior, newest].map(async (snapshot) => {
+      const original = await page.request.get(ownerCsv(snapshot.statementSnapshotId));
+      expect(original.status()).toBe(200);
+      return original.text();
+    }));
+    const recalculate = async () => {
+      await page.getByLabel("Period start").fill(start);
+      await page.getByLabel("Period end").fill(end);
+      await page.getByRole("button", { name: "Recalculate", exact: true }).click();
+    };
+    await expect(page.getByText(`Latest finalized period: ${today} – ${today}`, { exact: true })).toBeVisible();
+    await recalculate();
+    await expect(page.getByText("This calculation is already finalized", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download finalized version 1 CSV" })).toHaveAttribute("href", ownerCsv(prior.statementSnapshotId));
+    await expect(page.getByRole("button", { name: "Finalize immutable snapshot" })).toHaveCount(0);
+
+    postRent(end);
+    await recalculate();
+    await expect(page.getByText("Correcting version 1 for this period", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download finalized version 1 CSV" })).toHaveAttribute("href", ownerCsv(prior.statementSnapshotId));
+    const finalizeButton = page.getByRole("button", { name: "Finalize immutable snapshot" });
+    await expect(finalizeButton).toBeDisabled();
+    await page.getByLabel("Correction reason").fill(reason);
+    const posted = page.waitForResponse((response) => new URL(response.url()).pathname === finalizeStatementPath && response.request().method() === "POST");
+    await finalizeButton.click();
+    const response = await posted;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON()).toMatchObject({ correctionReason: reason, periodStart: start, periodEnd: end,
+      ownerEntityId, propertyId: primaryProperty, accountingBookId: book.slice(1, -1) });
+    const corrected = await response.json() as { statementSnapshotId: string; statementSeriesId: string; versionNumber: number;
+      netOwnerPositionMinor: number; sha256Hex: string };
+    expect(corrected).toMatchObject({ versionNumber: 2, netOwnerPositionMinor: 110000, statementSeriesId: prior.statementSeriesId });
+    expect(corrected.sha256Hex).not.toBe(prior.sha256Hex);
+    expect(read(`select jsonb_build_object('supersedes',supersedes_snapshot_id,'reason',correction_reason)
+      from reporting.owner_statement_snapshots where organization_id=${org} and id=${quote(corrected.statementSnapshotId)};`))
+      .toEqual({ supersedes: prior.statementSnapshotId, reason });
+    expect(read(`select jsonb_object_agg(code,signed) from (
+      select a.account_code as code,sum(e.debit_minor-e.credit_minor) as signed
+      from public.journal_transactions j join public.journal_entries e on e.organization_id=j.organization_id and e.journal_transaction_id=j.id
+      join public.ledger_accounts a on a.organization_id=e.organization_id and a.accounting_book_id=e.accounting_book_id and a.id=e.ledger_account_id
+      where j.organization_id=${org} and j.source_id=${quote(corrected.statementSnapshotId)} and j.source_type='owner_statement_snapshot'
+        and j.transaction_type='owner_statement_accrual_correction' and e.owner_entity_id=${quote(ownerEntityId)}
+        and e.accounting_book_id=${book} and e.property_id=${property} group by a.account_code) entries;`))
+      .toEqual({ 2100: -55000, 3905: 55000 });
+    for (const [index, snapshot] of [prior, newest].entries()) {
+      const retained = await page.request.get(ownerCsv(snapshot.statementSnapshotId));
+      expect(retained.status()).toBe(200);
+      expect(originalCsvs[index]).toContain("Current owner payable,550.00\r\n");
+      // The export includes live payable separately from the original snapshot fields and digest.
+      expect(await retained.text()).toBe(originalCsvs[index].replace("Current owner payable,550.00\r\n", "Current owner payable,1100.00\r\n"));
+    }
+    return corrected;
+  });
+  const siblingStatement = finalize(start, end, sibling.ownerEntityId);
   const snapshots = () => sql(`select jsonb_agg(to_jsonb(s) order by id) from reporting.owner_statement_snapshots s where organization_id=${org};`);
   const original = snapshots();
 
-  await signIn(page, admin.email, password, "/app/documents");
+  await page.goto("/app/documents");
   const bytes = syntheticPdf("Synthetic external receipt for the earlier statement");
   await page.getByLabel("Document type").selectOption({ label: "Owner remittance evidence" });
   await page.getByLabel("Location").selectOption(primaryProperty);
@@ -58,7 +114,6 @@ test("records an external owner remittance on a selected earlier finalized serie
     'clean',${quote(digest)},'connected_fixture',${key()});`);
 
   sql(`update public.organization_subscriptions set status='restricted' where organization_id=${org} and plan_code='pro';`);
-  const path = `/app/owner-statements/${ownerEntityId}?propertyId=${primaryProperty}`;
   const selected = `${path}&statementId=${earlier.statementSnapshotId}`;
   await page.goto(path);
   await expect(page.getByRole("heading", { name: "Owner settlement" })).toBeVisible();
@@ -204,6 +259,8 @@ test("records an external owner remittance on a selected earlier finalized serie
   await writeFile(report, JSON.stringify({ selectedVersion: earlier.versionNumber, newestAvailableMinor: 0, recordedMinor: 110000,
     exactReplay: true, balancedLedger: ledger, immutableStatementSha256: earlier.sha256Hex, supersededAndForeignRejected: true,
     exactReceiptHistory: true, neighboringPropertyDenied: true, originalFinalizedDownloads: 2,
+    browserOlderVersionCorrection: { snapshotId: earlier.statementSnapshotId, supersedes: prior.statementSnapshotId,
+      unchangedNewest: newest.statementSnapshotId, unchangedOriginalCsvSnapshotFields: true, exactBalancedDeltaMinor: 55000 },
     foreignStatementCursorDenied: true, exactOperatorContextAndRecentReceipt: true, providerCalls: 0,
     lostResponseStatus: 502, canonicalStatuses: attempts.map(({ status }) => status), liveAvailableBeforeRetryMinor: liveStatement.availableToRemitMinor,
     originalRemittanceId: receipt.remittanceId, originalJournalTransactionId: receipt.journalTransactionId,

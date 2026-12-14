@@ -23,9 +23,11 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     const result = JSON.parse(sql(`set role service_role; select public.generate_recurring_charges(${quote(day)},array[${schedule}]::uuid[],${key()});`));
     assert.equal(result.generatedCount, 1);
   }
+  const statementArgs = (start, end, entity = owner, ledger = book) => [org, ledger, entity, property, quote(start), quote(end)].join(",");
+  const draftFor = (args, user = admin) => command(user, `get_owner_statement_draft(${args})`);
   function finalize(start, end, entity = owner, reason = "null") {
-    const args = [org, book, entity, property, quote(start), quote(end)].join(",");
-    const draft = command(admin, `get_owner_statement_draft(${args})`);
+    const args = statementArgs(start, end, entity);
+    const draft = draftFor(args);
     return command(admin, `finalize_owner_statement(${args},${quote(draft.sha256Hex)},${key()},${reason})`);
   }
   const evidence = key();
@@ -38,22 +40,54 @@ await withLocalPostgres(async ({ psql, postgres }) => {
     'USD',${quote(today)},${quote(reference)},${evidence},${key()})`;
 
   postDue(first);
+  const olderPeriod = statementArgs(first, correctedDay);
+  const initialDraft = draftFor(olderPeriod);
+  assert.equal(initialDraft.finalizedVersion, null);
   const v1 = finalize(first, correctedDay);
   assert.equal(v1.netOwnerPositionMinor, 55000);
+  assert.equal(v1.sha256Hex, initialDraft.sha256Hex);
+  const newest = finalize(today, today);
+  assert.equal(newest.netOwnerPositionMinor, 0);
+  const statementRow = (snapshotId) => sql(`select to_jsonb(s) from reporting.owner_statement_snapshots s
+    where s.organization_id=${org} and s.id=${quote(snapshotId)};`);
+  const originals = [v1, newest].map(({ statementSnapshotId }) => statementRow(statementSnapshotId));
+  const finalizedVersion = (statement, matchesCalculation) => ({ statementSnapshotId: statement.statementSnapshotId,
+    versionNumber: statement.versionNumber, matchesCalculation });
+  assert.deepEqual(draftFor(olderPeriod).finalizedVersion, finalizedVersion(v1, true));
+  assert.deepEqual(draftFor(statementArgs(today, today)).finalizedVersion, finalizedVersion(newest, true));
   const priorReceipt = command(admin, remittance(v1.statementSnapshotId, 10000, "SYNTHETIC-EARLIER-RECEIPT"));
   postDue(correctedDay);
+  const olderDraft = draftFor(olderPeriod);
+  assert.notEqual(olderDraft.sha256Hex, v1.sha256Hex);
+  assert.deepEqual(olderDraft.finalizedVersion, finalizedVersion(v1, false));
+  assert.equal(draftFor(statementArgs(first, correctedDay, quote(sibling.ownerEntityId))).finalizedVersion, null);
+  assert.throws(() => draftFor(olderPeriod, successor), /OWNER_STATEMENT_SCOPE_DENIED/);
+  assert.throws(() => command(admin, `finalize_owner_statement(${olderPeriod},${quote(olderDraft.sha256Hex)},${key()})`),
+    /OWNER_STATEMENT_CORRECTION_REASON_REQUIRED/);
   const v2 = finalize(first, correctedDay, owner, quote("Include the second posted rent charge"));
   assert.equal(v2.versionNumber, 2);
   assert.equal(v2.statementSeriesId, v1.statementSeriesId);
+  assert.equal(v2.sha256Hex, olderDraft.sha256Hex);
   assert.equal(v2.netOwnerPositionMinor, 110000);
+  assert.equal(JSON.parse(statementRow(v2.statementSnapshotId)).supersedes_snapshot_id, v1.statementSnapshotId);
+  assert.deepEqual([v1, newest].map(({ statementSnapshotId }) => statementRow(statementSnapshotId)), originals);
+  assert.deepEqual(draftFor(olderPeriod).finalizedVersion, finalizedVersion(v2, true));
+  const correctionEntries = JSON.parse(sql(`select jsonb_object_agg(code,signed) from (
+    select a.account_code as code, sum(e.debit_minor-e.credit_minor) as signed
+    from public.journal_transactions j join public.journal_entries e on e.journal_transaction_id=j.id and e.organization_id=j.organization_id
+    join public.ledger_accounts a on a.accounting_book_id=e.accounting_book_id and a.organization_id=e.organization_id and a.id=e.ledger_account_id
+    where j.organization_id=${org} and j.source_id=${quote(v2.statementSnapshotId)} and j.source_type='owner_statement_snapshot'
+      and j.transaction_type='owner_statement_accrual_correction' and e.owner_entity_id=${owner}
+      and e.accounting_book_id=${book} and e.property_id=${property} group by a.account_code
+  ) entries;`));
+  assert.deepEqual(correctionEntries, { 2100: -55000, 3905: 55000 });
   postDue(middleDay);
   const middle = finalize(middleDay, middleDay);
   assert.equal(middle.netOwnerPositionMinor, 55000);
-  const newest = finalize(today, today);
-  assert.equal(newest.netOwnerPositionMinor, 0);
   const siblingStatement = finalize(first, correctedDay, quote(sibling.ownerEntityId));
   const otherBook = command(admin, `create_operating_entity_and_book(${org},'Statement fixture separate book','Separate','US',
     'company','USD','Separate statement book',${key()})`).accountingBookId;
+  assert.throws(() => draftFor(statementArgs(first, correctedDay, owner, quote(otherBook))), /OWNER_STATEMENT_CONTEXT_NOT_FOUND/);
   const otherWorkspace = quote(JSON.parse(sql(`set role service_role; select public.create_organization_as_actor(${quote(admin.id)},
     'Second statement fixture','second-statement-fixture','property_manager','US','en-US','America/New_York',
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()});`)).organizationId);
@@ -159,7 +193,8 @@ await withLocalPostgres(async ({ psql, postgres }) => {
   console.log(JSON.stringify({ postgres, migrations, latestAvailableMinor: 0, totalBeforeMinor: 155000, currentOlderVersion: 2,
     availableBeforeMinor: 100000, remainingOwnerPayableMinor: 55000, exactPages: 2, immutableStatements: true,
     foreignScopeDenied: true, supersededDenied: true, mfaRequired: true, exactReplay: true, providerCalls: 0,
-    finalizedStatementVersions: 4, exactArchivePinned: true, historicalSuspensionChecked: true, historyReadSideEffects: 0 }));
+    finalizedStatementVersions: 4, exactArchivePinned: true, historicalSuspensionChecked: true, historyReadSideEffects: 0,
+    exactOlderDraftVersion: true, unchangedOriginalSnapshots: true, balancedCorrectionDelta: correctionEntries }));
 
   if (!process.argv.includes("--exact-context")) return;
 

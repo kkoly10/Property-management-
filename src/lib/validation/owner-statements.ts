@@ -31,6 +31,13 @@ const ownerStatementContextSchema = z.object({
 
 export const ownerStatementDraftSchema = ownerStatementContextSchema;
 
+export const ownerStatementDraftVersionSchema = z.object({
+  statementSnapshotId: z.uuid(),
+  versionNumber: z.int().positive(),
+  matchesCalculation: z.boolean(),
+}).nullable();
+export type OwnerStatementDraftVersion = z.infer<typeof ownerStatementDraftVersionSchema>;
+
 export const finalizeOwnerStatementSchema = ownerStatementContextSchema.and(z.object({
   expectedCalculationHash: z.string().regex(/^[0-9a-f]{64}$/, "Recalculate the statement before finalizing it."),
   correctionReason: z.string().trim().min(3).max(500).optional(),

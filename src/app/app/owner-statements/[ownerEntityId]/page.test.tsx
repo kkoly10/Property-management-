@@ -175,3 +175,68 @@ test("retains the exact request after response loss, a zero payable refresh and 
   expect(request.mock.calls[2]).toEqual(request.mock.calls[0]);
   expect(refresh).toHaveBeenCalledOnce();
 });
+
+const draftHash = "9".repeat(64);
+const draftForOlderPeriod = {
+  periodStart: older.periodStart, periodEnd: older.periodEnd, currencyCode: "USD", incomeMinor: 55000, expenseMinor: 0,
+  managementFeeMinor: 0, netOwnerPositionMinor: 55000, sourceEntryCount: 1, sourceTransactionCount: 1,
+  ledgerCutoffPostedAt: "2026-10-01T00:00:00Z", lines: [], sha256Hex: draftHash,
+};
+
+function calculateOlderPeriod() {
+  fireEvent.change(screen.getByLabelText("Period start"), { target: { value: older.periodStart } });
+  fireEvent.change(screen.getByLabelText("Period end"), { target: { value: older.periodEnd } });
+  fireEvent.click(screen.getByRole("button", { name: "Recalculate" }));
+}
+
+test("uses the exact older period's finalized version when issuing a correction", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
+  const finalizeId = "99000000-0000-4000-8000-000000000012";
+  const request = vi.fn<(path: string, options: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json({ ...draftForOlderPeriod, finalizedVersion: {
+      statementSnapshotId: older.statementSnapshotId, versionNumber: older.versionNumber, matchesCalculation: false,
+    } }))
+    .mockResolvedValueOnce(Response.json({ statementSnapshotId: finalizeId, versionNumber: 3 }, { status: 201 }));
+  vi.stubGlobal("fetch", request);
+  await open();
+  expect(screen.getByText(`Latest finalized period: ${newest.periodStart} – ${newest.periodEnd}`)).toBeVisible();
+  calculateOlderPeriod();
+  expect(await screen.findByText("Correcting version 2 for this period")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Download finalized version 2 CSV" })).toHaveAttribute("href",
+    `/api/v1/owner-statements/${older.statementSnapshotId}/export`);
+  const submit = screen.getByRole("button", { name: "Finalize immutable snapshot" });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Correction reason"), { target: { value: "Include the later recorded expense" } });
+  fireEvent.click(submit);
+  expect(await screen.findByText(new RegExp(finalizeId))).toBeVisible();
+  expect(request.mock.calls[1][0]).toBe("/api/v1/owner-statements/finalize");
+  expect(JSON.parse(String(request.mock.calls[1][1].body))).toEqual({ organizationId: owner.organizationId,
+    accountingBookId: owner.accountingBookId, ownerEntityId: owner.ownerEntityId, propertyId: owner.propertyId,
+    periodStart: older.periodStart, periodEnd: older.periodEnd, expectedCalculationHash: draftHash,
+    correctionReason: "Include the later recorded expense" });
+});
+
+test("offers the original export for an exact already-finalized calculation without another write", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...draftForOlderPeriod, finalizedVersion: {
+    statementSnapshotId: older.statementSnapshotId, versionNumber: older.versionNumber, matchesCalculation: true,
+  } }));
+  vi.stubGlobal("fetch", request);
+  await open();
+  calculateOlderPeriod();
+  expect(await screen.findByText("This calculation is already finalized")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Download finalized version 2 CSV" })).toHaveAttribute("href",
+    `/api/v1/owner-statements/${older.statementSnapshotId}/export`);
+  expect(screen.queryByRole("button", { name: "Finalize immutable snapshot" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Correction reason")).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("withholds posting when the exact finalized version information is missing", async () => {
+  context.mockResolvedValue({ mode: "ready", owner: { ...owner, settlementOnly: false } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(draftForOlderPeriod)));
+  await open();
+  calculateOlderPeriod();
+  expect(await screen.findByText("The finalized version for this period could not be checked. Recalculate to try again.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Finalize immutable snapshot" })).not.toBeInTheDocument();
+});
