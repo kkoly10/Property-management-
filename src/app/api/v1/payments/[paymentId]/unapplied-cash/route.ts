@@ -44,6 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
       if (code.includes("PAYMENT_VERSION_CONFLICT") || code.includes("CASH_APPLICATION_CHANGED") || code.includes("IDEMPOTENCY_CONFLICT")) {
         return reject("This payment changed. Refresh and review the current allocation.", 409);
       }
+      if (code === "ACCOUNTING_BOOK_NOT_OPEN") return reject("The accounting book must be open to change this allocation.", 409);
       if (code.includes("PAYMENT_CASH_NOT_EDITABLE")) return reject("The current payment or refund status prevents this allocation.", 409);
       return unconfirmed();
     }

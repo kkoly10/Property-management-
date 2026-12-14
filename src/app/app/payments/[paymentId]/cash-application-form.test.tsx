@@ -3,9 +3,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { PaymentDetail } from "@/lib/data/finance";
 import { cashApplicationActorHeader } from "@/lib/validation/finance";
 import { CashApplicationForm } from "./cash-application-form";
+import PaymentDetailPage from "./page";
 
-const refresh = vi.hoisted(() => vi.fn());
+const { refresh, getPaymentDetail, activeOrganization, getUser } = vi.hoisted(() => ({
+  refresh: vi.fn(), getPaymentDetail: vi.fn(), activeOrganization: vi.fn(), getUser: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/lib/data/finance", () => ({ getPaymentDetail }));
+vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: activeOrganization }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 
 const uuid = (n: number) => `99500000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const actorId = uuid(1);
@@ -28,16 +34,20 @@ const giveReceipt = (patch = {}, status = 201) => new Response(JSON.stringify({ 
   journalTransactionId: applicationId, amountMinor: 1000, unappliedMinor: 0, version: 2, ...patch }), { status });
 const retryButton = () => screen.getByRole("button", { name: "Retry the same allocation change" });
 
-function enterApplication() {
+function enterApplicationFields() {
   fireEvent.change(screen.getByLabelText("Charge"), { target: { value: chargeId } });
   fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "10.00" } });
-  fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Reviewed rent" } });
+  fireEvent.change(screen.getByLabelText("Reason", { selector: "#cash-reason" }), { target: { value: "Reviewed rent" } });
+}
+
+function enterApplication() {
+  enterApplicationFields();
   fireEvent.click(screen.getByRole("button", { name: "Apply payment" }));
 }
 
 afterEach(() => {
   cleanup();
-  refresh.mockReset();
+  vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -105,4 +115,55 @@ it("shows a known first rejection and allows a reviewed change", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Apply payment" }));
   expect(await screen.findByRole("status")).toHaveTextContent(applicationId);
   expect(JSON.parse(transport.mock.calls[0][1].body).operationKey).not.toBe(JSON.parse(transport.mock.calls[1][1].body).operationKey);
+});
+
+
+it("keeps exact recovery mounted on the payment detail page when current posting controls disappear", async () => {
+  let resolveFirstResponse!: (response: Response) => void;
+  const firstResponse = new Promise<Response>((resolve) => { resolveFirstResponse = resolve; });
+  const transport = vi.fn().mockReturnValueOnce(firstResponse).mockResolvedValueOnce(giveReceipt());
+  vi.stubGlobal("fetch", transport);
+  activeOrganization.mockResolvedValue(organizationId);
+  getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
+  const blocked = { ...applied, version: 3, reversibleCashApplications: [], canRefund: false };
+  const params = { params: Promise.resolve({ paymentId }) };
+  const page = (detail: PaymentDetail) => {
+    getPaymentDetail.mockResolvedValueOnce({ mode: "ready", payment: detail });
+    return PaymentDetailPage(params);
+  };
+  const { rerender } = render(await page(blocked));
+  expect(screen.queryByText("Unapplied payment")).not.toBeInTheDocument();
+  rerender(await page(payment));
+  enterApplication();
+  rerender(await page(blocked));
+  expect(getPaymentDetail).toHaveBeenLastCalledWith(organizationId, paymentId);
+  expect(screen.getByText("Checking the allocation outcome…")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Application to reverse")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Apply payment" })).not.toBeInTheDocument();
+  resolveFirstResponse(new Response("lost receipt", { status: 502 }));
+  await screen.findByText("Allocation outcome unconfirmed");
+  fireEvent.click(retryButton());
+  expect(await screen.findByRole("status")).toHaveTextContent(applicationId);
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(transport.mock.calls[1]).toEqual(transport.mock.calls[0]);
+  expect(screen.queryByLabelText("Action", { exact: true })).not.toBeInTheDocument();
+});
+
+it("clears unsent fields when the current payment version or operator changes", () => {
+  const transport = vi.fn();
+  vi.stubGlobal("fetch", transport);
+  const { rerender } = render(<CashApplicationForm payment={payment} actorId={actorId} />);
+  enterApplicationFields();
+  expect(screen.getByRole("button", { name: "Apply payment" })).toBeEnabled();
+  const current = { ...payment, version: 2 };
+  rerender(<CashApplicationForm payment={current} actorId={actorId} />);
+  expect(screen.getByLabelText("Charge")).toHaveValue("");
+  expect(screen.getByLabelText("Reason")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Apply payment" })).toBeDisabled();
+
+  enterApplicationFields();
+  rerender(<CashApplicationForm payment={current} actorId={uuid(99)} />);
+  expect(screen.getByLabelText("Amount (USD)")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Apply payment" })).toBeDisabled();
+  expect(transport).not.toHaveBeenCalled();
 });

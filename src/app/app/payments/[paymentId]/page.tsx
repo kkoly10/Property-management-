@@ -25,8 +25,8 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
   if (!result.payment) return <div className="mx-auto max-w-4xl space-y-6"><Button asChild variant="ghost" size="sm"><Link href="/app/payments"><ArrowLeft className="h-4 w-4" />Payments</Link></Button><Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Payment unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {result.requestId}.</AlertDescription></Alert></div>;
   const payment = result.payment;
   const activeAllocations = payment.allocations.filter(({ reversedAt }) => !reversedAt);
-  const showCashApplication = result.mode === "ready" && (Boolean(payment.unappliedTargets?.length) || Boolean(payment.reversibleCashApplications?.length));
-  const reviewAuth = result.mode === "ready" && (payment.source !== "provider" || showCashApplication) && payment.organizationId === organizationId
+  const readyReview = result.mode === "ready" && payment.organizationId === organizationId;
+  const reviewAuth = readyReview
     ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
   const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
 
@@ -82,7 +82,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
         </Card>
       </div>
       <aside aria-label="Payment actions" className="order-first space-y-6 lg:order-none lg:self-start">
-        {showCashApplication ? <CashApplicationForm key={payment.paymentId} payment={payment} actorId={reviewActorId} /> : null}
+        {readyReview && payment.source === "provider" ? <CashApplicationForm key={payment.paymentId} payment={payment} actorId={reviewActorId} /> : null}
         {payment.source === "provider" ? <RefundForm payment={payment} disabled={result.mode !== "ready"} /> : <CorrectionForm payment={payment} actorId={reviewActorId} disabled={result.mode !== "ready"} />}
       </aside>
     </div>

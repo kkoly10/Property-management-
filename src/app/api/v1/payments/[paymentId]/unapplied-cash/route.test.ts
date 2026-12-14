@@ -62,3 +62,12 @@ it("distinguishes known domain rejection from an unconfirmed outcome", async () 
     expect(await uncertain.json()).toMatchObject({ code: "CASH_APPLICATION_UNCONFIRMED" });
   }
 });
+
+
+it("returns a definitive refusal when the accounting book is not open", async () => {
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "ACCOUNTING_BOOK_NOT_OPEN" } });
+  const response = await POST(request("apply", actorId), params);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ code: "CASH_APPLICATION_REJECTED",
+    error: "The accounting book must be open to change this allocation." });
+});
