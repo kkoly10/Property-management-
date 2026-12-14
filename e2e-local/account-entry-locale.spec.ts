@@ -376,7 +376,7 @@ test("Spanish recovery with a real local credential returns to the original pric
   await expect(page.getByText("Prueba de Growth · 30 días", { exact: true })).toBeVisible();
 });
 
-test("Spanish signup and cross-device setup reach a property in the selected accounting book", async ({ browser, baseURL }) => {
+test("Spanish signup and cross-device setup reach a property in the selected accounting book", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const nonce = randomUUID();
   const email = `spanish-setup-${nonce}@example.invalid`;
@@ -634,6 +634,12 @@ test("Spanish signup and cross-device setup reach a property in the selected acc
     expect(property).toMatchObject({ error: null, data: {
       name: "Synthetic Ontario Property", country_code: "CA", accounting_book_id: book.data?.id, time_zone: "America/Vancouver",
     } });
+    await testInfo.attach("Spanish workspace consent and draft readback", {
+      contentType: "application/json",
+      body: JSON.stringify({ organizationId: receipt.data.organization_id, consentVersion: receipt.data.legal_document_version,
+        evidenceHash: receipt.data.evidence_hash, consentStatus: receipt.data.status, workspaceLocale: receipt.data.locale,
+        reviewLocale: "es-MX", linkedDocumentLocale: "en-US", crossDeviceDraftConfirmed: true, exactAccountingBookConfirmed: true }),
+    });
   } finally {
     await phone.close();
     await desktop.close();
