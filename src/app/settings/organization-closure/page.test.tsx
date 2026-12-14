@@ -65,7 +65,7 @@ function expectExactArchiveRetry() {
   const form = screen.getByRole("button", { name: "Try archive review again" }).closest("form");
   if (!form) throw new Error("The archive retry has no form.");
   expect(form).toHaveAttribute("method", "get");
-  expect(form).toHaveAttribute("action", "/settings/organization-closure#archive-review");
+  expect(form).toHaveAttribute("action", "/settings/organization-closure");
   expect(new FormData(form).get("archiveFilename")).toBe(archiveFilename);
   expect(screen.queryByRole("combobox", { name: "Archive" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Record archive review" })).not.toBeInTheDocument();

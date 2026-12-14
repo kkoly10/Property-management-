@@ -268,7 +268,7 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
       await retry.press("Enter");
       await reload;
       await expect(page).toHaveURL(url => url.pathname === readinessPath && url.searchParams.get("archiveFilename") === archiveFilename
-        && url.hash === "#archive-review");
+        && url.hash === "");
       await expect(archiveSelect).toHaveValue(generated.generationId);
       await expect(page.getByText(notice, { exact: true })).toHaveCount(0);
       expect(countExportEvents()).toBe(expectedExports);

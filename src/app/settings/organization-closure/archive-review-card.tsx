@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { WorkspaceArchiveReview } from "@/lib/data/workspace-archive-review";
-import { archiveReviewHref, portfolioArchiveFilename } from "@/lib/validation/workspace-archive-filename";
+import { archiveReviewHref, portfolioArchiveFilename, workspaceClosureSettingsPath } from "@/lib/validation/workspace-archive-filename";
 import { ArchiveReviewForm } from "./archive-review-form";
 
 const errors: Record<string, string> = {
@@ -44,7 +44,8 @@ export function ArchiveReviewReceipts({ reviews, context }: Pick<WorkspaceArchiv
 }
 
 export function ArchiveReviewRetry({ exportId }: { exportId?: string | null }) {
-  return <form method="get" action={archiveReviewHref()} className="mt-2">
+  // A GET to the same URL with a fragment can stay in the current document.
+  return <form method="get" action={workspaceClosureSettingsPath} className="mt-2">
     {exportId && <input type="hidden" name="archiveFilename" value={portfolioArchiveFilename(exportId)} />}
     <Button type="submit" variant="outline" size="sm">Try archive review again</Button>
   </form>;
