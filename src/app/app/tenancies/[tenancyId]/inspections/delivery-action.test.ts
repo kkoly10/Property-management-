@@ -40,7 +40,10 @@ it("confirms the exact scoped link after normal attachment or an already-finaliz
     ["get_condition_inspection_evidence", scope],
   ];
   expect(rpc.mock.calls).toEqual([...calls, ...calls]);
-  expect(revalidate).not.toHaveBeenCalled();
+  const path = `/app/tenancies/${tenancyId}/inspections`;
+  expect(revalidate.mock.calls).toEqual([[path], [path]]);
+  expect(revalidate.mock.invocationCallOrder[0]).toBeGreaterThan(rpc.mock.invocationCallOrder[1]);
+  expect(revalidate.mock.invocationCallOrder[1]).toBeGreaterThan(rpc.mock.invocationCallOrder[3]);
 });
 
 it("does not call the attachment for a changed workspace or different signed-in operator", async () => {
@@ -50,6 +53,7 @@ it("does not call the attachment for a changed workspace or different signed-in 
   getUser.mockResolvedValueOnce({ data: { user: { id: documentId } }, error: null });
   expect(await attachInspectionEvidence(form())).toMatchObject({ status: "error", message: expect.stringContaining("original operator") });
   expect(rpc).not.toHaveBeenCalled();
+  expect(revalidate).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -61,6 +65,7 @@ it.each([
   rpc.mockResolvedValueOnce({ data: null, error });
   expect(await attachInspectionEvidence(form())).toMatchObject({ status: "error", message: expect.any(String) });
   expect(rpc).toHaveBeenCalledOnce();
+  expect(revalidate).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -70,6 +75,7 @@ it.each([
 ])("withholds confirmation when the read lacks the exact linked version %j", async (data) => {
   rpc.mockResolvedValueOnce({ error: null, data: null }).mockResolvedValueOnce({ error: null, data });
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
+  expect(revalidate).not.toHaveBeenCalled();
 });
 
 it("treats loss of the command or the scoped persisted read as uncertain", async () => {
@@ -77,4 +83,5 @@ it("treats loss of the command or the scoped persisted read as uncertain", async
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
   rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: "P0002" } });
   expect(await attachInspectionEvidence(form())).toEqual({ status: "uncertain" });
+  expect(revalidate).not.toHaveBeenCalled();
 });

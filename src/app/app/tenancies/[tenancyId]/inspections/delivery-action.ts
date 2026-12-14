@@ -65,6 +65,7 @@ export async function attachInspectionEvidence(form: FormData): Promise<Inspecti
     if (linked.error || !readback.success || !readback.data.attached.some((file) => file.versionId === versionId)) {
       return { status: "uncertain" };
     }
+    revalidatePath(`/app/tenancies/${tenancyId}/inspections`);
     return { status: "success", receipt: input.data };
   } catch {
     return { status: "uncertain" };
