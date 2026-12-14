@@ -9,14 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getOrganizationContext } from "@/lib/organization/context";
-import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionPropertyPage, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
+import { getAssistedCutoverReview, getAssistedImportStage, getAssistedPossessionPropertyDetail, getAssistedPossessionPropertyPage, getAssistedPossessionReceipt, getAssistedStageActorId, getAssistedWorkspaceCase } from "@/lib/data/assisted-implementation";
 import { getImportJobDetail } from "@/lib/data/imports";
 import { ImplementationForm } from "./implementation-form";
 import { CutoverReviewForm } from "./cutover-review-form";
 import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
-import { assistedImplementationPath as path, canceledImportStageReceiptHref, possessionPropertiesHref, possessionRecoveryHref } from "./possession-navigation";
-import { PossessionRecovery } from "./possession-recovery";
+import { assistedImplementationPath as path, canceledImportStageReceiptHref, possessionPropertiesHref, possessionReceiptHref, possessionRecoveryHref } from "./possession-navigation";
+import { PossessionRecovery, PossessionStageReceipt } from "./possession-recovery";
 
 const queryUuid = z.uuid().transform((id) => id.toLowerCase());
 type QueryValue = string | string[];
@@ -28,6 +28,7 @@ export default async function AssistedImplementationPage({
   possessionProperty?: QueryValue;
   possessionAfter?: QueryValue;
   possessionPropertyAfter?: QueryValue;
+  possessionReceipt?: QueryValue;
   stageReceipt?: QueryValue;
   lang?: QueryValue;
 }> }) {
@@ -46,10 +47,13 @@ export default async function AssistedImplementationPage({
   const requestsTenancies = query.possessionProperty !== undefined || query.possessionAfter !== undefined;
   const requestsPropertyPage = query.possessionPropertyAfter !== undefined;
   const requestsPossession = requestsTenancies || requestsPropertyPage;
+  const requestsPossessionReceipt = query.possessionReceipt !== undefined;
+  const receiptProperty = queryUuid.safeParse(query.possessionReceipt).data;
   // Keep invalid scope invalid through MFA, without echoing its supplied value.
   const recoveryHref = requestsStageReceipt
     ? canceledImportStageReceiptHref(receiptJob ?? "", locale)
-    : requestsTenancies ? possessionRecoveryHref(requestsPropertyPage ? "" : propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
+    : requestsPossessionReceipt ? possessionReceiptHref(requestsPossession ? "" : receiptProperty ?? "", importJob ?? "")
+      : requestsTenancies ? possessionRecoveryHref(requestsPropertyPage ? "" : propertyId ?? "", query.importJob === undefined ? undefined : importJob ?? "",
       query.possessionAfter === undefined ? undefined : after ?? "")
     : requestsPropertyPage ? possessionPropertiesHref(importJob ?? "", propertyAfter ?? "")
       : path + (importJob ? `?importJob=${importJob}` : "");
@@ -93,6 +97,19 @@ export default async function AssistedImplementationPage({
     </main>;
   }
 
+  if (requestsPossessionReceipt) {
+    const receipt = item && importJob && receiptProperty && !requestsPossession
+      ? await getAssistedPossessionReceipt(workspace.organizationId, importJob, receiptProperty) : null;
+    return <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
+      <PageHeader title="Recorded possession receipt" description={workspace.displayName}
+        actions={<Button asChild variant="outline"><Link href={path}>Assisted implementation</Link></Button>} />
+      {accessNotice}
+      {receipt ? <PossessionStageReceipt receipt={receipt} /> : state.mode === "ready" ? (
+        <Alert variant="info"><AlertTitle>This possession receipt is unavailable</AlertTitle></Alert>
+      ) : null}
+    </main>;
+  }
+
   const latestValidation = item?.latestValidation;
   const currentJobId = latestValidation?.importJobId;
   const currentPossessionHref = currentJobId ? possessionPropertiesHref(currentJobId) : path;
@@ -103,13 +120,20 @@ export default async function AssistedImplementationPage({
   const invalidPossessionScope = !currentJobId || mismatchedJob || (requestsTenancies && (!propertyId || requestsPropertyPage));
   if (item && requestsPossession && invalidPossessionScope) {
     const next = currentJobId && propertyId ? possessionRecoveryHref(propertyId, currentJobId) : currentPossessionHref;
+    const savedReceipt = importJob && propertyId && !requestsPropertyPage
+      ? await getAssistedPossessionReceipt(workspace.organizationId, importJob, propertyId) : null;
     return <main className="mx-auto max-w-4xl space-y-6 gutter-5 py-8">
       {header}
       <Alert id="scheduled-possession" variant="info">
         <AlertTitle>This scheduled possession link is unavailable</AlertTitle>
-        <AlertDescription><Link className="underline" href={next} prefetch={false}>
-          {currentJobId ? "Review the current import" : "Return to assisted implementation"}
-        </Link></AlertDescription>
+        <AlertDescription className="space-y-2">
+          {savedReceipt ? <Link className="block underline" href={possessionReceiptHref(savedReceipt.propertyId, savedReceipt.importJobId)} prefetch={false}>
+            View recorded possession receipt
+          </Link> : null}
+          <Link className="block underline" href={next} prefetch={false}>
+            {currentJobId ? "Review the current import" : "Return to assisted implementation"}
+          </Link>
+        </AlertDescription>
       </Alert>
     </main>;
   }
@@ -273,6 +297,11 @@ export default async function AssistedImplementationPage({
               {detail ? (
                 <PossessionRecovery detail={detail} propertyId={stage.propertyId} importJobId={currentJobId} after={after} />
               ) : <Link className="inline-block text-sm underline" href={possessionRecoveryHref(stage.propertyId, currentJobId)}>Review imported tenancies</Link>}
+              {stage.propertyId === propertyId && stage.state ? (
+                <Link className="block text-sm underline" href={possessionReceiptHref(stage.propertyId, currentJobId)} prefetch={false}>
+                  View recorded possession receipt
+                </Link>
+              ) : null}
               {actorId && ready && proof && currentReview ? <PossessionStageForm
                 key={`${workspace.organizationId}-${actorId}-${currentJobId}-${stage.propertyId}-${stage.version}-${currentReview.reviewId}-${proof.proofHash}`}
                 organizationId={workspace.organizationId} actorId={actorId} importJobId={currentJobId} propertyId={stage.propertyId}

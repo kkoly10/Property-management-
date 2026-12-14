@@ -113,6 +113,27 @@ const possessionStageSchema = z.object({
   cleanAgreements: cutoverCount, version: cutoverCount, state: z.enum(["held", "released"]).nullable(),
   recordedAt: z.iso.datetime({ offset: true }).nullable(),
 });
+const possessionReceiptSchema = z.object({
+  organizationId: z.uuid(), importJobId: z.uuid(), propertyId: z.uuid(),
+  stageActionId: z.uuid(), reviewId: z.uuid(), proofHash: cutoverDigest,
+  state: z.enum(["held", "released"]), version: z.int().positive(), tenancies: z.int().min(1).max(100),
+  recordedAt: z.iso.datetime({ offset: true }),
+});
+
+export async function getAssistedPossessionReceipt(organizationId: string, importJobId: string, propertyId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_assisted_possession_receipt", {
+      p_organization_id: organizationId, p_import_job_id: importJobId, p_property_id: propertyId,
+    });
+    const result = possessionReceiptSchema.safeParse(data);
+    if (!error && result.success && result.data.organizationId === organizationId
+      && result.data.importJobId === importJobId && result.data.propertyId === propertyId) return result.data;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 const possessionPageSchema = z.object({
   organizationId: z.uuid(), importJobId: z.uuid(), validationReceiptId: z.uuid(),
   items: z.array(possessionStageSchema).max(25), selected: possessionStageSchema.nullable(),

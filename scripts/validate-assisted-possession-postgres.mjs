@@ -369,6 +369,17 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
   assert.deepEqual(readOpeningEntries(), openingEntries);
   assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "5");
   assert.equal(run(`select count(*) from audit.audit_events where organization_id=${org} and action_code='tenancy.started';`), "3");
+  const savedReceipt = (property = held, importJob = job) => `get_assisted_possession_receipt(${org},${importJob},${property})`;
+  const exactReceipt = {
+    organizationId: org.slice(1, -1), importJobId: job.slice(1, -1), propertyId: held.slice(1, -1),
+    ...released, reviewId: second.id.slice(1, -1), proofHash: second.hash.slice(1, -1), tenancies: heldTenancies.length,
+  };
+  assert.deepEqual(asOwner(savedReceipt()), exactReceipt);
+  assert.equal(run(auth(owner) + `select public.${savedReceipt(ordinary)} is null;`), "t");
+  assert.equal(run(auth(owner) + `select public.${savedReceipt(held, another.job)} is null;`), "t");
+  assert.throws(() => asOwner(savedReceipt(), "aal1"), /MFA_REQUIRED/);
+  assert.throws(() => run(auth(stranger) + `select public.${savedReceipt()};`), /ORGANIZATION_SCOPE_DENIED/);
+  assert.equal(run(`select count(*) from private.assisted_possession_actions where organization_id=${org};`), "5");
   const externalEffects = JSON.parse(run(`select jsonb_build_object(
     'paymentAttempts',(select count(*) from public.payment_attempts where organization_id=${org}),
     'providerConnections',(select count(*) from public.provider_connections where organization_id=${org}),
@@ -383,7 +394,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     scopedRecoveryPages: true, propertyPageSizes: [firstProperties.items.length, remaining.items.length],
     exactOffPageProperty: true, stalePropertyCursorRejected: true, unchangedOpeningEntries: true, staleWorkerDenied: true,
     uncommittedReleaseHidden: true, propertyIsolation: true, closureDenied: true, sourceQuarantineRace: true,
-    occupiedUnitLockRetried: true, exactReplay: true, heldSiblingCharges: 0,
+    occupiedUnitLockRetried: true, exactReplay: true, retainedPossessionReceipt: true, heldSiblingCharges: 0,
     firstCycle: { releasedTenancies: heldTenancies.length, generatedCharges: rent.generatedCount, recordedCheckMinor: rentMinor,
       reconciliationStatus: paid.reconciliationStatus, statementIncomeMinor: statement.incomeMinor, statementVersion: statement.versionNumber,
       externalEffects } }));

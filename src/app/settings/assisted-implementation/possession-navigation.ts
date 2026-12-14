@@ -15,6 +15,10 @@ export function possessionRecoveryHref(propertyId: string, importJobId?: string,
   return `${assistedImplementationPath}?${search}#scheduled-possession`;
 }
 
+export function possessionReceiptHref(propertyId: string, importJobId: string) {
+  return `${assistedImplementationPath}?${new URLSearchParams({ possessionReceipt: propertyId, importJob: importJobId })}`;
+}
+
 
 export function possessionPropertiesHref(importJobId: string, after?: string) {
   const search = new URLSearchParams({ importJob: importJobId });
