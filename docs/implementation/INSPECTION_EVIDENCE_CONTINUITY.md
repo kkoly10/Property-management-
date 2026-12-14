@@ -22,7 +22,7 @@ its maintenance page from the inspection and saw the original instructions.
 The linked finding left the new request choices. PostgreSQL retained one
 repair, one audit and one outbox event, and the finalized report and both
 resident responses matched the originals.
-[Connected qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-of-the-current-cloud-build)
+[Connected qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-on-e621fa6)
 
 ## Recovering an unconfirmed deposit correction notice
 

@@ -369,6 +369,20 @@ existing command.
 
 ## Latest local qualification
 
+At `6cae644`, the full disconnected demo passed all 387 cases in 21 files
+and 41 route probes. All 25 required connected cases and their four database
+readbacks passed on the same revision, alongside the scheduler, inspection
+and Spanish manual property handoff checks. Configured HTTPS passed at 390px
+and 1280px. The managed stacks stopped with five zero provider counters.
+The release report records the demo and connected exclusions explicitly.
+[Current local release verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#current-local-qualification-including-the-demo-suite)
+
+The same revision passed all ten real PostgreSQL races and all 2,584 unit
+tests across 351 files, with TypeScript, changed-path lint, migration and
+schedule checks also passing. The 286 expand and seven contract migrations
+match the independently verified physical restore. The static seal is
+`aa1cc869f617d08aba20ecb06f981d3e9a76173e2fa93e28809bb31d0ee4e671`.
+
 At `e621fa6`, local integrated qualification passed on 286 expand and seven
 contract migrations. The Git schema tree and ordered migration digest match
 the clean install, populated upgrade and independently reopened PostgreSQL and
@@ -377,7 +391,7 @@ PostgreSQL concurrency cases. The required cases cover signing, lease
 activation, application closure, physical handback, payment reservations,
 staff accounting authority and worker claims. The supplements cover work
 order recovery, the vendor directory and workspace-isolated rent scheduling.
-[Native and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-of-the-current-cloud-build)
+[Native and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#integrated-local-qualification-on-e621fa6)
 
 Both production builds passed on the same application revision. The strict
 build completed all 25 connected cases in 15 files, four database readbacks,

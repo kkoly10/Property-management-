@@ -453,12 +453,13 @@ differ. An offline check reproduced the 17 saved Git source candidates and
 tested 306 whitespace representations. None reproduced either captured body
 digest.
 
-The release owner needs a fresh, same-snapshot ledger and catalog capture with
-statement counts, private bucket settings and Storage table access from the
-identified project. Review one
-stored array for the shared digest inside the approved environment to identify
-its contents, then obtain independent applied-source or restore evidence for
-each canonical companion. Obtain the 15 exact routine definitions on an
-approved representative restore and compare the scoped behaviors listed above.
-The captured hashes and counts support that review. Approval of historical
-entries and the cutover remains with the authorized release owner.
+The December 14 hosted recheck already captured the ledger, catalog,
+statement counts, private bucket settings and Storage table access in one
+read-only snapshot. Use it to prepare the review, then repeat the comparison
+in the authorized release environment. Review one stored array for the
+shared digest there to identify its contents, and obtain independent
+applied-source or restore evidence for each canonical companion. Obtain the
+15 exact routine definitions on an approved representative restore and
+compare the scoped behaviors listed above. Approval of historical entries
+and the cutover remains with the authorized release owner.
+[December 14 hosted recheck](#december-14-hosted-recheck)

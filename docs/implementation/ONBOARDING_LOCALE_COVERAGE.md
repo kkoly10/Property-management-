@@ -132,6 +132,20 @@ exact owner relationship and denied an unrelated owner. Focused tests checked
 the correct currency, amounts and statement links, and separate empty and
 unavailable states. [Connected owner case](../../e2e-local/owner-invitation.spec.ts)
 
+## Spanish manual property setup handoff
+
+At `6cae644`, Chromium verified that a professional operator could resume
+the original Mexican Spanish draft on another device, save the property
+in the selected CAD book, and reopen the exact property after reload. The
+property view identified its English detail and offered a Spanish link to
+the scoped command center. The dashboard kept the verified workspace,
+selected the original property and offered its exact guided ownership link.
+PostgreSQL found one property and one creation audit. Counts for units,
+tenancies, charges, listings, invitations and notification jobs stayed at
+zero. The handoff left the database snapshot intact and retained the published
+English consent binding shown during signup.
+[Connected qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#current-local-qualification-including-the-demo-suite)
+
 ## Bilingual verification on December 13, 2026
 
 A new operator submitted the Mexican Spanish signup form and used a

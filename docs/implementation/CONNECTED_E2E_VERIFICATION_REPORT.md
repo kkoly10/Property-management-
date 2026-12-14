@@ -1,6 +1,49 @@
 # Connected browser verification
 
-## Integrated local qualification of the current Cloud build
+## Current local qualification including the demo suite
+
+Exact revision `6cae6441d2c798e247a263527c2bd6393ea3278c` passed the
+disconnected demo, managed connected and configured HTTPS runs. The
+independent PostgreSQL matrix passed all ten real cases on that revision.
+The Git schema tree and ordered digest remain identical to the 286 expand
+and seven contract T28 restore. The restored PostgreSQL and private Storage
+archives remain available for the evidence review.
+
+- Disconnected build `6m-BeVyIUrgiwTmOlT3k-` passed all 387 cases in 21 files
+  with zero failures, skips or flaky tests. All 41 route probes passed. The
+  demo ran the full `e2e` directory with no title filters. Its automatic mobile
+  registry excludes `/dev/` email-template routes. The `e2e-connected` and
+  `e2e-local` suites run separately. The two new mobile cases verified that
+  the exact and omitted work-order history paths deny access in disconnected
+  mode. The first attempt stopped at the pre-build discovery verifier when
+  Playwright omitted an unset filter field. The corrected verifier and full
+  browser retry passed. The first-attempt seal is
+  `9304bfbe8d97499c5b5e50156d1726528a7aee9f1da748ac0eb244cc05957c46`.
+  [Demo mobile suite](../../e2e/mobile.spec.ts)
+- Managed build `0kJxBpc9zCMm1mvP25Pnv` passed 25 cases in 15 files with zero
+  failures, skips or flaky tests, plus all four database readbacks, the
+  scheduler check and the inspection repair and deposit replay. The same
+  build then verified the Spanish account-entry handoff through local Auth.
+  The connected scope excludes five workflows requiring hosted actor or
+  provider evidence. These are Stripe payments, refunds and payout
+  reconciliation, staff-invitation email delivery, and hosted support-session
+  MFA. [Certification reporter](../../playwright.certification-reporter.ts)
+- Configured HTTPS build `1uYrVMPIQQrYyNR2X4P9q` passed both viewports at
+  390px and 1280px. It verified public and rentals routing, operator, owner
+  and resident sessions, the separate Living community host, and an exact
+  scoped owner statement. Both managed runs recorded all five provider
+  counters at zero and shut down cleanly.
+  [Configured host case](../../e2e-local/distinct-host-auth.spec.ts)
+
+| Local evidence | Seal SHA-256 |
+| --- | --- |
+| Full disconnected demo | `419c0bfbd96f6af0ab6e569ce540c4cb9f1b21ea3fa4447be74fc39ded09ed1c` |
+| T29 real PostgreSQL concurrency | `a8b63116163bf51763aebf52f87f7a2d17339afac6bc43d1b9f668afb29ded4e` |
+| T30 strict connected, scheduler, inspection and Spanish handoff | `49934699b80a390165890ece26e21b075aff705be512e1aa88d0beb3966b6cac` |
+| Stopped strict runtime and independent archive reopen | `fc16d5ac7c3e2bbb0f61f79f746b1bf1f2102d1c28d1d6157072257bee631045` |
+| T30 configured HTTPS | `0fc1ab3395bf950164093cda1f9a22df5c7bd9d1fdd32bd885cc87ae5ef04626` |
+
+## Integrated local qualification on e621fa6
 
 Exact application revision `e621fa67751e73aa5858d708a0456dbff9c32499`
 passed against PostgreSQL 17.12, local Supabase Auth and private Storage on
