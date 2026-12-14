@@ -1,31 +1,34 @@
 import Link from "next/link";
 import { ChevronRight, CircleAlert, Mail, Phone, ShieldCheck, Wrench } from "lucide-react";
+import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getOperatorVendorManagement } from "@/lib/data/maintenance";
+import { getOperatorVendorManagementPage, vendorDirectoryViews } from "@/lib/data/maintenance";
+import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { CreateVendorForm } from "./create-vendor-form";
 
 export const dynamic = "force-dynamic";
 
-/**
- * The operator vendor directory.
- *
- * The directory RPC and the create command already existed; what did not was any way to reach them
- * outside a single maintenance request. Adding a vendor required already being inside a work order,
- * so the first vendor of a new organization could only be created by someone with database access —
- * which is exactly the kind of gap that makes a journey look built from the inside and impossible
- * from the outside.
- *
- * This page reads the management workspace rather than the assignment directory. The difference is
- * the point: the assignment directory filters to `active`, so reading it here would have hidden every
- * vendor the moment they were made inactive — leaving no way to see, correct, or reactivate them.
- */
-export default async function OperatorVendorsPage() {
-  const organizationId = await getActiveOrganizationId();
-  const directory = await getOperatorVendorManagement(organizationId);
+const vendorDirectoryPath = "/app/vendors";
+
+export default async function OperatorVendorsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
+  const view = vendorDirectoryViews.find((option) => option === query.view) ?? "all";
+  const afterId = queueCursorId(query.after, view);
+  const directory = await getOperatorVendorManagementPage(organizationId, view, afterId);
+  const invalidCursor = Boolean(query.after && !afterId) || directory.invalidCursor;
   const disabled = directory.mode !== "ready" || !organizationId;
+  const { all, active, inactive, archived } = directory.summary;
+  const filters = [
+    { value: "all", label: `All (${all})` },
+    { value: "active", label: `Active (${active})` },
+    { value: "inactive", label: `Inactive (${inactive})` },
+    { value: "archived", label: `Archived (${archived})` },
+  ];
 
   return <div className="space-y-6">
     <div>
@@ -35,19 +38,24 @@ export default async function OperatorVendorsPage() {
     </div>
 
     {directory.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Vendor preview</AlertTitle><AlertDescription>This sample shows the vendor directory until Supabase is connected.</AlertDescription></Alert> : null}
-    {directory.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Vendors unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {directory.requestId}.</AlertDescription></Alert> : null}
+    {directory.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Vendors unavailable</AlertTitle><AlertDescription>{directory.requestId ? `Refresh and try again. Request ${directory.requestId}.` : "Select a workspace to see its vendors."}</AlertDescription></Alert> : null}
 
     <CreateVendorForm organizationId={organizationId} disabled={disabled} />
 
-    <Card>
+    {directory.mode === "ready" && <QueueFilters path={vendorDirectoryPath} view={view} filters={filters} />}
+    {directory.mode !== "error" && invalidCursor && <Alert variant="info">
+      <AlertTitle>Vendor page unavailable</AlertTitle>
+      <AlertDescription><Link className="font-semibold underline" href={{ pathname: vendorDirectoryPath, query: { view } }}>Return to the first page</Link> to see current vendors.</AlertDescription>
+    </Alert>}
+    {directory.mode !== "error" && !invalidCursor && <Card>
       <CardHeader>
         <CardTitle>Vendor directory</CardTitle>
-        <CardDescription>{directory.vendors.length} {directory.vendors.length === 1 ? "vendor" : "vendors"} on record. Only active vendors can be assigned to new work orders.</CardDescription>
+        <CardDescription>{all} {all === 1 ? "vendor" : "vendors"} on record. Only active vendors can be assigned to new work orders.</CardDescription>
       </CardHeader>
       <CardContent className="p-0">
-        {directory.vendors.length
+        {directory.items.length
           ? <ul className="divide-y">
-              {directory.vendors.map((vendor) => <li key={vendor.vendorId}>
+              {directory.items.map((vendor) => <li key={vendor.vendorId}>
                 <Link href={`/app/vendors/${vendor.vendorId}`} className="flex flex-col gap-3 p-5 transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -69,9 +77,10 @@ export default async function OperatorVendorsPage() {
             </ul>
           : <div className="px-5 py-12 text-center">
               <Wrench aria-hidden="true" className="mx-auto h-6 w-6 text-muted-foreground" />
-              <p className="mt-3 text-sm text-muted-foreground">No vendors yet. Add one above before assigning a work order.</p>
+              <p className="mt-3 text-sm text-muted-foreground">{afterId || view !== "all" ? "No vendors on this page." : "No vendors yet. Add one above before assigning a work order."}</p>
             </div>}
+        {directory.mode === "ready" && <QueuePagination path={vendorDirectoryPath} view={view} afterId={afterId} nextId={directory.nextId} />}
       </CardContent>
-    </Card>
+    </Card>}
   </div>;
 }

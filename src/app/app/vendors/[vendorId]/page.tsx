@@ -12,19 +12,10 @@ export const dynamic = "force-dynamic";
 
 const dateLabel = (value: string | null) => value ? new Date(value).toLocaleDateString() : "Never";
 
-/**
- * One vendor, and the controls to correct or retire them.
- *
- * The record is read out of the caller's own organization workspace rather than fetched by id, so an
- * id belonging to another organization has nothing to find and renders not-found — the same answer a
- * mistyped id gets, which is the answer it should get.
- */
 export default async function OperatorVendorDetailPage({ params }: { params: Promise<{ vendorId: string }> }) {
   const { vendorId } = await params;
   const organizationId = await getActiveOrganizationId();
   const detail = await getOperatorVendorDetail(organizationId, vendorId);
-  // Absent means absent, in preview as much as in production. Only a genuine read failure is worth
-  // telling the operator to retry — an id that is not in their organization is simply not found.
   if (!detail.vendor && detail.mode !== "error") notFound();
 
   const vendor = detail.vendor;

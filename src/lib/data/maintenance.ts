@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { queueRecordId } from "@/lib/data/queue-cursor";
@@ -266,7 +267,7 @@ function normalizeManagedVendors(data: unknown): ManagedVendor[] {
   }; }) : [];
 }
 
-const previewManagedVendor: ManagedVendor = {
+const previewManagedVendor: ManagedVendor & { status: "active" } = {
   vendorId: "b0000000-0000-4000-8000-000000000001", displayName: "Ready Fix Plumbing", email: "dispatch@readyfix.example",
   phoneE164: "+14045551234", status: "active", createdAt: "2026-07-22T14:30:00Z",
   workOrderCount: 1, openWorkOrderCount: 0, lastAssignedAt: "2026-07-23T09:00:00Z", canManage: true,
@@ -300,14 +301,64 @@ export async function getOperatorVendorManagement(organizationId: string | null)
   } catch { return { mode: "error", vendors: [], requestId: crypto.randomUUID() }; }
 }
 
-/**
- * One vendor, found within the caller's own organization workspace rather than fetched by id.
- *
- * Reading through the workspace is what makes another organization's vendor unreachable here: the
- * workspace is already narrowed to the active organization, so an id that is not in it simply has no
- * record to return, and the page renders not-found rather than someone else's contractor.
- */
-export async function getOperatorVendorDetail(organizationId: string | null, vendorId: string) {
-  const workspace = await getOperatorVendorManagement(organizationId);
-  return { mode: workspace.mode, vendor: workspace.vendors.find((vendor) => vendor.vendorId === vendorId), requestId: workspace.requestId };
+export const vendorDirectoryViews = ["all", "active", "inactive", "archived"] as const;
+type VendorDirectoryView = (typeof vendorDirectoryViews)[number];
+const vendorDirectoryPageSize = 25;
+const managedVendorSchema = z.object({
+  vendorId: z.uuid(), displayName: z.string(), email: z.string().nullable(), phoneE164: z.string().nullable(),
+  status: z.enum(["active", "inactive", "archived"]), createdAt: z.string(), workOrderCount: z.int().nonnegative(),
+  openWorkOrderCount: z.int().nonnegative(), lastAssignedAt: z.string().nullable(), canManage: z.boolean(),
+});
+const vendorManagementPageSchema = z.object({
+  summary: z.object({ all: z.int().nonnegative(), active: z.int().nonnegative(), inactive: z.int().nonnegative(), archived: z.int().nonnegative() }),
+  items: z.array(managedVendorSchema).max(vendorDirectoryPageSize), nextId: z.uuid().nullable(), invalidCursor: z.boolean(),
+});
+type VendorManagementPage = z.infer<typeof vendorManagementPageSchema>;
+const emptyVendorManagementPage: VendorManagementPage = {
+  summary: { all: 0, active: 0, inactive: 0, archived: 0 }, items: [], nextId: null, invalidCursor: false,
+};
+
+export async function getOperatorVendorManagementPage(
+  organizationId: string | null, view: VendorDirectoryView, afterId: string | null,
+): Promise<VendorManagementPage & { mode: DataMode; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) {
+    return { mode: "setup", ...emptyVendorManagementPage, summary: { all: 1, active: 1, inactive: 0, archived: 0 },
+      items: !afterId && (view === "all" || view === "active") ? [previewManagedVendor] : [], invalidCursor: Boolean(afterId) };
+  }
+  if (!organizationId) return { mode: "error", ...emptyVendorManagementPage };
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_vendor_management_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: vendorDirectoryPageSize,
+    });
+    if (error) throw error;
+    const page = vendorManagementPageSchema.parse(data);
+    if (page.nextId && (page.items.length !== vendorDirectoryPageSize || page.nextId !== page.items.at(-1)?.vendorId)) {
+      throw new Error("Invalid vendor page continuation.");
+    }
+    return { mode: "ready", ...page };
+  } catch {
+    return { mode: "error", ...emptyVendorManagementPage, requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOperatorVendorDetail(
+  organizationId: string | null, vendorId: string,
+): Promise<{ mode: DataMode; vendor?: ManagedVendor; requestId?: string }> {
+  if (!getPublicSupabaseConfig()) {
+    return { mode: "setup", vendor: vendorId === previewManagedVendor.vendorId ? previewManagedVendor : undefined };
+  }
+  if (!organizationId) return { mode: "error", requestId: crypto.randomUUID() };
+  if (!queueRecordId(vendorId)) return { mode: "ready" };
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_vendor_management_detail", {
+      p_organization_id: organizationId, p_vendor_id: vendorId,
+    });
+    if (error) throw error;
+    if (!data) return { mode: "ready" };
+    const vendor = managedVendorSchema.parse(data);
+    if (vendor.vendorId !== vendorId.toLowerCase()) throw new Error("Invalid vendor detail.");
+    return { mode: "ready", vendor };
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() };
+  }
 }
