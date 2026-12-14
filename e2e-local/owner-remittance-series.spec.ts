@@ -233,8 +233,28 @@ test("records an external owner remittance on a selected earlier finalized serie
     await expect(page.getByText("Statement page unavailable", { exact: true })).toBeVisible();
     await expect(versions).toHaveCount(0);
     historyQuery.set("propertyId", separateProperty);
-    const outside = await page.request.get(`/app/owner-statements/${ownerEntityId}/history?${historyQuery}`);
-    expect(outside.status()).toBe(404);
+    const outsideUrl = new URL(`/app/owner-statements/${ownerEntityId}/history?${historyQuery}`, page.url()).href;
+    const outside = await page.context().newPage();
+    try {
+      const response = await outside.goto(outsideUrl);
+      if (!response) throw new Error("The denied statement destination did not return a navigation response.");
+      expect(response.request().redirectedFrom()).toBeNull();
+      // Next can stream its not-found document after sending HTTP 200 headers.
+      expect([404, 200]).toContain(response.status());
+      await expect(outside.getByText("This page could not be found.", { exact: true })).toBeVisible();
+      await expect(outside).toHaveURL(outsideUrl);
+      await expect(outside.getByRole("heading", { name: "Finalized statement history", exact: true })).toHaveCount(0);
+      await expect(outside.getByRole("list", { name: "Finalized statement versions" })).toHaveCount(0);
+      await expect(outside.locator('a[href^="/api/v1/owner-statements/"][href$="/export"]')).toHaveCount(0);
+      await expect(outside.getByText("Net owner position")).toHaveCount(0);
+      await expect(outside.getByText(/^\$(?:550|1,100)\.00$/)).toHaveCount(0);
+      const html = await response.text();
+      const disclosed = [prior, newest, earlier, siblingStatement].some(({ statementSnapshotId, sha256Hex }) =>
+        html.includes(statementSnapshotId) || html.includes(sha256Hex));
+      expect(disclosed, "No synthetic statement ID or digest appears in the denied document").toBe(false);
+    } finally {
+      await outside.close();
+    }
     await page.getByRole("link", { name: "Owner statement", exact: true }).click();
     expect(snapshots()).toBe(original);
   });
