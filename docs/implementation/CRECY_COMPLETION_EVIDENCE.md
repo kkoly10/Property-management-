@@ -540,13 +540,26 @@ refusal added no correction records. The native seal is
 The 278-to-279 physical upgrade added three routines and one index, retained
 the existing catalog access, and reopened the snapshot with 30 linked record
 sets and three private Storage objects in 1,534 ms. The baseline announcement
-tables were empty in that archive. A separate populated upgrade check is
-queued. The physical seal is
+tables were empty in that archive. The physical seal is
 `2381b64d923521af598cd3254364d91187f459a92e6f92d9514ae4085c24cdc5`.
+
+The separate populated upgrade started from 278 migrations and created four
+announcements and four explicit deliveries using the original commands. It
+applied the single 279 migration and compared full-row hashes for the notices,
+deliveries, recipient relationships, notification jobs, audit records and
+outbox events. All matched. The four exact records remained readable by the
+same authorized recipients. Cross-portal and unrelated reads were denied.
+The evidence seal is
+`d4ef1bde103bc48dac957cef8c0e6c1603f54d77a5100402c9c32c37e5d36f8f`.
 
 The `534daa7` fixture uses supported Testing Library role queries in the
 statement tests. Its application, schema and Playwright sources match
-`af2e5d4` exactly. Full static and connected qualification remain pending.
+`af2e5d4` exactly. All 2,306 unit tests passed alongside TypeScript, scoped
+lint, and the migration and schedule checks. The static seal is
+`4a4029fa8642d11660b38cfe06121de95d9940776abc8b9f58e57e043f06402a`.
+Nine native concurrency cases passed on the same revision. The matrix seal
+is `193cf125ce063f9cb8fd5d615d7656275ec58ef0c989ac34ae93b61be1031224`.
+Connected qualification remains pending.
 
 ## Decisions and external evidence still required
 
