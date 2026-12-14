@@ -8,6 +8,7 @@ import { resolveOrganizationConsent, requiresPublishedLegalDocuments } from "@/l
 import { getSignupPricingIntent, getOrganizationSetupDraft } from "@/lib/organization/setup";
 import { setupPricingLabel, WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { ClaimedOrganizationForm } from "./claimed-organization-form";
+import { organizationConsentReview } from "./consent-review";
 
 export const dynamic = "force-dynamic";
 
@@ -65,16 +66,7 @@ export default async function OrganizationOnboardingPage({
           signupIntentId={intent?.id}
           idempotencyKey={draft?.operationKey ?? intent?.id ?? crypto.randomUUID()}
           savedDraft={draft}
-          consentDocuments={consent.ok ? consent.binding.documents.map((document) => ({
-            code: document.code,
-            title: document.title,
-            locale: document.locale,
-            version: document.version,
-            effectiveDate: document.effectiveDate,
-            route: document.route,
-            state: document.state,
-          })) : []}
-          consentVersion={consent.ok ? consent.binding.version : null}
+          consentReview={consent.ok ? organizationConsentReview(consent.binding) : null}
           consentBlockedReason={consent.ok ? null : consent.reason}
         />}
       </CardContent>

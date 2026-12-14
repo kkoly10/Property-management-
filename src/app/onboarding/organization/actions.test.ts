@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { organizationConsentReview } from "./consent-review";
 
 /**
  * The consent gate in the organization-creation action.
@@ -118,14 +119,23 @@ describe("resumeClaimedOrganizationAction", () => {
 });
 
 describe("createOrganizationAction consent binding", () => {
-  it("refuses a binding from the superseded artifacts and never reaches the database", async () => {
+  it("offers the current legal review for a superseded binding without reaching the database", async () => {
     const stale = buildConsentBinding(listArchivedLegalDocuments()).version;
     expect(stale, "the archived binding is not distinguishable from the current one").not.toBe(currentBinding());
+    const current = resolveOrganizationConsent({ requirePublished: true });
+    if (!current.ok) throw new Error("Published consent did not resolve.");
 
-    const state = await createOrganizationAction({ status: "idle" }, formWith(stale));
+    const state = await createOrganizationAction({ status: "idle", revision: 2 }, formWith(stale));
 
-    expect(state.status).toBe("error");
+    expect(state.status).toBe("consent_changed");
     expect(state.message).toMatch(/changed while you were on this page/i);
+    expect(state.revision).toBe(2);
+    expect(state.consentReview).toEqual(organizationConsentReview(current.binding));
+    expect(state.consentReview?.documents).toHaveLength(2);
+    for (const document of state.consentReview?.documents ?? []) {
+      expect(document).toMatchObject({ locale: "en-US", state: "published" });
+      expect(document).not.toHaveProperty("body");
+    }
     // Decisive: the refusal happens before any write, so a stale acceptance cannot create a workspace
     // and then be noticed afterwards.
     expect(rpc).not.toHaveBeenCalled();
@@ -153,19 +163,27 @@ describe("createOrganizationAction consent binding", () => {
     const forged = currentBinding().replace(/#[0-9a-f]{16}$/, "#0123456789abcdef");
     const state = await createOrganizationAction({ status: "idle" }, formWith(forged));
 
-    expect(state.status).toBe("error");
+    expect(state.status).toBe("consent_changed");
     expect(state.message).toMatch(/changed while you were on this page/i);
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("gives Spanish validation feedback while keeping workspace locale and exact legal binding independent", async () => {
-    const form = formWith(currentBinding());
+  it("requires fresh acceptance after Spanish review while preserving the selected workspace geography", async () => {
+    const form = formWith(buildConsentBinding(listArchivedLegalDocuments()).version);
     form.set("lang", "es-MX");
     form.set("headquartersCountryCode", "CA");
     form.set("defaultLocale", "fr-CA");
     form.set("defaultTimeZone", "America/Toronto");
+    const stale = await createOrganizationAction({ status: "idle" }, form);
+    expect(stale).toMatchObject({
+      status: "consent_changed",
+      message: "Los Términos o el Aviso de Privacidad cambiaron. Revisa y acepta los documentos vigentes antes de continuar.",
+      consentReview: { version: currentBinding() },
+    });
+
+    form.set("consentVersion", currentBinding());
     form.delete("acceptedTerms");
-    expect(await createOrganizationAction({ status: "idle" }, form)).toMatchObject({
+    expect(await createOrganizationAction(stale, form)).toMatchObject({
       status: "error", message: "Revisa los campos marcados.",
       fieldErrors: { acceptedTerms: ["Acepta los documentos legales enlazados para continuar."] },
     });

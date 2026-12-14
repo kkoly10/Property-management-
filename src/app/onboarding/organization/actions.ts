@@ -10,8 +10,10 @@ import { getSignupPricingIntent } from "@/lib/organization/setup";
 import { signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import type { ActionState } from "@/lib/actions/state";
+import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { z } from "zod";
 import { CLAIMED_ORGANIZATION_COPY, claimedWorkspacePath } from "./claimed-organization-copy";
+import { organizationConsentReview, type OrganizationConsentReview } from "./consent-review";
 
 export async function resumeClaimedOrganizationAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
   const locale = authEntryLocale(formData.get("lang"));
@@ -29,7 +31,11 @@ export async function resumeClaimedOrganizationAction(_previous: ActionState, fo
   redirect(claimedWorkspacePath(locale));
 }
 
-type OrganizationSetupState = ActionState & { revision?: number };
+export type OrganizationSetupState = Omit<ActionState, "status"> & {
+  status: ActionState["status"] | "consent_changed";
+  revision?: number;
+  consentReview?: OrganizationConsentReview;
+};
 
 const spanishFieldErrors: Record<string, string> = {
   displayName: "Escribe un nombre de hasta 160 caracteres.",
@@ -63,7 +69,8 @@ export async function createOrganizationAction(previous: OrganizationSetupState,
 
 async function submitOrganizationSetup(previous: OrganizationSetupState, formData: FormData): Promise<OrganizationSetupState> {
   const fields = Object.fromEntries(formData);
-  const spanish = authEntryLocale(fields.lang) === "es-MX";
+  const locale = authEntryLocale(fields.lang);
+  const spanish = locale === "es-MX";
   const message = (en: string, es: string) => spanish ? es : en;
   const fieldErrors = (errors: Record<string, string[]> | undefined) => {
     if (!errors || !spanish) return errors;
@@ -138,8 +145,9 @@ async function submitOrganizationSetup(previous: OrganizationSetupState, formDat
   // submit — in which case the user has accepted something that is no longer current.
   if (result.data.consentVersion !== consent.binding.version) {
     return {
-      status: "error",
-      message: message("The Terms or Privacy Notice changed while you were on this page. Reload and review the current version before continuing.", "Los Términos o el Aviso de Privacidad cambiaron. Vuelve a cargar la página y revisa la versión vigente antes de continuar."),
+      status: "consent_changed",
+      message: WORKSPACE_SETUP_COPY[locale].legalChanged,
+      consentReview: organizationConsentReview(consent.binding),
     };
   }
 
