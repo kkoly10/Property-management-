@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createElement } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { residentHomeCopy } from "@/app/home/resident-home-copy";
@@ -26,7 +25,7 @@ describe("Crecy Living home design contract", () => {
   });
 
   it("keeps the resident mobile hierarchy with a central new-request action", () => {
-    render(createElement(LivingShell, { children: null }));
+    render(<LivingShell>{null}</LivingShell>);
     const mobile = within(screen.getByRole("navigation", { name: "Resident" }));
     expect(mobile.getAllByRole("link").map((item) => item.getAttribute("href")))
       .toEqual(["/home", "/payments/new", "/maintenance/new", "/messages", "/more/preferences"]);
@@ -34,7 +33,7 @@ describe("Crecy Living home design contract", () => {
   });
 
   it("carries Spanish from receipt history through mobile and desktop navigation", () => {
-    render(createElement(LivingShell, { locale: "es-MX", children: null }));
+    render(<LivingShell locale="es-MX">{null}</LivingShell>);
     const mobile = within(screen.getByRole("navigation", { name: "Portal de residentes" }));
     const desktop = within(screen.getByRole("navigation", { name: "Crecy Living" }));
     for (const navigation of [mobile, desktop]) {

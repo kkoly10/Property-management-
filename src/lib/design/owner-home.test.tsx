@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OwnerShell } from "@/components/owner/owner-shell";
@@ -49,7 +48,7 @@ describe("Crecy Owner home design contract", () => {
   });
 
   it("preserves Spanish and the active Documents route in desktop and mobile navigation", () => {
-    render(createElement(OwnerShell, { chromeLocale: "es-MX", children: null }));
+    render(<OwnerShell chromeLocale="es-MX">{null}</OwnerShell>);
     const header = within(screen.getByRole("banner"));
     expect(header.getByRole("link", { name: "Documentos del propietario" })).toHaveAttribute("href", "/owner/documents?lang=es-MX");
     const [desktop, mobile] = screen.getAllByRole("navigation", { name: "Navegación del propietario" });
