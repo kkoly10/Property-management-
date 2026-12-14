@@ -8,7 +8,7 @@ import { VERCEL_SCAN_PROVIDER_CODE } from "@/lib/documents/scanner-vercel";
 import { resolveVercelScannerSnapshot } from "@/lib/documents/scanner-snapshot";
 import { claimedNotificationJobSchema, type ClaimedNotificationJob } from "@/lib/validation/notification-worker";
 import { audienceForRelationshipType } from "@/lib/notifications/sender";
-import { claimedDocumentScanJobSchema } from "@/lib/validation/document-scan-worker";
+import { claimedDocumentScanJobSchema, type ClaimedDocumentScanJob } from "@/lib/validation/document-scan-worker";
 import { DOCUMENT_SCAN_RPC_TIMEOUT_MS, NOTIFICATION_WORKER_CONCURRENCY, SCAN_SANDBOX_WORKER_BATCH_SIZE, SCAN_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
 
 /**
@@ -278,7 +278,7 @@ export async function runDocumentScanDispatch(
   let failed = 0;
   let unsettled = 0;
 
-  async function settleScan(job: (typeof jobs.data)[number], result: ScanResult) {
+  async function settleScan(job: ClaimedDocumentScanJob, result: ScanResult) {
     if (result.ok) {
       // The digest travels with the verdict. complete_document_scan re-proves it against the job AND
       // the live version, so a scanner that read a different object cannot clean this one.
