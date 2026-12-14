@@ -506,7 +506,47 @@ and zero write effects. Its seal is
 The 277-to-278 physical replay added four routines and one index. Its
 reopened restore preserved the earlier catalog, 30 linked record sets and
 three private Storage objects. Its seal is
-`a0b2c18a35113d4c613c26ffbfc4c7863b48a950f2b53fc5a08f80968cce5`.
+`a0b2c18a35113d4c613c26ffbfc6b947052c5b7fd67ad5b9b5278a946047ca9f`.
+
+Managed build `L66829wnbovr9dmMB0clD` at `06238bf` passed all 25 required
+and ten focused cases with the 278 catalog. The connected announcement case
+opened the compact history, recovered the exact published body and three
+deliveries, and returned to the same history. The resident received the
+same published notice. Both Spanish landlord setup paths passed. Focused
+unit tests separately verified the exact-token MFA bindings. All five
+provider counters were zero and the isolated stack stopped normally. The
+connected evidence seal is
+`fe32f9b4ea7ca61b12c00bfdf1e457ffeed1e34155907790de7353d51b85861a`.
+
+## Staged recipient announcement and owner statement work
+
+The `af2e5d4` application on 279 expand migrations limits dashboard notices
+to three in Living and four in Owner. An authorized recipient can page older
+notices and open the original delivery. PostgreSQL walked 53 notices in
+pages of 25, 25 and three. It verified exact text and locale, cross-portal
+denial for a dual-role user, and retained delivery access after a relationship
+ended. The reads produced zero write effects. The native seal is
+`9fc4f8df41a9820313edcef5e4e8932c174992f93eb8e739ff651b4c0eecdf66`.
+
+The same application explains a refused statement correction when recorded
+remittances would leave the owner payable below zero. It preserves the draft
+and offers the prior exact statement and authorized remittance history.
+PostgreSQL observed a waiting correction behind a USD 450.00 remittance.
+The USD 390.00 corrected position triggered the existing accounting rule.
+The prior statement and the balanced remittance remained available, and the
+refusal added no correction records. The native seal is
+`ed32b79017c4395035df050a0d3e8b8d3c4a7aee13e8baa5fc89e2149af51fe3`.
+
+The 278-to-279 physical upgrade added three routines and one index, retained
+the existing catalog access, and reopened the snapshot with 30 linked record
+sets and three private Storage objects in 1,534 ms. The baseline announcement
+tables were empty in that archive. A separate populated upgrade check is
+queued. The physical seal is
+`2381b64d923521af598cd3254364d91187f459a92e6f92d9514ae4085c24cdc5`.
+
+The `534daa7` fixture uses supported Testing Library role queries in the
+statement tests. Its application, schema and Playwright sources match
+`af2e5d4` exactly. Full static and connected qualification remain pending.
 
 ## Decisions and external evidence still required
 
