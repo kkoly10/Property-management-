@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ResidentPaymentRetryContext, ResidentPaymentSessionOption } from "@/lib/data/finance";
+import { livingPaymentCopy, paymentAuthorization, spanishCheckoutErrors } from "./payment-copy";
 
 type Method = "card" | "bank";
-type SessionResponse = { checkoutUrl?: string; error?: string };
-const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
+type SessionResponse = { checkoutUrl?: string; error?: string; code?: string };
 const toMinor = (value: string) => { const number = Number(value); return Number.isFinite(number) && Number.isSafeInteger(Math.round(number * 100)) ? Math.round(number * 100) : null; };
 const toMajor = (amountMinor: number) => (amountMinor / 100).toFixed(2);
 
@@ -40,7 +41,18 @@ function PaymentStep({
   );
 }
 
-export function ResidentPaymentForm({ options, retry, disabled }: { options: ResidentPaymentSessionOption[]; retry?: ResidentPaymentRetryContext; disabled: boolean }) {
+export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US" }: {
+  options: ResidentPaymentSessionOption[]; retry?: ResidentPaymentRetryContext; disabled: boolean; locale?: AuthEntryLocale;
+}) {
+  const copy = livingPaymentCopy[locale];
+  const spanish = locale === "es-MX";
+  const money = (amount: number, currency: string) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(amount / 100);
+  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  function dueDate(value: string) {
+    if (!spanish) return value;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) ? dateFormat.format(date) : value;
+  }
   const initialOption = options.find((option) => option.tenancyId === retry?.tenancyId) ?? options[0];
   const initialAllocations = Object.fromEntries((retry?.allocations ?? []).flatMap((allocation) => {
     const charge = initialOption?.charges.find((candidate) => candidate.chargeId === allocation.chargeId);
@@ -86,19 +98,19 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
     event.preventDefault();
     if (!selected || disabled) return;
     if (!amountMinor || amountMinor !== allocatedMinor) {
-      setError("Allocate the full payment amount across one or more charges.");
+      setError(copy.allocationError);
       return;
     }
     if (parsedAllocations.some((allocation) => allocation.amountMinor > (selected.charges.find((charge) => charge.chargeId === allocation.chargeId)?.remainingMinor ?? 0))) {
-      setError("An allocation is greater than the remaining charge amount.");
+      setError(copy.excess);
       return;
     }
     if (!selected.availableMethods.includes(method)) {
-      setError("That payment method is not available for this home.");
+      setError(copy.methodError);
       return;
     }
     if (!authorized) {
-      setError("Review and accept the payment authorization before continuing.");
+      setError(copy.acceptAuthorization);
       return;
     }
     if (!reviewing) {
@@ -126,11 +138,13 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
       const body = await response.json() as SessionResponse;
       if (!response.ok || !body.checkoutUrl) {
         if (response.status !== 503) idempotencyKey.current = null;
-        throw new Error(body.error ?? "Checkout could not be opened.");
+        setError(spanish ? spanishCheckoutErrors.get(body.code ?? "") ?? copy.checkoutError : body.error ?? copy.checkoutError);
+        setPending(false);
+        return;
       }
       window.location.assign(body.checkoutUrl);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Checkout could not be opened.");
+      setError(!spanish && caught instanceof Error ? caught.message : copy.checkoutError);
       setPending(false);
     }
   }
@@ -139,8 +153,8 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
     return (
       <Alert variant="warning">
         <Landmark aria-hidden="true" className="h-5 w-5" />
-        <AlertTitle>No payable charges</AlertTitle>
-        <AlertDescription>There are no eligible open charges for an active resident tenancy. If this looks wrong, contact your property manager.</AlertDescription>
+        <AlertTitle>{copy.noCharges}</AlertTitle>
+        <AlertDescription>{copy.noChargesDetail}</AlertDescription>
       </Alert>
     );
   }
@@ -150,43 +164,45 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
       <div className="overflow-hidden rounded-[1.1rem] border bg-card shadow-[0_1px_2px_rgba(16,24,40,.03)]">
         <PaymentStep
           number="01"
-          title="Amount and charges"
-          description="Choose the home and apply the payment to the exact open charges."
+          title={copy.amounts}
+          description={copy.amountsDetail}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="resident-payment-tenancy">Home</Label>
+              <Label htmlFor="resident-payment-tenancy">{copy.homeSelect}</Label>
               <NativeSelect id="resident-payment-tenancy" value={tenancyId} disabled={disabled || pending} onChange={(event) => selectTenancy(event.target.value)}>
-                {options.map((option) => <option key={option.tenancyId} value={option.tenancyId}>{option.propertyName} · Unit {option.unitCode}{option.tenancyStatus === "closed" ? " · Former tenancy" : ""}</option>)}
+                {options.map((option) => <option key={option.tenancyId} value={option.tenancyId}>
+                  {copy.homeLabel(option.propertyName, option.unitCode)}{option.tenancyStatus === "closed" ? ` · ${copy.former}` : ""}
+                </option>)}
               </NativeSelect>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="resident-payment-amount">Payment amount ({selected?.currencyCode})</Label>
+              <Label htmlFor="resident-payment-amount">{copy.amount(selected?.currencyCode ?? "")}</Label>
               <Input id="resident-payment-amount" required inputMode="decimal" placeholder="500.00" value={amount} disabled={disabled || pending} onChange={(event) => { setAmount(event.target.value); changed(); }} />
             </div>
           </div>
 
           <div className="mt-5 overflow-hidden rounded-xl border">
             <div className="hidden grid-cols-[minmax(0,1fr)_120px] border-b bg-[var(--surface-subtle)] px-4 py-2.5 text-xs font-medium text-muted-foreground sm:grid">
-              <span>Open charge</span>
-              <span>Apply</span>
+              <span>{copy.openCharge}</span>
+              <span>{copy.apply}</span>
             </div>
             <div className="divide-y">
               {selected?.charges.map((charge) => (
                 <div key={charge.chargeId} className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_120px] sm:items-center">
                   <div>
                     <p className="text-sm font-semibold">{charge.description}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Due {charge.dueDate} · {money(charge.remainingMinor, selected.currencyCode)} remaining</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{copy.chargeDue(dueDate(charge.dueDate), money(charge.remainingMinor, selected.currencyCode))}</p>
                   </div>
                   <div>
-                    <Label className="mb-2 block text-xs font-medium text-muted-foreground sm:sr-only" htmlFor={`resident-allocation-${charge.chargeId}`}>Apply to {charge.description}</Label>
+                    <Label className="mb-2 block text-xs font-medium text-muted-foreground sm:sr-only" htmlFor={`resident-allocation-${charge.chargeId}`}>{copy.applyTo(charge.description)}</Label>
                     <Input id={`resident-allocation-${charge.chargeId}`} inputMode="decimal" placeholder="0.00" value={allocations[charge.chargeId] ?? ""} disabled={disabled || pending} onChange={(event) => { setAllocations((current) => ({ ...current, [charge.chargeId]: event.target.value })); changed(); }} />
                   </div>
                 </div>
               ))}
             </div>
             <div className="flex justify-between border-t bg-[var(--brand-subtle)] px-4 py-3 text-sm">
-              <span className="text-muted-foreground">Allocated</span>
+              <span className="text-muted-foreground">{copy.allocated}</span>
               <span data-financial-value className="font-semibold">{money(allocatedMinor, selected?.currencyCode ?? "USD")} / {money(amountMinor ?? 0, selected?.currencyCode ?? "USD")}</span>
             </div>
           </div>
@@ -194,8 +210,8 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
 
         <PaymentStep
           number="02"
-          title="Payment method"
-          description="Methods are determined by the property’s connected Stripe account."
+          title={copy.method}
+          description={copy.methodDetail}
         >
           <div className="divide-y overflow-hidden rounded-xl border">
             {selected?.availableMethods.map((availableMethod) => {
@@ -206,8 +222,8 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
                   <input className="mt-1" type="radio" name="payment-method" value={availableMethod} checked={active} disabled={disabled || pending} onChange={() => { setMethod(availableMethod); changed(); }} />
                   <Icon aria-hidden="true" className={`mt-0.5 h-5 w-5 ${active ? "text-primary" : "text-muted-foreground"}`} />
                   <span>
-                    <span className="block text-sm font-semibold">{availableMethod === "card" ? "Debit or credit card" : "Bank account"}</span>
-                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">{availableMethod === "card" ? "Confirmation is usually quick." : "Confirmation can take several business days."}</span>
+                    <span className="block text-sm font-semibold">{availableMethod === "card" ? copy.card : copy.bank}</span>
+                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">{availableMethod === "card" ? copy.cardDetail : copy.bankDetail}</span>
                   </span>
                 </label>
               );
@@ -217,24 +233,25 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
           {selected && !selected.availableMethods.length ? (
             <Alert className="mt-4" variant="warning">
               <Landmark aria-hidden="true" className="h-5 w-5" />
-              <AlertTitle>Online payments unavailable</AlertTitle>
-              <AlertDescription>Your property manager’s payment connection is not ready to accept this currency and method yet.</AlertDescription>
+              <AlertTitle>{copy.onlineUnavailable}</AlertTitle>
+              <AlertDescription>{copy.onlineUnavailableDetail}</AlertDescription>
             </Alert>
           ) : null}
         </PaymentStep>
 
         <PaymentStep
           number="03"
-          title="Authorization"
-          description="Crecy does not add a resident surcharge and does not hold rent funds."
+          title={copy.authorization}
+          description={spanish ? copy.authorizationEnglish : paymentAuthorization.description}
         >
+          {spanish ? <p lang="en-US" className="mb-3 text-sm text-muted-foreground">{paymentAuthorization.description}</p> : null}
           <label className="flex items-start gap-3 rounded-xl bg-[var(--surface-subtle)] p-4 text-sm leading-6">
             <input className="mt-1.5" type="checkbox" checked={authorized} disabled={disabled || pending} onChange={(event) => { setAuthorized(event.target.checked); changed(); }} />
-            <span>I authorize this payment to the property’s connected Stripe account. I understand the payment remains pending until Stripe confirms it and that bank payments may take several business days.</span>
+            <span lang="en-US">{paymentAuthorization.consent}</span>
           </label>
-          <p className="mt-4 flex items-center gap-2 text-xs leading-5 text-muted-foreground">
+          <p lang="en-US" className="mt-4 flex items-center gap-2 text-xs leading-5 text-muted-foreground">
             <LockKeyhole aria-hidden="true" className="h-4 w-4" />
-            Stripe securely collects the payment credentials. Crecy does not store full card or bank details.
+            {paymentAuthorization.credentials}
           </p>
         </PaymentStep>
       </div>
@@ -242,16 +259,16 @@ export function ResidentPaymentForm({ options, retry, disabled }: { options: Res
       {reviewing ? (
         <Alert variant="warning">
           <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Final review</AlertTitle>
-          <AlertDescription>You’re about to open Stripe Checkout for {money(amountMinor ?? 0, selected?.currencyCode ?? "USD")}. Returning to Crecy is not proof of payment; provider confirmation controls the final status.</AlertDescription>
+          <AlertTitle>{copy.review}</AlertTitle>
+          <AlertDescription>{copy.reviewDetail(money(amountMinor ?? 0, selected?.currencyCode ?? "USD"))}</AlertDescription>
         </Alert>
       ) : null}
 
-      {error ? <Alert variant="destructive"><AlertTitle>Payment stopped</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
+      {error ? <Alert variant="destructive"><AlertTitle>{copy.stopped}</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
 
       <Button className="w-full" size="lg" disabled={disabled || pending || !selected?.availableMethods.length}>
         {pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <LockKeyhole aria-hidden="true" className="h-4 w-4" />}
-        {pending ? "Opening secure checkout…" : reviewing ? "Continue to Stripe" : "Review payment"}
+        {pending ? copy.opening : reviewing ? copy.continue : copy.reviewAction}
       </Button>
     </form>
   );

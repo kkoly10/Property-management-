@@ -3,7 +3,11 @@ import { ArrowLeft, CircleAlert, Clock3, RotateCcw, ShieldCheck } from "lucide-r
 import { PageHeader } from "@/components/crecy/page-header";
 import { LivingShell } from "@/components/living/living-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getResidentPaymentRetryContext, getResidentPaymentSessionOptions } from "@/lib/data/finance";
+import { queueRecordId } from "@/lib/data/queue-cursor";
+import { portalHref } from "@/lib/portal-href";
+import { livingPaymentCopy } from "./payment-copy";
 import { ResidentPaymentForm } from "./resident-payment-form";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +15,19 @@ export const dynamic = "force-dynamic";
 export default async function NewResidentPaymentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ payment?: string; retry?: string }>;
+  searchParams: Promise<{ payment?: string | string[]; retry?: string | string[]; lang?: string | string[] }>;
 }) {
-  const { payment, retry: retryPaymentId } = await searchParams;
+  const { payment, retry, lang } = await searchParams;
+  const retryPaymentId = typeof retry === "string" ? retry : undefined;
+  const locale = authEntryLocale(lang);
+  const copy = livingPaymentCopy[locale];
+  const otherLocale = locale === "es-MX" ? "en-US" : "es-MX";
+  const languageQuery = new URLSearchParams();
+  if (payment === "returned" || payment === "canceled") languageQuery.set("payment", payment);
+  const exactRetry = queueRecordId(retry);
+  if (exactRetry) languageQuery.set("retry", exactRetry);
+  if (otherLocale === "es-MX") languageQuery.set("lang", otherLocale);
+  const otherLanguageHref = `/payments/new${languageQuery.size ? `?${languageQuery}` : ""}`;
   const [workspace, retryResult] = await Promise.all([
     getResidentPaymentSessionOptions(),
     retryPaymentId
@@ -22,74 +36,78 @@ export default async function NewResidentPaymentPage({
   ]);
 
   return (
-    <LivingShell maxWidth="max-w-3xl">
-      <div className="space-y-6">
+    <LivingShell maxWidth="max-w-3xl" locale={locale}>
+      <div lang={locale} className="space-y-6">
         <PageHeader
           context={
-            <Link href="/home" className="inline-flex items-center gap-1.5 hover:text-foreground">
+            <Link href={portalHref("/home", locale)} className="inline-flex items-center gap-1.5 hover:text-foreground">
               <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-              Home
+              {copy.home}
             </Link>
           }
-          title="Make a payment"
-          description="Choose the charges you want to pay, confirm the method, and review the authorization before opening secure checkout."
+          title={copy.title}
+          description={copy.intro}
+          actions={<Link href={otherLanguageHref} lang={otherLocale} hrefLang={otherLocale} className="text-sm font-semibold text-primary underline">
+            {otherLocale === "es-MX" ? "Español (México)" : "English"}
+          </Link>}
         />
 
         {payment === "returned" ? (
           <Alert variant="info">
             <Clock3 aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Payment submitted for confirmation</AlertTitle>
-            <AlertDescription>Returning from Stripe does not confirm payment. Card updates usually arrive quickly; bank payments can remain pending for several business days. Your balance changes only after Stripe confirms the funds.</AlertDescription>
+            <AlertTitle>{copy.returned}</AlertTitle>
+            <AlertDescription>{copy.returnedDetail}</AlertDescription>
           </Alert>
         ) : null}
         {payment === "canceled" ? (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Returned from Checkout</AlertTitle>
-            <AlertDescription>Check your payment history for the latest status. Charges with a pending payment become available once Stripe confirms the outcome.</AlertDescription>
+            <AlertTitle>{copy.canceled}</AlertTitle>
+            <AlertDescription>{copy.canceledDetail}</AlertDescription>
           </Alert>
         ) : null}
         {retryResult.retry ? (
           <Alert variant="warning">
             <RotateCcw aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Start a new attempt for {retryResult.retry.publicReference}</AlertTitle>
-            <AlertDescription>The previous checkout ended without a confirmed payment. We prefilled the still-available charges below; reviewing and submitting creates a new payment attempt.</AlertDescription>
+            <AlertTitle>{copy.retry(retryResult.retry.publicReference)}</AlertTitle>
+            <AlertDescription>{copy.retryDetail}</AlertDescription>
           </Alert>
         ) : null}
         {retryPaymentId && retryResult.mode === "not_found" ? (
           <Alert variant="warning">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>This payment cannot be retried</AlertTitle>
-            <AlertDescription>It may still be processing, may already be complete, or the open charges may have changed. You can start a separate payment below.</AlertDescription>
+            <AlertTitle>{copy.retryUnavailable}</AlertTitle>
+            <AlertDescription>{copy.retryUnavailableDetail}</AlertDescription>
           </Alert>
         ) : null}
         {retryPaymentId && retryResult.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Retry details unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {retryResult.requestId}.</AlertDescription>
+            <AlertTitle>{copy.retryError}</AlertTitle>
+            <AlertDescription>{copy.refresh}{retryResult.requestId ? ` ${copy.request(retryResult.requestId)}` : null}</AlertDescription>
           </Alert>
         ) : null}
         {workspace.mode === "setup" ? (
           <Alert variant="info">
             <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Payment preview</AlertTitle>
-            <AlertDescription>This screen uses sample charges until Supabase and Stripe sandbox credentials are connected.</AlertDescription>
+            <AlertTitle>{copy.preview}</AlertTitle>
+            <AlertDescription>{copy.previewDetail}</AlertDescription>
           </Alert>
         ) : null}
         {workspace.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Payment options unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+            <AlertTitle>{copy.optionsError}</AlertTitle>
+            <AlertDescription>{copy.refresh}{workspace.requestId ? ` ${copy.request(workspace.requestId)}` : null}</AlertDescription>
           </Alert>
         ) : null}
 
-        <ResidentPaymentForm
+        {workspace.mode !== "error" ? <ResidentPaymentForm
           options={workspace.options}
           retry={retryResult.retry}
           disabled={workspace.mode !== "ready"}
-        />
+          locale={locale}
+        /> : null}
       </div>
     </LivingShell>
   );
