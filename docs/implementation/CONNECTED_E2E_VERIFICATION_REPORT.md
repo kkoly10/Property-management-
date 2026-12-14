@@ -1,5 +1,28 @@
 # Connected browser verification
 
+## Rental conversation and ownership candidate on 280 migrations
+
+The staged rental conversation readers return the authorized reply total and
+the server's first history cursor. Native PostgreSQL 17.12 exercised both the
+operator and prospect paths with 100, 101 and 185 replies. There was no next
+cursor at exactly 100 replies. At 101, the cursor reached the original older
+reply, and the longer thread stayed within its own conversation scope. The
+fixture also verified 150 open repairs and 105 pending approvals. The embedded
+repository schema suite passed the same operational queue fixture.
+
+The populated physical upgrade applied one expand migration, with the same
+seven contract migrations. Clean replay and the reopened archive agreed on the
+catalog. Two existing RPC bodies changed and one private helper was added.
+The existing routines kept their identities, owners and grants. Thirty linked
+record sets, three Storage objects and two queued notifications survived the
+upgrade and reopen. The private preview still serves the previous 279 schema.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Embedded schema suite | `8dbca2d2545cc7f31545444ba5d07de4436721366187c8fdf19b297d46c1a156` |
+| Native PostgreSQL operational queues | `d7d2a6b79e23335bac291c2d6d355531c5c44c7417a577885fb5ca2a403a02cd` |
+| Populated upgrade and independently reopened archive | `21eb41d907a6c7d59b502dc3069bfe4e18d84c717d0317a573898a0b6640eee1` |
+
 ## Announcement history and statement recovery on 279 migrations
 
 The private Cloud preview serves `df40785` with build `1iIpJdHrn7USZ1FajLfVU`
