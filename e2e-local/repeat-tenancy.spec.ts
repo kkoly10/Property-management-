@@ -274,6 +274,7 @@ test("three households use one unit in order while former residents retain their
     await expectListing(200);
     await signIn(page, fixture.owner.email, fixture.owner.password, newLease);
     const results: ConnectedEpisode[] = [];
+    const inspections: ReturnType<typeof fixture.recordEpisodeInspection>[] = [];
     for (const [index, episode] of fixture.episodes.entries()) {
       const previousReturn = fixture.episodes[index - 1]?.returned;
       const active = await test.step(`review the distinct signed lease and record handover ${index + 1}`, async () => {
@@ -325,6 +326,8 @@ test("three households use one unit in order while former residents retain their
       const scoped = fixture.connectAndCharge(active, episode.person, episode.start);
       const payment = await fixture.recordPayment(active.tenancyId, scoped.chargeId, episode.paid);
       results.push({ ...active, ...scoped, receiptDocumentId: payment.receiptDocumentId });
+      inspections.push(fixture.recordEpisodeInspection(active, episode.person, episode.returned ?? episode.start,
+        episode.returned ? "move_out" : "move_in"));
 
       if (episode.returned) {
         const returnedOn = episode.returned;
@@ -418,6 +421,70 @@ test("three households use one unit in order while former residents retain their
           }
         }
       }
+    });
+
+    await test.step("keep the exact finalized condition reports private across all three household episodes", async () => {
+      const register = "/home/inspections";
+      const reportPath = (deliveryId: string) => `${register}?inspection=${deliveryId}`;
+      const before = fixture.trace();
+      const access: { recipient: number; report: number; available: boolean }[] = [];
+      for (const [index, episode] of fixture.episodes.entries()) {
+        const resident = residentContexts[index].pages()[0];
+        const ownReport = inspections[index];
+        await resident.goto("/home");
+        await resident.getByRole("link", { name: "Condition inspections", exact: true }).click();
+        await expect(resident).toHaveURL(register);
+        const reports = resident.getByRole("heading", { name: "Shared reports", exact: true }).locator("..");
+        const deliveryLinks = reports.locator(`a[href^="${register}?inspection="]`);
+        await expect(deliveryLinks).toHaveCount(1);
+        await expect(deliveryLinks).toHaveAttribute("href", reportPath(ownReport.deliveryId));
+        await deliveryLinks.click();
+        await expect(resident).toHaveURL(reportPath(ownReport.deliveryId));
+        await expect(resident.getByRole("heading", {
+          name: episode.returned ? "Move-out inspection" : "Move-in inspection", exact: true,
+        })).toBeVisible();
+        await expect(resident.getByText(ownReport.finding, { exact: true })).toBeVisible();
+        await expect(resident.getByText(ownReport.receipt.notes, { exact: true })).toBeVisible();
+        await expect(resident.getByText(ownReport.comment, { exact: true })).toBeVisible();
+        await expect(resident.getByText(episode.returned ? "Disagreement recorded" : "Receipt acknowledged", { exact: true })).toBeVisible();
+        expect(fixture.readResidentInspection(episode.person.id, ownReport.deliveryId)).toMatchObject({
+          deliveryId: ownReport.deliveryId, notes: ownReport.receipt.notes, decision: ownReport.decision, comment: ownReport.comment,
+        });
+        access.push({ recipient: index + 1, report: index + 1, available: true });
+
+        for (const [otherIndex, deniedReport] of inspections.entries()) {
+          if (otherIndex === index) continue;
+          await resident.goto(reportPath(deniedReport.deliveryId));
+          await expect(resident.getByText("This inspection is unavailable.", { exact: true })).toBeVisible();
+          await expect(resident.getByText(deniedReport.receipt.notes, { exact: true })).toHaveCount(0);
+          await expect(resident.getByText(deniedReport.comment, { exact: true })).toHaveCount(0);
+          await expect(resident.getByRole("button", { name: "Acknowledge receipt", exact: true })).toHaveCount(0);
+          await expect(resident.getByRole("button", { name: "Record disagreement", exact: true })).toHaveCount(0);
+          await expect(deliveryLinks).toHaveCount(1);
+          await expect(deliveryLinks).toHaveAttribute("href", reportPath(ownReport.deliveryId));
+          expect(fixture.readResidentInspection(episode.person.id, deniedReport.deliveryId)).toBeNull();
+          access.push({ recipient: index + 1, report: otherIndex + 1, available: false });
+        }
+      }
+      expect(access.filter(({ available }) => available)).toHaveLength(3);
+      expect(access.filter(({ available }) => !available)).toHaveLength(6);
+      for (const inspection of inspections) {
+        expect(fixture.readEpisodeInspection(inspection.inspectionId)).toEqual(inspection.receipt);
+      }
+      expect(fixture.trace()).toEqual(before);
+
+      await testInfo.attach("repeat-tenancy-inspection-isolation", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          unitId: fixture.unitId, handovers: before.handovers, handbacks: before.handbacks, overlaps: before.overlaps,
+          reports: inspections.map((inspection) => ({
+            tenancyId: inspection.receipt.tenancyId, inspectionId: inspection.inspectionId, deliveryId: inspection.deliveryId,
+            recipientId: inspection.receipt.deliveries[0].recipientId, relationshipId: inspection.receipt.deliveries[0].relationshipId,
+            version: inspection.receipt.version, decision: inspection.decision, purpose: inspection.receipt.purpose,
+          })),
+          access, immutableReportAndResponseReceipts: true, tenancyAndScheduleTraceUnchanged: true,
+        }),
+      });
     });
 
     const former = results[0];

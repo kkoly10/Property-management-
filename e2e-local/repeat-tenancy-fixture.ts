@@ -133,6 +133,72 @@ export async function prepareRepeatTenancy() {
     return { deliveryId: deliveries[0].id, chargeId: charge.chargeIds[0] };
   }
 
+  function readEpisodeInspection(inspectionId: string) {
+    const id = quote(inspectionId);
+    return sql<{
+      tenancyId: string; purpose: "move_in" | "move_out"; observedOn: string; notes: string; version: number; finalizedAt: string;
+      checklist: { label: string; condition: string; notes: string }[];
+      deliveries: { id: string; relationshipId: string; recipientId: string; decision: string; comment: string;
+        operationId: string; deliveredAt: string; respondedAt: string }[];
+      finalizedAudits: number; deliveryAudits: number; responseAudits: number;
+    }>(`begin read only; select jsonb_build_object(
+      'tenancyId',i.tenancy_id,'purpose',i.purpose,'observedOn',i.observed_on,'notes',i.notes,'version',i.version,'finalizedAt',i.finalized_at,
+      'checklist',i.checklist,'deliveries',(select jsonb_agg(jsonb_build_object('id',d.id,'relationshipId',d.relationship_id,'recipientId',d.recipient_user_id,
+        'decision',r.decision,'comment',r.comment,'operationId',r.operation_id,
+        'deliveredAt',d.delivered_at,'respondedAt',r.recorded_at) order by d.id)
+        from private.condition_inspection_deliveries d left join private.condition_inspection_responses r on r.delivery_id=d.id
+        where d.inspection_id=i.id),
+      'finalizedAudits',(select count(*) from audit.audit_events a where a.organization_id=i.organization_id and a.resource_id=i.id
+        and a.action_code='tenancy.condition_inspection_finalized'),
+      'deliveryAudits',(select count(*) from audit.audit_events a where a.organization_id=i.organization_id and a.resource_id=i.id
+        and a.action_code='condition_inspection.delivered'),
+      'responseAudits',(select count(*) from audit.audit_events a where a.organization_id=i.organization_id and a.resource_id=i.id
+        and a.action_code='condition_inspection.responded'))
+      from private.tenancy_condition_inspections i join public.tenancies t on t.organization_id=i.organization_id and t.id=i.tenancy_id
+      where i.organization_id=${org} and i.id=${id} and t.unit_id=${unit}; commit;`);
+  }
+
+  function recordEpisodeInspection(recorded: RecordedEpisode, person: typeof people[number], observedOn: string, purpose: "move_in" | "move_out") {
+    const inspectionId = randomUUID();
+    const tenancy = quote(recorded.tenancyId);
+    const inspection = quote(inspectionId);
+    const finding = "Hall closet latch";
+    const notes = `Private condition notes for the ${person.name} fixture household and its own ${purpose} inspection.`;
+    const checklist = [{ label: finding, condition: "worn", notes: "" }];
+    const save = (version: number, finalize: boolean) => op(`save_tenancy_condition_inspection(
+      ${org},${tenancy},${inspection},${version},${key()},${quote(purpose)},${quote(observedOn)},${json(checklist)},${quote(notes)},${finalize})`);
+    expect(save(0, false)).toMatchObject({ id: inspectionId, version: 1, finalizedAt: null });
+    expect(save(1, true)).toMatchObject({ id: inspectionId, version: 2, finalizedAt: expect.any(String) });
+
+    const relationshipId = sql<string>(`select to_json(r.id) from public.user_relationships r
+      join public.household_members h on h.organization_id=r.organization_id and h.person_id=r.relationship_id
+      where r.organization_id=${org} and r.user_id=${quote(person.id)} and r.relationship_type='resident_person'
+        and r.status='active' and h.household_id=${quote(recorded.householdId)};`);
+    const recipients = op<{ relationshipId: string }[]>(`get_condition_inspection_delivery_options(${org},${tenancy},${inspection})`);
+    expect(recipients.map((recipient) => recipient.relationshipId)).toEqual([relationshipId]);
+    const deliveryId = op<string>(`deliver_condition_inspection(${org},${tenancy},${inspection},${quote(relationshipId)})`);
+    expect(deliveryId).toMatch(/^[0-9a-f-]{36}$/);
+    const decision = purpose === "move_out" ? "disagreed" : "acknowledged";
+    const comment = `Separate ${person.name} fixture response about the hall closet latch.`;
+    const operationId = randomUUID();
+    as(person.id, `respond_to_condition_inspection(${quote(deliveryId)},${quote(decision)},${quote(comment)},${quote(operationId)})`);
+
+    const receipt = readEpisodeInspection(inspectionId);
+    expect(receipt).toEqual({
+      tenancyId: recorded.tenancyId, purpose, observedOn, notes, checklist, version: 2, finalizedAt: expect.any(String),
+      deliveries: [{ id: deliveryId, relationshipId, recipientId: person.id, decision, comment, operationId,
+        deliveredAt: expect.any(String), respondedAt: expect.any(String) }],
+      finalizedAudits: 1, deliveryAudits: 1, responseAudits: 1,
+    });
+    return { inspectionId, finding, deliveryId, decision, comment, receipt };
+  }
+
+  function readResidentInspection(actorId: string, deliveryId: string) {
+    return as<{ deliveryId: string; notes: string; decision: string; comment: string } | null>(
+      actorId, `get_my_condition_inspection(${quote(deliveryId)})`,
+    );
+  }
+
   async function recordPayment(tenancyId: string, chargeId: string, amountMinor: number) {
     const receiptTitle = `Synthetic check remittance ${tenancyId}`;
     const evidence = await storeClean("payment_evidence", receiptTitle, "check.pdf", "application/pdf", syntheticPdf(receiptTitle));
@@ -254,5 +320,6 @@ export async function prepareRepeatTenancy() {
 
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
     publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
+    recordEpisodeInspection, readEpisodeInspection, readResidentInspection,
     inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence, handoverEvidence, handbackEvidence };
 }
