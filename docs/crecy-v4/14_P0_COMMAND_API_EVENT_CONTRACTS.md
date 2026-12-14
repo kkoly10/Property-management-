@@ -607,7 +607,7 @@ Authorization: internal worker identity only. Each generated charge uses idempot
 `POST /api/v1/payments/{id}/refunds`
 
 ```ts
-interface RefundPaymentRequest { amountMinor:number; reason:string; expectedStatus:string; expectedVersion:number; idempotencyKey:string; }
+interface RefundPaymentRequest { amountMinor:number; reason:string; expectedStatus:string; expectedVersion:number; idempotencyKey:string; organizationId?:string; expectedActorId?:string; }
 interface RefundPaymentResponse {
   paymentId:string;
   refundId:string;                   // public.payment_refunds.id, persisted before provider call
@@ -617,6 +617,8 @@ interface RefundPaymentResponse {
 }
 ```
 Permission: property-scoped `finance.manage`. The transaction first inserts `public.payment_refunds` and the outbox/audit record under the idempotency key. Provider refunds execute in connected-account context; manual payments use a correction workflow. On provider success, update the refund status and create the corrective journal atomically. The sum of nonfailed refunds may not exceed the original payment. Never mutate the original journal or allocation rows. Events: `payment.refund_requested`, then `payment.refunded` or `payment.refund_failed`.
+
+The operator form binds the reviewed request to the active workspace, actor and payment. An uncertain response keeps the original request available for retry while the form remains open. A recorded pending or terminal outcome is returned without another provider submission. An unresolved reservation that reaches the provider's 24-hour key window, or whose age cannot be verified, requires reconciliation from its recorded history. [Stripe idempotency](https://docs.stripe.com/error-low-level#idempotency)
 
 ### 4.19 ReverseOrCorrectPayment
 

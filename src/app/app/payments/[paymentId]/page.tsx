@@ -83,7 +83,7 @@ export default async function PaymentDetailPage({ params }: { params: Promise<{ 
       </div>
       <aside aria-label="Payment actions" className="order-first space-y-6 lg:order-none lg:self-start">
         {readyReview && payment.source === "provider" ? <CashApplicationForm key={payment.paymentId} payment={payment} actorId={reviewActorId} /> : null}
-        {payment.source === "provider" ? <RefundForm payment={payment} disabled={result.mode !== "ready"} /> : <CorrectionForm payment={payment} actorId={reviewActorId} disabled={result.mode !== "ready"} />}
+        {payment.source === "provider" ? <RefundForm payment={payment} actorId={reviewActorId} disabled={!readyReview} /> : <CorrectionForm payment={payment} actorId={reviewActorId} disabled={result.mode !== "ready"} />}
       </aside>
     </div>
   </div>;

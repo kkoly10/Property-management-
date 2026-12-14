@@ -122,12 +122,33 @@ export const createResidentPaymentSessionSchema = z.object({
 });
 
 export const refundPaymentSchema = z.object({
+  organizationId: z.uuid().optional(),
+  expectedActorId: z.uuid().optional(),
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   reason: z.string().trim().min(3).max(1000),
   expectedStatus: z.string().trim().min(1).max(40),
   expectedVersion: z.number().int().positive(),
   idempotencyKey: z.string().trim().min(8).max(200),
-}).strict();
+}).strict().refine((refund) => Boolean(refund.organizationId) === Boolean(refund.expectedActorId), {
+  path: ["organizationId"], message: "Reopen the payment in its workspace before continuing.",
+});
+
+export const providerRefundReceiptSchema = z.object({
+  paymentId: z.uuid(),
+  refundId: z.uuid(),
+  refundStatus: z.enum(["requested", "pending", "succeeded", "failed", "canceled"]),
+  paymentStatus: z.string().min(1),
+  correctiveJournalTransactionId: z.uuid().nullable(),
+  failureCode: z.string().nullish(),
+}).passthrough().refine((refund) => Boolean(refund.correctiveJournalTransactionId) === (refund.refundStatus === "succeeded"));
+
+export const providerRefundFailureSchema = z.object({
+  code: z.string(), error: z.string().min(1), paymentId: z.uuid(), refundId: z.uuid(), refundStatus: z.enum(["failed", "canceled"]),
+});
+
+export const providerRefundReconciliationSchema = z.object({
+  code: z.literal("REFUND_RECONCILIATION_REQUIRED"), paymentId: z.uuid(), refundId: z.uuid(), error: z.string().min(1),
+});
 
 const reconciliationResolutionSchema = z.enum(["resolved", "waived", "escalated"]);
 
