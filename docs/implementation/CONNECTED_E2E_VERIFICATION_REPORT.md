@@ -2,6 +2,9 @@
 
 ## Historical access and signup recovery on 274 migrations
 
+The private Cloud preview serves `fe2e97d` with build `ON1UdvzUKjSklrJLODvRn`.
+The live route checks passed after switching from `cbe0c8d`.
+
 Managed build `2Tw7TSOJL5-jkBnT4rd6M` from application revision `af2ee07`
 passed all 25 required connected browser cases and 12 focused cases. Ten
 focused cases passed in the first run. The inspection fixture initially
@@ -20,16 +23,41 @@ on changed files, and the TypeScript, migration and schedule checks.
 | W4 and W5, T14 | Three households occupied a single unit through three handovers and two handbacks. Browser and SQL checks allowed three exact inspection deliveries and denied six attempts across household scope. Native readback retained the finalized reports and resident responses and recorded zero tenancy overlaps. |
 | W7, T26 | A former resident reopened their addressed PDF during paused intake and verified the original file digest. The other clean version and a verified successor on the same unit were denied. The delivery receipt, privacy hold, archive receipt and audit history were retained. |
 
+In the follow-on application `fe2e97d`, the Spanish professional opened the
+existing English implementation assessment by keyboard. Returning restored
+the exact CAD accounting book. Opening the form created zero assessments
+and zero properties, and the normal first portfolio import still completed.
+The build `GqUJS6906P5XmMFfISfE1` passed all 25 required connected cases and
+the professional case. All 2,221 unit tests passed on the same application.
+The standalone build `ON1UdvzUKjSklrJLODvRn` passed all 379 browser cases
+after an executor disconnect. The rerun reused the retained build and
+verified the recovered preview gateway separately.
+
+The configured HTTPS run passed at 390px and 1280px on retained build
+`Cqo8LxMlG7XOBkz6K1SJ_`. It exercised public redirects, rejected invalid
+hosts, and established separate real local Auth sessions for operator, owner,
+Living apex and the community subdomain. The first run exposed a Playwright
+cookie-list filter that included the apex cookie in the subdomain list. The
+fixture retry checked actual Chromium request headers in both directions and
+confirmed each session stayed on its own host. Both widths used synthetic
+hostnames and the real request proxy. Hosted DNS and redirect verification
+remain release gates. [Configured host browser case](../../e2e-local/distinct-host-auth.spec.ts)
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Managed required cases and first focus results | `36cef727e73c393c3edfdd4cfa3a02e8e5f097dc2d9ed051fd12ed366c47067c` |
 | Inspection correction and connected tour history | `d455309236568c26e6e3ca3ea75341f0d3e17a6ff1db39bc3c07ce26accc9860` |
 | Product source comparison | `e3dbc77215d3b2e6db5b5fe00abfe6cebc8c6186763f6c5118f627e7c88ccdaa` |
 | Static and unit tests | `19a64b0977529320a3fbafd44e934b0f4484bdd06d8c04699e451f5b21ac0437` |
+| Professional assessment entry and repeated required cases | `fe13d63ea6552340b643525ed4061aa3d881b6f49055a242f60118334470366a` |
+| Configured HTTPS Auth and routing at both widths | `f32abc96cc12750a9d5dfa1153600d51ac3e7fbd324b3a7ef7c102d3f88f392d` |
+| Follow-on static and unit tests | `bb2919ba5b9143fb3ccdb58bf4ca683df1caaaaec4024cd6fa7875832c9c7edd` |
+| Follow-on standalone browser suite | `12c33141e8f102806b3359ded0c1f8d9f8b0a8d1d1696242c6adacef4d6bdaf0` |
+| Live private Cloud preview | `4e9e9706958a98d9b1b53c8a9c775b06fe81bd355fefa915119d55a782b4f5d4` |
 
 ## Continuity and recovery qualification on 274 migrations
 
-The private Cloud preview serves `cbe0c8d` with build `AO4HKpOQZuZlBYGkndjKv`.
+The preceding private Cloud preview served `cbe0c8d` with build `AO4HKpOQZuZlBYGkndjKv`.
 Its managed build `VUhILEQ54-Y47eSRVbUzF` passed 32 connected browser cases.
 The exact application passed 2,210 unit tests, 379 standalone browser
 cases and 137 live preview checks. Lint, TypeScript, migration and
