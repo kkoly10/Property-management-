@@ -14,9 +14,11 @@ function save(page: Page) {
 
 test("Spanish portal preferences share one verified account record", async ({ page, browser, baseURL }, testInfo) => {
   expect(baseURL).toBe("http://127.0.0.1:3283");
-  const { org, admin, resident, ownerB, command, read, password } = await prepareLocalMaintenance();
+  const { org, admin, resident, ownerB, separateProperty, periodStart, command, read, password } = await prepareLocalMaintenance();
   const { ownerEntityId } = command(admin, `create_owner_entity(${org},'Synthetic resident-owner','person',
     ${quote(resident.email)},null,${quote(randomUUID())})`);
+  command(admin, `create_ownership_interest(${org},${quote(separateProperty)},${quote(ownerEntityId)},0.5,
+    ${quote(periodStart)},null,${quote(randomUUID())})`);
   const token = createHash("sha256").update(randomUUID()).digest("hex");
   const { invitationId } = command(admin, `invite_relationship_user(${org},${quote(resident.id)},'owner_entity',${quote(ownerEntityId)},
     ${quote(resident.email)},'en-US','crecy_owner',${quote(token)},${quote(token.slice(0, 10))},${quote(randomUUID())})`);
