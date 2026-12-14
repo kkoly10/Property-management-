@@ -465,6 +465,103 @@ test("a professional operator resumes setup and imports the first portfolio in S
       });
     });
 
+    await test.step("deliberately record ownership for the first imported property without inviting anyone", async () => {
+      const switcher = first.getByTestId("organization-switcher");
+      const organizationId = await switcher.getAttribute("data-active-organization-id");
+      const propertyId = await first.getByRole("option", { name: `${propertyName} · CAD`, exact: true }).getAttribute("value");
+      if (!organizationId || !propertyId) throw new Error("Could not identify the exact first imported property and workspace.");
+
+      const ownerName = `Synthetic portfolio owner ${nonce}`;
+      const { ownerEntityId, status } = nativeSql<{ ownerEntityId: string; status: string }>(`
+        begin;
+        set local role authenticated;
+        set local request.jwt.claim.sub=${literal(actor)};
+        select public.create_owner_entity(${literal(organizationId)}::uuid,${literal(ownerName)},'person',null,null,
+          ${literal(randomUUID())});
+        commit;
+      `);
+      expect(status).toBe("active");
+      const query = new URLSearchParams({ setupWorkspace: organizationId, setupProperty: propertyId, lang: "es-MX" });
+      const directoryPath = `/app/owners?${query}`;
+      const ownerPath = `/app/owners/${ownerEntityId}`;
+      const detailPath = `${ownerPath}?${query}`;
+      const setupLink = first.getByRole("link", { name: "Abre la configuración de propietarios (en inglés)", exact: true });
+      await expect(setupLink).toHaveAttribute("href", directoryPath);
+      await setupLink.press("Enter");
+      await expect(first).toHaveURL(`${baseURL}${directoryPath}`);
+      await expect(first.getByRole("heading", { name: "Owners", exact: true })).toBeVisible();
+      await expect(first.getByText("Set up property ownership", { exact: true })).toBeVisible();
+      await expect(first.getByText(propertyName, { exact: true })).toBeVisible();
+      const owner = first.getByRole("link", { name: new RegExp(ownerName) });
+      await expect(owner).toHaveAttribute("href", detailPath);
+      await owner.press("Enter");
+      await expect(first).toHaveURL(`${baseURL}${detailPath}`);
+      await expect(first.getByRole("heading", { name: ownerName, exact: true })).toBeVisible();
+      await expectNarrow(first);
+
+      const staleProperty = new URLSearchParams(query);
+      staleProperty.set("setupProperty", randomUUID());
+      await second.goto(`${ownerPath}?${staleProperty}`);
+      await expect(second.getByText("Property ownership setup unavailable", { exact: true })).toBeVisible();
+      await expect(second.getByRole("button", { name: "Add interest", exact: true })).toHaveCount(0);
+      const staleWorkspace = new URLSearchParams(query);
+      staleWorkspace.set("setupWorkspace", randomUUID());
+      await second.goto(`/app/owners?${staleWorkspace}`);
+      await expect(second).toHaveURL(`${baseURL}/app?lang=es-MX`);
+
+      const property = first.getByRole("combobox", { name: "Property", exact: true });
+      const share = first.getByLabel("Share (%)", { exact: true });
+      const from = first.getByLabel("Effective from", { exact: true });
+      const to = first.getByLabel("Effective to (optional)", { exact: true });
+      const add = first.getByRole("button", { name: "Add interest", exact: true });
+      await expect(property).toHaveValue(propertyId);
+      await expect(property).toBeDisabled();
+      await expect(share).toHaveValue("");
+      await expect(from).toHaveValue("");
+      await expect(to).toHaveValue("");
+      await expect(add).toBeDisabled();
+
+      const readOwnership = () => nativeSql<{ interests: unknown[]; invitations: number; portalRelationships: number; notificationJobs: number }>(`
+        select jsonb_build_object(
+          'interests',coalesce((select jsonb_agg(jsonb_build_object('propertyId',i.property_id,'ownerEntityId',i.owner_entity_id,
+            'fraction',i.ownership_fraction,'effectiveFrom',i.effective_from,'effectiveTo',i.effective_to))
+            from public.ownership_interests i where i.organization_id=o.id),'[]'::jsonb),
+          'invitations',(select count(*) from public.invitations i where i.organization_id=o.id),
+          'portalRelationships',(select count(*) from public.user_relationships r where r.organization_id=o.id),
+          'notificationJobs',(select count(*) from private.notification_jobs n where n.organization_id=o.id))
+        from public.organizations o where o.id=${literal(organizationId)}::uuid and o.slug=${literal(slug)};
+      `);
+      const noDelivery = { invitations: 0, portalRelationships: 0, notificationJobs: 0 };
+      expect(readOwnership()).toEqual({ interests: [], ...noDelivery });
+      const effectiveFrom = "2025-01-01";
+      await share.fill("100");
+      await expect(add).toBeDisabled();
+      await from.fill(effectiveFrom);
+      const posted = first.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/ownership-interests"
+        && response.request().method() === "POST");
+      await add.press("Enter");
+      const response = await posted;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON()).toEqual({ organizationId, propertyId, ownerEntityId, ownershipFraction: 1, effectiveFrom });
+      await expect(first.getByText("Property ownership recorded", { exact: true })).toBeVisible();
+      await expect(first.getByRole("heading", { name: propertyName, exact: true })).toBeVisible();
+      await expect(add).toHaveCount(0);
+      await first.getByRole("link", { name: "Return to command center", exact: true }).press("Enter");
+      await expect(first).toHaveURL(`${baseURL}/app?lang=es-MX`);
+      await expect(switcher).toHaveAttribute("data-active-organization-id", organizationId);
+
+      const persisted = readOwnership();
+      expect(persisted).toEqual({ interests: [{ propertyId, ownerEntityId, fraction: 1, effectiveFrom, effectiveTo: null }], ...noDelivery });
+      await testInfo.attach("professional ownership setup after first import", {
+        contentType: "application/json",
+        body: JSON.stringify({ organizationId, propertyId, locale: "es-MX", existingOwnerExplicitlySelected: true,
+          exactPropertyPreselected: true, stalePropertyRejected: true, staleWorkspaceRejected: true,
+          shareAndDatesInitiallyBlank: true, exactInterestRecorded: true, returnedToCommandCenter: true,
+          interestCount: persisted.interests.length, invitations: persisted.invitations,
+          portalRelationships: persisted.portalRelationships, notificationJobs: persisted.notificationJobs }),
+      });
+    });
+
     await test.step("retry unavailable setup progress without losing the live dashboard scope", async () => {
       const scopes = first.getByRole("region", { name: "Filtros del centro de operaciones" });
       const property = scopes.getByRole("combobox", { name: "Propiedad", exact: true });
