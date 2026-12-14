@@ -365,7 +365,16 @@ existing command.
 
 ## Latest local qualification
 
-The private Cloud preview serves `80f6ef5` on the 276-expand and
+The private Cloud preview serves `cd33d388` on the 277-expand and seven-contract
+schema. Connected cases reopened the exact assisted possession receipt after
+a later validation and recovered the original vendor correction after a lost
+response. The same candidate passed 25 required and ten focused connected
+cases, 2,289 unit tests, 379 standalone browser cases, both configured local
+HTTPS cases, and live preview checks. The physical upgrade, reopened restore
+and nine native concurrency cases passed on the exact schema.
+[Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#retained-receipts-and-vendor-correction-on-277-migrations)
+
+The private Cloud preview previously served `80f6ef5` on the 276-expand and
 seven-contract schema. An interrupted inspection reschedule replayed the
 same submission at 320px after the operator independently checked the exact
 saved appointment. The Spanish public account links retained the selected
@@ -440,7 +449,7 @@ revision passed 25 required connected cases, five focused cases, 2,189 unit
 tests and 379 standalone browser cases. Those runs used disposable local
 services. [Exact results and verification seals](./CONNECTED_E2E_VERIFICATION_REPORT.md#expanded-workflow-recovery-on-272-migrations)
 
-## Staged local verification on 277 migrations
+## Detailed local verification on 277 migrations
 
 The `d41d691` candidate preserves a property possession receipt after a
 new assisted validation becomes current. Its PostgreSQL fixture recovered
@@ -451,7 +460,8 @@ is `a05795731c6441dd5e7eb33c1849042e8c435d27c475192b033ad18c84fff30d`.
 The 276-to-277 physical replay added one authenticated-only read routine.
 The existing catalog, 30 linked record sets, and three private Storage
 objects were preserved. The reopened restore took 1,737 ms in the local
-fixture. Its seal is `cf921274eb267b2b8a13d0c0b9621c28005d7f`.
+fixture. Its seal is
+`cf921274eb267b2b8a13d0c0b9623a8ceb1e381ed630f4f683a3d44227005d7f`.
 
 All nine native cases passed on the 277 schema while the qualified preview
 remained stable. The native matrix seal is

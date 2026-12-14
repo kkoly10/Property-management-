@@ -1,8 +1,49 @@
 # Connected browser verification
 
+## Retained receipts and vendor correction on 277 migrations
+
+The private Cloud preview serves `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`
+on 277 expand and seven contract migrations. Live route checks passed after
+switching from `80f6ef5`, which remains available for rollback.
+
+Connected Chromium recovered the original vendor correction after the committed
+response was lost. The retry kept the reviewed submission and opened the
+original receipt. PostgreSQL recorded one reversal journal, audit event and
+outbox event. The assisted import reopened its original release receipt after
+a newer validation and denied a read for the sibling property. Both Spanish
+landlord flows showed the correct setup steps before workspace creation.
+
+All 25 required and ten focused connected cases passed across two managed
+runs. The first assisted-import run found its original release but attempted
+the newer upload on the import picker. The revised fixture uploaded it from
+Documents. The combined evidence pins the unchanged application and unchanged
+cases to their exact source files. All 2,289 unit tests, 379 standalone browser
+cases, and both configured HTTPS cases at 390px and 1280px passed. The HTTPS
+run used separate operator, owner, Living and community sessions. All five
+provider counters were zero and the disposable managed stack stopped normally.
+
+The first isolated HTTPS run failed before Chromium because it carried an older
+catalog baseline file. The verified 276 catalog matched the recorded baseline
+digest and the 277 observation matched the managed digest. A fresh local HTTPS
+stack then passed the same catalog, isolation and provider checks.
+
+The 276-to-277 physical upgrade and reopened restore preserved the prior
+catalog entries, 30 linked record sets and three private Storage objects.
+Nine native PostgreSQL concurrency cases also passed on the exact 277 schema.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Combined connected Chromium and catalog | `7a751d3f84e0533bf5e717b784a7b9d32483d7a7d0aab8c86d5aa9dd5aa6b00d` |
+| Unit and static checks | `7319b3102bffec36683cf359e8fdf021094a28f9163dc15c80e846c437bdd20c` |
+| Standalone Chromium and route checks | `1dbed68491c3696a9007f6f5dfc87c6421d34b053b3731db292bb300548f04dc` |
+| Configured HTTPS and Auth | `052ca760b7fd9c0306b811906cf44d54c05a61911c92e200deb1ee5773a59549` |
+| Physical upgrade and reopened restore | `cf921274eb267b2b8a13d0c0b9623a8ceb1e381ed630f4f683a3d44227005d7f` |
+| Native concurrency | `3c54ccccf4717cd32bbd6d085b8f3c7012c5505b4c570eb4b4d4dd71b14281f0` |
+| Live private Cloud preview | `16cd31eb0655a0445eef28c9be48112a725d407a3faab548e21c42744d5274f6` |
+
 ## Appointment recovery and Spanish account navigation on 276 migrations
 
-The private Cloud preview serves `80f6ef5` with build `m0QxydsMYtdRND5-IwMEJ`.
+The private Cloud preview served `80f6ef5` with build `m0QxydsMYtdRND5-IwMEJ`.
 The live checks passed after switching from `ea7ebb2`, the immediate rollback
 build. Both revisions use the same 276 expand and seven contract migrations.
 
