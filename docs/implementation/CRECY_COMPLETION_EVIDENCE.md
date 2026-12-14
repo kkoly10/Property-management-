@@ -365,7 +365,18 @@ existing command.
 
 ## Latest local qualification
 
-The private Cloud preview serves `cd33d388` on the 277-expand and seven-contract
+The private Cloud preview serves `df40785` on the 279-expand and seven-contract
+schema. Recipient notice history and exact delivery reads passed in the
+browser and PostgreSQL. The owner statement correction preserves the draft
+and the recorded remittance when the accounting rule refuses the correction.
+The checkpoint passed 2,306 unit tests, 384 standalone Chromium cases, 25
+required and ten focused connected cases, both configured HTTPS viewport
+checks, nine native concurrency cases, the populated announcement upgrade
+and the physical restore. The private preview's gateway returned HTTP 200
+for all new announcement routes.
+[Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#announcement-history-and-statement-recovery-on-279-migrations)
+
+The private Cloud preview previously served `cd33d388` on the 277-expand and seven-contract
 schema. Connected cases reopened the exact assisted possession receipt after
 a later validation and recovered the original vendor correction after a lost
 response. The same candidate passed 25 required and ten focused connected
@@ -518,7 +529,7 @@ provider counters were zero and the isolated stack stopped normally. The
 connected evidence seal is
 `fe32f9b4ea7ca61b12c00bfdf1e457ffeed1e34155907790de7353d51b85861a`.
 
-## Staged recipient announcement and owner statement work
+## Detailed recipient announcement and owner statement verification
 
 The `af2e5d4` application on 279 expand migrations limits dashboard notices
 to three in Living and four in Owner. An authorized recipient can page older
@@ -567,7 +578,9 @@ delivery was denied through Owner. Spanish navigation retained its locale,
 and the English notice retained its original language. The isolated stack
 stopped normally with all five provider counters at zero. Its seal is
 `8cd45a713ffad8b8bbbb1d206d616a74f19c7af6f2290deb61e99f3b649a0d40`.
-Configured HTTPS and standalone qualification remain pending.
+Configured HTTPS and standalone qualification passed. The standalone run
+added fixture IDs for the new announcement detail routes and verified all
+five new announcement pages at 390px.
 
 ## Decisions and external evidence still required
 

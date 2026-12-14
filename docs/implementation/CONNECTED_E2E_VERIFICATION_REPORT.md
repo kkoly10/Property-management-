@@ -1,8 +1,58 @@
 # Connected browser verification
 
+## Announcement history and statement recovery on 279 migrations
+
+The private Cloud preview serves `df40785` with build `1iIpJdHrn7USZ1FajLfVU`
+on 279 expand and seven contract migrations. `cd33d388` remains available
+for rollback. The gateway returned HTTP 200 for the home page and the
+announcement registers and exact detail routes in Operator, Living and Owner.
+
+On the same application source, managed build `Q6Fnlr05l08w2_ghG75Dk` passed
+25 required and ten focused cases at `534daa7`. The resident home kept three
+newer notices in its preview. History opened the original full notice by
+its exact delivery ID. The attempted Owner link was denied and Spanish
+navigation preserved the English notice language. The configured local HTTPS
+build `mbLMgEtw9rgh4InLdSuk6` passed at 390px and 1280px, with independent
+operator, owner, Living apex and community sessions. Both disposable stacks
+stopped normally and recorded zero events in all five provider counters.
+
+Native PostgreSQL observed a statement correction waiting on a committed
+remittance. The existing accounting rule refused the correction. The prior
+statement and its balanced remittance survived, and the refusal recorded no
+correction effects. The other native announcement case paged 53 deliveries
+and recovered the exact original notice within the persisted recipient scope.
+The full nine-case concurrency matrix passed on the 279 schema.
+
+The physical upgrade reopened the stopped archive with the earlier catalog
+entries, 30 linked record sets and three private Storage objects. A separate
+populated upgrade applied the 279 migration after four announcements and
+four deliveries already existed. Its before and after hashes matched for
+the notices, deliveries, relationships, notification jobs, audit and outbox
+records. Both owner and resident access retained their exact delivery scope.
+
+All 2,306 unit tests passed with TypeScript, scoped lint, and the migration
+and schedule checks. Standalone discovery initially stopped at an unlisted
+announcement detail fixture. The `df40785` correction only changed
+`e2e/mobile.spec.ts` and added exact preview IDs for the new detail routes.
+All 384 standalone Chromium cases passed, including each new announcement
+page at 390px. Both revisions have identical application, migration and
+connected fixture files.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Connected Chromium and catalog | `8cd45a713ffad8b8bbbb1d206d616a74f19c7af6f2290deb61e99f3b649a0d40` |
+| Full unit and static checks | `4a4029fa8642d11660b38cfe06121de95d9940776abc8b9f58e57e043f06402a` |
+| Standalone Chromium and route checks | `7855f2853add00d62cc7613196db4aee53bbfff75faa6541aa955cc4aa829272` |
+| Configured HTTPS and Auth | `09d8cdde26d2e56ae9b12d20daa0e01f76d94f0175bbd2f2c920e757a6b6030a` |
+| Physical upgrade and reopened restore | `2381b64d923521af598cd3254364d91187f459a92e6f92d9514ae4085c24cdc5` |
+| Populated announcement upgrade | `d4ef1bde103bc48dac957cef8c0e6c1603f54d77a5100402c9c32c37e5d36f8f` |
+| Native concurrency | `193cf125ce063f9cb8fd5d615d7656275ec58ef0c989ac34ae93b61be1031224` |
+| Live private Cloud preview | `24b928912149ea0fb2ba755af2fb5e1fa3ca6b4fb4ee08e791b0c45b7127e375` |
+| Live announcement route checks | `51618cea579aaa52399110c88c108571236091682ba71988b9730511cab5490d` |
+
 ## Retained receipts and vendor correction on 277 migrations
 
-The private Cloud preview serves `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`
+The private Cloud preview served `cd33d388` with build `UuLfjaEiXyTKqWwpvSZ2o`
 on 277 expand and seven contract migrations. Live route checks passed after
 switching from `80f6ef5`, which remains available for rollback.
 
