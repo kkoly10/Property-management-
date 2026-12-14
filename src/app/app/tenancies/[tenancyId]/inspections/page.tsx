@@ -61,6 +61,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const canManageTemplates = canManage && context.active.customerPath === "property_manager";
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.trim().slice(0, 80) : "";
   const requestedVersion = queueRecordId(query.evidenceVersion);
+  const appointments = inspectionAppointments.safeParse(appointmentResult?.data);
   const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions, auth] = await Promise.all([
     canManage && record?.finalizedAt
       ? client.rpc("get_condition_inspection_delivery_options", { ...scope, p_inspection_id: record.id })
@@ -74,7 +75,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
     canManage && record?.finalizedAt && record.purpose === "move_out"
       ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: record.id }) : null,
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
-    editing ? client.auth.getUser() : null,
+    editing || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
   ]);
   const actorId = auth?.error ? null : auth?.data.user?.id;
   const recipients = inspectionDeliveryOptions.safeParse(deliveryOptions?.data);
@@ -84,7 +85,6 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const previous = inspectionDetail.safeParse(previousRecord?.data);
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
-  const appointments = inspectionAppointments.safeParse(appointmentResult?.data);
   const repairs = z.array(z.object({ itemIndex: z.number().int(), requestId: z.uuid(), reference: z.string() })).safeParse(repairOptions?.data);
   const findings = record && repairs.success ? record.checklist.flatMap((item, index) =>
     item.condition === "needs_attention" && !repairs.data.some((repair) => repair.itemIndex === index)
@@ -184,7 +184,8 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
         <InspectionDepositNoticeForm organizationId={organizationId} tenancyId={tenancyId.data} inspectionId={record.id} options={notices.data} />
       </section>
     ) : null}
-    {appointments.success ? <InspectionAppointmentPanel organizationId={organizationId} tenancyId={tenancyId.data}
+    {appointments.success ? <InspectionAppointmentPanel key={`${organizationId}/${actorId ?? "unverified"}/${tenancyId.data}`}
+      organizationId={organizationId} actorId={actorId ?? null} tenancyId={tenancyId.data}
       record={record} appointments={appointments.data} pageIsOlder={appointmentCursor.success} />
       : appointmentResult && appointmentResult.error?.code !== "PGRST202"
         ? <p role="alert">Inspection appointments could not be loaded.</p> : null}

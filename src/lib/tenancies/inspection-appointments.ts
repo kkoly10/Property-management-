@@ -34,6 +34,7 @@ export type InspectionAppointment = z.infer<typeof appointment>;
 
 const commandFields = z.object({
   organizationId: z.uuid(),
+  expectedActorId: z.uuid(),
   tenancyId: z.uuid(),
   id: z.uuid(),
   operationId: z.uuid(),
@@ -52,4 +53,15 @@ export const inspectionAppointmentCommand = z.discriminatedUnion("command", [
   commandFields.extend({ command: z.literal("link_report"), inspectionId: z.uuid() }),
 ]);
 
-export const inspectionAppointmentReceipt = appointment.pick({ id: true, version: true, status: true });
+export type InspectionAppointmentAction = z.infer<typeof inspectionAppointmentCommand>["command"];
+const inspectionAppointmentReceipt = appointment.pick({ id: true, version: true, status: true });
+const expectedStatus = { schedule: "scheduled", change: "scheduled", cancel: "canceled", link_report: "report_linked" } as const;
+
+export function readInspectionAppointmentReceipt(data: unknown, attempt: {
+  id: string; expectedVersion: number; command: InspectionAppointmentAction;
+}) {
+  const receipt = inspectionAppointmentReceipt.safeParse(data);
+  if (!receipt.success || receipt.data.id !== attempt.id || receipt.data.version !== attempt.expectedVersion + 1
+    || receipt.data.status !== expectedStatus[attempt.command]) return null;
+  return receipt.data;
+}

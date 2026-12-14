@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import type { ActionState } from "@/lib/actions/state";
-import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { inspectionAppointmentCommand, inspectionAppointmentReceipt } from "@/lib/tenancies/inspection-appointments";
+import { inspectionAppointmentCommand, readInspectionAppointmentReceipt } from "@/lib/tenancies/inspection-appointments";
+
+const rejectedCodes = new Set(["22023", "23505", "23514", "28000", "40001", "42501", "P0002"]);
 
 const errors: Record<string, string> = {
   INSPECTION_APPOINTMENT_LOCAL_TIME_INVALID: "This time is skipped or repeated in the property's time zone. Choose another time.",
@@ -23,9 +23,15 @@ const errors: Record<string, string> = {
   IDEMPOTENCY_CONFLICT: "This form was already submitted. Reload before making changes.",
 };
 
-export async function recordInspectionAppointmentAction(_state: ActionState, form: FormData): Promise<ActionState> {
+export type InspectionAppointmentResult =
+  | { status: "success"; receipt: NonNullable<ReturnType<typeof readInspectionAppointmentReceipt>> }
+  | { status: "error"; message: string }
+  | { status: "uncertain" };
+
+export async function recordInspectionAppointmentAction(form: FormData): Promise<InspectionAppointmentResult> {
   const parsed = inspectionAppointmentCommand.safeParse({
-    organizationId: form.get("organizationId"), tenancyId: form.get("tenancyId"), id: form.get("id"),
+    organizationId: form.get("organizationId"), expectedActorId: form.get("expectedActorId"),
+    tenancyId: form.get("tenancyId"), id: form.get("id"),
     operationId: form.get("operationId"), expectedVersion: form.get("expectedVersion"), command: form.get("command"),
     purpose: form.get("purpose"), scheduledLocal: form.get("scheduledLocal"),
     assigneeMembershipId: form.get("assigneeMembershipId") || null, reason: form.get("reason"),
@@ -33,26 +39,37 @@ export async function recordInspectionAppointmentAction(_state: ActionState, for
   });
   if (!parsed.success) return { status: "error", message: "Check the appointment details and try again." };
   const input = parsed.data;
-  const organizationId = await getActiveOrganizationId();
-  if (organizationId !== input.organizationId) return { status: "error", message: "Open the tenancy in its own workspace." };
-  const scheduling = input.command === "schedule" || input.command === "change";
-  const { data, error } = await (await createClient()).rpc("record_tenancy_inspection_appointment", {
-    p_organization_id: organizationId, p_tenancy_id: input.tenancyId,
-    p_appointment_id: input.id, p_expected_version: input.expectedVersion, p_operation_id: input.operationId,
-    p_action: input.command, p_purpose: input.command === "schedule" ? input.purpose : null,
-    p_scheduled_local: scheduling ? input.scheduledLocal : null,
-    p_assignee_membership_id: scheduling ? input.assigneeMembershipId : null,
-    p_reason: input.command === "cancel" ? input.reason : null,
-    p_inspection_id: input.command === "link_report" ? input.inspectionId : null,
-  });
-  if (error) return { status: "error", message: errors[error.message] ?? "The appointment could not be saved. Reload and try again." };
-  const receipt = inspectionAppointmentReceipt.safeParse(data);
-  const status = input.command === "cancel" ? "canceled" : input.command === "link_report" ? "report_linked" : "scheduled";
-  if (!receipt.success || receipt.data.id !== input.id || receipt.data.version !== input.expectedVersion + 1
-    || receipt.data.status !== status) {
-    return { status: "error", message: "The appointment save could not be confirmed. Retry the same form." };
+  try {
+    const context = await getOrganizationContext();
+    if (context.state === "error") return { status: "uncertain" };
+    if (context.state !== "active" || context.active.organizationId !== input.organizationId) {
+      return { status: "error", message: "The workspace changed. Open the tenancy in its own workspace." };
+    }
+    const client = await createClient();
+    const { data: auth, error: authError } = await client.auth.getUser();
+    if (authError?.name === "AuthRetryableFetchError") return { status: "uncertain" };
+    if (authError || auth.user?.id !== input.expectedActorId) {
+      return { status: "error", message: "Sign in as the original operator to save this appointment." };
+    }
+
+    const scheduling = input.command === "schedule" || input.command === "change";
+    const { data, error } = await client.rpc("record_tenancy_inspection_appointment", {
+      p_organization_id: input.organizationId, p_tenancy_id: input.tenancyId,
+      p_appointment_id: input.id, p_expected_version: input.expectedVersion, p_operation_id: input.operationId,
+      p_action: input.command, p_purpose: input.command === "schedule" ? input.purpose : null,
+      p_scheduled_local: scheduling ? input.scheduledLocal : null,
+      p_assignee_membership_id: scheduling ? input.assigneeMembershipId : null,
+      p_reason: input.command === "cancel" ? input.reason : null,
+      p_inspection_id: input.command === "link_report" ? input.inspectionId : null,
+    });
+    if (error) return rejectedCodes.has(error.code)
+      ? { status: "error", message: errors[error.message] ?? "The appointment could not be saved. Check your access and try again." }
+      : { status: "uncertain" };
+    const receipt = readInspectionAppointmentReceipt(data, input);
+    if (!receipt) return { status: "uncertain" };
+    revalidatePath(`/app/tenancies/${input.tenancyId}/inspections`);
+    return { status: "success", receipt };
+  } catch {
+    return { status: "uncertain" };
   }
-  const path = `/app/tenancies/${input.tenancyId}/inspections`;
-  revalidatePath(path);
-  redirect(input.command === "link_report" ? `${path}?inspection=${input.inspectionId}#inspection-appointments` : `${path}#inspection-appointments`);
 }

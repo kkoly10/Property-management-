@@ -41,7 +41,7 @@ it("shows the actual scheduled time and leads to the exact appointment without a
   expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, null);
   expect(followUpKind.safeParse(appointment.kind).success).toBe(false);
 
-  render(<InspectionAppointmentPanel organizationId={organizationId} tenancyId={tenancyId} record={null} pageIsOlder={false}
+  render(<InspectionAppointmentPanel organizationId={organizationId} actorId={null} tenancyId={tenancyId} record={null} pageIsOlder={false}
     appointments={{ timeZone, canManage: false, allowedPurposes: [], candidates: [], history: [], nextCursor: null,
       planned: [{ id: inspectionAppointmentId, purpose: "move_in", scheduledLocal, startsAt, timeZone, status: "scheduled", version: 1,
         inspectionId: null, cancellationReason: null, assigneeMembershipId: null, assigneeLabel: null, assignmentEnded: true, episodeEnded: false }],
