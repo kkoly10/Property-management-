@@ -1,5 +1,53 @@
 # Connected browser verification
 
+## Vendor directory and setup recovery on 275 migrations
+
+Application revision `954d604` added the bounded vendor directory, direct
+vendor detail, a scoped setup retry on the professional dashboard, and
+Spanish presentation of the exact rental record. All 2,234 unit tests
+passed. Lint on changed files, full TypeScript, migration and schedule checks
+passed on the same revision.
+
+The vendor fixture paged all 57 authorized vendors in groups of 25, 25 and
+seven across tied display names. Its scope checks covered foreign and stale
+cursors, archived detail, denial after membership expiry, and existing vendor
+assignment. The 274→275 physical PostgreSQL upgrade added the reviewed
+index and three routines. The clean catalog and reopened backup matched
+apart from the restore fixture identity table. The restore retained all 30
+linked record sets, the three private Storage objects, both bucket settings,
+and the prior routine owners and grants. The 599-byte restricted PDF matched
+its digest and the authorized applicant and reviewer could reopen it.
+
+Managed build `G-Xe0jMrHJ7-_-Dsb9mgR` passed all 25 required cases and four
+focused cases. Those four exercised the professional dashboard retry, both
+Spanish landlord first actions and the archived vendor. During the dashboard
+check, a disposable direct read failed while the command center still showed
+the selected property, book and dates. Restoring the original grants and
+following the retry recovered the setup progress. The connected vendor case
+showed 28 archived vendors, reopened an exact older record and reduced the
+archived count to 27 after a status change. The stale cursor offered a
+restart and property-scoped staff were denied. All five provider counters
+were zero and the stack stopped normally.
+
+The first managed check used the clean Unix-socket catalog as its baseline.
+The rerun compared the managed stack with the verified 274 managed catalog
+and checked that the four added objects matched the physical restore. The
+standalone build `raxoDlAHW4khwJxUBTwmE` passed all 379 browser cases.
+
+The exact 275-migration concurrency run passed the seven core PostgreSQL
+cases, the work-order recovery case, and the vendor directory case.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Native vendor directory | `0951f8ced8d4ddf14b6a13b14af0d0d62bc5a17ba411d337e0bbc31fb6aae60d` |
+| Physical migration and restore | `1d0e17c198820335065ef47390ccd7f55c02200403936c87a3941b93d2cfff26` |
+| Exact native concurrency and supplements | `5efb6b0887cb253270bd7c8cbf00dbee2aef156f55352520b9da3f1bda4ba90e` |
+| Static and unit tests | `84e2f75df4862263171ac4cdbb6610a7ce70436cc37f313cafb8eae3102513ca` |
+| Standalone browser suite | `963a7f05e61d2af2c7bf73809af7a31c2e1c62d6e3672f9972c5d9012d5d7150` |
+| Managed connected browser suite and catalog | `6246af78389037fd0497b128adf900bd3d4c04a620cbb7c98a1a13daa165b2c3` |
+| Managed catalog baseline recheck | `b71f528d0e2b3bbb8db824b2aee483b0a6819dbfc458caf455d05a6bb34ed73b` |
+| Native strict migration provenance | `ce2b812da0fb9501d866fd09522e23aa8fe930ad05a8de40688ad1d56a324e3d` |
+
 ## Historical access and signup recovery on 274 migrations
 
 The private Cloud preview serves `fe2e97d` with build `ON1UdvzUKjSklrJLODvRn`.
