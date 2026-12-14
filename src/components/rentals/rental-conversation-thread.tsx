@@ -38,7 +38,7 @@ export function RentalConversationThread({
   const operation = useRef<string | null>(null);
   const [earlier, setEarlier] = useState<ReturnType<typeof conversationHistoryPage.parse> | null>(null);
   const messages = earlier?.messages ?? state.messages;
-  const nextId = earlier ? earlier.nextId : state.messages.length === 100 ? state.messages[0]?.id : null;
+  const nextId = earlier ? earlier.nextId : state.nextId;
 
   const inputId = `conversation-reply-${state.reference}`;
 
