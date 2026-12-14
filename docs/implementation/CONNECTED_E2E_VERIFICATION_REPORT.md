@@ -47,6 +47,12 @@ A second isolated run mounted the same build read-only and passed all 25
 required connected cases. The browser and PostgreSQL readbacks passed, the
 disposable stack stopped, and the five provider counters stayed at zero.
 
+Configured local HTTPS build `QtPAKwQy-HFyUH5YNnj8s` passed at 390px and
+1280px. Operator, Owner and Living sessions landed on scoped routes and
+kept host-only cookies. Marketing, rental and community routing checks
+passed, with the exact owner statement fixture recovered on its authorized
+host. The disposable stack stopped with all five provider counters at zero.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Embedded schema suite | `8dbca2d2545cc7f31545444ba5d07de4436721366187c8fdf19b297d46c1a156` |
@@ -59,6 +65,7 @@ disposable stack stopped, and the five provider counters stayed at zero.
 | Full unit suite and static checks | `1bc89030212ac8fe08889fcb69b75b0ab3c25b724623d43cf2e94b72caadbd62` |
 | Native PostgreSQL concurrency and supplementary cases | `4db5b0dba6216e2392dae915ec954b9f1f1d966a0ddb0d3dd816e5cb144807b1` |
 | Required connected suite on the same compiled build | `086d704142473cc84ce5e33e480812add16d8691c83abc5fa43cc40d2f6235f9` |
+| Configured HTTPS routing and host-only Auth at both widths | `80401d5ab47a1a588afa091c8aa6b44132fcfb21023c7a0760e588a80e177d87` |
 
 ## Announcement history and statement recovery on 279 migrations
 
