@@ -475,6 +475,15 @@ interface RecordManualPaymentRequest {
 interface RecordManualPaymentResponse { paymentId:string; publicReference:string; receiptDocumentId:string; reconciliationStatus:'unreconciled'; }
 ```
 
+The operator form captures the verified actor, selected workspace, payment
+body, and UUID idempotency key at review. It sends the actor with
+`x-crecy-expected-actor-id` and the key with `Idempotency-Key`. With the review
+header present, the route checks the authenticated actor and canonical active
+workspace before calling the payment command. A mismatch returns HTTP 409
+with `REVIEW_SCOPE_CHANGED`. An unconfirmed submission keeps the same actor,
+key, and payment body to recover the original receipt. Authorized callers can
+also use the existing explicit-organization request without the review header.
+
 Permission: property-scoped `finance.manage`.  
 Rules: allocations sum equals payment; required reason; evidence required above configurable threshold; duplicate external reference warning/conflict; balanced journal; immutable audit.  
 Events: `manual_payment.recorded`, `payment.allocated`, `receipt.generated`, `reconciliation_exception.created`.

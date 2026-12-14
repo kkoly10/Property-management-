@@ -13,6 +13,8 @@ const manualPaymentAllocationSchema = z.object({
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
+export const manualPaymentActorHeader = "x-crecy-expected-actor-id";
+
 export const recordManualPaymentSchema = z.object({
   organizationId: z.uuid(),
   tenancyId: z.uuid(),

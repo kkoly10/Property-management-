@@ -74,6 +74,11 @@ export async function prepareRepeatTenancy() {
   const { organizationId } = service<{ organizationId: string }>(`create_organization_as_actor(${quote(owner.id)},'Repeat tenancy fixture',
     ${quote(`repeat-${nonce}`)},'property_manager','US','en-US',${quote(zone)},
     'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()})`);
+  function createAlternateWorkspace() {
+    return service<{ organizationId: string }>(`create_organization_as_actor(${quote(owner.id)},'Repeat tenancy alternate',
+      ${quote(`repeat-alt-${nonce}`)},'property_manager','US','en-US',${quote(zone)},
+      'operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',${key()})`).organizationId;
+  }
   const org = quote(organizationId);
   const book = op<{ operatingEntityId: string; accountingBookId: string }>(`create_operating_entity_and_book(
     ${org},'Synthetic Repeat LLC','Synthetic Repeat','US','company','USD','Repeat tenancy book',${key()})`);
@@ -243,6 +248,34 @@ export async function prepareRepeatTenancy() {
       where p.organization_id=${org} and p.id=${quote(paymentId)};`);
   }
 
+  function manualPaymentOperationEvidence(operationKey: string, alternateId: string, reference: string) {
+    const organizations = `(${org},${quote(alternateId)})`;
+    return sql<{
+      operations: { organizationId: string; actorId: string; status: number; receipt: unknown }[];
+      payments: number; journals: number; receipts: number; allocations: number; auditCount: number; outboxCount: number;
+    }>(`begin read only; with matching_payment as (
+      select p.id,p.organization_id,p.receipt_document_id from public.payments p
+      where p.organization_id in ${organizations} and p.manual_external_reference=${quote(reference)}
+    ) select jsonb_build_object(
+      'operations',(select coalesce(jsonb_agg(jsonb_build_object('organizationId',r.organization_id,'actorId',r.actor_user_id,
+        'status',r.response_status,'receipt',r.response_body) order by r.organization_id,r.actor_user_id),'[]')
+        from private.idempotency_records r where r.organization_id in ${organizations} and r.route='RecordManualPayment'
+          and r.idempotency_key=${quote(operationKey)}),
+      'payments',(select count(*) from matching_payment),
+      'journals',(select count(*) from public.journal_transactions j where j.organization_id in ${organizations}
+        and j.idempotency_key=${quote(`manual-payment:${operationKey}`)}),
+      'receipts',(select count(*) from public.documents d join matching_payment p
+        on p.organization_id=d.organization_id and p.receipt_document_id=d.id and d.document_type='payment_receipt'),
+      'allocations',(select count(*) from public.payment_allocations a join matching_payment p
+        on p.organization_id=a.organization_id and p.id=a.payment_id),
+      'auditCount',(select count(*) from audit.audit_events a join matching_payment p
+        on p.organization_id=a.organization_id and a.resource_id in (p.id,p.receipt_document_id)
+        where a.action_code in ('manual_payment.recorded','payment.allocated','receipt.generated')),
+      'outboxCount',(select count(*) from private.outbox_events o join matching_payment p
+        on p.organization_id=o.organization_id and o.aggregate_id in (p.id,p.receipt_document_id)
+        where o.event_type in ('manual_payment.recorded','payment.allocated','receipt.generated','reconciliation_exception.created'))); commit;`);
+  }
+
   function trace() {
     return sql<{ episodes: unknown[]; overlaps: number; handovers: number; handbacks: number; unbalanced: number }>(`select jsonb_build_object(
       'episodes',(select coalesce(jsonb_agg(jsonb_build_object('tenancy',t.id,'lease',l.id,'household',t.household_id,'receivable',s.receivable_account_id,
@@ -322,5 +355,6 @@ export async function prepareRepeatTenancy() {
   return { postgres, owner, organizationId, accountingBookId: book.accountingBookId, propertyId, unitId, episodes, title,
     publicId: draft.publicId, futureDates: dates.nextAvailability, connectAndCharge, recordPayment, storeFinalCheckEvidence,
     recordEpisodeInspection, readEpisodeInspection, readResidentInspection,
-    inviteReadOnlyAuditor, readManualPayment, trace, activationEvidence, handoverEvidence, handbackEvidence };
+    inviteReadOnlyAuditor, readManualPayment, createAlternateWorkspace, manualPaymentOperationEvidence,
+    trace, activationEvidence, handoverEvidence, handbackEvidence };
 }

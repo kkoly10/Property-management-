@@ -11,17 +11,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ManualPaymentOption } from "@/lib/data/finance";
+import { manualPaymentActorHeader } from "@/lib/validation/finance";
 
 const receiptSchema = z.object({ paymentId: z.uuid(), publicReference: z.string().min(1), receiptDocumentId: z.uuid(), reconciliationStatus: z.string().min(1) });
 const rejectionSchema = z.object({ error: z.string().min(1) });
 const rejectionStatuses = new Set([400, 401, 403, 409, 422]);
 type SubmissionError = { kind: "rejected"; message: string } | { kind: "unconfirmed"; message?: string };
-type PaymentOperation = { key: string; body: string; unconfirmed: boolean };
+type PaymentOperation = { key: string; body: string; actorId: string; organizationId: string; unconfirmed: boolean };
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 const toMinor = (value: string) => { const number = Number(value); return Number.isFinite(number) && Number.isSafeInteger(Math.round(number * 100)) ? Math.round(number * 100) : null; };
 const localNow = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
-export function ManualPaymentForm({ options, disabled }: { options: ManualPaymentOption[]; disabled: boolean }) {
+export function ManualPaymentForm({ options, organizationId, actorId, disabled }: {
+  options: ManualPaymentOption[]; organizationId: string | null; actorId: string | null; disabled: boolean;
+}) {
   const [tenancyId, setTenancyId] = useState(options[0]?.tenancyId ?? "");
   const [source, setSource] = useState("check");
   const [amount, setAmount] = useState("");
@@ -43,6 +46,10 @@ export function ManualPaymentForm({ options, disabled }: { options: ManualPaymen
   function changed() { operation.current = null; setReviewing(false); setResult(null); setError(null); }
 
   async function confirm(submitted: PaymentOperation) {
+    if (submitted.actorId !== actorId || submitted.organizationId !== organizationId) {
+      setError({ kind: submitted.unconfirmed ? "unconfirmed" : "rejected", message: "Return to the original account and workspace to continue." });
+      return;
+    }
     setPending(true);
     setError(null);
     function markUnconfirmed(message?: string) {
@@ -51,7 +58,8 @@ export function ManualPaymentForm({ options, disabled }: { options: ManualPaymen
     }
     try {
       const response = await fetch("/api/v1/manual-payments", {
-        method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key }, body: submitted.body,
+        method: "POST", headers: { "content-type": "application/json", "idempotency-key": submitted.key,
+          [manualPaymentActorHeader]: submitted.actorId }, body: submitted.body,
       });
       if (!response.ok && !rejectionStatuses.has(response.status)) { markUnconfirmed(); return; }
       const body: unknown = await response.json();
@@ -70,20 +78,23 @@ export function ManualPaymentForm({ options, disabled }: { options: ManualPaymen
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || pending) return;
-    if (operation.current?.unconfirmed) { await confirm(operation.current); return; }
-    if (!selected) return;
+    if (disabled || pending || !actorId || !organizationId) return;
+    if (operation.current) {
+      if (reviewing) await confirm(operation.current);
+      return;
+    }
+    if (!selected || selected.organizationId !== organizationId) return;
     if (!amountMinor || amountMinor !== allocatedMinor) { setError({ kind: "rejected", message: "Allocate the full payment amount across one or more open charges." }); return; }
     if (amountMinor > selected.evidenceThresholdMinor && !evidenceDocumentId) { setError({ kind: "rejected", message: "Select scanned-clean payment evidence before continuing." }); return; }
     const receivedTime = new Date(receivedAt);
     if (!Number.isFinite(receivedTime.getTime())) { setError({ kind: "rejected", message: "Enter a valid received date and time." }); return; }
-    if (!reviewing) { setReviewing(true); setError(null); return; }
-    const submitted = operation.current ??= { key: crypto.randomUUID(), unconfirmed: false, body: JSON.stringify({
+    operation.current = { key: crypto.randomUUID(), actorId, organizationId, unconfirmed: false, body: JSON.stringify({
       organizationId: selected.organizationId, tenancyId, source, amountMinor, currencyCode: selected.currencyCode,
       receivedAt: receivedTime.toISOString(), reason, evidenceDocumentId: evidenceDocumentId || undefined,
       externalReference: externalReference || undefined, allocations: parsedAllocations,
     }) };
-    await confirm(submitted);
+    setReviewing(true);
+    setError(null);
   }
 
   if (result) return <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><CheckCircle2 className="mb-2 h-10 w-10 text-success" /><CardTitle>Payment recorded</CardTitle><CardDescription>{result.publicReference} posted and allocated atomically. Its reconciliation status is {result.reconciliationStatus}.</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-3"><Button asChild><Link href={`/receipts/${result.receiptDocumentId}`}><ReceiptText className="h-4 w-4" />Open receipt</Link></Button><Button asChild variant="outline"><Link href="/app/payments">Return to payments</Link></Button></CardContent></Card>;
@@ -111,7 +122,7 @@ export function ManualPaymentForm({ options, disabled }: { options: ManualPaymen
         {error.message ? <p>{error.message}</p> : null}
       </AlertDescription>
     </Alert> : null}
-    <Button className="w-full" size="lg" disabled={disabled || pending || (!unconfirmed && !selected?.charges.length)}>
+    <Button className="w-full" size="lg" disabled={disabled || !actorId || !organizationId || pending || (!reviewing && !selected?.charges.length)}>
       {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
       {pending ? "Recording…" : unconfirmed ? "Retry payment confirmation" : reviewing ? "Confirm and record payment" : "Review payment"}
     </Button>

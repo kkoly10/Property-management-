@@ -10,18 +10,41 @@ const option: ManualPaymentOption = { organizationId: id(1), tenancyId: id(2), c
   evidenceDocuments: [{ documentId: id(4), title: "Synthetic scanned evidence" }] };
 const receipt = { paymentId: id(5), receiptDocumentId: id(6), publicReference: "PAY-RETAINED", reconciliationStatus: "unreconciled" };
 const reason = "Partial check received after handback.";
+const reviewProps = { options: [option], organizationId: option.organizationId, actorId: id(10), disabled: false };
 
-function reviewedPayment() {
-  render(<ManualPaymentForm options={[option]} disabled={false} />);
+function enterPayment() {
+  const view = render(<ManualPaymentForm {...reviewProps} />);
   fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "25.00" } });
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: reason } });
   fireEvent.change(screen.getByLabelText("Scanned-clean evidence"), { target: { value: id(4) } });
   fireEvent.change(screen.getByLabelText("Apply"), { target: { value: "25.00" } });
+  return view;
+}
+
+function reviewedPayment() {
+  const view = enterPayment();
   fireEvent.click(screen.getByRole("button", { name: "Review payment" }));
   expect(screen.getByText("Final review")).toBeVisible();
+  return view;
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("requires a rendered review before confirmation even with two synchronous submit events", async () => {
+  const submit = vi.fn().mockResolvedValue(new Response(JSON.stringify(receipt), { status: 201 }));
+  vi.stubGlobal("fetch", submit);
+  enterPayment();
+  const form = screen.getByRole("button", { name: "Review payment" }).closest("form")!;
+  act(() => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText("Final review")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and record payment" }));
+  expect(await screen.findByRole("link", { name: "Open receipt" })).toBeVisible();
+  expect(submit).toHaveBeenCalledTimes(1);
+});
 
 it("locks a reviewed payment through a gateway loss and retries the exact partial payment and key", async () => {
   let finishFirst!: (response: Response) => void;
@@ -44,9 +67,37 @@ it("locks a reviewed payment through a gateway loss and retries the exact partia
   expect(submit.mock.calls[0]).toEqual(submit.mock.calls[1]);
   const [path, request] = submit.mock.calls[0];
   expect(path).toBe("/api/v1/manual-payments");
+  expect(request.headers["x-crecy-expected-actor-id"]).toBe(reviewProps.actorId);
   expect(JSON.parse(request.body)).toEqual({ organizationId: option.organizationId, tenancyId: option.tenancyId, source: "check",
     amountMinor: 2500, currencyCode: "USD", receivedAt: expect.any(String), reason, evidenceDocumentId: id(4),
     allocations: [{ chargeId: id(3), amountMinor: 2500 }] });
+});
+
+it("freezes the actor and bytes at Final review and retains the same confirmation after switching back", async () => {
+  const changed = "The signed-in account or workspace changed. Return to the original account and workspace to continue.";
+  const away = () => new Response(JSON.stringify({ code: "REVIEW_SCOPE_CHANGED", error: changed }), { status: 409 });
+  const submit = vi.fn().mockResolvedValueOnce(away())
+    .mockResolvedValueOnce(new Response("", { status: 502 }))
+    .mockResolvedValueOnce(away())
+    .mockResolvedValueOnce(new Response(JSON.stringify(receipt), { status: 201 }));
+  vi.stubGlobal("fetch", submit);
+  const view = reviewedPayment();
+  view.rerender(<ManualPaymentForm {...reviewProps} actorId={id(11)} />);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and record payment" }));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByText("Return to the original account and workspace to continue.")).toBeVisible();
+  view.rerender(<ManualPaymentForm {...reviewProps} />);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and record payment" }));
+  expect(await screen.findByText(changed)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and record payment" }));
+  await screen.findByText("Payment outcome unconfirmed");
+  fireEvent.click(screen.getByRole("button", { name: "Retry payment confirmation" }));
+  expect(await screen.findByText(changed)).toBeVisible();
+  expect(screen.getByText("Payment outcome unconfirmed")).toBeVisible();
+  expect(screen.getByLabelText("Reason")).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry payment confirmation" }));
+  expect(await screen.findByRole("link", { name: "Open receipt" })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
+  expect(submit.mock.calls).toEqual(Array.from({ length: 4 }, () => submit.mock.calls[0]));
 });
 
 it.each(["<html>", "{}"])("keeps confirmation unverified on an invalid successful response (%s)", async (invalid) => {

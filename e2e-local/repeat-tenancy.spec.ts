@@ -522,37 +522,86 @@ test("three households use one unit in order while former residents retain their
       await page.locator(`#allocation-${former.chargeId}`).fill((finalAmount / 100).toFixed(2));
       await page.getByRole("button", { name: "Review payment", exact: true }).click();
       await expect(page.getByText("Final review", { exact: true })).toBeVisible();
-      type CheckReceipt = { paymentId: string; receiptDocumentId: string; publicReference: string };
-      const attempts: { key: string | undefined; body: string | null; status: number; receipt: CheckReceipt }[] = [];
+      type CheckReceipt = { paymentId: string; receiptDocumentId: string; publicReference: string; reconciliationStatus: string };
+      const alternateId = fixture.createAlternateWorkspace();
+      const switcher = await page.context().newPage();
+      await switcher.goto("/app");
+      async function selectWorkspace(organizationId: string) {
+        const chooser = switcher.getByTestId("organization-context-unselected");
+        const options = await chooser.isVisible() ? chooser : switcher.getByTestId("organization-switcher-options");
+        await options.locator(`button[name="organizationId"][value="${organizationId}"]`).click();
+        await expect(switcher.getByTestId("organization-switcher")).toHaveAttribute("data-active-organization-id", organizationId);
+      }
+
+      const attempts: { key: string; body: string; actor: string; status: number; response: unknown }[] = [];
       const intercepted = `**${manualPaymentPath}`;
+      let dropped = false;
       await page.route(intercepted, async (route) => {
         const request = route.request();
         const upstream = await route.fetch({ maxRetries: 0 });
-        attempts.push({ key: request.headers()["idempotency-key"], body: request.postData(),
-          status: upstream.status(), receipt: await upstream.json() as CheckReceipt });
-        if (attempts.length === 1) await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after commit" } });
-        else await route.fulfill({ response: upstream });
+        attempts.push({ key: request.headers()["idempotency-key"] ?? "", body: request.postData() ?? "",
+          actor: request.headers()["x-crecy-expected-actor-id"] ?? "", status: upstream.status(), response: await upstream.json() });
+        if (!dropped && upstream.status() === 201) {
+          dropped = true;
+          await route.fulfill({ status: 502, json: { error: "Synthetic gateway interruption after commit" } });
+        } else await route.fulfill({ response: upstream });
       });
-      await page.getByRole("button", { name: "Confirm and record payment", exact: true }).click();
-      await expect(page.getByText("Payment outcome unconfirmed", { exact: true })).toBeVisible();
-      await expect(evidencePicker).toBeDisabled();
-      await expect(page.getByText("Payment stopped", { exact: true })).toHaveCount(0);
-      expect(attempts).toHaveLength(1);
-      expect(attempts[0].status).toBe(201);
-      expect(attempts[0].key).toMatch(/^[0-9a-f-]{36}$/);
-      const body = JSON.parse(attempts[0].body!);
+      const confirm = page.getByRole("button", { name: "Confirm and record payment", exact: true });
+      const retry = page.getByRole("button", { name: "Retry payment confirmation", exact: true });
+      const unconfirmed = page.getByText("Payment outcome unconfirmed", { exact: true });
+      const denied = page.getByText("The signed-in account or workspace changed. Return to the original account and workspace to continue.", { exact: true });
+      let receipt: CheckReceipt;
+      try {
+        await selectWorkspace(alternateId);
+        const before = fixture.handbackEvidence(former.tenancyId).preserved;
+        await confirm.click();
+        await expect(page.getByText("Payment stopped", { exact: true })).toBeVisible();
+        await expect(denied).toBeVisible();
+        expect(attempts).toHaveLength(1);
+        expect(attempts[0]).toMatchObject({ status: 409, actor: fixture.owner.id, response: { code: "REVIEW_SCOPE_CHANGED" } });
+        expect(attempts[0].key).toMatch(/^[0-9a-f-]{36}$/);
+        const readOperation = () => fixture.manualPaymentOperationEvidence(attempts[0].key, alternateId, externalReference);
+        expect(readOperation()).toEqual({ operations: [], payments: 0, journals: 0, receipts: 0, allocations: 0, auditCount: 0, outboxCount: 0 });
+        expect(fixture.handbackEvidence(former.tenancyId).preserved).toEqual(before);
+
+        await selectWorkspace(fixture.organizationId);
+        await confirm.click();
+        await expect(unconfirmed).toBeVisible();
+        await expect(evidencePicker).toBeDisabled();
+        expect(attempts.map(({ status }) => status)).toEqual([409, 201]);
+        receipt = attempts[1].response as CheckReceipt;
+        const committed = readOperation();
+        expect(committed).toEqual({ operations: [{ organizationId: fixture.organizationId, actorId: fixture.owner.id, status: 201, receipt }],
+          payments: 1, journals: 1, receipts: 1, allocations: 1, auditCount: 3, outboxCount: 4 });
+        const posted = fixture.readManualPayment(receipt.paymentId);
+
+        await selectWorkspace(alternateId);
+        await retry.click();
+        await expect(denied).toBeVisible();
+        await expect(unconfirmed).toBeVisible();
+        await expect(evidencePicker).toBeDisabled();
+        await expect(page.getByText("Payment stopped", { exact: true })).toHaveCount(0);
+        expect(attempts[2]).toMatchObject({ status: 409, response: { code: "REVIEW_SCOPE_CHANGED" } });
+        expect(readOperation()).toEqual(committed);
+
+        await selectWorkspace(fixture.organizationId);
+        await retry.click();
+        await expect(page.getByRole("link", { name: "Open receipt", exact: true })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
+        expect(attempts.map(({ status }) => status)).toEqual([409, 201, 409, 201]);
+        const bytes = ({ key, body, actor }: typeof attempts[number]) => ({ key, body, actor });
+        expect(attempts.map(bytes)).toEqual(Array.from({ length: 4 }, () => bytes(attempts[0])));
+        expect(attempts[3]).toEqual(attempts[1]);
+        expect(readOperation()).toEqual(committed);
+        expect(fixture.readManualPayment(receipt.paymentId)).toEqual(posted);
+      } finally {
+        await page.unroute(intercepted);
+        await switcher.close();
+      }
+      const body = JSON.parse(attempts[0].body);
       const allocation = { chargeId: former.chargeId, amountMinor: finalAmount };
       expect(body).toMatchObject({ organizationId: fixture.organizationId, tenancyId: former.tenancyId, source: "check",
         amountMinor: finalAmount, currencyCode: "USD", evidenceDocumentId: evidence.documentId, externalReference, allocations: [allocation] });
       expect(Date.parse(body.receivedAt)).toBeGreaterThan(Date.parse(formerEpisode.returned!));
-      const receipt = attempts[0].receipt;
-      const committed = fixture.readManualPayment(receipt.paymentId);
-      await page.getByRole("button", { name: "Retry payment confirmation", exact: true }).click();
-      await expect(page.getByRole("link", { name: "Open receipt", exact: true })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
-      expect(attempts).toHaveLength(2);
-      expect(attempts[1]).toEqual(attempts[0]);
-      expect(fixture.readManualPayment(receipt.paymentId)).toEqual(committed);
-      await page.unroute(intercepted);
       const dimensions = { book: fixture.accountingBookId, property: fixture.propertyId, unit: fixture.unitId,
         tenancy: former.tenancyId, receivable: former.receivableAccountId };
       expect(fixture.readManualPayment(receipt.paymentId)).toEqual({ accountingBookId: fixture.accountingBookId, tenancyId: former.tenancyId,
@@ -563,7 +612,9 @@ test("three households use one unit in order while former residents retain their
           { ...dimensions, account: "1010", debit: finalAmount, credit: 0 },
           { ...dimensions, account: "1100", debit: 0, credit: finalAmount },
         ] });
-      return { ...receipt, externalReference, receivedAt: body.receivedAt as string };
+      return { ...receipt, externalReference, receivedAt: body.receivedAt as string,
+        reviewedContextRecovery: { upstreamStatuses: attempts.map(({ status }) => status), deniedBeforePosting: true,
+          committedOnce: true, returnedOriginalReceipt: true, exactKeyBodyAndActor: true } };
     });
 
     await test.step("recover the exact posted manual check by its external reference", async () => {
@@ -704,6 +755,7 @@ test("three households use one unit in order while former residents retain their
       operatorFormerBalanceAndCrossFilterStateVerified: true,
       formerResidentFinalExternalCheck: { amountMinor: finalAmount, remainingMinor: 0,
         exactReplay: true, gatewayInterruptedExactReplay: true, successorReceiptDenied: true, balancedJournal: true, operatorReferenceRecovery: true,
+        reviewedContextRecovery: finalReceipt.reviewedContextRecovery,
         auditedReferenceChanges: 2, explicitClear: true, readOnlyAuditorExcluded: true, correctionJournalChange: false } }, null, 2) + "\n");
     await testInfo.attach("repeat tenancy readback", { path: output, contentType: "application/json" });
   } finally {
