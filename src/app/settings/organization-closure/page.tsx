@@ -10,7 +10,7 @@ import {
 } from "@/lib/data/organization-closure";
 import { archiveReviewHref, exportIdFromArchiveFilename, workspaceClosureSettingsPath } from "@/lib/validation/workspace-archive-filename";
 import { saveWorkspaceClosureAction } from "./actions";
-import { ArchiveReviewCard } from "./archive-review-card";
+import { ArchiveReviewCard, ArchiveReviewRetry } from "./archive-review-card";
 import { IntakePauseCard } from "./intake-pause-card";
 import { PortfolioExportForm } from "./portfolio-export-form";
 import { readinessCoverage, readinessSections } from "./readiness-checks";
@@ -180,7 +180,13 @@ export default async function OrganizationClosurePage({
             <PortfolioExportForm organizationId={workspace.readiness.organizationId} />
           </CardContent>
         </Card> : null}
-        {workspace.archiveReview && <ArchiveReviewCard review={workspace.archiveReview} error={archiveError} />}
+        {workspace.archiveReviewUnavailable && <Alert id="archive-review" variant="destructive">
+          <AlertTitle>Archive review is temporarily unavailable</AlertTitle>
+          <AlertDescription>Reload the portfolio archive review to try again.
+            <ArchiveReviewRetry exportId={archiveExportId} />
+          </AlertDescription>
+        </Alert>}
+        {workspace.archiveReview && <ArchiveReviewCard review={workspace.archiveReview} requestedExportId={archiveExportId} error={archiveError} />}
         <div className="grid gap-4 md:grid-cols-2">
           {readinessSections.map(({ title, items }) => <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>

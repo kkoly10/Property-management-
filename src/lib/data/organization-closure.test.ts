@@ -105,6 +105,47 @@ it("loads an owner review separately from general readiness and rejects mixed sn
   expect(await getOrganizationClosureReadiness()).toMatchObject({ state: "ready", reviewUnavailable: true });
 });
 
+it.each([
+  { data: null, error: { code: "PGRST202" } },
+  { data: { organizationId, context: null, candidates: null, reviews: [] }, error: null },
+  { data: { organizationId: otherOrganization, context: null, candidates: [], reviews: [] }, error: null },
+])("keeps owner readiness available when the archive overview fails closed (%j)", async (archiveResult) => {
+  bindings.context.mockResolvedValue({
+    state: "active", active: { organizationId, displayName: "Selected company", roleCode: "org_owner" },
+  });
+  bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null })
+    .mockResolvedValueOnce({ data: { organizationId, case: null }, error: null })
+    .mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce(archiveResult);
+
+  expect(await getOrganizationClosureReadiness(caseId)).toMatchObject({
+    state: "ready", readiness: receipt, review: { organizationId, case: null },
+    archiveReview: undefined, archiveReviewUnavailable: true,
+  });
+  expect(bindings.rpc).toHaveBeenCalledWith("get_workspace_archive_review", { p_organization_id: organizationId });
+  expect(bindings.rpc).not.toHaveBeenCalledWith("get_workspace_archive_review_candidate", expect.anything());
+});
+
+it("distinguishes an available empty owner archive view from an aggregate-only role", async () => {
+  const active = { organizationId, displayName: "Selected company", roleCode: "org_owner" };
+  const archiveReview = { organizationId, context: null, candidates: [], reviews: [] };
+  bindings.context.mockResolvedValueOnce({ state: "active", active });
+  bindings.rpc.mockResolvedValueOnce({ data: receipt, error: null })
+    .mockResolvedValueOnce({ data: { organizationId, case: null }, error: null })
+    .mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce({ data: archiveReview, error: null });
+  const owner = await getOrganizationClosureReadiness();
+  expect(owner).toMatchObject({ state: "ready", archiveReview });
+  expect(owner).not.toHaveProperty("archiveReviewUnavailable");
+
+  bindings.rpc.mockClear();
+  bindings.context.mockResolvedValueOnce({ state: "active", active: { ...active, roleCode: "org_admin" } });
+  const admin = await getOrganizationClosureReadiness(caseId);
+  expect(admin).toMatchObject({ state: "ready", readiness: receipt });
+  expect(admin).not.toHaveProperty("archiveReviewUnavailable");
+  expect(bindings.rpc).toHaveBeenCalledExactlyOnceWith("get_organization_closure_readiness", { p_organization_id: organizationId });
+});
+
 it("rejects a stale workspace form without running a command", async () => {
   const form = new FormData();
   form.set("organizationId", otherOrganization);

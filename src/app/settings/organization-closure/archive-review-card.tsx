@@ -43,7 +43,16 @@ export function ArchiveReviewReceipts({ reviews, context }: Pick<WorkspaceArchiv
   </ul>;
 }
 
-export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveReview; error?: string }) {
+export function ArchiveReviewRetry({ exportId }: { exportId?: string | null }) {
+  return <form method="get" action={archiveReviewHref()} className="mt-2">
+    {exportId && <input type="hidden" name="archiveFilename" value={portfolioArchiveFilename(exportId)} />}
+    <Button type="submit" variant="outline" size="sm">Try archive review again</Button>
+  </form>;
+}
+
+export function ArchiveReviewCard({ review, requestedExportId, error }: {
+  review: WorkspaceArchiveReview; requestedExportId?: string | null; error?: string;
+}) {
   const context = review.context;
   if (!context && !review.reviews.length && !error && !review.lookup) return null;
   const currentReview = review.reviews.some((receipt) => context && receipt.caseId === context.caseId
@@ -51,6 +60,8 @@ export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveR
   const available = context && review.candidates.length > 0;
   const selected = review.lookup === "found" ? review.candidates[0] : undefined;
   const selectedFilename = selected ? portfolioArchiveFilename(selected.exportId) : undefined;
+  const lookupUnavailable = review.lookup === "unavailable";
+  const requestedFilename = lookupUnavailable && requestedExportId ? portfolioArchiveFilename(requestedExportId) : undefined;
   const lookupError = review.lookup && review.lookup !== "found" ? lookupErrors[review.lookup] : null;
 
   return <Card id="archive-review">
@@ -61,7 +72,10 @@ export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveR
         <AlertDescription>{Object.hasOwn(errors, error) ? errors[error] : "The review could not be recorded. Refresh and check your access."}</AlertDescription>
       </Alert>}
       {lookupError && <Alert variant="info"><AlertTitle>Archive lookup unavailable</AlertTitle>
-        <AlertDescription>{lookupError}</AlertDescription></Alert>}
+        <AlertDescription>{lookupError}
+          {lookupUnavailable && <ArchiveReviewRetry exportId={requestedExportId} />}
+        </AlertDescription>
+      </Alert>}
       {context && !available && !currentReview && !review.lookup && <p className="text-sm text-muted-foreground">
         Download a portfolio export for the current paused intake and review, then refresh the archive list.
       </p>}
@@ -76,7 +90,7 @@ export function ArchiveReviewCard({ review, error }: { review: WorkspaceArchiveR
       {context && <form method="get" action={archiveReviewHref()} className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 grow space-y-1">
           <Label htmlFor="archive-review-filename">Archive filename</Label>
-          <Input id="archive-review-filename" name="archiveFilename" defaultValue={selectedFilename}
+          <Input id="archive-review-filename" name="archiveFilename" defaultValue={selectedFilename ?? requestedFilename}
             placeholder="crecy-portfolio-….zip" maxLength={80} required autoComplete="off" spellCheck={false} />
         </div>
         <Button type="submit" variant="outline">Find archive</Button>

@@ -101,11 +101,16 @@ export async function getOrganizationClosureReadiness(archiveExportId?: string |
     if (result.error || !readiness.success || readiness.data.organizationId !== active.organizationId) {
       return { state: "unavailable" } as const;
     }
-    const [ownerReview, intake, archiveReview] = active.roleCode === "org_owner" ? await Promise.all([
+    const isOwner = active.roleCode === "org_owner";
+    const [ownerReview, intake, archiveReview] = isOwner ? await Promise.all([
       readWorkspaceClosureReview(supabase, active.organizationId), readWorkspaceIntakeControl(supabase, active.organizationId),
       readWorkspaceArchiveReview(supabase, active.organizationId, archiveExportId),
     ]) : [{}, undefined, undefined];
-    return { state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake, archiveReview, intakeActorId: intake ? session.user.id : undefined } as const;
+    return {
+      state: "ready", workspaceName: active.displayName, readiness: readiness.data, ...ownerReview, intake, archiveReview,
+      ...(isOwner && !archiveReview ? { archiveReviewUnavailable: true } : {}),
+      intakeActorId: intake ? session.user.id : undefined,
+    } as const;
   } catch {
     return { state: "unavailable" } as const;
   }

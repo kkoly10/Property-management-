@@ -61,6 +61,37 @@ it("makes malformed archive filenames recoverable without a selectable fallback"
   expect(screen.getByRole("link", { name: "Return to recent archives" })).toBeVisible();
 });
 
+function expectExactArchiveRetry() {
+  const form = screen.getByRole("button", { name: "Try archive review again" }).closest("form");
+  if (!form) throw new Error("The archive retry has no form.");
+  expect(form).toHaveAttribute("method", "get");
+  expect(form).toHaveAttribute("action", "/settings/organization-closure#archive-review");
+  expect(new FormData(form).get("archiveFilename")).toBe(archiveFilename);
+  expect(screen.queryByRole("combobox", { name: "Archive" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record archive review" })).not.toBeInTheDocument();
+}
+
+it("keeps live readiness available and retries the same filename after the archive overview fails", async () => {
+  readReadiness.mockResolvedValueOnce({ state: "ready", workspaceName: "Selected workspace", readiness, archiveReviewUnavailable: true });
+  render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename: archiveFilename.toUpperCase() }) }));
+  expect(screen.getByText("Archive review is temporarily unavailable")).toBeVisible();
+  expect(screen.getByText("Pending owner approvals")).toBeVisible();
+  expectExactArchiveRetry();
+});
+
+it("retains the exact filename and saved reviews when only the archive lookup fails", async () => {
+  readReadiness.mockResolvedValueOnce({ state: "ready", workspaceName: "Selected workspace", readiness,
+    archiveReview: { organizationId, context: archiveContext, lookup: "unavailable", candidates: [], reviews: [{
+      ...archiveContext, exportId: "10000000-0000-4000-8000-000000000006", generationAuditId: candidate.generationAuditId,
+      reviewId: "10000000-0000-4000-8000-000000000005", manifestSha256: "a".repeat(64), recordedAt: readiness.checkedAt,
+    }] } });
+  render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename }) }));
+  expect(screen.getByText("Archive lookup unavailable")).toBeVisible();
+  expect(screen.getByLabelText("Archive filename")).toHaveValue(archiveFilename);
+  expect(screen.getByRole("link", { name: "View archive review history" })).toBeVisible();
+  expectExactArchiveRetry();
+});
+
 it("carries the exact lookup through MFA without displaying archive candidates", async () => {
   readReadiness.mockResolvedValueOnce({ state: "mfa_required", workspaceName: "Selected workspace" });
   render(await OrganizationClosurePage({ searchParams: Promise.resolve({ archiveFilename }) }));
