@@ -92,7 +92,9 @@ export default async function OwnerStatementPreparationPage({
   return <div className="space-y-6">
     <Button asChild variant="ghost" size="sm"><Link href="/app/owner-statements"><ArrowLeft className="h-4 w-4" />Owner statements</Link></Button>
     {workspace.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Statement preview</AlertTitle><AlertDescription>Calculation and finalization are disabled until Supabase is connected.</AlertDescription></Alert> : null}
-    {workspace.mode === "error" || !owner ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Statement preparation unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription></Alert> : <OwnerStatementPreparation owner={owner} defaultPeriodStart={period.start} defaultPeriodEnd={period.end} disabled={workspace.mode !== "ready"} />}
+    {workspace.mode === "error" || !owner ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Statement preparation unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription></Alert> : <OwnerStatementPreparation
+      key={[owner.organizationId, owner.ownerEntityId, owner.propertyId, owner.accountingBookId].join(":")}
+      owner={owner} defaultPeriodStart={period.start} defaultPeriodEnd={period.end} disabled={workspace.mode !== "ready"} />}
     {settlement}
   </div>;
 }

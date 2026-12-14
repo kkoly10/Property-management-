@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { finalizeOwnerStatementSchema } from "@/lib/validation/owner-statements";
+import { finalizeOwnerStatementSchema, ownerPayableBelowRemittedCode } from "@/lib/validation/owner-statements";
 
 const errorResponse = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 
@@ -32,6 +32,9 @@ export async function POST(request: Request) {
     if (code.includes("OWNER_STATEMENT_PLAN_UNAVAILABLE")) return errorResponse("Owner statements require an active Growth or Pro plan.", 403);
     if (code.includes("OWNER_STATEMENT_CALCULATION_CHANGED")) return errorResponse("The ledger changed after this calculation. Recalculate before finalizing.", 409);
     if (code.includes("OWNER_STATEMENT_ALREADY_FINALIZED")) return errorResponse("This exact calculation is already finalized.", 409);
+    if (error?.code === "23514" && code === ownerPayableBelowRemittedCode) {
+      return NextResponse.json({ code, error: "Recorded remittances leave too little owner payable for this correction." }, { status: 409 });
+    }
     if (code.includes("OWNER_STATEMENT_CORRECTION_REASON_REQUIRED")) return errorResponse("Explain why this corrected statement is being issued.", 422);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original statement.", 409);
     if (code.includes("OWNER_INTEREST_NOT_EFFECTIVE")) return errorResponse("This owner has no effective interest during the selected period.", 422);
