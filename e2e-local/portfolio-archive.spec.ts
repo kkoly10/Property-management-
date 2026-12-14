@@ -210,6 +210,78 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
     return { manifest, snapshotSha256, manifestSha256, recordCount, generated };
   });
 
+  await test.step("retry the exact archive after either scoped read fails", async () => {
+    const { manifest, generated } = downloaded;
+    const archiveFilename = `crecy-portfolio-${manifest.exportId}.zip`;
+    const exactPath = `${readinessPath}?archiveFilename=${archiveFilename}#archive-review`;
+    const countReviews = () => read<number>(`select to_json(count(*)) from private.workspace_archive_reviews where organization_id=${org};`);
+    const expectedExports = countExportEvents();
+    const expectedReviews = countReviews();
+    await page.goto(exactPath);
+    const archiveSelect = page.getByRole("combobox", { name: "Archive", exact: true });
+    await expect(archiveSelect).toHaveValue(generated.generationId);
+
+    type FunctionGrant = { grantee: string; grantor: string; privilege: string; grantable: boolean };
+    const faults = [
+      { signature: "public.get_workspace_archive_review(uuid)", notice: "Archive review is temporarily unavailable" },
+      { signature: "public.get_workspace_archive_review_candidate(uuid,uuid)", notice: "Archive lookup unavailable" },
+    ];
+    for (const { signature, notice } of faults) {
+      const access = () => read<{ owner: string; canExecute: boolean; grants: FunctionGrant[] }>(`
+        select jsonb_build_object('owner', pg_get_userbyid(p.proowner),
+          'canExecute', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+          'grants', coalesce((select jsonb_agg(jsonb_build_object(
+            'grantee', case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+            'grantor', pg_get_userbyid(a.grantor), 'privilege', a.privilege_type, 'grantable', a.is_grantable)
+            order by a.grantee, a.grantor, a.privilege_type, a.is_grantable)
+            from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a), '[]'::jsonb))
+        from pg_proc p where p.oid=${quote(signature)}::regprocedure;
+      `);
+      const original = access();
+      const direct = (grant: FunctionGrant) => grant.grantee === "authenticated" && grant.privilege === "EXECUTE";
+      const held = original.grants.filter(direct);
+      expect(original.canExecute).toBe(true);
+      expect(held).toHaveLength(1);
+      expect(held[0].grantor).toBe(original.owner);
+      const ownerRole = `"${original.owner.replaceAll('"', '""')}"`;
+      const changeAccess = (statement: string) => read<number>(`begin; set local role ${ownerRole}; ${statement}; commit; select 1;`);
+      const retry = page.getByRole("button", { name: "Try archive review again", exact: true });
+      try {
+        changeAccess(`revoke execute on function ${signature} from authenticated restrict`);
+        expect(access()).toEqual({ ...original, canExecute: false, grants: original.grants.filter(grant => !direct(grant)) });
+        await page.reload();
+        await expect(page.getByText(notice, { exact: true })).toBeVisible();
+        await expect(page.getByText("Pending owner approvals", { exact: true })).toBeVisible();
+        await expect(retry).toBeVisible();
+        await expect(archiveSelect).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Record archive review" })).toHaveCount(0);
+      } finally {
+        changeAccess(`grant execute on function ${signature} to authenticated${held[0].grantable ? " with grant option" : ""}`);
+        expect(access()).toEqual(original);
+      }
+
+      const reload = page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return request.isNavigationRequest() && request.method() === "GET" && url.pathname === readinessPath
+          && url.searchParams.get("archiveFilename") === archiveFilename;
+      });
+      await retry.press("Enter");
+      await reload;
+      await expect(page).toHaveURL(url => url.pathname === readinessPath && url.searchParams.get("archiveFilename") === archiveFilename
+        && url.hash === "#archive-review");
+      await expect(archiveSelect).toHaveValue(generated.generationId);
+      await expect(page.getByText(notice, { exact: true })).toHaveCount(0);
+      expect(countExportEvents()).toBe(expectedExports);
+      expect(countReviews()).toBe(expectedReviews);
+    }
+    await testInfo.attach("archive overview and lookup recovery", {
+      contentType: "application/json",
+      body: JSON.stringify({ archiveFilename, generationAuditId: generated.generationId, overviewRecovered: true,
+        exactLookupRecovered: true, originalGrantsRestored: true, exportEventsAdded: 0, archiveReviewsAdded: 0 }),
+    });
+    await page.goto(readinessPath);
+  });
+
   const reviewed = await test.step("deny a mismatched checksum and record the exact owner review", async () => {
     const { manifest, snapshotSha256, manifestSha256, recordCount, generated } = downloaded;
     const archiveReviews = () => read<number>(`select to_json(count(*)) from private.workspace_archive_reviews where organization_id=${org};`);
