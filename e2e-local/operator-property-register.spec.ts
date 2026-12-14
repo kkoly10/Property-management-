@@ -93,7 +93,9 @@ test("the vendor directory pages historical records and opens the exact archived
     const adminPage = await adminContext.newPage();
     await signIn(adminPage, admin.email, password, vendorsPath);
     await expect(adminPage.getByText(/30 vendors on record/)).toBeVisible();
-    await adminPage.getByRole("link", { name: "Archived (28)", exact: true }).click();
+    const archivedFilter = adminPage.getByRole("link", { name: "Archived (28)", exact: true });
+    await archivedFilter.click();
+    await expect(archivedFilter).toHaveAttribute("aria-current", "page");
     const rows = adminPage.locator('a[href^="/app/vendors/"]');
     const shownIds = () => rows.evaluateAll((links) => links.map((link) => link.getAttribute("href")?.split("/").at(-1)));
     await expect(rows).toHaveCount(25);
