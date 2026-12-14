@@ -47,6 +47,14 @@ export async function getOrCreateStandardAccount(input: {
   return snapshotStripeAccount(account);
 }
 
+export async function retrieveStandardAccountSnapshot(providerAccountId: string) {
+  const account = await getStripeClient().accounts.retrieve(providerAccountId);
+  if (("deleted" in account && account.deleted) || account.id !== providerAccountId || account.type !== "standard") {
+    throw new Error("The registered Standard Stripe account is unavailable.");
+  }
+  return snapshotStripeAccount(account);
+}
+
 export async function createStandardAccountOnboardingLink(input: {
   providerAccountId: string;
   returnUrl: string;

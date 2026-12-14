@@ -10,6 +10,8 @@ export const stripeOnboardingLinkSchema = z.object({
   refreshUrl: applicationUrl,
 }).strict();
 
+export const stripeConnectionRefreshSchema = stripeOnboardingLinkSchema.pick({ organizationId: true, operatingEntityId: true });
+
 export type StripeOnboardingLinkInput = z.infer<typeof stripeOnboardingLinkSchema>;
 
 export function isAllowedApplicationUrl(value: string, configuredSiteUrl: string) {
