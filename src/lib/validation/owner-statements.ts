@@ -30,6 +30,7 @@ const ownerStatementContextSchema = z.object({
 });
 
 export const ownerStatementDraftSchema = ownerStatementContextSchema;
+export const ownerPayableBelowRemittedCode = "OWNER_PAYABLE_BELOW_REMITTED";
 
 export const ownerStatementDraftVersionSchema = z.object({
   statementSnapshotId: z.uuid(),

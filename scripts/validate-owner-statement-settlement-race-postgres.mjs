@@ -135,7 +135,7 @@ function prepareRace(psql) {
       sha256_hex,original_filename,uploaded_by,upload_status) values(${org},${evidence},1,'private-documents',
       ${quote(`fixtures/${randomUUID()}/owner-receipt.pdf`)},'application/pdf',128,${quote("a".repeat(64))},'owner-receipt.pdf',${quote(admin.id)},'clean');`);
   const correction = finalize(corrected.sha256Hex, quote("Include approved vendor invoice"));
-  const remittance = (key = randomUUID()) => `record_owner_remittance(${org},${owner},${property},${v1Id},${remittanceMinor},
+  const remittance = (key = randomUUID(), amountMinor = remittanceMinor) => `record_owner_remittance(${org},${owner},${property},${v1Id},${amountMinor},
     'USD',${quote(today)},'SYNTHETIC-EXTERNAL-OWNER-PAYMENT',${evidence},${quote(key)})`;
   return { ...fixture, owner, v1, v1Id, corrected, correction, remittance, originalRecords, originals };
 }
@@ -243,6 +243,50 @@ async function verifyStaffAuthority({ psql, connect }) {
   return results;
 }
 
+async function verifyCorrectionBlockedByRemittance(psql, connect) {
+  const fixture = prepareRace(psql);
+  const { admin, command, successor, correction, remittance, v1, v1Id, originalRecords, originals } = fixture;
+  const externalRemittanceMinor = 45000;
+  const payment = remittance(randomUUID(), externalRemittanceMinor);
+  const before = financialHistory(fixture);
+  const { first: paid, waitingState, second } = await runRace(connect, fixture, [
+    { actor: admin, rpc: payment },
+    { actor: admin, rpc: correction },
+  ], { rejection: { state: "23514", message: /ERROR:\s+OWNER_PAYABLE_BELOW_REMITTED\b/ } });
+  assert.equal(second, null);
+  assert.equal(paid.availableOwnerPayableMinor, originalMinor - externalRemittanceMinor);
+  const after = financialHistory(fixture);
+  assert.deepEqual(after.statements, before.statements);
+  for (const key of ["remittances", "journals", "receipts", "audits", "events"]) {
+    assert.equal(after[key].length, before[key].length + 1);
+  }
+  assert.equal(after.entries.length, before.entries.length + 2);
+  assert.equal(after.journals.find(({ id }) => id === paid.journalTransactionId)?.transaction_type, "owner_remittance");
+  const entries = after.entries.filter(({ journal_transaction_id }) => journal_transaction_id === paid.journalTransactionId);
+  assert.equal(entries.length, 2);
+  assert.equal(entries.reduce((sum, entry) => sum + entry.debit_minor, 0), externalRemittanceMinor);
+  assert.equal(entries.reduce((sum, entry) => sum + entry.credit_minor, 0), externalRemittanceMinor);
+  for (const entry of entries) {
+    assert.equal(entry.accounting_book_id, fixture.book.slice(1, -1));
+    assert.equal(entry.property_id, fixture.primaryProperty);
+    assert.equal(entry.owner_entity_id, fixture.owners[0].ownerEntityId);
+  }
+  assert.deepEqual(originalRecords(), originals);
+  assert.throws(() => command(admin, correction), /OWNER_PAYABLE_BELOW_REMITTED/);
+  assert.deepEqual(command(admin, payment), paid);
+  const detail = command(admin, `get_owner_statement_detail(${v1Id})`);
+  assert.equal(detail.statementSnapshotId, v1.statementSnapshotId);
+  assert.equal(detail.sha256Hex, v1.sha256Hex);
+  assert.equal(detail.ownerPayableMinor, paid.availableOwnerPayableMinor);
+  assert.deepEqual(detail.remittances.map(({ remittanceId, amountMinor }) => [remittanceId, amountMinor]),
+    [[paid.remittanceId, externalRemittanceMinor]]);
+  assert.throws(() => command(successor, `get_owner_statement_detail(${v1Id})`), /OWNER_STATEMENT_NOT_FOUND/);
+  assert.deepEqual(financialHistory(fixture), after);
+  return { lockWaitObserved: true, contenderSqlState: waitingState, refusalCode: "OWNER_PAYABLE_BELOW_REMITTED",
+    externalRemittanceMinor, draftNetOwnerPositionMinor: correctedMinor, currentOwnerPayableMinor: paid.availableOwnerPayableMinor,
+    originalSnapshotAndRemittancePreserved: true, balancedRemittance: true, restrictedPropertyDenied: true, rejectedCorrectionEffects: 0 };
+}
+
 await withLocalPostgres(async ({ psql, connect, postgres }) => {
   psql("postgres", `create database ${database}`);
   const migrations = replayCurrentSchema(psql, database);
@@ -322,7 +366,8 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
       contenderResult: scenario.isolation ? "serialization_failure" : scenario.correctionFirst ? "OWNER_STATEMENT_VERSION_SUPERSEDED" : "committed",
       ownerPayableMinor: remaining, ...state });
   }
+  const payableConflict = await verifyCorrectionBlockedByRemittance(psql, connect);
   const staffAuthority = await verifyStaffAuthority({ psql, connect });
   console.log(JSON.stringify({ postgres, migrations, v1OwnerPayableMinor: originalMinor,
-    v2OwnerPositionMinor: correctedMinor, externalRemittanceMinor: remittanceMinor, cases, staffAuthority }));
+    v2OwnerPositionMinor: correctedMinor, externalRemittanceMinor: remittanceMinor, cases, staffAuthority, payableConflict }));
 });
