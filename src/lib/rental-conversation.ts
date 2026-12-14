@@ -35,6 +35,8 @@ export const conversationState = z.object({
   originalQuestion: z.string().nullable(),
   tour: prospectTourState.optional(),
   messages: z.array(messageSchema).max(100),
+  total: z.number().int().nonnegative(),
+  nextId: z.uuid().nullable(),
 });
 
 export type RentalConversationState = z.infer<typeof conversationState>;
