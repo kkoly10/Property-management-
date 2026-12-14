@@ -3,13 +3,27 @@ import assert from "node:assert/strict";
 // Run on the schema fixture only. Seed the backlog as data and exercise the shipped RPCs as their callers.
 export async function validateOperationalQueues(db, { assertVisitRecovery = false } = {}) {
   const suffix = (number) => number.toString(16).padStart(12, "0");
+  const replyId = (number) => `c3c31000-0000-4000-8000-${suffix(number)}`;
   const [admin, manager, owner, coOwner, org, entity, book, property, otherProperty, unit, otherUnit, membership,
     ownerEntity, coOwnerEntity, resident, person, household, tenancy, lease, receivable, listing, inquiry, otherInquiry, listedUnit] = Array.from(
     { length: 24 }, (_, index) => `c3c30000-0000-4000-8000-${suffix(index + 1)}`,
   );
   const session = "e9".repeat(32);
+  const reference = "INQ-F1F1F1F1F1F1";
+  const otherReference = "INQ-F2F2F2F2F2F2";
   const read = async (sql, values = []) => (await db.query(sql, values)).rows[0].result;
   const asActor = (actor) => db.exec(`reset role; set role authenticated; set local request.jwt.claim.sub='${actor}'`);
+  const asProspect = () => db.exec("reset role; set local role service_role");
+  const operatorThread = () => read("select public.manage_rental_conversation($1,'inquiry',$2) as result", [org, inquiry]);
+  const prospectThread = (expected = reference) => read(
+    "select public.access_rental_conversation($1,p_expected_reference=>$2) as result", [session, expected],
+  );
+  const operatorHistory = (before) => read(
+    "select public.get_operator_rental_conversation_history($1,'inquiry',$2,$3) as result", [org, inquiry, before],
+  );
+  const prospectHistory = (before, expected = reference) => read(
+    "select public.get_rental_prospect_conversation_history($1,$2,$3) as result", [session, expected, before],
+  );
   await db.exec("reset role; begin");
 
   try {
@@ -75,10 +89,11 @@ export async function validateOperationalQueues(db, { assertVisitRecovery = fals
       values ('${listing}','${org}','${property}','${listedUnit}','Queue fixture listing',100000,'USD',current_date,'US','published',now());
       insert into public.rental_inquiries(id,organization_id,listing_id,property_id,unit_id,public_reference,first_name,last_name,email,question,status,verified_at)
       values
-        ('${inquiry}','${org}','${listing}','${property}','${listedUnit}','INQ-F1F1F1F1F1F1','Fixture','Renter','inquiry@example.invalid','Is this rental available?','open',now()),
-        ('${otherInquiry}','${org}','${listing}','${property}','${listedUnit}','INQ-F2F2F2F2F2F2','Another','Renter','other-inquiry@example.invalid','Is this rental available?','open',now());
-      insert into private.rental_prospect_messages(organization_id,case_kind,case_id,author_key,body,operation_id,created_at)
-      select '${org}','inquiry','${inquiry}','renter','Reply '||n,gen_random_uuid(),now()-make_interval(secs=>n/3)
+        ('${inquiry}','${org}','${listing}','${property}','${listedUnit}','${reference}','Fixture','Renter','inquiry@example.invalid','Is this rental available?','open',now()),
+        ('${otherInquiry}','${org}','${listing}','${property}','${listedUnit}','${otherReference}','Another','Renter','other-inquiry@example.invalid','Is this rental available?','open',now());
+      insert into private.rental_prospect_messages(id,organization_id,case_kind,case_id,author_key,body,operation_id,created_at)
+      select ('c3c31000-0000-4000-8000-'||lpad(to_hex(n),12,'0'))::uuid,
+        '${org}','inquiry','${inquiry}','renter','Reply '||n,gen_random_uuid(),now()-make_interval(secs=>n/3)
       from generate_series(1,185) s(n);
       insert into private.rental_prospect_messages(organization_id,case_kind,case_id,author_key,body,operation_id)
       values ('${org}','inquiry','${otherInquiry}','renter','Reply to a different inquiry',gen_random_uuid());
@@ -117,19 +132,24 @@ export async function validateOperationalQueues(db, { assertVisitRecovery = fals
     const approvalsForWork = await read("select public.get_operator_work_order_approvals($1,$2,null,25) as result", [org, approval.workOrderId]);
     assert.equal(approvalsForWork.items.length, 2);
     assert.ok(approvalsForWork.items.some((item) => item.approvalRequestId === approval.id));
-    const conversation = await read("select public.manage_rental_conversation($1,'inquiry',$2) as result", [org, inquiry]);
-    const firstVisibleMessageId = conversation.messages[0].id;
+    const conversation = await operatorThread();
+    assert.deepEqual([conversation.total, conversation.messages.length, conversation.nextId], [185, 100, replyId(100)]);
+    assert.equal(conversation.messages[0].id, replyId(100));
     const messageIds = conversation.messages.map((message) => message.id);
-    let before = firstVisibleMessageId;
+    const historyPageSizes = [];
+    let before = conversation.nextId;
     do {
-      const page = await read("select public.get_operator_rental_conversation_history($1,'inquiry',$2,$3) as result", [org, inquiry, before]);
+      const page = await operatorHistory(before);
+      historyPageSizes.push(page.messages.length);
       messageIds.push(...page.messages.map((message) => message.id));
       before = page.nextId;
     } while (before && messageIds.length <= 185);
+    assert.deepEqual(historyPageSizes, [40, 40, 5]);
     assert.equal(messageIds.length, 185);
     assert.equal(new Set(messageIds).size, 185);
-    const wrongThread = await read("select public.get_operator_rental_conversation_history($1,'inquiry',$2,$3) as result", [org, inquiry, otherMessageId]);
-    assert.equal(wrongThread, null);
+    assert.equal(messageIds[100], replyId(138));
+    assert.equal(messageIds.at(-5), replyId(183));
+    assert.equal(await operatorHistory(otherMessageId), null);
 
     await asActor(owner);
     const approvalIds = [];
@@ -161,12 +181,38 @@ export async function validateOperationalQueues(db, { assertVisitRecovery = fals
     const deniedDetail = await read("select public.get_resident_maintenance_detail($1) as result", [requestIds["OUTSIDE-1"]]);
     assert.deepEqual(deniedDetail.items, []);
 
-    await db.exec("reset role; set local role service_role");
-    const prospectHistory = await read("select public.get_rental_prospect_conversation_history($1,$2,$3) as result", [session, "INQ-F1F1F1F1F1F1", firstVisibleMessageId]);
-    assert.equal(prospectHistory.messages.length, 40);
-    assert.ok(prospectHistory.nextId);
-    const wrongReference = await read("select public.get_rental_prospect_conversation_history($1,$2,$3) as result", [session, "INQ-F2F2F2F2F2F2", firstVisibleMessageId]);
-    assert.equal(wrongReference, null);
+    await asProspect();
+    const prospect = await prospectThread();
+    assert.deepEqual([prospect.total, prospect.messages, prospect.nextId], [185, conversation.messages, replyId(100)]);
+    const prospectOlder = await prospectHistory(prospect.nextId);
+    assert.equal(prospectOlder.messages.length, 40);
+    assert.equal(prospectOlder.nextId, replyId(138));
+    assert.equal(await prospectThread(otherReference), null);
+    assert.equal(await prospectHistory(prospect.nextId, otherReference), null);
+
+    await db.exec("reset role; savepoint reply_count_boundary");
+    for (const total of [101, 100]) {
+      await db.exec("reset role");
+      await db.query(`delete from private.rental_prospect_messages where organization_id=$1 and case_kind='inquiry' and case_id=$2
+        and id in (select id from private.rental_prospect_messages where organization_id=$1 and case_kind='inquiry' and case_id=$2
+          order by created_at desc,id desc offset $3)`, [org, inquiry, total]);
+      const nextId = total === 101 ? replyId(100) : null;
+      const expected = [total, conversation.messages, nextId];
+      const onlyOlderReply = { id: replyId(99), author: "renter", body: "Reply 99" };
+
+      await asActor(manager);
+      const operator = await operatorThread();
+      assert.deepEqual([operator.total, operator.messages, operator.nextId], expected);
+      const operatorOlder = await operatorHistory(replyId(100));
+      assert.deepEqual(operatorOlder.messages.map(({ id, author, body }) => ({ id, author, body })), nextId ? [onlyOlderReply] : []);
+      assert.equal(operatorOlder.nextId, null);
+
+      await asProspect();
+      const renter = await prospectThread();
+      assert.deepEqual([renter.total, renter.messages, renter.nextId], expected);
+      assert.deepEqual(await prospectHistory(replyId(100)), operatorOlder);
+    }
+    await db.exec("rollback to reply_count_boundary; release reply_count_boundary");
 
     if (assertVisitRecovery) {
       await db.exec("reset role");
