@@ -26,7 +26,9 @@ export default async function EntityOnboardingPage({ searchParams }: { searchPar
       </CardHeader>
       <CardContent className="space-y-6 pt-6">
         {active?.customerPath === "self_managing" ? (
-          <Button asChild><Link href="/app/rentals/new">{copy.setUpRental}</Link></Button>
+          <Button asChild>
+            <Link href={onboardingEntryPath("/app/rentals/new", locale) ?? "/app/rentals/new"}>{copy.setUpRental}</Link>
+          </Button>
         ) : hasBook ? (
           <>
             <p className="text-sm text-muted-foreground">{copy.bookExists}</p>

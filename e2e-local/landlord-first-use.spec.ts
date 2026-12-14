@@ -225,8 +225,21 @@ for (const journey of spanishFirstActions) test(journey.title, async ({ browser,
     await first.getByRole("checkbox", { name: /Acepto los documentos/ }).check();
     await first.getByRole("button", { name: "Crea tu espacio de trabajo en Crecy" }).click();
     await expect(first).toHaveURL(`${baseURL}${rentalPath}`);
+
+    await first.goto("/onboarding/entity?lang=es-MX");
+    const entityPage = new URL(first.url());
+    const resumeRental = first.getByRole("link", { name: "Configura tu renta", exact: true });
+    await expect(resumeRental).toHaveAttribute("href", rentalPath);
+    await resumeRental.click();
+    await expect(first).toHaveURL(`${baseURL}${rentalPath}`);
     const heading = first.getByRole("heading", { name: "Cuéntanos sobre tu renta", exact: true });
-    await expect(heading.locator("xpath=ancestor::*[@lang][1]")).toHaveAttribute("lang", "es-MX");
+    const rentalLanguage = heading.locator("xpath=ancestor::*[@lang][1]");
+    await expect(rentalLanguage).toHaveAttribute("lang", "es-MX");
+    const rentalPage = new URL(first.url());
+    await testInfo.attach("landlord-first-rental-language-entry", { contentType: "application/json", body: JSON.stringify({
+      sourcePath: entityPage.pathname + entityPage.search, targetPath: rentalPage.pathname + rentalPage.search,
+      locale: await rentalLanguage.getAttribute("lang"), viewportWidth: first.viewportSize()?.width,
+    }) });
     const goal = first.getByLabel("¿Qué quieres hacer después de agregar esta renta?");
     await expect(goal.locator("option")).toHaveText(["Prepararla para después", "Agregar un inquilino que ya tengo", "Preparar un anuncio para encontrar un inquilino"]);
     await expect(first.getByLabel("País", { exact: true })).toHaveValue("CA");

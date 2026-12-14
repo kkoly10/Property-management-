@@ -79,12 +79,16 @@ it("keeps the preview form available when setup has no selected workspace", asyn
   expect(screen.getByRole("form", { name: "Entity setup fixture" })).toBeVisible();
 });
 
-it("keeps self-managing workspaces on rental setup", async () => {
+it.each([
+  { language: "Mexican Spanish", lang: "es-MX", label: "Configura tu renta", href: "/app/rentals/new?lang=es-MX" },
+  { language: "default English", lang: undefined, label: "Set up your rental", href: "/app/rentals/new" },
+])("keeps self-managing workspaces on rental setup in $language", async ({ lang, label, href }) => {
   getContext.mockResolvedValueOnce({ state: "active", active: { ...active, customerPath: "self_managing" } });
   getSetup.mockResolvedValueOnce({ mode: "unavailable" });
-  render(await EntityOnboardingPage(spanish));
+  render(await EntityOnboardingPage({ searchParams: Promise.resolve({ lang }) }));
+  expect(getSetup).toHaveBeenCalledExactlyOnceWith(organizationId, true);
   expect(getDraft).not.toHaveBeenCalled();
-  expect(screen.getByRole("link", { name: "Configura tu renta" })).toHaveAttribute("href", "/app/rentals/new");
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
