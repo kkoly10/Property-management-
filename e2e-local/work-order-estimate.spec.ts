@@ -53,9 +53,9 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
           and a.action_code in ('membership.scopes_changed','membership.revoked')),'[]'::jsonb));
     commit;`);
 
-  type Approval = { id: string; owner: string; round: number; amount: number; status: string; requestedAt: string; decidedAt: string | null; reason: string | null };
+  type Approval = { id: string; owner: string; round: number; amount: number; version: number; status: string; requestedAt: string; decidedAt: string | null; reason: string | null };
   const approvals = () => read<Approval[]>(`select jsonb_agg(jsonb_build_object('id',a.id,'owner',a.owner_entity_id,
-    'round',a.approval_round,'amount',a.amount_minor,'status',a.status,'requestedAt',a.requested_at,'decidedAt',a.decided_at,'reason',d.reason)
+    'round',a.approval_round,'amount',a.amount_minor,'version',a.version,'status',a.status,'requestedAt',a.requested_at,'decidedAt',a.decided_at,'reason',d.reason)
     order by a.approval_round,a.owner_entity_id) from public.owner_approval_requests a
     left join public.owner_approval_decisions d on d.approval_request_id=a.id where a.work_order_id=${order};`);
   const exactApproval = (owner: string, round: number) => {
@@ -119,12 +119,60 @@ test("owners reapprove a revised estimate while scoped staff hand off the repair
       expect(revisedB.id).not.toBe(initialB.id);
       expect(revisedA.amount).toBe(125000);
       expect(revisedB.amount).toBe(125000);
-      await ownerAPage.goto(`/owner/approvals/${revisedB.id}`);
-      await expect(ownerAPage.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
-      await ownerAPage.goto(`/owner/approvals/${revisedA.id}`);
+      const locale = "es-MX";
+      const approvalsPath = "/owner/approvals";
+      const inboxHref = `${approvalsPath}?lang=${locale}`;
+      const historyHref = `${approvalsPath}?view=history&lang=${locale}`;
+      const revisionHref = `${approvalsPath}/${revisedA.id}?lang=${locale}`;
+      const originalHref = `${approvalsPath}/${initialA.id}?view=history&lang=${locale}`;
+      const main = ownerAPage.getByRole("main");
+      const approve = main.getByRole("button", { name: "Aprobar", exact: true });
+
+      await ownerAPage.goto(`${approvalsPath}/${revisedB.id}?lang=${locale}`);
+      await expect(approve).toHaveCount(0);
+      await ownerAPage.goto(inboxHref);
+      await expect(main.getByRole("heading", { name: "Aprobaciones", exact: true })).toBeVisible();
+      const approvalsList = main.getByRole("list", { name: "Aprobaciones del propietario" });
+      await expect(approvalsList.locator(`a[href="${approvalsPath}/${revisedB.id}?lang=${locale}"]`)).toHaveCount(0);
+      await approvalsList.locator(`a[href="${revisionHref}"]`).click();
+      await expect(main.getByRole("heading", { name: "Decisión sobre la orden de trabajo" })).toBeVisible();
+      await expect(main.getByRole("button", { name: "Rechazar", exact: true })).toBeDisabled();
+      const comment = "Acepto el presupuesto revisado.";
+      await main.getByLabel("Comentario", { exact: true }).fill(comment);
       const responseA = waitForWrite(ownerAPage, `/api/v1/owner-approvals/${revisedA.id}/decision`);
-      await ownerAPage.getByRole("button", { name: "Approve", exact: true }).click();
-      expect(await (await responseA).json()).toMatchObject({ decision: "approved", workOrderApprovalStatus: "pending", workOrderStatus: "assigned" });
+      await approve.click();
+      const response = await responseA;
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({ decision: "approved", reason: comment, expectedVersion: revisedA.version });
+      expect(await response.request().headerValue("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await response.json()).toMatchObject({ approvalRequestId: revisedA.id, approvalRequestVersion: revisedA.version + 1,
+        decision: "approved", workOrderApprovalStatus: "pending", workOrderStatus: "assigned" });
+      const recorded = exactApproval(owners[0].ownerEntityId, 2);
+      expect(recorded).toMatchObject({ id: revisedA.id, version: revisedA.version + 1, status: "approved", reason: comment });
+
+      const existingApprovals = approvals();
+      const existingEffects = sideEffects();
+      await main.getByRole("link", { name: "Aprobaciones", exact: true }).click();
+      const historyLink = main.getByRole("link", { name: "Historial", exact: true });
+      await expect(historyLink).toHaveAttribute("href", historyHref);
+      await historyLink.click();
+      await approvalsList.locator(`a[href="${originalHref}"]`).click();
+      await expect(main.getByRole("heading", { name: "Historial de la solicitud" })).toBeVisible();
+      await expect(main.getByText(rejected.reason!, { exact: true })).toBeVisible();
+      await expect(approve).toHaveCount(0);
+      const backToHistory = main.getByRole("link", { name: "Aprobaciones", exact: true });
+      await expect(backToHistory).toHaveAttribute("href", historyHref);
+      await backToHistory.click();
+      await expect(main.getByRole("link", { name: "Historial", exact: true })).toHaveAttribute("aria-current", "page");
+      expect(approvals()).toEqual(existingApprovals);
+      expect(sideEffects()).toEqual(existingEffects);
+      expect(journal()).toEqual(before);
+      await testInfo.attach("owner-approval-locale-continuity", { contentType: "application/json", body: JSON.stringify({
+        locale, organizationId, workOrderId: seeded.workOrderId, originalApprovalId: initialA.id, revisedApprovalId: revisedA.id,
+        foreignApprovalId: revisedB.id, originalHref, revisionHref, historyHref, expectedVersion: revisedA.version,
+        recordedVersion: recorded.version, decision: recorded.status, foreignDecisionUnavailable: true,
+        earlierReasonRetained: true, noHistoryReadWrites: true,
+      }) });
     });
 
     await test.step("the workspace owner verifies MFA and hands off exact property access in Team settings", async () => {

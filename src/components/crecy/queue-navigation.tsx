@@ -3,17 +3,20 @@ import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 
 export function QueueFilters({
-  path, view, filters,
+  path, view, filters, locale,
 }: {
   path: string;
   view: string;
   filters: ReadonlyArray<{ value: string; label: string }>;
+  locale?: AuthEntryLocale;
 }) {
+  const spanish = locale === "es-MX";
+  const localeQuery = spanish ? { lang: locale } : {};
   return (
-    <nav aria-label="Queue filters" className="flex flex-wrap gap-2">
+    <nav aria-label={spanish ? "Filtros de la lista" : "Queue filters"} className="flex flex-wrap gap-2">
       {filters.map((filter) => (
         <Button key={filter.value} asChild size="sm" variant={view === filter.value ? "default" : "outline"}>
-          <Link href={{ pathname: path, query: { view: filter.value } }} aria-current={view === filter.value ? "page" : undefined}>
+          <Link href={{ pathname: path, query: { view: filter.value, ...localeQuery } }} aria-current={view === filter.value ? "page" : undefined}>
             {filter.label}
           </Link>
         </Button>

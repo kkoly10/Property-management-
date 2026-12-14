@@ -7,12 +7,20 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { ownerApprovalCopy, ownerApprovalError, ownerApprovalStatus } from "../approval-copy";
 
 type Decision = "approved" | "rejected";
 type Result = { decision: Decision; workOrderStatus: string; workOrderApprovalStatus: string };
 
-export function OwnerApprovalForm({ approvalRequestId, version, disabled }: { approvalRequestId: string; version: number; disabled: boolean }) {
+export function OwnerApprovalForm({ approvalRequestId, version, disabled, locale = "en-US" }: {
+  approvalRequestId: string;
+  version: number;
+  disabled: boolean;
+  locale?: AuthEntryLocale;
+}) {
   const router = useRouter();
+  const copy = ownerApprovalCopy[locale];
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState<Decision | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,14 +51,52 @@ export function OwnerApprovalForm({ approvalRequestId, version, disabled }: { ap
     }
   }
 
-  if (result) return <Alert variant="success"><CheckCircle2 className="h-5 w-5" /><AlertTitle>Decision recorded</AlertTitle><AlertDescription>This request is {result.decision}. The work order approval status is {result.workOrderApprovalStatus.replaceAll("_", " ")}.</AlertDescription></Alert>;
+  if (result) {
+    return (
+      <Alert variant="success">
+        <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
+        <AlertTitle>{copy.recorded}</AlertTitle>
+        <AlertDescription>
+          {copy.result(ownerApprovalStatus(result.decision, locale), ownerApprovalStatus(result.workOrderApprovalStatus, locale))}
+        </AlertDescription>
+      </Alert>
+    );
+  }
 
-  return <div className="space-y-4">
-    {error ? <Alert variant="destructive"><AlertTitle>Decision not recorded</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-    <div className="space-y-2"><Label htmlFor="approval-reason">Comment</Label><Textarea id="approval-reason" minLength={3} maxLength={1000} placeholder="Optional for approval; required for rejection." value={reason} disabled={disabled || pending !== null} onChange={(event) => { setReason(event.target.value); idempotencyKey.current = null; setError(null); }} /></div>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Button size="lg" disabled={disabled || pending !== null} onClick={() => decide("approved")}>{pending === "approved" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}Approve</Button>
-      <Button size="lg" variant="destructive" disabled={disabled || pending !== null || reason.trim().length < 3} onClick={() => decide("rejected")}>{pending === "rejected" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CircleX className="h-4 w-4" />}Reject</Button>
+  return (
+    <div className="space-y-4">
+      {error ? (
+        <Alert variant="destructive">
+          <AlertTitle>{copy.failed}</AlertTitle>
+          <AlertDescription>{ownerApprovalError(error, locale)}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="space-y-2">
+        <Label htmlFor="approval-reason">{copy.comment}</Label>
+        <Textarea
+          id="approval-reason"
+          minLength={3}
+          maxLength={1000}
+          placeholder={copy.commentHint}
+          value={reason}
+          disabled={disabled || pending !== null}
+          onChange={(event) => {
+            setReason(event.target.value);
+            idempotencyKey.current = null;
+            setError(null);
+          }}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Button size="lg" disabled={disabled || pending !== null} onClick={() => decide("approved")}>
+          {pending === "approved" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4" />}
+          {copy.approve}
+        </Button>
+        <Button size="lg" variant="destructive" disabled={disabled || pending !== null || reason.trim().length < 3} onClick={() => decide("rejected")}>
+          {pending === "rejected" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CircleX aria-hidden="true" className="h-4 w-4" />}
+          {copy.reject}
+        </Button>
+      </div>
     </div>
-  </div>;
+  );
 }

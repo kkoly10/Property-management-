@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ownerApprovalCopy } from "@/app/owner/approvals/approval-copy";
 import { ownerDocumentCopy } from "@/app/owner/documents/document-copy";
 import { ownerStatementCopy } from "@/app/owner/statements/statement-copy";
 
@@ -44,10 +45,12 @@ describe("Crecy Owner secondary workspaces", () => {
   });
 
   it("renders approvals as a decision dossier while retaining concurrency controls", () => {
-    expect(approval).toContain("Work-order decision dossier");
-    expect(approval).toContain("Requested scope");
-    expect(approval).toContain("Request chronology");
-    expect(approval).toContain("Record your decision");
+    const sections = {
+      detailTitle: "Work-order decision dossier", scope: "Requested scope",
+      chronology: "Request chronology", recordDecision: "Record your decision",
+    };
+    expect(ownerApprovalCopy["en-US"]).toMatchObject(sections);
+    for (const key of Object.keys(sections)) expect(approval).toContain(`copy.${key}`);
     expect(approval).not.toContain("uppercase tracking-wide");
     expect(approvalForm).toContain("expectedVersion: version");
     expect(approvalForm).toContain('"idempotency-key": idempotencyKey.current');
