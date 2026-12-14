@@ -3,6 +3,7 @@ import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { RentalTenancy } from "@/lib/data/homeowner-rentals";
 import { getNotificationPreferencesWorkspace } from "@/lib/data/notification-preferences";
 import { getPaymentConnectionWorkspace } from "@/lib/data/payment-connections";
+import { operatorNotificationPreferencesHref } from "@/lib/notifications/preference-routes";
 import { createClient } from "@/lib/supabase/server";
 import { inspectionWorkspace } from "@/lib/tenancies/condition-inspection";
 import { rentalDetailsPath, rentalLeaseHistoryPath } from "../existing-renter-path";
@@ -97,7 +98,7 @@ export function OptionalRentalSetup({ setup, unitId, locale }: {
   setup: Awaited<ReturnType<typeof readOptionalRentalSetup>>; unitId: string; locale: AuthEntryLocale;
 }) {
   const text = copy[locale];
-  const returnTo = new URLSearchParams({ returnTo: rentalDetailsPath(unitId, locale) });
+  const preferencesHref = operatorNotificationPreferencesHref(locale, rentalDetailsPath(unitId, locale));
   const linkClass = "mt-1 inline-block font-medium text-primary underline";
   return <section lang={locale} aria-labelledby="optional-rental-setup" className="rounded-xl border bg-card p-4 sm:p-6">
     <h2 id="optional-rental-setup" className="text-xl font-semibold">{text.heading}</h2>
@@ -108,7 +109,7 @@ export function OptionalRentalSetup({ setup, unitId, locale }: {
       </li>
       <li className="py-3"><h3 className="font-medium">{text.notifications}</h3>
         <p className="text-sm text-muted-foreground">{text.notificationStates[setup.notifications]}</p>
-        {setup.notifications !== "unavailable" && <Link href={`/settings/notifications?${returnTo}`} className={linkClass}>{text.notificationLink}</Link>}
+        {setup.notifications !== "unavailable" && <Link href={preferencesHref} className={linkClass}>{text.notificationLink}</Link>}
       </li>
       <li className="py-3"><h3 className="font-medium">{text.inspection}</h3>
         <p className="text-sm text-muted-foreground">{text.inspectionStates[setup.inspection.status]}</p>

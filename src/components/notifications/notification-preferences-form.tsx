@@ -68,6 +68,7 @@ export function NotificationPreferencesForm({
   disabled,
   presentation = "default",
   locale = "en-US",
+  privacyReturnTo,
 }: {
   /** Which surface is rendering this. Changes the wording and return path, never the record. */
   audience: LinkAudience;
@@ -78,14 +79,15 @@ export function NotificationPreferencesForm({
   disabled: boolean;
   presentation?: "default" | "owner";
   locale?: AuthEntryLocale;
+  privacyReturnTo?: string;
 }) {
   const router = useRouter();
   const copy = notificationPreferencesCopy[locale];
   const labels = notificationCategoryLabels[locale][audience];
   const channelLabels = notificationChannelLabels[locale];
   const preferencePath = NOTIFICATION_PREFERENCE_PATH[audience];
-  const privacyHref = locale === "es-MX"
-    ? `/settings/privacy?${new URLSearchParams({ returnTo: portalHref(preferencePath, locale) })}`
+  const privacyHref = privacyReturnTo || locale === "es-MX"
+    ? `/settings/privacy?${new URLSearchParams({ returnTo: privacyReturnTo ?? portalHref(preferencePath, locale) })}`
     : `/settings/privacy?returnTo=${preferencePath}`;
   const [channels, setChannels] = useState(initialChannels);
   const [busy, setBusy] = useState(false);

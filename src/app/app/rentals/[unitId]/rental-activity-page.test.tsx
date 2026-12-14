@@ -108,7 +108,7 @@ it("shows the actual first-rental prerequisites independently of the primary fir
   expect(checklist.getByText("No hay una conexión de pagos registrada para la entidad operativa de esta renta.")).toBeVisible();
   expect(checklist.getByText("Tu cuenta usa las preferencias de notificación predeterminadas.")).toBeVisible();
   expect(checklist.getByText("Registra un contrato para esta renta antes de abrir su inspección de entrada.")).toBeVisible();
-  const returnTo = new URLSearchParams({ returnTo: `/app/rentals/${unitId}?lang=es-MX` });
+  const returnTo = new URLSearchParams({ returnTo: `/app/rentals/${unitId}?lang=es-MX`, lang: "es-MX" });
   expect(checklist.getByRole("link", { name: "Revisa tus preferencias" })).toHaveAttribute("href", `/settings/notifications?${returnTo}`);
   expect(checklist.queryByRole("link", { name: "Revisa el registro de inspecciones" })).toBeNull();
 });
