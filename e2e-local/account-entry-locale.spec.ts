@@ -173,13 +173,13 @@ test("an expired Spanish workspace bookmark requires an explicit pricing or unpr
   await testInfo.attach("expired workspace bookmark recovery", { contentType: "application/json", body: JSON.stringify(readback) });
 });
 
-test("a local Spanish professional sign-in link preserves a returning operator's selected workspace", async ({ page, baseURL }) => {
+test("a local Spanish professional sign-in link preserves a returning operator's selected workspace", async ({ page, baseURL }, testInfo) => {
   expect(baseURL).toBe(localOnboardingOrigin);
   const { admin, email, actor } = await identity();
   const nonce = randomUUID().slice(0, 8);
   const legal = resolveOrganizationConsent({ requirePublished: true });
   if (!legal.ok) throw new Error("Could not resolve the current published legal binding.");
-  const workspaces = [];
+  const workspaces: { slug: string; id: string }[] = [];
   for (const name of ["Original", "Selected"]) {
     const slug = `professional-sign-in-${name.toLowerCase()}-${nonce}`;
     const workspace = await admin.rpc("create_organization_as_actor", {
@@ -225,6 +225,36 @@ test("a local Spanish professional sign-in link preserves a returning operator's
   await expect(switcher).toHaveAttribute("data-active-organization-id", workspaces[1].id);
   await followLocalLink();
   await expect(switcher).toHaveAttribute("data-active-organization-id", workspaces[1].id);
+
+  await test.step("continue from a verified Canadian Pro preference to the selected workspace in Spanish", async () => {
+    const preference = await admin.rpc("create_signup_pricing_intent", {
+      p_actor_user_id: actor, p_customer_path: "property_manager", p_plan: "pro", p_price_book: "CA", p_billing_period: "annual",
+    });
+    const intent = signupIntentIdFrom(preference.data);
+    if (preference.error || !intent) throw new Error("Could not prepare the exact professional pricing intent.");
+
+    await page.goto(`${signupResumePath(intent, "property_manager")}&lang=es-MX`);
+    await expect(page.getByText(/Plan preferido Pro · Canadá · anual/)).toBeVisible();
+    const openWorkspaces = page.getByRole("link", { name: "Abre tus espacios de trabajo", exact: true });
+    await expect(openWorkspaces).toHaveAttribute("href", "/app?lang=es-MX");
+    await openWorkspaces.press("Enter");
+    await expect(page).toHaveURL(`${baseURL}/app?lang=es-MX`);
+    const heading = page.getByRole("heading", { name: "Centro de operaciones", exact: true });
+    await expect(heading).toBeVisible();
+    const dashboard = heading.locator("xpath=ancestor::*[@lang][1]");
+    await expect(dashboard).toHaveAttribute("lang", "es-MX");
+    await expect(switcher).toHaveAttribute("data-active-organization-id", workspaces[1].id);
+    await testInfo.attach("Spanish priced return to selected workspace", {
+      contentType: "application/json",
+      body: JSON.stringify({
+        pricePreference: { plan: "pro", country: "CA", interval: "annual" },
+        destination: page.url(),
+        locale: await dashboard.getAttribute("lang"),
+        selectedOrganizationId: await switcher.getAttribute("data-active-organization-id"),
+      }),
+    });
+  });
+
   expect(await admin.from("organizations").select("id", { count: "exact", head: true }).eq("created_by", actor))
     .toMatchObject({ error: null, count: 2 });
 });
