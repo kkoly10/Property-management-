@@ -1,6 +1,6 @@
 # Crecy completion evidence
 
-The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `367ae8f` passed 375 standalone browser cases, 25 required connected cases, six focused cases and 117 live checks. The preceding `0b21afb` qualified scoped operator inbox pagination and exact notifications on the same 270-migration schema. [Bilingual qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026) The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
+The Cloud branch tracks the December architecture plan against the `2255ceed` review baseline. The active Cloud preview `8c8f306` passed 377 standalone browser cases, 25 required connected cases, four focused cases and 121 live checks. The preceding `367ae8f` qualified bilingual signup, receipts, statements and move-in on the same 270-migration schema. [Document and signup qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#qualified-document-and-signup-preview-on-december-14-2026) The preceding `0b21afb` qualified scoped operator inbox pagination and exact notifications on the same 270-migration schema. [Bilingual qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026) The preceding `0059251` qualified exact deposit correction and pending-payment closure recovery. The prior `05cf3cd` qualified the signed-renewal closure review. The prior `2a53386` passed three separately focused journeys on 267 migrations. The preceding `31171f9` verified follow-up recovery through staff handoff. The prior `c7e8f84` also verified the exact filed agreement journey. The preceding `06a670c` passed 371 standalone cases, 25 required connected cases and two focused cases. The prior `7490247` passed 370 standalone cases and 100 live checks. Its Spanish resident home passed connected qualification at the same application tree in `469a79e`. The preceding `0eb43ac` verified 25 required connected cases and four targeted recovery cases. The same migration tree at `d1bf329` passed the populated 262 upgrade, restore and 15 native cases, with two direct native supplements at `76d041b` and the exact scheduler boundary at `0eb43ac`.
 
 ## Defects and scope extensions
 
@@ -266,6 +266,18 @@ The heartbeat path preserves the worker's response when telemetry is
 unconfirmed. Broader bilingual portal and approved regional legal content,
 provider certification and hosted rollout evidence are still open.
 [Acceptance cases](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
+
+## Exact document and message navigation
+
+Living verified an exact delivered PDF and a localized return from rental
+agreements. It also recovered an exact message and its notification anchor
+in Spanish. The owner used the published paged register to recover the same
+acknowledgement after a response loss and retained the original file and
+one recorded receipt. The operator's signup legal links opened the published
+artifacts in separate tabs, preserving the original form. The landlord's two
+next-tenancy links reached the same Spanish blank setup without creating a
+record. The full connected authorization and replay observations are in the
+[acceptance report](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-documents-messages-and-rental-continuity-on-december-14-2026).
 
 ## Readiness layers
 

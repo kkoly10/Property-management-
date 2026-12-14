@@ -149,3 +149,16 @@ language checks. Real delivery certification remains separate from the local
 Auth mail capture. Regional legal publication requires separate approval and
 exact consent version binding.
 [Connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
+
+## Portal navigation on December 14, 2026
+
+Residents and owners can follow the Spanish navigation to the delivered
+document register and back to the exact supported portal routes. Living
+keeps Spanish when opening a message, notification page or related thread.
+The reply composer and existing document-signing and certificate views still
+use English labels. The signup interface opens the exact published Terms and
+Privacy Notice in separate tabs, with accessible review copy in English and
+Mexican Spanish. The operator can return to the original signup form.
+The landlord can reopen blank setup from a completed rental and its overview
+using the selected language.
+[Scope and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-documents-messages-and-rental-continuity-on-december-14-2026)

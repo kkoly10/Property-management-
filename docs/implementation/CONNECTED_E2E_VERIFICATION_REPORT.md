@@ -1,8 +1,50 @@
 # Connected browser verification
 
+## Qualified document and signup preview on December 14, 2026
+
+The Cloud preview serves `8c8f306` with build `wOucP2NZxS_WYPG6pinEy`.
+All 377 standalone Chromium cases passed, including the 320px Mexican
+Spanish and 1440px English keyboard cases for signup legal review. Each case
+opened both canonical published documents in separate tabs, checked the
+original artifact content and verified that the unsent form and selected
+pricing remained in the signup tab. The live proxy passed the prior 117
+checks and four additional GET checks covering Living documents, the return
+from participant agreements, the owner document register and signup links.
+The standalone and live seals have SHA-256
+`b3556c9dec1698ce5515eba9cff788b989079de506983bdcbd2cf30f6a820a6d` and
+`f9c324475529c2660748f3949a5f311483991bc15dfba53ccffb77eada9ca8d5`.
+
+The application source in the connected build and preview matches. The
+`45b8651` test-only revision passed 2,030 unit tests. The final fixture lint,
+full TypeScript and lint runs, scheduler and migration checks passed. The
+final static seal has SHA-256 `c592435414d1b5754ae1401632f68fd5ff7525819efe68d9250c12bd84b3e967`.
+The ordered 270 expand and seven contract migrations and package lock match
+the preceding checkpoint. Its physical restore and real PostgreSQL race
+proofs remain tied to the same schema.
+
+## Spanish documents, messages and rental continuity on December 14, 2026
+
+The managed `783134a` application build passed four focused cases and all
+25 required connected cases in 15 files. Eight PostgreSQL readbacks passed,
+including four replay checks. A separate browser attachment verified the
+localized resident message thread, notification filter and exact message
+fragment. All five provider counters stayed zero and the disposable stack
+stopped normally. The managed evidence seal has SHA-256
+`e3a564c0438513bf73bb3a4dabe1a83aab021ae142b30ed31b3dffb08dc807cd`.
+
+| Plan case | Connected result |
+|---|---|
+| T06, T18 | A newly verified resident opened the delivered document register in Spanish, selected the exact private delivery, and downloaded the bytes of the original signed version. Returning through the register and recovering from an invalid cursor retained Spanish. The account could reach the participant agreement list in Spanish. An unrelated verified account was denied access to the file and exact delivery. |
+| T06, T14 | The same two exact signed rentals remained visible after a landlord used the receipt and rental overview links to open a blank next tenancy setup. Both paths retained Spanish at 320px, and the readback retained the two original records and hashes without creating a third setup. |
+| T16, T30 | The connected resident opened the exact Spanish message thread, paged through its notifications, followed a notification back to its exact anchor, and saw the original message text. The existing send flow and role isolation checks passed in the same suite. |
+| T18, T23 | An owner paged through 25 and one deliveries and opened the exact older version in Spanish. The first acknowledgement committed before the browser got a synthetic 502. Retry reused the identical request body and key and recovered the original receipt. PostgreSQL kept one acknowledgement, audit and outbox event. The sibling owner was denied, and the original named recipient could still access the existing historical delivery after the relationship ended. The downloaded bytes matched the original PDF. |
+| T21, T23 | The connected owner statement history recheck preserved Spanish navigation and the exact older statement links, denied the sibling owner and retained the original CSV bytes and journal readbacks. |
+
+[Living document fixture](../../e2e-local/direct-resident-invitation.spec.ts) · [Rental continuation fixture](../../e2e-local/landlord-rental-history.spec.ts) · [Connected messaging fixture](../../e2e-connected/messaging.spec.ts) · [Owner document fixture](../../e2e-local/owner-document-deliveries.spec.ts) · [Owner statement fixture](../../e2e-local/owner-portal-statement-history.spec.ts)
+
 ## Qualified bilingual Cloud preview on December 13, 2026
 
-The Cloud preview serves `367ae8f` with build `uG5O5pgheFcshTRKvUQsp`.
+That checkpoint served `367ae8f` with build `uG5O5pgheFcshTRKvUQsp`.
 All 375 standalone Chromium cases passed. The existing 110 live checks and
 seven additional Spanish portal checks passed. The seven new checks covered
 receipt history and recovery, both receipt return paths, signed rental
