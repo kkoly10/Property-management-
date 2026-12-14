@@ -380,11 +380,12 @@ test("an MFA owner reviews an exact archive for paused intake and retains the re
       ]);
       await expect(coOwnerPage.getByRole("link", { name: "Continue to security check" })).toBeVisible();
       await expect(coOwnerPage.getByText(coOwnerReceipt.manifestSha256, { exact: true })).toHaveCount(0);
-      await Promise.all([coOwnerPage, outsidePage].map(async (visit) => {
+      // The local Auth build enforces unique factor challenge timestamps across accounts.
+      for (const visit of [coOwnerPage, outsidePage]) {
         await visit.getByRole("link", { name: "Continue to security check" }).click();
         await enrollLocalAuthenticator(visit);
         await expect(visit).toHaveURL(historyPath);
-      }));
+      }
       await expectArchiveHistory(coOwnerPage, [coOwnerReceipt]);
       await expect(outsidePage.getByText("No saved archive reviews.", { exact: true })).toBeVisible();
       await Promise.all([coOwnerPage, outsidePage].map(async (visit) => {
