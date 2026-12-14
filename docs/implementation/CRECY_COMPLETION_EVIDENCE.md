@@ -369,6 +369,29 @@ existing command.
 
 ## Latest local qualification
 
+At `9e26425`, a connected operator retried a committed deposit correction
+notice after the response was lost. The retry preserved the exact reviewed
+recipient, entry and explanation. PostgreSQL recorded one notice, one audit
+and one outbox event, with the financial rows intact. The addressed former
+resident could read the correction and its original notice. The other
+recipient received no disclosure.
+[Inspection notice proof](./INSPECTION_EVIDENCE_CONTINUITY.md#recovering-an-unconfirmed-deposit-correction-notice)
+
+The same production build verified a reviewed manual check after two
+workspace switches. The initial stale confirmation left zero payment,
+journal, allocation or receipt effects. An original-workspace confirmation
+committed once and lost its response. A retry from the other workspace was
+refused and the original review stayed pending. Back in the original
+workspace, the same actor, body and key recovered the existing receipt.
+[Connected notice and payment results](./CONNECTED_E2E_VERIFICATION_REPORT.md#deposit-notice-and-manual-payment-recovery)
+
+Both targeted browser cases passed on the unchanged 286 expand and seven
+contract migration set with the disposable stack stopped and five zero
+provider counters. TypeScript and scoped lint passed. Vitest recorded
+2,546 passing tests across 347 files. Its process exit was zero and the
+outer post-run command exit was recorded separately. The static seal is
+`916d9b7141ad989cfbf22e54231c81930b7619507d148ab4322aaaa284bb6f5d`.
+
 At `d944b84`, a returning landlord on a 390px Spanish browser submitted a
 workspace choice whose membership had expired after the page opened. The
 chooser focused the unavailable message and left the active workspace unset.

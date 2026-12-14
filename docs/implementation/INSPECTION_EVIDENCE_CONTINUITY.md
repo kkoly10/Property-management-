@@ -9,6 +9,21 @@ This local qualification drives one finalized move-out report through operator u
 
 Use a disposable loopback Supabase stack with private Storage enabled and the same local database and API variables as the maintenance estimate qualification. Build the application with those variables, then run `pnpm exec playwright test --config=playwright.inspection-continuity-local.config.ts`. The app runs on port 3129. The scanner outcome and external deposit activity are synthetic, and the test uses no external transport. [Local configuration](../../playwright.inspection-continuity-local.config.ts) · [Shared environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
 
+## Recovering an unconfirmed deposit correction notice
+
+The operator can retry a deposit notice after its confirmation is interrupted.
+The form retains the exact reviewed scope and explanation and shows success
+only after the response matches that submission. The existing notice command
+reuses the original receipt for the same inspection delivery, deposit entry
+and explanation under current authority.
+
+At `9e26425`, Chromium dropped the reply to a committed correction notice.
+It retried the exact reviewed fields and displayed confirmation for the
+original notice. PostgreSQL verified one notice, audit and outbox event and
+unchanged deposit and journal rows. The addressed former resident read the
+correction and the original notice. The other resident was denied the exact
+correction delivery. [Exact connected qualification](./CONNECTED_E2E_VERIFICATION_REPORT.md#deposit-notice-and-manual-payment-recovery)
+
 ## Exact draft attachment options
 
 The draft inspection picker pages scoped clean versions and searches their titles and filenames.

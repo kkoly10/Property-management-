@@ -1,5 +1,36 @@
 # Connected browser verification
 
+## Deposit notice and manual payment recovery
+
+Production build `B_Op3x6cWvNwOd4OGmCQT` at `9e26425` passed two focused
+Chromium cases on the same 286 expand and seven contract migration set.
+The managed catalog matched the existing 286 fingerprint before and after
+the cases. The separately verified PostgreSQL routine definitions and private
+Storage settings also matched. Both cases finished with zero skips or retries,
+and the isolated stack stopped with zero provider counters.
+
+- The inspection browser discarded the reply after a deposit correction
+  notice committed. The form kept the exact actor, workspace, inspection,
+  recipient, deposit entry and explanation. Its retry returned the same
+  notice. The database retained one notice, one audit and one outbox event,
+  and the deposited and corrected amounts and journals stayed intact.
+  The addressed former resident saw the original and correction. The other
+  resident could open only their own inspection delivery.
+  [Inspection case](../../e2e-local/inspection-continuity.spec.ts)
+- The repeat-tenancy browser reviewed the former household's final external
+  check. Before confirmation a second tab switched to another authorized
+  workspace. HTTP 409 returned with zero matching finance or receipt rows.
+  Back in the reviewed workspace the check committed and the test dropped
+  its response. An intervening retry in the other workspace returned HTTP
+  409 while the pending review remained recoverable. The original workspace
+  returned the identical HTTP 201 receipt with the same actor, key and body.
+  PostgreSQL recorded one payment, one balanced journal, one allocation and
+  one receipt, with no repeated audit or outbox events.
+  [Repeat tenancy case](../../e2e-local/repeat-tenancy.spec.ts)
+
+The combined evidence seal is
+`b79f8dba837703c1d319b3f0ad57aab2192bcb39d4ec105ef824dec0aa2767f4`.
+
 ## Returning landlord workspace choice recovery
 
 Build `RYtfmk_hOEOHkupQd9aQ3` at `d944b84` passed the connected T02 case on
