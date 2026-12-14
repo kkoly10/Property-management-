@@ -18,6 +18,7 @@ import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientAnnouncementWorkspace } from "@/lib/data/announcements";
 import { getOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getOwnerStatementWorkspace, type OwnerStatementSummary } from "@/lib/data/owner-statements";
+import { portalHref } from "@/lib/portal-href";
 import { ownerOverviewCopy } from "./owner-overview-copy";
 import { ownerStatementHref } from "./statements/statement-paths";
 
@@ -368,7 +369,7 @@ export default async function OwnerHomePage({ searchParams }: {
         </div>
 
         <div className="flex flex-wrap gap-2 border-t pt-5">
-          <Button asChild variant="outline" size="sm"><Link href="/owner/documents">{copy.documents}</Link></Button>
+          <Button asChild variant="outline" size="sm"><Link href={portalHref("/owner/documents", locale)}>{copy.documents}</Link></Button>
           <Button asChild variant="outline" size="sm"><Link href="/owner/messages">{copy.messages}</Link></Button>
           <Button asChild variant="ghost" size="sm"><Link href="/owner/preferences">{copy.notificationPreferences}</Link></Button>
         </div>

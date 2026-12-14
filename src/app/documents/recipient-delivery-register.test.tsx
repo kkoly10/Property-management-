@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import OwnerDocumentsPage from "@/app/owner/documents/page";
+import { DocumentAcknowledgeForm } from "./document-acknowledge-form";
 import ResidentDocumentsPage from "./page";
 
 const mocks = vi.hoisted(() => ({ config: vi.fn(), auth: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
@@ -17,6 +18,8 @@ const nextId = "e2000000-0000-4000-8000-000000000023";
 const signatureId = "e2000000-0000-4000-8000-000000000024";
 const signedAt = "2026-09-01T00:00:00Z";
 const pinnedHash = "a".repeat(64);
+const receipt = { acknowledgementId: "e2000000-0000-4000-8000-000000000025", documentDeliveryId: deliveryId,
+  acknowledgementType: "received", acknowledgedAt: signedAt };
 const record = {
   deliveryId, organizationId, expiresAt: null, deliveredAt: "2026-08-01T00:00:00Z",
   status: "delivered", signatureRequested: true, activeRelationship: true,
@@ -68,7 +71,7 @@ it.each([
 
 it("opens the off-page original and retains its download, signature and acknowledgement actions", async () => {
   result({ ...empty, items: [record] });
-  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  const request = vi.fn().mockResolvedValue(Response.json(receipt, { status: 201 }));
   vi.stubGlobal("fetch", request);
   await renderResident({ delivery: deliveryId });
 
@@ -85,6 +88,56 @@ it("opens the off-page original and retains its download, signature and acknowle
   expect(request).toHaveBeenCalledWith(`/api/v1/document-deliveries/${deliveryId}/acknowledgements`, expect.objectContaining({
     method: "POST", body: JSON.stringify({ organizationId, acknowledgementType: "received", evidenceHash: pinnedHash }),
   }));
+});
+
+it("reuses the exact Mexican Spanish owner acknowledgement after an unconfirmed response", async () => {
+  result({ ...empty, items: [record] });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ error: "Gateway did not confirm this request" }, { status: 502 }))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 201 }));
+  vi.stubGlobal("fetch", request);
+  await renderOwner({ delivery: deliveryId, lang: "es-MX" });
+
+  expect(screen.getByRole("heading", { name: "Documentos que te entregaron" }).closest("[lang]")).toHaveAttribute("lang", "es-MX");
+  expect(screen.getByRole("heading", { name: record.title })).toBeVisible();
+  expect(screen.getByText("Contrato de arrendamiento firmado · Versión 1")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Volver al registro de documentos" })).toHaveAttribute("href", "/owner/documents?lang=es-MX");
+  expect(screen.getByRole("link", { name: "Descargar documento original" })).toHaveAttribute("href", `/api/v1/document-deliveries/${deliveryId}/download`);
+  expect(screen.getByRole("link", { name: "Revisar y firmar en inglés" })).toHaveAttribute("href", `/documents/${deliveryId}/sign`);
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar recepción" }));
+  expect(await screen.findByText("No se pudo confirmar el acuse")).toBeVisible();
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar el mismo acuse de recibo" }));
+  expect(await screen.findByText("Recepción confirmada")).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
+  expect(request.mock.calls[0][1].body).toBe(JSON.stringify({ organizationId, acknowledgementType: "received", evidenceHash: pinnedHash }));
+  expect(request.mock.calls[0][1].headers["idempotency-key"]).toMatch(/^[\da-f-]{36}$/);
+  expect(mocks.refresh).toHaveBeenCalledOnce();
+});
+
+it("withholds confirmation for the wrong receipt and prevents sending the captured operation after its scope changes", async () => {
+  const request = vi.fn().mockResolvedValue(Response.json({ ...receipt, documentDeliveryId: nextId }, { status: 201 }));
+  vi.stubGlobal("fetch", request);
+  const form = (hash: string) => <DocumentAcknowledgeForm deliveryId={deliveryId} organizationId={organizationId}
+    evidenceHash={hash} acknowledged={false} disabled={false} />;
+  const screenView = render(form(pinnedHash));
+  fireEvent.click(screen.getByRole("button", { name: "Acknowledge receipt" }));
+  expect(await screen.findByText("Acknowledgement could not be confirmed")).toBeVisible();
+  screenView.rerender(form("b".repeat(64)));
+  fireEvent.click(screen.getByRole("button", { name: "Retry the same acknowledgement" }));
+  expect(screen.getByText("Reopen the original delivery to review its receipt.")).toBeVisible();
+  expect(request).toHaveBeenCalledOnce();
+  expect(mocks.refresh).not.toHaveBeenCalled();
+});
+
+it("keeps a coded owner authorization rejection distinct from a lost response", async () => {
+  result({ ...empty, items: [record] });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "Different recipient.", code: "DOCUMENT_DELIVERY_FORBIDDEN" }, { status: 403 })));
+  await renderOwner({ delivery: deliveryId, lang: "es-MX" });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar recepción" }));
+  expect(await screen.findByText("Este documento se entregó a otro destinatario.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Reintentar el mismo acuse de recibo" })).not.toBeInTheDocument();
+  expect(mocks.refresh).not.toHaveBeenCalled();
 });
 
 it("keeps a signed historical owner copy and certificate without offering a new signature", async () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ownerDocumentCopy } from "@/app/owner/documents/document-copy";
 import { ownerStatementCopy } from "@/app/owner/statements/statement-copy";
 
 const source = (path: string) => readFileSync(resolve(__dirname, path), "utf8");
@@ -54,7 +55,8 @@ describe("Crecy Owner secondary workspaces", () => {
   });
 
   it("uses continuous Owner registers for documents and messages", () => {
-    expect(documents).toContain('aria-label="Owner document register"');
+    expect(ownerDocumentCopy["en-US"].register).toBe("Owner document register");
+    expect(documents).toContain("aria-label={copy.register}");
     expect(documents).toContain('getRecipientDocumentDeliveries("owner_entity",');
     expect(documents).toContain("/api/v1/document-deliveries/${item.deliveryId}/download");
     expect(documents).toContain("<DocumentAcknowledgeForm");

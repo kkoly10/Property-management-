@@ -88,6 +88,18 @@ export const acknowledgeDocumentDeliverySchema = z.object({
 });
 export type AcknowledgeDocumentDeliveryInput = z.infer<typeof acknowledgeDocumentDeliverySchema>;
 
+export const documentReceiptSchema = z.object({
+  acknowledgementId: z.uuid(), documentDeliveryId: z.uuid(),
+  acknowledgementType: z.literal("received"), acknowledgedAt: z.iso.datetime({ offset: true }),
+});
+
+export const documentAcknowledgementRejectionSchema = z.object({
+  error: z.string().min(1),
+  code: z.enum(["INVALID_ACKNOWLEDGEMENT", "AUTHENTICATION_REQUIRED", "DOCUMENT_DELIVERY_FORBIDDEN", "DOCUMENT_DELIVERY_NOT_FOUND",
+    "DOCUMENT_DELIVERY_ALREADY_ACKNOWLEDGED", "DOCUMENT_ALREADY_SIGNED", "IDEMPOTENCY_CONFLICT", "COMMAND_IN_PROGRESS"]),
+});
+export type DocumentAcknowledgementErrorCode = z.infer<typeof documentAcknowledgementRejectionSchema>["code"];
+
 /** The signer confirms the displayed disclosure and the precise version offered for review. */
 export const signDocumentSchema = z.object({
   organizationId: z.uuid(),
