@@ -12,7 +12,7 @@ const settlementId = id(2);
 const organizationId = id(3);
 const actorId = id(4);
 const originalEvidence = "Reviewed the authorized settlement details.";
-const retry = () => screen.getByRole("button", { name: "Retry the same resolution", exact: true });
+const retry = () => screen.getByRole("button", { name: "Retry the same resolution" });
 const receipt = (patch = {}) => Response.json({
   reconciliationExceptionId: exceptionId, settlementBatchId: settlementId, status: "resolved", resolution: "resolved",
   batchCleared: true, resolvedAt: "2026-12-13T00:00:00+00:00", ...patch,
@@ -28,7 +28,7 @@ function open(canReadHistory = true) {
 
 function resolve(evidence = originalEvidence) {
   fireEvent.change(screen.getByLabelText("Resolution note"), { target: { value: evidence } });
-  fireEvent.click(screen.getByRole("button", { name: "Resolve", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
 }
 
 afterEach(() => {
@@ -49,8 +49,8 @@ it("retains the exact submitted resolution across a denied retry and a mismatche
 
   await screen.findByText("Resolution outcome unconfirmed");
   expect(screen.getByLabelText("Resolution note")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Waive", exact: true })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Escalate", exact: true })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Waive" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Escalate" })).toBeDisabled();
   fireEvent.click(retry());
   await screen.findByText("The signed-in account or workspace changed.");
   expect(screen.getByText("Resolution outcome unconfirmed")).toBeVisible();
