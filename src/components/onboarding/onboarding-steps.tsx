@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { authEntryQueryLocale } from "@/lib/auth/entry-locale";
+import { customerPathFrom } from "@/lib/marketing/acquisition";
 
 const paths = ["/onboarding/organization", "/onboarding/entity", "/onboarding/property"];
 const labels = {
@@ -33,10 +34,14 @@ export function OnboardingSteps({
   const query = useSearchParams();
   const locale = query ? authEntryQueryLocale(query) : "en-US";
   const copy = labels[locale];
-  const matchedIndex = paths.findIndex((path) => pathname.startsWith(path));
-  const activeIndex = matchedIndex < 0 ? 0 : matchedIndex;
+  const activeIndex = Math.max(0, paths.indexOf(pathname));
+  const entry = pathname === paths[0] || pathname === "/onboarding/continue";
+  const requestedPaths = entry ? query?.getAll("path") ?? [] : [];
+  const requestedPath = customerPathFrom(requestedPaths.length === 1 ? requestedPaths[0] : null);
+  // Entry links choose the presentation. Only the server's records count toward completion.
+  const showRentalSteps = pathname === "/onboarding/landlord" || (requestedPath ? requestedPath === "self_managing" : selfManaging);
+  const visibleSteps = showRentalSteps ? copy.rental : copy.professional;
   const completed = activeIndex === 0 ? [] : [hasOrganization, hasBook, hasInventory];
-  const visibleSteps = selfManaging ? copy.rental : copy.professional;
 
   return (
     <aside lang={locale} aria-label={copy.heading}>

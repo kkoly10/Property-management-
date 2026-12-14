@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import {
   migrationObservationSql, migrationObservationWithStatementCountsSql, migrationObservationWithStorageBucketsSql,
-  migrationObservationWithStorageBucketsAndStatementCountsSql, reconcileMigrationLedger,
+  migrationObservationWithStorageBucketsAndStatementCountsSql, migrationObservationWithStorageAccessSql, reconcileMigrationLedger,
 } from "./reconcile-migration-ledger.mjs";
 import { schemaMigrationPlan } from "./schema-migration-plan.mjs";
 import { compareInventories, currentInventoryFormatVersion, inventorySql } from "./schema-inventory.mjs";
@@ -54,6 +54,14 @@ const rentalEvidenceBucket = {
   id: "private-rental-evidence", public: false, fileSizeLimit: 8388608,
   allowedMimeTypes: ["application/pdf", "image/jpeg", "image/png"],
 };
+const bucketRelation = {
+  identity: "storage.buckets", owner: "synthetic_storage_owner", rowLevelSecurity: true, forceRowLevelSecurity: false,
+  grants: { anon: [], authenticated: ["SELECT"], service_role: ["SELECT", "INSERT"], PUBLIC: [] },
+};
+const objectRelation = {
+  identity: "storage.objects", owner: "synthetic_storage_owner", rowLevelSecurity: true, forceRowLevelSecurity: false,
+  grants: { anon: [], authenticated: ["SELECT", "INSERT"], service_role: ["SELECT", "INSERT"], PUBLIC: [] },
+};
 
 function storageFixture(expandThrough = "20261123055139", buckets = [documentBucket, rentalEvidenceBucket]) {
   const reviewPhase = { expandThrough, contractThrough: null };
@@ -62,6 +70,13 @@ function storageFixture(expandThrough = "20261123055139", buckets = [documentBuc
   input.expected.migrations = { counts: plan.counts, sha256: plan.sha256 };
   input.observed.ledger.migrations = plan.selected.map(exact);
   input.observed.storageBuckets = structuredClone(buckets);
+  return input;
+}
+
+function storageAccessFixture() {
+  const storageRelations = [bucketRelation, objectRelation];
+  const input = fixture({ storageRelations: structuredClone(storageRelations) });
+  input.observed.storageRelations = structuredClone(storageRelations);
   return input;
 }
 
@@ -196,6 +211,71 @@ test("requires complete reviewed bucket settings for the selected phase", () => 
   invalid.observed.storageBuckets.pop();
   invalid.observed.storageBuckets.push({ id: "other-bucket" });
   assert.throws(() => compare(invalid), /outside the reviewed scope/);
+});
+
+test("Storage relation access compares RLS, ownership and effective grants without altering v2 catalog results", () => {
+  const input = storageAccessFixture();
+  const objects = input.observed.storageRelations[1];
+  objects.grants.authenticated.reverse();
+  input.observed.storageRelations.reverse();
+  assert.deepEqual(compare(input).storageRelations, { matches: true, captureMissing: false, missing: [], changed: [] });
+
+  input.review.canonicalStatements = [firstReview, secondReview];
+  input.observed.ledger.migrations = [firstReview, secondReview].map(({ version, name, statementsSha256 }) =>
+    ({ version, name, statementsSha256 }));
+  assert.equal(compare(input).matchesStrictRelease, true);
+
+  objects.owner = "different_storage_owner";
+  objects.rowLevelSecurity = false;
+  objects.forceRowLevelSecurity = true;
+  objects.grants.PUBLIC = ["SELECT"];
+  objects.grants.anon = ["SELECT"];
+  objects.grants.authenticated = [];
+  const mismatch = compare(input);
+  assert.equal(mismatch.matchesStage, true);
+  assert.equal(mismatch.matchesStrictRelease, false);
+  assert.deepEqual(mismatch.storageRelations.changed, [{ identity: objects.identity, fields: [
+    "owner", "rowLevelSecurity", "forceRowLevelSecurity", "grants.anon", "grants.authenticated", "grants.PUBLIC",
+  ] }]);
+
+  delete input.review.storageRelations;
+  const archived = compare(input);
+  assert.equal(archived.matchesStage, true);
+  assert.equal(archived.matchesStrictRelease, true);
+  assert.equal(archived.storageRelations, undefined);
+});
+
+test("requiring Storage relation access rejects incomplete or invalid tuples", () => {
+  const input = storageAccessFixture();
+  delete input.observed.storageRelations;
+  assert.deepEqual(compare(input).storageRelations, {
+    matches: false, captureMissing: true, missing: [bucketRelation.identity, objectRelation.identity], changed: [],
+  });
+  input.observed.storageRelations = [bucketRelation];
+  assert.deepEqual(compare(input).storageRelations, {
+    matches: false, captureMissing: false, missing: [objectRelation.identity], changed: [],
+  });
+  for (const row of [
+    { ...objectRelation, owner: null },
+    { ...objectRelation, rowLevelSecurity: 1 },
+    { ...objectRelation, forceRowLevelSecurity: undefined },
+    { ...objectRelation, extra: "synthetic" },
+    { ...objectRelation, grants: null },
+    { ...objectRelation, grants: { ...objectRelation.grants, PUBLIC: undefined } },
+    { ...objectRelation, grants: { ...objectRelation.grants, authenticated: ["SELECT", "SELECT"] } },
+    { ...objectRelation, grants: { ...objectRelation.grants, service_role: ["CONNECT"] } },
+  ]) {
+    input.observed.storageRelations = [bucketRelation, row];
+    assert.throws(() => compare(input), /needs an owner, RLS flags and exact table grants/);
+  }
+  input.observed.storageRelations = [bucketRelation, { ...objectRelation, identity: "storage.other" }];
+  assert.throws(() => compare(input), /outside the reviewed scope/);
+  input.observed.storageRelations = [bucketRelation, bucketRelation];
+  assert.throws(() => compare(input), /Storage relation is duplicated/);
+
+  input.observed.storageRelations = [bucketRelation, objectRelation];
+  input.review.storageRelations.pop();
+  assert.throws(() => compare(input), /must cover storage\.buckets and storage\.objects/);
 });
 
 test("keeps archived v1 comparisons and requires current metadata for strict release", () => {
@@ -598,6 +678,21 @@ test("CLI reports a match, differences, or invalid input without connecting", ()
     }
     assert.doesNotMatch(migrationObservationSql, /'statementCount'/);
     assert.doesNotMatch(migrationObservationWithStorageBucketsSql, /'statementCount'/);
+    Object.assign(input, storageAccessFixture());
+    assert.equal(run().status, 0);
+    delete input.observed.storageRelations;
+    const missingRelations = run();
+    assert.equal(missingRelations.status, 1);
+    assert.equal(JSON.parse(missingRelations.stdout).storageRelations.captureMissing, true);
+    const accessSql = spawnSync(process.execPath,
+      [resolve(import.meta.dirname, "reconcile-migration-ledger.mjs"), "--sql-with-storage-access"], { encoding: "utf8" });
+    assert.equal(accessSql.status, 0, accessSql.stderr);
+    assert.equal(accessSql.stdout, migrationObservationWithStorageAccessSql);
+    assert.match(accessSql.stdout, /^\s*begin read only;/);
+    assert.match(accessSql.stdout, /r\.relname in \('buckets','objects'\)/);
+    assert.match(accessSql.stdout, /'storageBuckets'/);
+    assert.match(accessSql.stdout, /'nonBlankStatementCount'/);
+    assert.doesNotMatch(migrationObservationWithStorageBucketsAndStatementCountsSql, /'storageRelations'/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -646,6 +741,29 @@ test("captures a synthetic alias and catalog drift in the same native PostgreSQL
     assert.match(blank.statementsSha256, /^[a-f0-9]{64}$/);
     assert.equal(blank.statementCount, 3);
     assert.equal(blank.nonBlankStatementCount, 0);
+    const captureStorageAccess = () => JSON.parse(psql(database, migrationObservationWithStorageAccessSql, { script: true }));
+    const access = captureStorageAccess();
+    assert.deepEqual(access.storageRelations.map(({ identity }) => identity), [bucketRelation.identity, objectRelation.identity]);
+    const objects = access.storageRelations[1];
+    assert.equal(objects.rowLevelSecurity, true);
+    assert.equal(objects.grants.anon.includes("SELECT"), false);
+    const storageReview = { ...review, storageRelations: access.storageRelations };
+    assert.equal(reconcileMigrationLedger(storageReview, expected, access).storageRelations.matches, true);
+    const force = objects.forceRowLevelSecurity ? "no force" : "force";
+    const restoreForce = objects.forceRowLevelSecurity ? "force" : "no force";
+    try {
+      psql(database, `alter table storage.objects ${force} row level security; grant select on storage.objects to anon`);
+      const drift = captureStorageAccess();
+      assert.deepEqual(drift.inventory, access.inventory);
+      assert.deepEqual(drift.storageBuckets, access.storageBuckets);
+      const reported = reconcileMigrationLedger(storageReview, expected, drift);
+      assert.equal(reported.matchesStage, true);
+      assert.equal(reported.storageRelations.matches, false);
+      assert.deepEqual(reported.storageRelations.changed, [{ identity: objects.identity, fields: ["forceRowLevelSecurity", "grants.anon"] }]);
+    } finally {
+      psql(database, `alter table storage.objects ${restoreForce} row level security; revoke select on storage.objects from anon`);
+    }
+    assert.deepEqual(captureStorageAccess().storageRelations, access.storageRelations);
     psql(database, "create table public.synthetic_catalog_drift(id integer)");
     assert.equal(reconcileMigrationLedger(review, expected, capture()).matchesStage, false);
     console.log(JSON.stringify({ postgres, expand: staged.selected.length, contracts: 0, sha256: migrations.sha256, aliases: result.aliases.length }));

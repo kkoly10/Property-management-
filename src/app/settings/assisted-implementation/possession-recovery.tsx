@@ -1,5 +1,6 @@
 import Link from "next/link";
-import type { getAssistedPossessionPropertyDetail } from "@/lib/data/assisted-implementation";
+import { Card, CardContent } from "@/components/ui/card";
+import type { getAssistedPossessionPropertyDetail, getAssistedPossessionReceipt } from "@/lib/data/assisted-implementation";
 import { possessionRecoveryHref } from "./possession-navigation";
 
 const tenancyStatus = {
@@ -16,6 +17,26 @@ const handoverStatus = {
   no_show: "No-show recorded",
   handed_over: "Handover confirmed",
 };
+
+export function PossessionStageReceipt({ receipt }: {
+  receipt: NonNullable<Awaited<ReturnType<typeof getAssistedPossessionReceipt>>>;
+}) {
+  return (
+    <Card><CardContent className="space-y-4 pt-6">
+      <p className="font-medium">{receipt.state === "released" ? "Possession hold released" : "Possession hold recorded"}</p>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div><dt>Receipt ID</dt><dd className="break-all font-mono text-xs">{receipt.stageActionId}</dd></div>
+        <div><dt>Property reference</dt><dd className="break-all font-mono text-xs">{receipt.propertyId}</dd></div>
+        <div><dt>Cutover review ID</dt><dd className="break-all font-mono text-xs">{receipt.reviewId}</dd></div>
+        <div><dt>Recorded proof SHA-256</dt><dd className="break-all font-mono text-xs">{receipt.proofHash}</dd></div>
+        <div><dt>Stage version</dt><dd>{receipt.version}</dd></div>
+        <div><dt>Tenancies in the recorded stage</dt><dd>{receipt.tenancies}</dd></div>
+        <div><dt>Recorded at (UTC)</dt><dd><time dateTime={receipt.recordedAt}>{new Date(receipt.recordedAt).toISOString()}</time></dd></div>
+      </dl>
+      <Link className="block text-sm underline" href={`/app/imports/${receipt.importJobId}`}>View this import</Link>
+    </CardContent></Card>
+  );
+}
 
 export function PossessionRecovery({ detail, propertyId, importJobId, after }: {
   detail: Awaited<ReturnType<typeof getAssistedPossessionPropertyDetail>>;

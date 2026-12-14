@@ -65,6 +65,14 @@ test("setup progress follows the selected presentation language and current step
   await page.goto("/onboarding/property?lang=es-MX");
   await expect(spanish.locator('[aria-current="step"]')).toContainText("Primera propiedad");
 
+  await page.goto("/onboarding/organization?path=self_managing&lang=es-MX");
+  await expect(spanish.getByRole("listitem")).toHaveCount(1);
+  await expect(spanish.locator('[aria-current="step"]')).toContainText("Espacio para rentas");
+
+  await page.goto("/onboarding/organization?path=self_managing&path=property_manager&lang=es-MX");
+  await expect(spanish.getByRole("listitem")).toHaveCount(3);
+  await expect(spanish.locator('[aria-current="step"]')).toContainText("Espacio de trabajo");
+
   await page.goto("/onboarding/organization?lang=es-MX&lang=en-US");
   const english = page.getByRole("complementary", { name: "Setup progress" });
   await expect(english).toHaveAttribute("lang", "en-US");

@@ -1,9 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Request, type Route } from "@playwright/test";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
 import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { prepareLocalMaintenance, signIn } from "./maintenance-fixture";
+
+async function vendorSettlementSubmission(request: Request) {
+  const action = request.headers()["next-action"];
+  const contentType = request.headers()["content-type"];
+  const body = request.postDataBuffer();
+  if (!action || !contentType?.startsWith("multipart/form-data;") || !body) {
+    throw new Error("Vendor settlement did not submit its reviewed form.");
+  }
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const fields = Array.from(form.entries(), ([name, value]) => {
+    if (typeof value !== "string") throw new Error("Vendor settlement unexpectedly submitted a file.");
+    return [name, value];
+  });
+  return { action, fields };
+}
 
 test("restricted billing preserves an exact vendor correction and an existing owner statement", async ({ browser, baseURL }, testInfo) => {
   const fixture = await prepareLocalMaintenance();
@@ -55,7 +70,8 @@ test("restricted billing preserves an exact vendor correction and an existing ow
     ${ownerMinor},'USD',${quote(today)},${quote(ownerReference)},${evidence},${quote(randomUUID())})`);
   expect(remittance.availableOwnerPayableMinor).toBe(31475);
 
-  const settlement = () => read<{ settlement_transaction_id: string; reversal_transaction_id: string | null; reversal_reason: string | null }>(
+  const settlement = () => read<{ settlement_transaction_id: string; reversal_transaction_id: string | null; reversal_reason: string | null;
+    reversal_operation_id: string | null; reversal_actor_user_id: string | null }>(
     `select to_jsonb(s) from private.vendor_payable_settlements s where s.organization_id=${org} and s.id=${quote(settlementId)};`);
   const original = settlement();
   const oldJournals = [original.settlement_transaction_id, cost.journalTransactionId, remittance.journalTransactionId].map(quote).join(",");
@@ -177,9 +193,71 @@ test("restricted billing preserves an exact vendor correction and an existing ow
 
       await expect(operator.locator('input[name="settlementId"]')).toHaveValue(settlementId);
       await operator.getByLabel("Correction reason").fill(reason);
-      await operator.getByRole("button", { name: "Record correction" }).click();
+      const actionUrl = (url: URL) => url.origin === baseURL && url.pathname === detailPath;
+      const isCorrection = (request: Request) => request.method() === "POST"
+        && Boolean(request.headers()["next-action"]) && actionUrl(new URL(request.url()));
+      let submitted: Awaited<ReturnType<typeof vendorSettlementSubmission>> | undefined;
+      let booked: ReturnType<typeof settlement> | undefined;
+      const dropCommitted = async (route: Route) => {
+        if (submitted || !isCorrection(route.request())) return route.fallback();
+        try {
+          submitted = await vendorSettlementSubmission(route.request());
+          const upstream = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+          expect(upstream.status()).toBe(200);
+          booked = settlement();
+          expect(booked).toMatchObject({ reversal_transaction_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+            reversal_operation_id: expect.stringMatching(/^[0-9a-f-]{36}$/), reversal_actor_user_id: admin.id, reversal_reason: reason });
+          expect(submitted.fields.map(([, value]) => value)).toEqual(expect.arrayContaining([
+            org.slice(1, -1), admin.id, order.workOrderId, order.requestId, "reverse", settlementId, reason, booked.reversal_operation_id,
+          ]));
+        } finally {
+          await route.abort("connectionreset");
+        }
+      };
+      const correct = repairControl.getByRole("button", { name: "Record correction", exact: true });
+      const retry = repairControl.getByRole("button", { name: "Retry same vendor settlement", exact: true });
+      const receiptPath = `${detailPath}/vendor-settlements?receipt=${settlementId}`;
+      await operator.route(actionUrl, dropCommitted);
+      try {
+        await correct.click();
+        await expect(repairControl.getByRole("alert")).toHaveText("The vendor settlement outcome could not be confirmed.");
+        await expect(correct).toBeDisabled();
+        await expect(retry).toBeFocused();
+        await expect(repairControl.getByRole("link", { name: "Check vendor payment records (opens in a new tab)" })).toHaveAttribute("href", receiptPath);
+      } finally {
+        await operator.unroute(actionUrl, dropCommitted);
+      }
+      if (!submitted || !booked?.reversal_transaction_id || !booked.reversal_operation_id) {
+        throw new Error("The exact vendor correction did not commit before its confirmation was interrupted.");
+      }
+      const beforeReplay = closureReadFootprint();
+      const historical = await operator.request.get(receiptPath);
+      expect(historical.status()).toBe(200);
+      expect(await historical.text()).toContain(originalReference);
+      const replaying = operator.waitForResponse((response) => isCorrection(response.request()));
+      await retry.click();
+      const replay = await replaying;
+      expect(replay.status()).toBe(200);
+      expect(await vendorSettlementSubmission(replay.request())).toEqual(submitted);
+      await expect(repairControl.getByRole("link", { name: "View vendor payment receipt" })).toHaveAttribute("href", receiptPath);
+      expect(settlement()).toEqual(booked);
+      expect(closureReadFootprint()).toBe(beforeReplay);
+      const operation = quote(booked.reversal_operation_id);
+      const correctionEffects = read(`select jsonb_build_object(
+        'journals',(select count(*) from public.journal_transactions where organization_id=${org} and source_id=${quote(settlementId)}
+          and transaction_type='vendor_payable_settlement_reversal' and correlation_id=${operation}),
+        'audit',(select count(*) from audit.audit_events where organization_id=${org} and resource_id=${workOrder}
+          and action_code='vendor_payable.settlement_reversed' and correlation_id=${operation}),
+        'outbox',(select count(*) from private.outbox_events where organization_id=${org} and aggregate_id=${workOrder}
+          and event_type='vendor_payable.settlement_reversed' and correlation_id=${operation}));`);
+      expect(correctionEffects).toEqual({ journals: 1, audit: 1, outbox: 1 });
       await expect(operator.getByText(`Corrected · ${reason}`, { exact: true })).toBeVisible();
       await expect(operator.getByText("$320.00 · Open payable", { exact: true })).toBeVisible();
+      await testInfo.attach("vendor-settlement-recovery", { contentType: "application/json", body: JSON.stringify({
+        workOrderId: order.workOrderId, settlementId, operationId: booked.reversal_operation_id,
+        originalJournalId: original.settlement_transaction_id, reversalJournalId: booked.reversal_transaction_id,
+        exactRetry: true, originalReceiptLink: true, postCommitResponseInterrupted: true, correctionEffects,
+      }) });
       expect(read(`select to_json(status) from public.organization_subscriptions where organization_id=${org};`)).toBe("restricted");
       const correction = settlement();
       expect(correction).toMatchObject({ settlement_transaction_id: original.settlement_transaction_id, reversal_reason: reason });

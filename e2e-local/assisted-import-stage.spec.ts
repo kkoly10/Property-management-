@@ -766,11 +766,56 @@ test("an owner verifies the exact source and opening posting while reviewing a h
     expect(heldEvidence.tenancies.slice(3)).toHaveLength(additional.length);
     expect(readSideEffects()).toEqual(before);
     expect(readLedger()).toEqual(originalLedger);
+    const receiptHref = `${assistedPath}?possessionReceipt=${first.propertyId}&importJob=${importJobId}`;
+    await expect(held.getByRole("link", { name: "View recorded possession receipt", exact: true })).toHaveAttribute("href", receiptHref);
+
+    const nextRow = { ...row, Property: "Later ready recovery property", Address: "698 Synthetic Avenue", Opening: "0" };
+    const nextCsv = Buffer.from([Object.keys(nextRow).join(","), Object.values(nextRow).join(","), ""].join("\n"));
+    await page.goto("/app/documents");
+    await page.getByLabel("Title", { exact: true }).fill("Later recovery portfolio");
+    await page.getByLabel("Document type", { exact: true }).selectOption("portfolio_import");
+    await expect(page.getByLabel("Location", { exact: true })).toHaveValue("");
+    await page.getByLabel("File", { exact: true }).setInputFiles({ name: "later-recovery.csv", mimeType: "text/csv", buffer: nextCsv });
+    const nextSource = await finalize("Upload securely");
+    expect(nextSource.versionId).not.toBe(versionId);
+    settleLocalScan(nextSource.versionId, createHash("sha256").update(nextCsv).digest("hex"));
+    const { importJobId: nextJobId } = asOwner<{ importJobId: string }>(`create_import_job(${org},'combined',${literal(nextSource.documentId)},
+      ${literal(nextSource.versionId)},${json(Object.keys(nextRow))},${json([nextRow])},${literal(randomUUID())})`);
+    const nextValidation = asOwner<{ status: string }>(`validate_combined_import(${literal(nextJobId)},${json(mapping)},
+      ${json({ dedupeMode: "strict", dateLocale: "en-US" })})`);
+    expect(nextValidation.status).toBe("ready");
+    await page.goto(`${assistedPath}?importJob=${nextJobId}`);
+    await page.getByRole("button", { name: "Record exact validation", exact: true }).click();
+    await expect(page.getByRole("link", { name: "View import", exact: true })).toHaveAttribute("href", `/app/imports/${nextJobId}`);
+    const effectsAfterNextValidation = readSideEffects();
+
+    await page.goto(exactRecoveryPath);
+    await expect(page.getByText("This scheduled possession link is unavailable", { exact: true })).toBeVisible();
+    const retainedLink = page.getByRole("link", { name: "View recorded possession receipt", exact: true });
+    await expect(retainedLink).toHaveAttribute("href", receiptHref);
+    await retainedLink.click();
+    await expect(page).toHaveURL(receiptHref);
+    await expect(page.getByRole("heading", { name: "Recorded possession receipt", exact: true })).toBeVisible();
+    await expect(page.getByText("Possession hold released", { exact: true })).toBeVisible();
+    for (const value of [release.id, release.reviewId, release.proofHash]) {
+      await expect(page.getByText(value, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole("link", { name: "View this import", exact: true })).toHaveAttribute("href", `/app/imports/${importJobId}`);
+    await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Unit 1A" })).toHaveCount(0);
+    await page.goto(`${assistedPath}?possessionReceipt=${separate.propertyId}&importJob=${importJobId}`);
+    await expect(page.getByText("This possession receipt is unavailable", { exact: true })).toBeVisible();
+    await expect(page.getByText(release.id, { exact: true })).toHaveCount(0);
+    expect(readStageEvidence()).toEqual(released);
+    expect(readLedger()).toEqual(originalLedger);
+    expect(readSideEffects()).toEqual(effectsAfterNextValidation);
     await testInfo.attach("native tranche release and unchanged opening entries", {
       body: JSON.stringify({ held: heldEvidence, released, originalLedger, unchangedCounts: before,
         exactOffPagePropertyRecovered: true, cutoverReviewRetainedProperty: true, propertyPageSizes: [25, 1],
         shownHistoricalReceipt: { reviewId: historical.id, proofHash: historical.proofHash },
-        samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true }, null, 2),
+        samePropertyAfterHold: true, samePropertyAndCursorAfterRelease: true,
+        retainedPossessionReceipt: { releaseId: release.id, reviewId: release.reviewId, proofHash: release.proofHash, nextJobId },
+        siblingReceiptDenied: true }, null, 2),
       contentType: "application/json",
     });
   });

@@ -67,7 +67,7 @@ node scripts/reconcile-migration-ledger.mjs review-plan.json expected-catalog.js
 | Exit | Result |
 | --- | --- |
 | `0` | Every expected migration has one exact identity or reviewed alias. The staged catalog and any requested statement or Storage settings checks pass. |
-| `1` | The report identifies divergence, including an unknown or missing ledger row, duplicate coverage, changed historical statements, an unused approval, or differences in requested Storage settings. |
+| `1` | The report identifies divergence, including an unknown or missing ledger row, duplicate coverage, changed historical statements, an unused approval, or differences in requested Storage settings and table access. |
 | `2` | A file or approval is invalid, or the staged catalog fingerprint does not match the phase and checkout. |
 
 The comparator trusts the operator-supplied review record and capture. Catalog equivalence covers the inventory's scoped definitions and grants. Historical data changes, complete execution order, and deployment or approval authenticity require separate evidence. A matching result supports review of the stage. Migration deployment, repair, contract timing, restore, and worker cutover use their own release procedures. [Restore rehearsal](./RESTORE_RUNBOOK.md) · [Worker cutover](./RUNTIME_WORKER_RECOVERY.md)
@@ -103,6 +103,53 @@ counts and any disagreement with the known SQL `NULL` or empty array. Strict
 review treats a zero nonblank count as missing statement evidence. The two
 existing capture commands and historical observations remain supported. Owner
 review still binds the stored digest to independently verified applied SQL.
+
+## Check managed Storage table access
+
+Use the following read-only command to capture the owner, RLS enable and force
+flags, and table privileges of `storage.buckets` and `storage.objects`. It
+captures these facts in the snapshot with the ledger, statement counts, v2
+catalog and private bucket settings.
+
+```sh
+node scripts/reconcile-migration-ledger.mjs --sql-with-storage-access > observe-migration-ledger.sql
+```
+
+Add `storageRelations` to the review plan with a separately reviewed row for
+each table. Each row carries `identity`, `owner`, `rowLevelSecurity`,
+`forceRowLevelSecurity` and `grants`. The grants object contains unique table
+privilege names for `anon`, `authenticated`, `service_role` and `PUBLIC`.
+The three API-role arrays report effective grants. The `PUBLIC` array reports
+grants to PostgreSQL's implicit public role. Grant order is immaterial.
+
+The sample review below uses synthetic values. Copy the expected owners,
+flags and grants from the independently reviewed stage.
+
+```json
+{
+  "storageRelations": [
+    {
+      "identity": "storage.buckets",
+      "owner": "synthetic_storage_owner",
+      "rowLevelSecurity": true,
+      "forceRowLevelSecurity": false,
+      "grants": { "anon": [], "authenticated": ["SELECT"], "service_role": ["SELECT"], "PUBLIC": [] }
+    },
+    {
+      "identity": "storage.objects",
+      "owner": "synthetic_storage_owner",
+      "rowLevelSecurity": true,
+      "forceRowLevelSecurity": false,
+      "grants": { "anon": [], "authenticated": ["SELECT", "INSERT"], "service_role": ["SELECT"], "PUBLIC": [] }
+    }
+  ]
+}
+```
+
+A requested missing or mismatched tuple fails the CLI comparison and strict
+release review. The report identifies the changed flag, owner or role.
+Existing observations remain compatible with review plans that omit this
+check. The v2 policy predicates and private bucket settings have their own checks.
 
 ## Check reviewed statement integrity
 
@@ -366,8 +413,9 @@ differ. An offline check reproduced the 17 saved Git source candidates and
 tested 306 whitespace representations. None reproduced either captured body
 digest.
 
-The release owner needs a fresh, same-snapshot ledger, catalog and private
-bucket capture with statement counts from the identified project. Review one
+The release owner needs a fresh, same-snapshot ledger and catalog capture with
+statement counts, private bucket settings and Storage table access from the
+identified project. Review one
 stored array for the shared digest inside the approved environment to identify
 its contents, then obtain independent applied-source or restore evidence for
 each canonical companion. Obtain the 15 exact routine definitions on an

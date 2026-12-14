@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   getAssistedWorkspaceCase: vi.fn(), getAssistedCutoverReview: vi.fn(), getAssistedPossessionPropertyPage: vi.fn(),
   getAssistedImportStage: vi.fn(), getAssistedPossessionPropertyDetail: vi.fn(),
-  getAssistedStageActorId: vi.fn(),
+  getAssistedStageActorId: vi.fn(), getAssistedPossessionReceipt: vi.fn(),
 }));
 const context = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/data/assisted-implementation", () => api);
@@ -239,6 +239,51 @@ it("keeps a stale link from switching to a later import that reused the same pro
   const release = screen.getByRole("button", { name: "Release possession hold" }).closest("form")!;
   expect(release.querySelector('input[name="importJobId"]')).toHaveValue(job);
   expect(api.getAssistedPossessionPropertyDetail).toHaveBeenCalledExactlyOnceWith(org, job, property, undefined);
+});
+
+it("opens only the saved earlier possession receipt after the workspace moves to another import", async () => {
+  const saved = { organizationId: org, importJobId: alternateJob, propertyId: property, stageActionId: earlierReceipt,
+    reviewId: review, proofHash: historicalHash, state: "released", version: 2, tenancies: 2, recordedAt: cutoff };
+  api.getAssistedPossessionReceipt.mockResolvedValue(saved);
+  await readPage(recoveryPath(alternateJob));
+  const receiptHref = `${path}?possessionReceipt=${property}&importJob=${alternateJob}`;
+  expect(screen.getByRole("link", { name: "View recorded possession receipt" })).toHaveAttribute("href", receiptHref);
+  expect(screen.getByRole("link", { name: "Review the current import" })).toHaveAttribute("href", recoveryPath(job));
+  expect(screen.queryByText(earlierReceipt, { exact: true })).not.toBeInTheDocument();
+  cleanup();
+
+  await readPage(receiptHref);
+  expect(screen.getByRole("heading", { name: "Recorded possession receipt" })).toBeVisible();
+  expect(screen.getByText("Possession hold released")).toBeVisible();
+  for (const value of [earlierReceipt, review, historicalHash]) {
+    expect(screen.getByText(value, { exact: true })).toBeVisible();
+  }
+  expect(screen.getByRole("link", { name: "View this import" })).toHaveAttribute("href", `/app/imports/${alternateJob}`);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(api.getAssistedPossessionReceipt.mock.calls).toEqual([[org, alternateJob, property], [org, alternateJob, property]]);
+  expect(api.getAssistedPossessionPropertyDetail).not.toHaveBeenCalled();
+  expect(api.getAssistedPossessionPropertyPage).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+});
+
+it.each([
+  `possessionReceipt=invalid&importJob=${alternateJob}`,
+  `possessionReceipt=${property}`,
+  `possessionReceipt=${property}&importJob=${alternateJob}&possessionProperty=${property}`,
+])("keeps an invalid or mixed possession receipt request out of the current cohort", async (query) => {
+  await readPage(`${path}?${query}`);
+  expect(screen.getByText("This possession receipt is unavailable")).toBeVisible();
+  expect(api.getAssistedPossessionReceipt).not.toHaveBeenCalled();
+  expect(api.getAssistedCutoverReview).not.toHaveBeenCalled();
+});
+
+it("carries the exact possession receipt through MFA without reading it", async () => {
+  api.getAssistedWorkspaceCase.mockResolvedValueOnce({ mode: "mfa" });
+  const href = `${path}?possessionReceipt=${property}&importJob=${alternateJob}`;
+  await readPage(href);
+  expect(screen.getByRole("link", { name: "Continue to security check" })).toHaveAttribute("href",
+    `/settings/security/mfa?returnTo=${encodeURIComponent(href)}`);
+  expect(api.getAssistedPossessionReceipt).not.toHaveBeenCalled();
 });
 
 it.each([

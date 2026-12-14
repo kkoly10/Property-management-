@@ -22,6 +22,12 @@ const storageBucketMigrations = new Map([
   ["private-documents", "20260720113426"],
   ["private-rental-evidence", "20261123055139"],
 ]);
+const storageRelationNames = ["buckets", "objects"];
+const storageRelationIdentities = storageRelationNames.map((name) => `storage.${name}`);
+const storageApiRoles = ["anon", "authenticated", "service_role"];
+const storageGrantRoles = [...storageApiRoles, "PUBLIC"];
+const storageTablePrivileges = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"];
+const storageRelationFields = ["owner", "rowLevelSecurity", "forceRowLevelSecurity"];
 
 const storageBucketSettingsQuery = `select coalesce(jsonb_agg(jsonb_build_object(
     'id',id,'public',public,'fileSizeLimit',file_size_limit,'allowedMimeTypes',allowed_mime_types
@@ -29,6 +35,22 @@ const storageBucketSettingsQuery = `select coalesce(jsonb_agg(jsonb_build_object
   from storage.buckets where id in (${[...storageBucketMigrations.keys()].map((id) => `'${id}'`).join(",")})`;
 
 const storageObservationFields = `,\n  'storageBuckets',(${storageBucketSettingsQuery})`;
+const storageRelationAccessQuery = `select coalesce(jsonb_agg(jsonb_build_object(
+    'identity',n.nspname || '.' || r.relname,
+    'owner',pg_get_userbyid(r.relowner),
+    'rowLevelSecurity',r.relrowsecurity,
+    'forceRowLevelSecurity',r.relforcerowsecurity,
+    'grants',(select jsonb_object_agg(api.role,(select coalesce(jsonb_agg(allowed.privilege order by allowed.privilege collate "C"),'[]'::jsonb)
+      from unnest(array[${storageTablePrivileges.map((privilege) => `'${privilege}'`).join(",")}]) as allowed(privilege)
+      where has_table_privilege(api.role,r.oid,allowed.privilege)))
+      from (values ${storageApiRoles.map((role) => `('${role}')`).join(",")}) as api(role))
+    || jsonb_build_object('PUBLIC',(select coalesce(jsonb_agg(privilege_type order by privilege_type collate "C"),'[]'::jsonb)
+      from (select distinct acl.privilege_type from aclexplode(coalesce(r.relacl,acldefault('r',r.relowner))) acl
+        where acl.grantee=0) as public_grants))
+  ) order by r.relname collate "C"),'[]'::jsonb)
+  from pg_class r join pg_namespace n on n.oid=r.relnamespace
+  where n.nspname='storage' and r.relkind in ('r','p') and r.relname in (${storageRelationNames.map((name) => `'${name}'`).join(",")})`;
+const storageAccessFields = `,\n  'storageRelations',(${storageRelationAccessQuery})`;
 const statementCountFields = `,
     'statementCount',cardinality(statements),
     'nonBlankStatementCount',case when statements is null then null else (
@@ -57,6 +79,7 @@ export const migrationObservationSql = observationSql();
 export const migrationObservationWithStorageBucketsSql = observationSql(storageObservationFields);
 export const migrationObservationWithStatementCountsSql = observationSql("", statementCountFields);
 export const migrationObservationWithStorageBucketsAndStatementCountsSql = observationSql(storageObservationFields, statementCountFields);
+export const migrationObservationWithStorageAccessSql = observationSql(storageObservationFields + storageAccessFields, statementCountFields);
 
 function validStatementCounts({ statementsSha256, statementCount, nonBlankStatementCount }) {
   if (statementsSha256 === null) return statementCount === null && nonBlankStatementCount === null;
@@ -111,6 +134,52 @@ function compareStorageBuckets(reviewed, captured, selectedByVersion) {
   });
   const matches = !captureMissing && !missing.length && !unexpected.length && !changed.length;
   return { matches, captureMissing, missing, unexpected, changed };
+}
+
+function hasExactFields(value, fields) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === fields.length && fields.every((field) => Object.hasOwn(value, field));
+}
+
+function indexStorageRelations(rows, label) {
+  if (!Array.isArray(rows)) throw new Error(`${label} storageRelations must be an array.`);
+  const relations = new Map();
+  for (const row of rows) {
+    if (!storageRelationIdentities.includes(row?.identity)) throw new Error(`${label} Storage relation is outside the reviewed scope.`);
+    if (relations.has(row.identity)) throw new Error(`${label} Storage relation is duplicated: ${row.identity}.`);
+    if (!hasExactFields(row, ["identity", ...storageRelationFields, "grants"])
+      || typeof row.owner !== "string" || row.owner.length === 0
+      || typeof row.rowLevelSecurity !== "boolean" || typeof row.forceRowLevelSecurity !== "boolean"
+      || !hasExactFields(row.grants, storageGrantRoles)
+      || Object.values(row.grants).some((grants) => !Array.isArray(grants)
+        || grants.some((privilege) => !storageTablePrivileges.includes(privilege))
+        || new Set(grants).size !== grants.length)) {
+      throw new Error(`${label} Storage relation ${row.identity} needs an owner, RLS flags and exact table grants for each API role and PUBLIC.`);
+    }
+    relations.set(row.identity, row);
+  }
+  return relations;
+}
+
+function compareStorageRelations(reviewed, captured) {
+  const expected = indexStorageRelations(reviewed, "Reviewed");
+  if (expected.size !== storageRelationIdentities.length) {
+    throw new Error("Reviewed storageRelations must cover storage.buckets and storage.objects.");
+  }
+  const captureMissing = captured == null;
+  const observed = indexStorageRelations(captureMissing ? [] : captured, "Observed");
+  const missing = storageRelationIdentities.filter((name) => !observed.has(name));
+  const changed = [...observed.keys()].sort().flatMap((identity) => {
+    const actual = observed.get(identity);
+    const desired = expected.get(identity);
+    const fields = storageRelationFields.filter((field) => actual[field] !== desired[field]);
+    for (const role of storageGrantRoles) {
+      if (!isDeepStrictEqual([...actual.grants[role]].sort(), [...desired.grants[role]].sort())) fields.push(`grants.${role}`);
+    }
+    return fields.length ? [{ identity, fields }] : [];
+  });
+  const matches = !captureMissing && !missing.length && !changed.length;
+  return { matches, captureMissing, missing, changed };
 }
 
 function indexReviewedAliases(aliases, selectedByVersion, checkoutByVersion) {
@@ -287,6 +356,8 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
   const checkoutByVersion = new Map([...selected, ...pending].map((row) => [row.version, row]));
   const storageBuckets = review.storageBuckets === undefined ? null
     : compareStorageBuckets(review.storageBuckets, observed.storageBuckets, selectedByVersion);
+  const storageRelations = review.storageRelations === undefined ? null
+    : compareStorageRelations(review.storageRelations, observed.storageRelations);
   const canonicalReviews = review.canonicalStatements === undefined ? null
     : indexCanonicalStatementReviews(review.canonicalStatements, selectedByVersion);
   const aliasesByObserved = indexReviewedAliases(review.aliases, selectedByVersion, checkoutByVersion);
@@ -356,10 +427,11 @@ export function reconcileMigrationLedger(review, expectedCatalog, observed) {
     catalog,
     ...(retained && { retainedEntries: retained.retainedEntries }),
     ...(statementIntegrity && {
-      matchesStrictRelease: matchesStage && statementIntegrity.matches && (storageBuckets?.matches ?? true),
+      matchesStrictRelease: matchesStage && statementIntegrity.matches && (storageBuckets?.matches ?? true) && (storageRelations?.matches ?? true),
       statementIntegrity,
     }),
     ...(storageBuckets && { storageBuckets }),
+    ...(storageRelations && { storageRelations }),
   };
 }
 
@@ -379,6 +451,7 @@ if (isCliEntrypoint(import.meta.url)) {
       ["--sql-with-storage-buckets", migrationObservationWithStorageBucketsSql],
       ["--sql-with-statement-counts", migrationObservationWithStatementCountsSql],
       ["--sql-with-storage-buckets-and-statement-counts", migrationObservationWithStorageBucketsAndStatementCountsSql],
+      ["--sql-with-storage-access", migrationObservationWithStorageAccessSql],
     ]);
     if (args.length === 1 && captureQueries.has(args[0])) {
       process.stdout.write(captureQueries.get(args[0]));
@@ -386,7 +459,8 @@ if (isCliEntrypoint(import.meta.url)) {
       if (args.length !== 3) throw new Error(`Use node scripts/reconcile-migration-ledger.mjs <review-plan.json> <expected-catalog.json> <observed.json>, or use one capture flag: ${[...captureQueries.keys()].join(", ")}.`);
       const report = reconcileMigrationLedger(readJson(args[0], "review plan"), readJson(args[1], "expected catalog"), readJson(args[2], "observation"));
       console.log(JSON.stringify(report, null, 2));
-      if (!(report.matchesStrictRelease ?? report.matchesStage) || report.storageBuckets?.matches === false) process.exitCode = 1;
+      if (!(report.matchesStrictRelease ?? report.matchesStage)
+        || report.storageBuckets?.matches === false || report.storageRelations?.matches === false) process.exitCode = 1;
     }
   } catch (error) {
     console.error(error.message);

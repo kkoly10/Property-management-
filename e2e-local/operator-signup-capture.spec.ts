@@ -226,6 +226,9 @@ test("a Spanish landlord verifies Free signup and opens the first private baseme
     await second.goto(`${resume}&lang=es-MX`);
     await expect(second).toHaveURL(`${origin}/onboarding/organization?path=self_managing&intent=${intent}&lang=es-MX`);
     await expect(second.getByRole("heading", { name: "Crea tu espacio de trabajo de rentas", exact: true })).toBeVisible();
+    const progress = second.getByRole("complementary", { name: "Avance de la configuración" });
+    await expect(progress.getByRole("listitem")).toHaveCount(1);
+    await expect(progress.locator('[aria-current="step"]')).toContainText("Espacio para rentas");
     await expect(second.getByText(/Plan preferido Free · Canadá · mensual/)).toBeVisible();
     await expect(second.getByText("Prueba de Growth · 30 días", { exact: true })).toBeVisible();
     await expect(second.getByRole("combobox", { name: "País", exact: true })).toHaveValue("CA");

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { getAssistedCutoverReview, getAssistedPossessionPropertyPage } from "./assisted-implementation";
+import { getAssistedCutoverReview, getAssistedPossessionPropertyPage, getAssistedPossessionReceipt } from "./assisted-implementation";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
@@ -30,6 +30,29 @@ it("does not expose historical review metadata when the scoped read is denied", 
 const jobId = "10000000-0000-4000-8000-000000000003";
 const propertyId = "10000000-0000-4000-8000-000000000004";
 const otherId = "10000000-0000-4000-8000-000000000005";
+const possessionReceipt = { organizationId, importJobId: jobId, propertyId, stageActionId: otherId, reviewId: receipt.reviewId,
+  state: "released", version: 2, tenancies: 2, proofHash: receipt.proofHash, recordedAt: receipt.recordedAt };
+
+it("returns only the scoped saved possession receipt fields", async () => {
+  rpc.mockResolvedValueOnce({ data: { ...possessionReceipt, tenancyIds: [otherId], actorId: otherId } });
+  await expect(getAssistedPossessionReceipt(organizationId, jobId, propertyId)).resolves.toEqual(possessionReceipt);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("get_assisted_possession_receipt", {
+    p_organization_id: organizationId, p_import_job_id: jobId, p_property_id: propertyId,
+  });
+});
+
+it.each([{ organizationId: otherId }, { importJobId: otherId }, { propertyId: otherId }, { proofHash: "invalid" }, { tenancies: 101 }])(
+  "withholds a possession receipt with unexpected scope or evidence", async (change) => {
+    rpc.mockResolvedValueOnce({ data: { ...possessionReceipt, ...change } });
+    await expect(getAssistedPossessionReceipt(organizationId, jobId, propertyId)).resolves.toBeNull();
+  },
+);
+
+it("withholds a possession receipt when MFA fails at the database read", async () => {
+  rpc.mockResolvedValueOnce({ data: possessionReceipt, error: { code: "42501", message: "MFA_REQUIRED" } });
+  await expect(getAssistedPossessionReceipt(organizationId, jobId, propertyId)).resolves.toBeNull();
+});
+
 const selected = { propertyId, propertyName: "Synthetic property", tenancies: 1, scheduled: 1, cleanAgreements: 0,
   version: 1, state: "held", recordedAt: receipt.recordedAt };
 const propertyPage = { organizationId, importJobId: jobId, validationReceiptId: receipt.reviewId,
