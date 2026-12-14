@@ -169,7 +169,8 @@ test("scheduled routes record their exact result and settle local work once", as
       await writeFile(releasePath, JSON.stringify(expectedRelease), { mode: 0o600 });
       await writeFile(otherReleasePath, JSON.stringify({ ...expectedRelease, deploymentId: "dpl_OtherLocalRuntime" }), { mode: 0o600 });
       const reconcile = (release: string) => {
-        const run = spawnSync(process.execPath, ["scripts/reconcile-runtime-heartbeats.mjs", release, downloadedPath],
+        const run = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+          "scripts/reconcile-runtime-heartbeats.mjs", release, downloadedPath],
           { encoding: "utf8", timeout: 10_000 });
         expect(run.error).toBeUndefined();
         expect(run.status).toBe(1);
