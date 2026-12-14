@@ -771,10 +771,13 @@ test("an owner verifies the exact source and opening posting while reviewing a h
 
     const nextRow = { ...row, Property: "Later ready recovery property", Address: "698 Synthetic Avenue", Opening: "0" };
     const nextCsv = Buffer.from([Object.keys(nextRow).join(","), Object.values(nextRow).join(","), ""].join("\n"));
-    await page.goto("/app/imports/new");
-    await page.getByLabel("Spreadsheet title", { exact: true }).fill("Later recovery portfolio");
-    await page.getByLabel("CSV or Excel file", { exact: true }).setInputFiles({ name: "later-recovery.csv", mimeType: "text/csv", buffer: nextCsv });
-    const nextSource = await finalize("Upload spreadsheet securely");
+    await page.goto("/app/documents");
+    await page.getByLabel("Title", { exact: true }).fill("Later recovery portfolio");
+    await page.getByLabel("Document type", { exact: true }).selectOption("portfolio_import");
+    await expect(page.getByLabel("Location", { exact: true })).toHaveValue("");
+    await page.getByLabel("File", { exact: true }).setInputFiles({ name: "later-recovery.csv", mimeType: "text/csv", buffer: nextCsv });
+    const nextSource = await finalize("Upload securely");
+    expect(nextSource.versionId).not.toBe(versionId);
     settleLocalScan(nextSource.versionId, createHash("sha256").update(nextCsv).digest("hex"));
     const { importJobId: nextJobId } = asOwner<{ importJobId: string }>(`create_import_job(${org},'combined',${literal(nextSource.documentId)},
       ${literal(nextSource.versionId)},${json(Object.keys(nextRow))},${json([nextRow])},${literal(randomUUID())})`);
