@@ -6,22 +6,35 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getOperatorOwnerDetail } from "@/lib/data/owners";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
+import { ordinaryOwnersHref, OwnershipSetupNotice, readOwnershipSetupGuide, type OwnershipSetupQuery } from "../ownership-setup-guide";
 import { AddInterestForm } from "./add-interest-form";
 
 export const dynamic = "force-dynamic";
 
 const shareFormat = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 6 });
 
-export default async function OperatorOwnerDetailPage({ params }: { params: Promise<{ ownerEntityId: string }> }) {
-  const { ownerEntityId } = await params;
-  const organizationId = await getActiveOrganizationId();
+export default async function OperatorOwnerDetailPage({ params, searchParams }: {
+  params: Promise<{ ownerEntityId: string }>;
+  searchParams?: Promise<OwnershipSetupQuery>;
+}) {
+  const [{ ownerEntityId }, organizationId, query] = await Promise.all([params, getActiveOrganizationId(), searchParams ?? {}]);
+  const setup = await readOwnershipSetupGuide(organizationId, query);
+  if (setup.mode === "unavailable") return <OwnershipSetupNotice locale={setup.locale} />;
   const detail = await getOperatorOwnerDetail(organizationId, ownerEntityId);
+  const recorded = setup.mode === "ineligible" && detail.mode === "ready" && detail.owner
+    ? detail.interests.find((interest) => interest.propertyId === setup.propertyId) : undefined;
+  if (setup.mode === "ineligible" && !recorded) return <OwnershipSetupNotice locale={setup.locale} />;
   if (detail.mode === "ready" && !detail.owner) notFound();
   const owner = detail.owner;
   const disabled = detail.mode !== "ready" || !organizationId;
+  const guided = setup.mode === "ready" ? setup : null;
+  const backHref = guided ? ownershipSetupHref("/app/owners", guided.target, guided.locale) : ordinaryOwnersHref(setup.locale);
 
   return <div className="space-y-6">
-    <div><Link href="/app/owners" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft aria-hidden="true" className="h-4 w-4" />All owners</Link></div>
+    <div><Link href={backHref} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft aria-hidden="true" className="h-4 w-4" />All owners</Link></div>
+    {guided ? <OwnershipSetupNotice locale={guided.locale} propertyName={guided.target.propertyName} /> : null}
+    {recorded ? <OwnershipSetupNotice locale={setup.locale} propertyName={recorded.propertyName} recorded /> : null}
     {detail.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Owner preview</AlertTitle><AlertDescription>This sample shows an owner until Supabase is connected.</AlertDescription></Alert> : null}
     {detail.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Owner unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {detail.requestId}.</AlertDescription></Alert> : null}
     {owner ? <>
@@ -37,7 +50,14 @@ export default async function OperatorOwnerDetailPage({ params }: { params: Prom
           </li>)}</ul> : <p className="px-5 py-12 text-center text-sm text-muted-foreground">No property interests recorded yet.</p>}
         </CardContent>
       </Card>
-      <AddInterestForm organizationId={organizationId} ownerEntityId={ownerEntityId} properties={detail.properties} disabled={disabled} />
+      {setup.mode === "ordinary" || (guided && owner.status === "active" && !disabled) ? <AddInterestForm
+        key={guided ? `${guided.target.organizationId}/${guided.target.propertyId}/${ownerEntityId}` : "ordinary"}
+        organizationId={organizationId} ownerEntityId={ownerEntityId} properties={detail.properties}
+        guidedProperty={guided?.target} disabled={disabled} /> : null}
+      {guided && owner.status !== "active" ? <Alert variant="warning">
+        <AlertTitle>Choose an active owner</AlertTitle>
+        <AlertDescription><Link href={backHref} className="underline">Return to the owner directory</Link> to record a share for this property.</AlertDescription>
+      </Alert> : null}
     </> : null}
   </div>;
 }
