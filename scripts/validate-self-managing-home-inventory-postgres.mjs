@@ -48,7 +48,7 @@ await withLocalPostgres(async ({ psql, connect, postgres }) => {
     ${owner},${quote(label)},${quote(label)},${quote(path)},'US','en-US','America/New_York',${quote(binding)},${key()})`).organizationId);
   const home = (organization, kind, name, propertyId = null) => rpc(asOwner, `create_homeowner_rental(${organization},${json({
     property: propertyId ? { kind: "existing", propertyId } : {
-      kind: "new", accountingBookId: null, legalName: "Inventory fixture landlord", entityType: "individual",
+      kind: "new", accountingBookId: null, legalName: `Inventory fixture landlord for ${name}`, entityType: "individual",
       name, addressLine1: "44 Fixture Street", addressLine2: "", locality: "Richmond",
       subdivisionCode: "VA", postalCode: "23220", countryCode: "US", timeZone: "America/New_York",
     },
