@@ -73,8 +73,20 @@ The separate loopback smoke verified TLS, a clean verdict, rejection of an
 anonymous scan, and rejection of a wrong digest for harmless bytes. A second
 real relay run returned HTTP 422 `document_unscannable` for a benign encrypted
 ZIP. Its clean 1 MiB and 25 MiB loopback transfers and scans took 377 ms and
-2,692 ms. The runners stopped their disposable scanner processes. The browser
-run also stopped its native Supabase stack with zero Stripe and email effects.
+2,692 ms.
+
+A second isolated browser run queued the benign PDF beside the encrypted ZIP.
+With its private daemon stopped and the HTTPS relay still running, the
+scheduler returned 502. Native PostgreSQL retained both versions in quarantine
+with retryable relay 503 receipts. After the persisted backoff and daemon
+restart, the next scheduler call returned 207 under fresh claim IDs. One
+verdict released the same PDF bytes to the authorized operator and wrote one
+audit and one outbox event. The encrypted sibling reached a terminal relay
+422, stayed quarantined, and wrote one dead-letter audit without a successful
+scan or download. An idle scheduler call claimed no work. Both browser cases
+passed. The disposable scanner, relay and native Supabase stack stopped with
+zero Stripe and email effects.
+
 Hosted ingress, hosted transfer measurements, definition reload and the
 separately governed restricted evidence scanner remain release checks.
 
@@ -85,6 +97,7 @@ separately governed restricted evidence scanner remain release checks.
 | Encrypted archive and 1 MiB and 25 MiB loopback transfers | `5ecc96ec426fd4492f0064f372d8122140208232a9a8743e210004a63051260f` |
 | Browser, native scan records and teardown | `1a7240a14f067ffffcb43976a55814d1bd90d3b6fed4ef6b218c6f46d9c296de` |
 | Independent fixture digest and receipt verification | `c298a2bf56862b8420b6b54f4ae67ccde532565728953a4acc8a37ba98f3853b` |
+| Real daemon outage, normal retry and encrypted quarantine | `155c35ec44ac526c219103c941ae5ef817bad2afb7d4944b38d1e997aa753f76` |
 
 ## Spanish landlord entity recovery on 279 migrations
 

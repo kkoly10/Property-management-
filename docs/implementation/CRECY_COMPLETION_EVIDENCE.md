@@ -300,9 +300,13 @@ older receipt (T12) and move-in checklist, and finalized owner statements
 (T21 and T23). The scheduled route qualification (T27) links each response
 to the exact build and deployment and verifies one settled rent charge.
 The heartbeat path preserves the worker's response when telemetry is
-unconfirmed. Broader bilingual portal and approved regional legal content,
-provider certification and hosted rollout evidence are still open.
+unconfirmed. A real local ClamAV outage (T27) left two exact versions in
+quarantine, then the normal backoff recovered the clean PDF under a fresh
+claim while the encrypted sibling remained quarantined with one dead-letter
+audit. Broader bilingual portal and approved regional legal content, provider
+certification and hosted rollout evidence are still open.
 [Acceptance cases](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
+[Real scanner recovery](./CONNECTED_E2E_VERIFICATION_REPORT.md#ordinary-document-scan-through-real-clamav-on-279-migrations)
 
 ## Exact document and message navigation
 
