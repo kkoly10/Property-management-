@@ -209,3 +209,15 @@ operators can return to the dashboard in the language they selected. Unit
 tests checked the Spanish destination and preserved the English default.
 The 38 focused tests passed with TypeScript and scoped ESLint. The evidence
 seal is `f8184e398f4383acd6755f307857c0e7216185b6de30ba0d71688226f7669249`.
+
+The connected Chromium case passed on managed build `7mIU1loXTVycoNElE8TyR`
+with 282 expand and seven contract migrations. A returning professional
+operator reused the selected workspace after disposable local Auth sign-in.
+The operator resumed a verified Canadian annual Pro pricing preference and
+used the keyboard to open `/app?lang=es-MX`. The dashboard rendered in
+Mexican Spanish and retained the exact selected workspace. Database readback
+found only the two workspaces created for the fixture. All five provider
+counters stayed at zero and the managed stack stopped normally. The tested
+revision `bf876d2` has the same tree as branch commit `625ce41`. The managed
+evidence seal is `dce04f151e9196ae6c47b3865b7f0634094c68cab03784ac719cff81416bef76`.
+[Connected account-language test](../../e2e-local/account-entry-locale.spec.ts)

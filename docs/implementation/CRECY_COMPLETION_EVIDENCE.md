@@ -395,6 +395,9 @@ The exact 282 schema also passed the 500-unit, 1,000-unit and competing
 150-versus-10 workload rechecks, with balanced journals and zero provider
 effects. Returning from priced signup or recovering from an unavailable
 book in property setup now carries Mexican Spanish into the dashboard.
+The focused connected T02 case opened the Spanish dashboard from a verified
+Canadian annual Pro preference, preserved the selected workspace and created
+no extra workspace or provider activity.
 [Portfolio measurements](./PORTFOLIO_CONTENTION_208.md#postgresql-recheck-on-282-migrations) · [Locale checks](./ONBOARDING_LOCALE_COVERAGE.md#returning-to-the-workspace-in-mexican-spanish)
 
 The previous private Cloud preview checkpoint served `df40785` on the 279-expand and seven-contract
