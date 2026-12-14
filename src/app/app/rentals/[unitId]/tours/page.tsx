@@ -33,6 +33,14 @@ export default async function RentalToursPage({ params, searchParams }: {
   const workspace = await getRentalTourWorkspace(unitId, input);
   if (workspace.mode === "unavailable") redirect("/app");
   if (workspace.mode === "not_found") notFound();
+  if (workspace.invalidCursor) {
+    return <div role="alert" className="space-y-2">
+      <p>This tour page is no longer available.</p>
+      <Link className="text-sm font-medium text-primary underline" href={{ pathname: path, query: { view: input.view } }}>
+        Return to the first page
+      </Link>
+    </div>;
+  }
   if (workspace.mode === "error") {
     return <p role="alert">Tour requests could not be loaded. Refresh to try again.</p>;
   }
@@ -75,8 +83,8 @@ export default async function RentalToursPage({ params, searchParams }: {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-semibold">{item.firstName} {item.lastName}</h2>
-                    <Badge variant={item.status === "confirmed" ? "success" : "info"}>
-                      {item.status === "cancelled" ? "Canceled" : item.status}
+                    <Badge variant={item.status === "cancelled" || item.appointmentEnded ? "neutral" : item.status === "confirmed" ? "success" : "info"}>
+                      {item.status === "cancelled" ? "Canceled" : item.appointmentEnded ? "Scheduled time ended" : item.status}
                     </Badge>
                     {item.renterChangePending ? <Badge variant="warning">New times proposed</Badge> : null}
                     <Link className="font-mono text-xs text-primary hover:underline" href={{ pathname: path, query: { ref: item.publicReference } }}>
@@ -96,7 +104,7 @@ export default async function RentalToursPage({ params, searchParams }: {
                     <div className="mt-4 flex items-start gap-3 rounded-lg bg-muted/45 p-4">
                       <CalendarCheck2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <div>
-                        <p className="text-xs font-medium text-muted-foreground">Confirmed tour</p>
+                        <p className="text-xs font-medium text-muted-foreground">{item.appointmentEnded ? "Originally confirmed for" : "Confirmed tour"}</p>
                         <p className="mt-1 font-semibold">{localTime(item.confirmedStartAt, item.propertyTimeZone)}</p>
                         {item.confirmedMeetingLocation ? (
                           <p className="mt-2 break-words text-sm text-muted-foreground">
@@ -119,7 +127,9 @@ export default async function RentalToursPage({ params, searchParams }: {
                   )}
                   {item.renterChangePending && item.status === "confirmed" ? (
                     <p className="mt-3 text-sm text-muted-foreground">
-                      The renter sent alternatives. The current appointment holds until you confirm a new time.
+                      {item.appointmentEnded
+                        ? "The renter proposed alternatives. The original scheduled time has ended."
+                        : "The renter sent alternatives. The current appointment holds until you confirm a new time."}
                     </p>
                   ) : null}
                   {workspace.organizationId && !preview ? (
@@ -134,7 +144,7 @@ export default async function RentalToursPage({ params, searchParams }: {
                   <Button asChild size="sm" variant="outline">
                     <a href={`mailto:${encodeURIComponent(item.email)}`}>Reply by email</a>
                   </Button>
-                  {item.status !== "cancelled" ? (
+                  {item.status !== "cancelled" && !item.appointmentEnded ? (
                     <TourActions
                       key={item.version}
                       organizationId={workspace.organizationId ?? ""}
@@ -156,7 +166,7 @@ export default async function RentalToursPage({ params, searchParams }: {
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center">
-          <h2 className="font-semibold">{input.view === "history" ? "No canceled tours" : "No current tour requests"}</h2>
+          <h2 className="font-semibold">{input.view === "history" ? "No tour history" : "No current tour requests"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             A request appears here only after the visitor verifies their email.
           </p>

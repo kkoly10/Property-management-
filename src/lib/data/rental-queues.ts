@@ -15,10 +15,10 @@ type RentalQueueTable = keyof typeof visibleStatuses;
 const pageSize = 20;
 
 export async function getRentalQueue(
-  unitId: string, table: RentalQueueTable, columns: string, input: RentalQueueInput,
+  unitId: string, table: RentalQueueTable, columns: string, input: RentalQueueInput, asOf = Date.now(),
 ) {
   const context = await getOrganizationContext();
-  const empty = { organizationId: null, unitName: "Rental", property: null, rows: [], total: 0, nextId: null } as const;
+  const empty = { organizationId: null, unitName: "Rental", property: null, rows: [], total: 0, nextId: null, invalidCursor: false } as const;
   if (context.state === "setup") return { ...empty, mode: "setup" as const };
   if (context.state === "error") return { ...empty, mode: "error" as const };
   if (context.state !== "active") return { ...empty, mode: "unavailable" as const };
@@ -42,7 +42,7 @@ export async function getRentalQueue(
     const scope = (selection: string, count?: { count: "exact"; head: true }) => supabase.from(table).select(selection, count)
       .eq("organization_id", organizationId).eq("unit_id", unitId);
     const base = { organizationId, unitName: String(unit.data.unit_code), property: property.data, professional,
-      canPrepareApplication: !professional || access?.canPrepareApplication === true, total: 0, nextId: null };
+      canPrepareApplication: !professional || access?.canPrepareApplication === true, total: 0, nextId: null, invalidCursor: false };
     if (input.reference) {
       const verified = [...new Set([...statuses.open, ...statuses.history])];
       const detail = await scope(columns).in("status", verified).eq("public_reference", input.reference).maybeSingle();
@@ -51,28 +51,33 @@ export async function getRentalQueue(
       return { ...base, mode: "ready" as const, rows: [detail.data as unknown as Record<string, unknown>], total: 1 };
     }
 
-    const inView = (selection: string, count?: { count: "exact"; head: true }) => {
+    const tourInstant = table === "rental_tour_requests" ? new Date(asOf).toISOString() : null;
+    const inView = (selection: string, count?: { count: "exact"; head: true }, seek?: string) => {
       const query = scope(selection, count).in("status", statuses[input.view]);
-      if (table !== "rental_tour_requests") return query;
-      return input.view === "open" ? query.is("cancelled_at", null) : query.not("cancelled_at", "is", null);
+      if (!tourInstant) return seek ? query.or(seek) : query;
+
+      const tourView = input.view === "open"
+        ? `status.eq.requested,confirmed_end_at.gt.${tourInstant},renter_change_pending.eq.true`
+        : `cancelled_at.not.is.null,and(status.eq.confirmed,confirmed_end_at.lte.${tourInstant},renter_change_pending.eq.false)`;
+      if (input.view === "open") query.is("cancelled_at", null);
+      return query.or(seek ? `and(or(${tourView}),or(${seek}))` : tourView);
     };
-    const count = inView("id", { count: "exact", head: true });
-    let page = inView(columns);
+    let seek: string | undefined;
     if (input.afterId) {
       const afterId = queueRecordId(input.afterId);
-      if (!afterId) return { ...empty, mode: "error" as const };
+      if (!afterId) return { ...empty, mode: "error" as const, invalidCursor: true };
       const anchor = await inView("id,created_at").eq("id", afterId).maybeSingle();
       if (anchor.error) throw anchor.error;
       const createdAt = String((anchor.data as unknown as { created_at?: string } | null)?.created_at ?? "");
       // PostgREST embeds this predicate in its filter grammar. Keep the database timestamp's precision.
       if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt)) {
-        return { ...empty, mode: "error" as const };
+        return { ...empty, mode: "error" as const, invalidCursor: true };
       }
-      page = page.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${afterId})`);
+      seek = `created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${afterId})`;
     }
     const [result, totals] = await Promise.all([
-      page.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(pageSize + 1),
-      count,
+      inView(columns, undefined, seek).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(pageSize + 1),
+      inView("id", { count: "exact", head: true }),
     ]);
     if (result.error || totals.error) throw result.error ?? totals.error;
     const rows = ((result.data ?? []) as unknown as Array<Record<string, unknown>>).slice(0, pageSize);

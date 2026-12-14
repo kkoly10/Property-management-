@@ -23,6 +23,7 @@ export type RentalTourItem = {
   confirmedPreferencePosition: number | null;
   confirmedStartAt: string | null;
   appointmentStarted: boolean;
+  appointmentEnded: boolean;
   renterChangePending: boolean;
   confirmedMeetingLocation: string | null;
   createdAt: string;
@@ -38,6 +39,7 @@ export type RentalTourWorkspace = {
   meetingLocationDefault: string;
   items: RentalTourItem[];
   total: number; nextId: string | null;
+  invalidCursor: boolean;
 };
 
 const PREVIEW_UNIT = "80000000-0000-4000-8000-000000000008";
@@ -57,6 +59,7 @@ function previewItem(): RentalTourItem {
     confirmedPreferencePosition: null,
     confirmedStartAt: null,
     appointmentStarted: false,
+    appointmentEnded: false,
     renterChangePending: false,
     confirmedMeetingLocation: null,
     createdAt: "2026-10-07T11:55:00Z",
@@ -71,11 +74,12 @@ function previewItem(): RentalTourItem {
 export async function getRentalTourWorkspace(
   unitId: string, input: RentalQueueInput = { view: "open", afterId: null, reference: null },
 ): Promise<RentalTourWorkspace> {
+  const loadedAt = Date.now();
   const queue = await getRentalQueue(unitId, "rental_tour_requests",
-    "id,public_reference,listing_id,unit_id,first_name,last_name,email,property_time_zone,status,verified_at,confirmed_preference_position,confirmed_start_at,confirmed_meeting_location,renter_change_pending,cancelled_at,created_at,version", input);
+    "id,public_reference,listing_id,unit_id,first_name,last_name,email,property_time_zone,status,verified_at,confirmed_preference_position,confirmed_start_at,confirmed_end_at,confirmed_meeting_location,renter_change_pending,cancelled_at,created_at,version", input, loadedAt);
   const base = {
     mode: queue.mode, organizationId: queue.organizationId, unitId, unitName: queue.unitName,
-    total: queue.total, nextId: queue.nextId,
+    total: queue.total, nextId: queue.nextId, invalidCursor: queue.invalidCursor,
   };
   if (queue.mode === "setup") {
     const visible = unitId === PREVIEW_UNIT && input.view === "open"
@@ -93,7 +97,6 @@ export async function getRentalTourWorkspace(
   try {
     const supabase = await createClient();
     const organizationId = queue.organizationId;
-    const loadedAt = Date.now();
     const tourIds = rows.map((row) => String(row.id));
     const prefsResult = tourIds.length
       ? await supabase.from("rental_tour_preferences")
@@ -136,6 +139,7 @@ export async function getRentalTourWorkspace(
         confirmedPreferencePosition: row.confirmed_preference_position == null ? null : Number(row.confirmed_preference_position),
         confirmedStartAt: row.confirmed_start_at == null ? null : String(row.confirmed_start_at),
         appointmentStarted: row.confirmed_start_at != null && Date.parse(String(row.confirmed_start_at)) <= loadedAt,
+        appointmentEnded: row.confirmed_end_at != null && Date.parse(String(row.confirmed_end_at)) <= loadedAt,
         renterChangePending: row.renter_change_pending === true,
         confirmedMeetingLocation: row.confirmed_meeting_location == null ? null : String(row.confirmed_meeting_location),
         createdAt: String(row.created_at),

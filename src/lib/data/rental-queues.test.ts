@@ -14,6 +14,8 @@ const propertyId = "a1000000-0000-4000-8000-000000000003";
 const listingId = "a1000000-0000-4000-8000-000000000004";
 const tie = "2026-12-09T12:00:00.123456+00:00";
 const oneMicrosecondEarlier = "2026-12-09T12:00:00.123455+00:00";
+const tourTime = "2026-12-09T15:00:00.000Z";
+const asOf = Date.parse(tourTime);
 
 function inquiry(index: number, status: "open" | "closed" = "open", created_at = tie) {
   return {
@@ -31,14 +33,24 @@ const older = inquiry(1, "open", oneMicrosecondEarlier);
 const closed = inquiry(114, "closed", oneMicrosecondEarlier);
 const foreign = inquiry(150);
 const converted = { id: inquiry(151).id, status: "converted", created_at: tie };
-const canceledTour = { id: inquiry(152).id, public_reference: "TOUR-000000000098", status: "confirmed", created_at: tie, cancelled_at: tie };
-const currentTour = { id: inquiry(153).id, status: "requested", created_at: tie, cancelled_at: null };
+function tour(index: number, rest: { status?: string; confirmed_end_at?: string; renter_change_pending?: boolean; cancelled_at?: string } = {}) {
+  return {
+    id: inquiry(index).id, public_reference: `TOUR-${index.toString(16).toUpperCase().padStart(12, "0")}`,
+    status: "confirmed", created_at: tie, cancelled_at: null, confirmed_end_at: tourTime, renter_change_pending: false, ...rest,
+  };
+}
+const canceledTour = tour(152, { cancelled_at: tie, confirmed_end_at: "2026-12-09T16:00:00.000Z" });
+const currentTour = tour(153, { status: "requested" });
+const endedTour = tour(154);
+const ongoingTour = tour(155, { confirmed_end_at: "2026-12-09T15:00:00.001Z" });
+const pendingChangeTour = tour(156, { renter_change_pending: true });
 const queueRows = {
-  rental_inquiries: [after, closed], rental_applications: [converted], rental_tour_requests: [canceledTour, currentTour],
+  rental_inquiries: [after, closed], rental_applications: [converted],
+  rental_tour_requests: [canceledTour, currentTour, endedTour, ongoingTour, pendingChangeTour],
 };
 type QueueTable = keyof typeof queueRows;
 const columns = "id,status,created_at,public_reference";
-const tourColumns = columns + ",cancelled_at";
+const tourColumns = columns + ",cancelled_at,confirmed_end_at,renter_change_pending";
 const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
 
 function requests(method: string, table: QueueTable = "rental_inquiries") {
@@ -75,9 +87,16 @@ beforeEach(() => {
     expectScope(params);
     const statuses = params.get("status")?.slice(4, -1).split(",") ?? [];
     const cancellation = params.get("cancelled_at");
-    const matching = queueRows[table].filter((row) => statuses.includes(row.status)
-      && (cancellation !== "is.null" || ("cancelled_at" in row && row.cancelled_at === null))
-      && (cancellation !== "not.is.null" || ("cancelled_at" in row && row.cancelled_at !== null)));
+    const logic = params.get("or") ?? "";
+    const window = /confirmed_end_at\.(gt|lte)\.([^,)]+)/.exec(logic);
+    const matching = queueRows[table].filter((row) => {
+      if (!statuses.includes(row.status)) return false;
+      if (table !== "rental_tour_requests" || !("confirmed_end_at" in row) || !window) return true;
+      const ended = Date.parse(row.confirmed_end_at) <= Date.parse(window[2]);
+      if (window[1] === "gt") return cancellation === "is.null" && row.cancelled_at === null
+        && (row.status === "requested" || !ended || row.renter_change_pending);
+      return row.cancelled_at !== null || (row.status === "confirmed" && ended && !row.renter_change_pending);
+    });
     if (options.method === "HEAD") {
       expect(new Headers(options.headers).get("prefer")).toBe("count=exact");
       const total = table === "rental_inquiries" ? statuses.includes("closed") ? 23 : 113 : matching.length;
@@ -90,7 +109,7 @@ beforeEach(() => {
     if (table !== "rental_inquiries") {
       if (params.get("public_reference")) return json(matching.filter((row) =>
         "public_reference" in row && params.get("public_reference") === `eq.${row.public_reference}`));
-      return json(params.has("or") ? [] : matching);
+      return json(logic.includes("created_at.lt.") ? [] : matching);
     }
     if (params.get("public_reference")) return json([older, closed].filter(
       (item) => params.get("public_reference") === `eq.${item.public_reference}`,
@@ -148,9 +167,9 @@ it.each([
   { table: "rental_inquiries", view: "open", row: closed, status: "in.(open)", cancellation: null },
   { table: "rental_applications", view: "open", row: converted, status: "in.(submitted,lease_preparation)", cancellation: null },
   { table: "rental_tour_requests", view: "open", row: canceledTour, status: "in.(requested,confirmed)", cancellation: "is.null" },
-  { table: "rental_tour_requests", view: "history", row: currentTour, status: "in.(requested,confirmed)", cancellation: "not.is.null" },
+  { table: "rental_tour_requests", view: "history", row: currentTour, status: "in.(requested,confirmed)", cancellation: null },
 ] as const)("rejects a $table cursor outside the $view view", async ({ table, view, row, status, cancellation }) => {
-  const selected = await getRentalQueue(unitId, table, columns, { view, afterId: row.id, reference: null });
+  const selected = await getRentalQueue(unitId, table, columns, { view, afterId: row.id, reference: null }, asOf);
   expect(selected).toMatchObject({ mode: "error", rows: [], nextId: null });
   const [anchor] = requests("GET", table);
   expect(requests("GET", table)).toHaveLength(1);
@@ -160,23 +179,38 @@ it.each([
   expect(anchor.get("cancelled_at")).toBe(cancellation);
 });
 
-it("uses the same cancellation filter for a valid tour history cursor, page and count", async () => {
-  const selected = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, { view: "history", afterId: canceledTour.id, reference: null });
-  expect(selected).toMatchObject({ mode: "ready", rows: [], total: 1 });
+it("keeps the same canceled and elapsed view in the tour history anchor, count and single seek predicate", async () => {
+  const selected = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, { view: "history", afterId: canceledTour.id, reference: null }, asOf);
+  expect(selected).toMatchObject({ mode: "ready", rows: [], total: 2 });
   const [anchor, page] = requests("GET", "rental_tour_requests");
   const [count] = requests("HEAD", "rental_tour_requests");
+  const view = `cancelled_at.not.is.null,and(status.eq.confirmed,confirmed_end_at.lte.${tourTime},renter_change_pending.eq.false)`;
   for (const query of [anchor, page, count]) {
     expect(query.get("status")).toBe("in.(requested,confirmed)");
-    expect(query.get("cancelled_at")).toBe("not.is.null");
+    expect(query.get("cancelled_at")).toBeNull();
   }
-  expect(page.get("or")).toBe(`(created_at.lt.${tie},and(created_at.eq.${tie},id.lt.${canceledTour.id}))`);
-  expect(count.has("or")).toBe(false);
+  expect(anchor.getAll("or")).toEqual([`(${view})`]);
+  expect(count.getAll("or")).toEqual([`(${view})`]);
+  expect(page.getAll("or")).toEqual([`(and(or(${view}),or(created_at.lt.${tie},and(created_at.eq.${tie},id.lt.${canceledTour.id}))))`]);
 });
 
-it("preserves a verified tour's exact reference after cancellation", async () => {
-  const selected = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, { view: "open", afterId: null, reference: canceledTour.public_reference });
-  expect(selected).toMatchObject({ mode: "ready", rows: [canceledTour], total: 1 });
+it("keeps requests, ongoing windows and unresolved changes in Current and validates its held cursor", async () => {
+  const open = { view: "open", afterId: null, reference: null } as const;
+  const selected = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, open, asOf);
+  expect(selected).toMatchObject({ mode: "ready", rows: [currentTour, ongoingTour, pendingChangeTour], total: 3 });
+  const [firstCount] = requests("HEAD", "rental_tour_requests");
+  expect(firstCount.get("cancelled_at")).toBe("is.null");
+  expect(firstCount.getAll("or")).toEqual([`(status.eq.requested,confirmed_end_at.gt.${tourTime},renter_change_pending.eq.true)`]);
+  const moved = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, { ...open, afterId: ongoingTour.id }, asOf + 1);
+  expect(moved).toMatchObject({ mode: "error", rows: [], invalidCursor: true });
+  expect(requests("HEAD", "rental_tour_requests")).toHaveLength(1);
+});
+
+it.each([canceledTour, endedTour])("preserves exact verified tours across cancellation and scheduled end", async (row) => {
+  const selected = await getRentalQueue(unitId, "rental_tour_requests", tourColumns, { view: "open", afterId: null, reference: row.public_reference }, asOf);
+  expect(selected).toMatchObject({ mode: "ready", rows: [row], total: 1 });
   const [request] = requests("GET", "rental_tour_requests");
   expect(request.get("status")).toBe("in.(requested,confirmed)");
   expect(request.has("cancelled_at")).toBe(false);
+  expect(request.has("or")).toBe(false);
 });
