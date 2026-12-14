@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Building2, House, Plus } from "lucide-react";
-import { selectOrganization } from "@/lib/organization/actions";
+import { House, Plus } from "lucide-react";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { getSignupPricingIntent } from "@/lib/organization/setup";
+import { portalHref } from "@/lib/portal-href";
+import { RentalWorkspaceChooser } from "./workspace-chooser";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +24,13 @@ export default async function LandlordEntryPage({ searchParams }: { searchParams
 
   if (context.state === "none") redirect(createPath);
   if (context.state === "active" && context.active.customerPath === "self_managing") {
-    redirect(locale === "es-MX" ? "/app/rentals?lang=es-MX" : "/app/rentals");
+    redirect(portalHref("/app/rentals", locale));
   }
 
   const selfManaged = context.organizations.filter((organization) => organization.customerPath === "self_managing");
+  const chooserParams = new URLSearchParams(createParams);
+  chooserParams.delete("path");
+  const reloadHref = chooserParams.size ? `/onboarding/landlord?${chooserParams}` : "/onboarding/landlord";
 
   return (
     <div lang={locale} className="mx-auto w-full max-w-2xl space-y-8">
@@ -66,26 +70,8 @@ export default async function LandlordEntryPage({ searchParams }: { searchParams
             <h2 className="text-lg font-semibold">{copy.rentalWorkspaces}</h2>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{copy.selectRental}</p>
           </div>
-          <form action={selectOrganization} className="grid gap-3">
-            {selfManaged.map((organization) => (
-              <Button
-                key={organization.organizationId}
-                type="submit"
-                name="organizationId"
-                value={organization.organizationId}
-                variant="outline"
-                className="h-auto justify-start gap-3 px-4 py-4 text-left"
-              >
-                <Building2 aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{organization.displayName}</span>
-                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                    {copy.rentalWorkspace}
-                  </span>
-                </span>
-              </Button>
-            ))}
-          </form>
+          <RentalWorkspaceChooser locale={locale} reloadHref={reloadHref}
+            workspaces={selfManaged.map(({ organizationId, displayName }) => ({ organizationId, displayName }))} />
         </section>
       ) : null}
       {context.state !== "error" ? (

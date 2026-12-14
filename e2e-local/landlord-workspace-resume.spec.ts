@@ -13,17 +13,19 @@ const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const psql = process.env.CRECY_TEST_POSTGRES_BIN ? resolve(process.env.CRECY_TEST_POSTGRES_BIN, "psql") : "psql";
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-function nativeRead<T>(sql: string): T {
-  if (new URL(databaseUrl).hostname !== "127.0.0.1" || new URL(apiOrigin).hostname !== "127.0.0.1"
+function nativeSql<T>(sql: string, mode: "read only" | "read write" = "read only"): T {
+  const database = new URL(databaseUrl);
+  if (database.hostname !== "127.0.0.1" || database.protocol !== "postgresql:" || database.pathname !== "/postgres"
+    || !database.port || database.search || database.hash || new URL(apiOrigin).hostname !== "127.0.0.1"
     || apiOrigin !== process.env.CRECY_E2E_SUPABASE_ORIGIN) throw new Error("Select the disposable loopback landlord stack.");
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
     if (name.startsWith("PG")) delete env[name];
   }
   const result = spawnSync(psql, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-d", databaseUrl, "-f", "-"], {
-    env, input: `begin read only; ${sql}\ncommit;`, encoding: "utf8", timeout: 15_000,
+    env, input: `begin ${mode}; ${sql}\ncommit;`, encoding: "utf8", timeout: 15_000,
   });
-  if (result.status !== 0) throw new Error(`Local PostgreSQL read failed: ${result.stderr.trim() || "no response"}`);
+  if (result.status !== 0) throw new Error(`Local PostgreSQL fixture query failed: ${result.stderr.trim() || "no response"}`);
   return JSON.parse(result.stdout.trim()) as T;
 }
 
@@ -33,7 +35,7 @@ async function activeWorkspace(browserContext: BrowserContext) {
 
 test("a returning landlord verifies the same continuation, explicitly selects the intended workspace and resumes its own draft", async ({ browser, baseURL }, testInfo) => {
   expect(baseURL).toBe(localOnboardingOrigin);
-  expect(nativeRead<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
+  expect(nativeSql<string>("select to_json(current_setting('server_version'));")).toMatch(/^17\./);
 
   const nonce = randomUUID().slice(0, 12);
   const email = `landlord-resume-${nonce}@example.invalid`;
@@ -184,7 +186,66 @@ test("a returning landlord verifies the same continuation, explicitly selects th
       await expect(second.locator("#first-action")).toHaveValue("find_renter");
     });
 
-    const evidence = nativeRead<Record<string, unknown>>(`
+    await test.step("reload the Spanish rental choices after the selected membership expires", async () => {
+      const memberEmail = `landlord-resume-member-${nonce}@example.invalid`;
+      const password = `local-fixture-${randomUUID()}`;
+      const member = await admin.auth.admin.createUser({ email: memberEmail, password, email_confirm: true });
+      if (member.error || !member.data.user?.email_confirmed_at) throw new Error("Could not seed the confirmed synthetic chooser account.");
+      const memberId = literal(member.data.user.id);
+      const values = [a, b, professional].map(({ id }) => `(${literal(id)},${memberId},'org_admin','active',now()-interval '1 day')`);
+      expect(nativeSql<number>(`with inserted as (
+        insert into public.organization_memberships(organization_id,user_id,role_code,status,starts_at)
+        values ${values.join(",")} returning id) select to_json(count(*)) from inserted;`, "read write")).toBe(3);
+
+      const recovery = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL });
+      try {
+        const mobile = await recovery.newPage();
+        const chooserPath = "/onboarding/landlord?lang=es-MX";
+        await mobile.goto(`/login?${new URLSearchParams({ next: "/onboarding/landlord", lang: "es-MX" })}`);
+        await mobile.getByLabel("Correo de trabajo").fill(memberEmail);
+        await mobile.getByLabel("Contraseña", { exact: true }).fill(password);
+        await mobile.getByRole("button", { name: "Iniciar sesión", exact: true }).press("Enter");
+        await expect(mobile).toHaveURL(`${baseURL}${chooserPath}`);
+        const rentalChoices = mobile.getByRole("button").filter({ hasText: "Espacio de trabajo para rentas propias" });
+        await expect(rentalChoices).toHaveCount(2);
+        const expiredChoice = rentalChoices.filter({ hasText: b.name });
+        await expect(expiredChoice).toHaveAttribute("value", b.id);
+        expect(await activeWorkspace(recovery)).toBeNull();
+
+        expect(nativeSql<number>(`with expired as (
+          update public.organization_memberships set ends_at=now()-interval '1 second'
+          where user_id=${memberId} and organization_id=${literal(b.id)} and role_code='org_admin'
+            and status='active' and ends_at is null returning id) select to_json(count(*)) from expired;`, "read write")).toBe(1);
+        const remainingMemberships = nativeSql<number>(`select to_json(count(*)) from public.organization_memberships
+          where user_id=${memberId} and status='active' and starts_at<=now() and (ends_at is null or ends_at>now());`);
+        expect(remainingMemberships).toBe(2);
+        await expiredChoice.press("Enter");
+        const feedback = mobile.getByRole("alert").filter({ hasText: "El espacio de trabajo de rentas seleccionado no está disponible." });
+        await expect(feedback).toBeFocused();
+        await expect(mobile).toHaveURL(`${baseURL}${chooserPath}`);
+        expect(await activeWorkspace(recovery)).toBeNull();
+
+        const reload = feedback.getByRole("link", { name: "Vuelve a cargar tus espacios de rentas", exact: true });
+        await expect(reload).toHaveAttribute("href", chooserPath);
+        const fresh = mobile.waitForRequest((request) => request.isNavigationRequest() && request.method() === "GET"
+          && request.url() === `${baseURL}${chooserPath}`);
+        await reload.press("Enter");
+        await fresh;
+        await expect(feedback).toHaveCount(0);
+        await expect(rentalChoices).toHaveCount(1);
+        await expect(rentalChoices.filter({ hasText: a.name })).toBeVisible();
+        await expect(expiredChoice).toHaveCount(0);
+        expect(await activeWorkspace(recovery)).toBeNull();
+
+        await testInfo.attach("landlord stale workspace choice recovery", { contentType: "application/json",
+          body: JSON.stringify({ locale: "es-MX", viewportWidth: 390, remainingMemberships, expiredChoiceRejected: true,
+            focusedRecovery: true, noFallbackSelection: true, exactReload: true, visibleRentalChoicesAfterReload: 1 }) });
+      } finally {
+        await recovery.close();
+      }
+    });
+
+    const evidence = nativeSql<Record<string, unknown>>(`
       select jsonb_build_object(
         'actorOwnsThreeWorkspaces', (select count(*) from public.organization_memberships m where m.user_id=${literal(actor)}::uuid
           and m.organization_id in (${[a.id,b.id,professional.id].map(literal).join(",")}) and m.status='active' and m.role_code='org_owner')=3,
