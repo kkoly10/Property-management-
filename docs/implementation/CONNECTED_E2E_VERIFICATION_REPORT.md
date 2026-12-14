@@ -33,6 +33,14 @@ The standalone build `ON1UdvzUKjSklrJLODvRn` passed all 379 browser cases
 after an executor disconnect. The rerun reused the retained build and
 verified the recovered preview gateway separately.
 
+The Spanish landlord case used the actual Free pricing entry and signup
+form, redeemed a privately captured local verification link in a second
+browser context, and reached the existing-renter setup for one private
+Canadian basement. The actor-bound Free preference and Growth trial were
+both recorded. Native readback found one consent, property and unit, with
+zero listings, tenancies, charges, schedules and invitations. The passing
+fixture used the Spanish labels displayed on the landlord form.
+
 The configured HTTPS run passed at 390px and 1280px on retained build
 `Cqo8LxMlG7XOBkz6K1SJ_`. It exercised public redirects, rejected invalid
 hosts, and established separate real local Auth sessions for operator, owner,
@@ -54,6 +62,7 @@ remain release gates. [Configured host browser case](../../e2e-local/distinct-ho
 | Follow-on static and unit tests | `bb2919ba5b9143fb3ccdb58bf4ca683df1caaaaec4024cd6fa7875832c9c7edd` |
 | Follow-on standalone browser suite | `12c33141e8f102806b3359ded0c1f8d9f8b0a8d1d1696242c6adacef4d6bdaf0` |
 | Live private Cloud preview | `4e9e9706958a98d9b1b53c8a9c775b06fe81bd355fefa915119d55a782b4f5d4` |
+| Privately captured landlord signup through the first rental action | `cb8b9742b7d249a6e6b1240797bf49746563ae13ca52f631e5d5d969c84f9420` |
 
 ## Continuity and recovery qualification on 274 migrations
 
