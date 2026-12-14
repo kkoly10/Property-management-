@@ -380,6 +380,13 @@ and the physical restore. The private preview's gateway returned HTTP 200
 for all new announcement routes.
 [Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#announcement-history-and-statement-recovery-on-279-migrations)
 
+The Cloud branch contains the 280-expand candidate. Connected Chromium
+recovered the oldest of 101 replies with the exact authorized cursor and
+denied unrelated references (T16). The owner directory displayed the exact
+recorded shares by effective period (T21). Native readback and the independent
+physical reopen passed. The fee posting contract remains a separate decision.
+[Rental and ownership evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#rental-conversations-and-dated-ownership-on-280-migrations)
+
 The ordinary document flow also passed on the exact 279 schema with a real
 ClamAV 1.4.7 scanner. A benign PDF stayed quarantined until the authorized
 cron call received a real verdict for the same stored bytes. The operator

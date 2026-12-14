@@ -1,6 +1,6 @@
 # Connected browser verification
 
-## Rental conversation and ownership candidate on 280 migrations
+## Rental conversations and dated ownership on 280 migrations
 
 The staged rental conversation readers return the authorized reply total and
 the server's first history cursor. Native PostgreSQL 17.12 exercised both the
@@ -16,12 +16,26 @@ catalog. Two existing RPC bodies changed and one private helper was added.
 The existing routines kept their identities, owners and grants. Thirty linked
 record sets, three Storage objects and two queued notifications survived the
 upgrade and reopen. The private preview still serves the previous 279 schema.
+The 280 expand migration precedes deployment of the application that reads the
+new fields.
+
+Fresh build `RhPjSxKeoSJpl2U-JY8My` at `afa14708` passed both focused
+Chromium cases with the 280 schema. A renter redeemed the synthetic private
+link at 320px, received the first 100 of 101 replies, and used the server
+cursor to recover the exact oldest reply. The same browser session received
+404 for a neighboring reference and cursor. The owner directory displayed
+the separate effective shares of 60.123456% and 60.876543% in their correct
+periods, with the co-owner's separate shares outside the selected record.
+Scoped staff and another workspace were denied. All five provider counters
+stayed at zero, and the managed stack stopped.
 
 | Evidence | Seal SHA-256 |
 |---|---|
 | Embedded schema suite | `8dbca2d2545cc7f31545444ba5d07de4436721366187c8fdf19b297d46c1a156` |
 | Native PostgreSQL operational queues | `d7d2a6b79e23335bac291c2d6d355531c5c44c7417a577885fb5ca2a403a02cd` |
 | Populated upgrade and independently reopened archive | `21eb41d907a6c7d59b502dc3069bfe4e18d84c717d0317a573898a0b6640eee1` |
+| Production build and both connected Chromium cases | `942cf5c662735ce56b4ee78259405558f5a28133f7619ad25673824d2008ccb5` |
+| Exact connected owner and renter readbacks | `c72b8a165c6a446f41ec81d55ec2f5b522715dff5e74203bc71e4c27e719f140` |
 
 ## Announcement history and statement recovery on 279 migrations
 
