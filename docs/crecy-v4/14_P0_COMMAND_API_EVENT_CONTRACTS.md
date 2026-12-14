@@ -407,7 +407,7 @@ Events: `payment_connection.created`, `payment_connection.onboarding_link_create
 
 ### Refresh an existing Stripe connection
 
-`POST /api/v1/payment-connections/stripe/refresh` accepts `organizationId` and `operatingEntityId`. The operator explicitly requests the refresh from payment settings after MFA in the selected workspace. The server resolves the registered Standard account and retrieves its provider status. Returning from hosted onboarding displays payment settings without recording a change.
+`POST /api/v1/payment-connections/stripe/refresh` accepts `organizationId` and `operatingEntityId`. The operator explicitly requests the refresh from payment settings after MFA in the selected workspace. The server resolves the registered Standard account and retrieves its provider status. The hosted onboarding return opens payment settings. Stripe documents the redirect as an exit from the onboarding flow and provides account retrieval to check outstanding requirements. [Standard connected accounts](https://docs.stripe.com/connect/standard-accounts#return_url)
 
 The service rechecks `organization.manage` and the exact registered account before writing. It refuses a stale refresh if a newer change has made the retrieved state obsolete. An identical snapshot leaves the connection, audit and outbox records unchanged. A changed snapshot records `payment_connection.status_refreshed` in audit and outbox and returns the connection ID, eligibility status and charge and payout flags. The operation creates no account, onboarding link or payment.
 

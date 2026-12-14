@@ -33,6 +33,10 @@ one reviewed replacement of a renewal read body. Existing routine
 identities, owners and ACLs were preserved. All 2,327 unit tests, TypeScript,
 scoped ESLint and the embedded schema check passed.
 
+The same managed build passed all 25 required connected cases on a fresh local
+stack. The browser and native readbacks passed and the stack stopped with zero
+provider effects.
+
 | Evidence | Seal SHA-256 |
 |---|---|
 | Managed build and the two focused connected cases | `fb2e3e14a8786e2854964668b47797d0cdc1fc3b0444d2a6a650c9a0cc11af82` |
@@ -42,6 +46,7 @@ scoped ESLint and the embedded schema check passed.
 | Full unit suite | `1f3338c66ff351084a49dc5dd2f1e804b9d2e483c224054396ee200a73abc4c1` |
 | Focused tests, TypeScript, lint and migration checks | `6107bd4868d41908de584a65e61ff47580e719ea95d48dc6fa1f0f9559d5f75c` |
 | Embedded schema suite | `473b8afb84af588f3f3046b290690e7b99ab32289c4258d2bb508e0cb8783de3` |
+| Required connected suite on the same managed build | `7be9b15f4e56329e32819cb67dd91ac7faf809a9e04496eaaf28d164b08623d9` |
 
 ## Rental conversations and dated ownership on 280 migrations
 
