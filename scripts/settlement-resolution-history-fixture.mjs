@@ -60,5 +60,5 @@ export function seedSettlementResolutionHistory({ sql, command, admin, org, book
     'entries',(select jsonb_agg(to_jsonb(e) order by e.id) from public.journal_entries e where e.organization_id=${org}),
     'audit',(select count(*) from audit.audit_events a where a.organization_id=${org}),
     'outbox',(select count(*) from private.outbox_events o where o.organization_id=${org}));`);
-  return { settlement, other, earlier, waived, resolved, foreign, stillOpen, state };
+  return { connection, settlement, other, earlier, waived, resolved, foreign, stillOpen, state };
 }

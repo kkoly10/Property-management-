@@ -94,7 +94,18 @@ test("finance recovers a committed resolution after losing the response", async 
   expect(baseURL).toBe("http://127.0.0.1:3281");
   const fixture = await prepareLocalMaintenance();
   const { sql, read, admin, org, password } = fixture;
-  const { settlement, other, stillOpen } = seedSettlementResolutionHistory(fixture);
+  const counters = () => read<Record<string, number>>(`select jsonb_build_object(
+    'connections',(select count(*) from public.provider_connections),
+    'settlementBatches',(select count(*) from public.settlement_batches),
+    'rentPaymentAttempts',(select count(*) from public.payment_attempts),
+    'providerWebhooks',(select count(*) from private.provider_webhook_events),
+    'billingEvents',(select count(*) from private.platform_billing_events),
+    'mailEvents',(select count(*) from private.resend_notification_events),
+    'mailDeliveries',(select count(*) from private.notification_deliveries));`);
+  const baseline = counters();
+  const { connection, settlement, other, earlier, waived, resolved, foreign, stillOpen } = seedSettlementResolutionHistory(fixture);
+  const batches = [settlement, other].map(quote).join(", ");
+  const exceptionIds = [...earlier, waived, resolved, foreign, stillOpen];
   const endpoint = `/api/v1/reconciliation-exceptions/${stillOpen}/resolution`;
   const evidence = "Reviewed the settlement records and retained this exception disposition.";
 
@@ -114,64 +125,98 @@ test("finance recovers a committed resolution after losing the response", async 
       and r.actor_user_id=${quote(admin.id)} and r.route='ResolveReconciliationException' and r.state='completed'))
     from public.reconciliation_exceptions e join public.settlement_batches b on b.id=e.settlement_batch_id
     where e.id=${quote(stillOpen)} and b.id=${quote(other)} and e.organization_id=${org};`);
-  const untouched = outsideResolution();
-  expect(readResolution()).toMatchObject({ status: "open", batchStatus: "exception", audits: 0, events: 0, completedReceipts: 0 });
+  let committed: ReturnType<typeof readResolution>;
+  try {
+    expect(counters()).toEqual({ ...baseline, connections: baseline.connections + 1, settlementBatches: baseline.settlementBatches + 2 });
+    const untouched = outsideResolution();
+    expect(readResolution()).toMatchObject({ status: "open", batchStatus: "exception", audits: 0, events: 0, completedReceipts: 0 });
 
-  await signIn(page, admin.email, password, payments);
-  const queue = page.locator("#open-reconciliation-exceptions");
-  const note = queue.getByLabel("Resolution note");
-  await note.fill(`  ${evidence}  `);
-  const attempts: { key: string; actor: string; body: string | null; status: number; receipt: unknown }[] = [];
-  await page.route(`**${endpoint}`, async (route) => {
-    const request = route.request();
-    const response = await route.fetch();
-    attempts.push({
-      key: request.headers()["idempotency-key"], actor: request.headers()["x-crecy-expected-actor-id"],
-      body: request.postData(), status: response.status(), receipt: await response.json(),
+    await signIn(page, admin.email, password, payments);
+    const queue = page.locator("#open-reconciliation-exceptions");
+    const note = queue.getByLabel("Resolution note");
+    await note.fill(`  ${evidence}  `);
+    const attempts: { key: string; actor: string; body: string | null; status: number; receipt: unknown }[] = [];
+    await page.route(`**${endpoint}`, async (route) => {
+      const request = route.request();
+      const response = await route.fetch();
+      attempts.push({
+        key: request.headers()["idempotency-key"], actor: request.headers()["x-crecy-expected-actor-id"],
+        body: request.postData(), status: response.status(), receipt: await response.json(),
+      });
+      if (attempts.length === 1 && response.ok()) {
+        await route.fulfill({ status: 502, json: { error: "Synthetic gateway lost the committed response." } });
+      } else {
+        await route.fulfill({ response });
+      }
     });
-    if (attempts.length === 1 && response.ok()) {
-      await route.fulfill({ status: 502, json: { error: "Synthetic gateway lost the committed response." } });
-    } else {
-      await route.fulfill({ response });
+
+    await queue.getByRole("button", { name: "Resolve", exact: true }).click();
+    await expect(queue.getByText("Resolution outcome unconfirmed", { exact: true })).toBeVisible();
+    await expect(queue.getByText("Resolution rejected", { exact: true })).toHaveCount(0);
+    await expect(note).toBeDisabled();
+    for (const action of ["Resolve", "Waive", "Escalate"]) {
+      await expect(queue.getByRole("button", { name: action, exact: true })).toBeDisabled();
     }
-  });
+    expect(attempts).toHaveLength(1);
+    const [first] = attempts;
+    expect(first.key).toMatch(/^[\da-f-]{36}$/);
+    expect(first.actor).toBe(admin.id);
+    expect(JSON.parse(first.body!)).toEqual({ organizationId: org.slice(1, -1), resolution: "resolved", evidence });
+    expect(first.status).toBe(200);
+    expect(first.receipt).toMatchObject({ reconciliationExceptionId: stillOpen, settlementBatchId: other,
+      status: "resolved", resolution: "resolved", batchCleared: true });
+    committed = readResolution();
+    expect(committed).toEqual({ status: "resolved", evidence, actor: admin.id, batchStatus: "unreconciled",
+      journal: null, audits: 1, events: 1, completedReceipts: 1 });
 
-  await queue.getByRole("button", { name: "Resolve", exact: true }).click();
-  await expect(queue.getByText("Resolution outcome unconfirmed", { exact: true })).toBeVisible();
-  await expect(queue.getByText("Resolution rejected", { exact: true })).toHaveCount(0);
-  await expect(note).toBeDisabled();
-  for (const action of ["Resolve", "Waive", "Escalate"]) {
-    await expect(queue.getByRole("button", { name: action, exact: true })).toBeDisabled();
+    await queue.getByRole("button", { name: "Retry the same resolution", exact: true }).click();
+    await expect(queue.getByText("Resolved", { exact: true })).toBeVisible();
+    expect(attempts).toEqual([first, first]);
+    const recoveredHistory = queue.getByRole("link", { name: "View settlement resolution history", exact: true });
+    await expect(recoveredHistory).toHaveAttribute("href", history(other));
+    await recoveredHistory.click();
+    await expect(page).toHaveURL(history(other));
+    await expect(page.getByText("SET-OTHER", { exact: true })).toBeVisible();
+    await expect(page.getByText("unreconciled", { exact: true })).toBeVisible();
+    await expect(historyRows(page)).toHaveCount(2);
+    await expect(historyRows(page).filter({ hasText: "missing settlement" }).getByText("Resolved", { exact: true })).toBeVisible();
+    expect(readResolution()).toEqual(committed);
+    expect(outsideResolution()).toBe(untouched);
+  } finally {
+    sql(`do $cleanup$
+      declare deleted integer;
+      begin
+        perform 1 from public.provider_connections c
+        where c.id=${quote(connection)} and c.organization_id=${org} and c.provider_code='stripe'
+          and starts_with(c.provider_account_id,'acct_ResolutionHistory') for update;
+        if not found then raise exception 'Synthetic settlement connection unavailable for cleanup'; end if;
+
+        delete from public.reconciliation_exceptions e using public.settlement_batches b
+        where e.id in (${exceptionIds.map(quote).join(", ")}) and e.organization_id=${org}
+          and e.settlement_batch_id=b.id and b.organization_id=${org}
+          and b.id in (${batches}) and b.provider_connection_id=${quote(connection)}
+          and e.payment_id is null and e.settlement_item_id is null;
+        get diagnostics deleted = row_count;
+        if deleted<>${exceptionIds.length} then raise exception 'Unexpected synthetic settlement exception count'; end if;
+
+        delete from public.settlement_batches b where b.organization_id=${org} and b.id in (${batches})
+          and b.provider_connection_id=${quote(connection)} and b.journal_transaction_id is null
+          and b.provider_settlement_id in ('po_SyntheticHistory','po_SyntheticOther');
+        get diagnostics deleted = row_count;
+        if deleted<>2 then raise exception 'Unexpected synthetic settlement batch count'; end if;
+
+        delete from public.provider_connections c where c.id=${quote(connection)} and c.organization_id=${org}
+          and c.provider_code='stripe' and starts_with(c.provider_account_id,'acct_ResolutionHistory');
+        if not found then raise exception 'Synthetic settlement connection was not removed'; end if;
+      end;
+    $cleanup$;`);
+    expect(counters()).toEqual(baseline);
   }
-  expect(attempts).toHaveLength(1);
-  const [first] = attempts;
-  expect(first.key).toMatch(/^[\da-f-]{36}$/);
-  expect(first.actor).toBe(admin.id);
-  expect(JSON.parse(first.body!)).toEqual({ organizationId: org.slice(1, -1), resolution: "resolved", evidence });
-  expect(first.status).toBe(200);
-  expect(first.receipt).toMatchObject({ reconciliationExceptionId: stillOpen, settlementBatchId: other,
-    status: "resolved", resolution: "resolved", batchCleared: true });
-  const committed = readResolution();
-  expect(committed).toEqual({ status: "resolved", evidence, actor: admin.id, batchStatus: "unreconciled",
-    journal: null, audits: 1, events: 1, completedReceipts: 1 });
-
-  await queue.getByRole("button", { name: "Retry the same resolution", exact: true }).click();
-  await expect(queue.getByText("Resolved", { exact: true })).toBeVisible();
-  expect(attempts).toEqual([first, first]);
-  const recoveredHistory = queue.getByRole("link", { name: "View settlement resolution history", exact: true });
-  await expect(recoveredHistory).toHaveAttribute("href", history(other));
-  await recoveredHistory.click();
-  await expect(page).toHaveURL(history(other));
-  await expect(page.getByText("SET-OTHER", { exact: true })).toBeVisible();
-  await expect(page.getByText("unreconciled", { exact: true })).toBeVisible();
-  await expect(historyRows(page)).toHaveCount(2);
-  await expect(historyRows(page).filter({ hasText: "missing settlement" }).getByText("Resolved", { exact: true })).toBeVisible();
-  expect(readResolution()).toEqual(committed);
-  expect(outsideResolution()).toBe(untouched);
 
   await testInfo.attach("settlement-resolution-retry-evidence.json", { contentType: "application/json", body: JSON.stringify({
     postgresVersion: sql("show server_version;"), lostResponseStatus: 502, exactRetry: true,
     batchStatus: committed.batchStatus, settlementJournal: committed.journal, auditEvents: committed.audits,
     outboxEvents: committed.events, durableReceipts: committed.completedReceipts, unrelatedReadbackUnchanged: true,
+    providerBaselineRestored: true,
   }) });
 });
