@@ -559,7 +559,15 @@ lint, and the migration and schedule checks. The static seal is
 `4a4029fa8642d11660b38cfe06121de95d9940776abc8b9f58e57e043f06402a`.
 Nine native concurrency cases passed on the same revision. The matrix seal
 is `193cf125ce063f9cb8fd5d615d7656275ec58ef0c989ac34ae93b61be1031224`.
-Connected qualification remains pending.
+
+Managed build `Q6Fnlr05l08w2_ghG75Dk` passed all 25 required and ten focused
+connected cases. The resident home showed three newer notices and recovered
+the original body from history using the exact delivery link. The same
+delivery was denied through Owner. Spanish navigation retained its locale,
+and the English notice retained its original language. The isolated stack
+stopped normally with all five provider counters at zero. Its seal is
+`8cd45a713ffad8b8bbbb1d206d616a74f19c7af6f2290deb61e99f3b649a0d40`.
+Configured HTTPS and standalone qualification remain pending.
 
 ## Decisions and external evidence still required
 
