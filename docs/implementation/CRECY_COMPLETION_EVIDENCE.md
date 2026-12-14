@@ -447,6 +447,10 @@ The existing catalog, 30 linked record sets, and three private Storage
 objects were preserved. The reopened restore took 1,737 ms in the local
 fixture. Its seal is `cf921274eb267b2b8a13d0c0b9621c28005d7f`.
 
+All nine native cases passed on the 277 schema while the qualified preview
+remained stable. The native matrix seal is
+`3c54ccccf4717cd32bbd6d085b8f3c7012c5505b4c570eb4b4d4dd71b14281f0`.
+
 The candidate also preserves a vendor payment or correction submission after
 an interrupted response and shows the landlord setup steps before workspace
 creation. These changes passed focused tests and full TypeScript. Connected
@@ -458,6 +462,16 @@ that changing those flags or grants failed the new comparison while the
 ordinary catalog and bucket checks remained equal. All 26 ledger tests
 passed. Its seal is
 `e1e9647f2739dd6f0d257ff2928f79b564d7c427033d52845904261b5b47160e`.
+
+## Staged announcement register
+
+The separate `674e993` candidate adds an authenticated announcement summary
+with scoped All, Pending and History totals. It reads the exact full body
+and delivery count on demand and loads the composer separately. The native
+fixture walked 59 authorized records across pages of 25, 25 and nine. It
+verified scope, stale cursor recovery, the original recipient isolation,
+and zero write effects. Its seal is
+`b6257d0dfeab5a46f827d5a3e83b43c46e53facdd3f8b56d983a10fe4373e81d`.
 
 ## Decisions and external evidence still required
 
