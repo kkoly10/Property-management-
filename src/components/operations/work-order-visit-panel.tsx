@@ -5,12 +5,13 @@ import { formatWorkOrderVisitTime, visitHistorySchema, visitLabels } from "@/lib
 import { createClient } from "@/lib/supabase/server";
 import { WorkOrderVisitForm } from "./work-order-visit-form";
 
-export async function WorkOrderVisitPanel({ organizationId, workOrderId, requestId, beforeVersion, propertyTimeZone }: {
+export async function WorkOrderVisitPanel({ organizationId, workOrderId, requestId, beforeVersion, propertyTimeZone, historyPath }: {
   organizationId: string;
   workOrderId: string;
   requestId: string;
   beforeVersion: number | null;
   propertyTimeZone?: string;
+  historyPath?: string;
 }) {
   const client = await createClient();
   const { data, error } = await client.rpc("get_operator_work_order_visit_history", {
@@ -22,9 +23,9 @@ export async function WorkOrderVisitPanel({ organizationId, workOrderId, request
   );
 
   const { availableActions, events, nextVersion, version } = history.data;
-  if (!availableActions.length && !events.length && !beforeVersion) return null;
+  if ((!availableActions.length || historyPath) && !events.length && !beforeVersion) return null;
   const [firstAction, ...moreActions] = availableActions;
-  const path = `/app/maintenance/${requestId}`;
+  const path = historyPath ?? `/app/maintenance/${requestId}`;
 
   return (
     <div id="visit-updates" className="scroll-mt-24">
@@ -54,7 +55,7 @@ export async function WorkOrderVisitPanel({ organizationId, workOrderId, request
             {nextVersion ? <Button asChild variant="outline" size="sm"><Link rel="next" href={{ pathname: path, query: { visitBefore: nextVersion }, hash: "visit-updates" }}>Older updates</Link></Button> : null}
           </nav>
         ) : null}
-        {firstAction && !beforeVersion ? (
+        {firstAction && !beforeVersion && !historyPath ? (
           <WorkOrderVisitForm key={version} organizationId={organizationId} workOrderId={workOrderId}
             version={version} actions={[firstAction, ...moreActions]} />
         ) : null}

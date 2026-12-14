@@ -14,6 +14,7 @@ import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-pa
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
@@ -142,6 +143,9 @@ export default async function OperatorMaintenanceDetailPage({
         meta={`Reported ${new Date(item.createdAt).toLocaleString()}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            {detail.mode === "ready" ? <Button asChild variant="outline" size="sm">
+              <Link href={`/app/maintenance/${item.maintenanceRequestId}/work-orders`}>Work order history</Link>
+            </Button> : null}
             <Badge variant={item.status === "new" ? "warning" : "info"}>{label(item.status)}</Badge>
             <Badge variant="neutral">Priority · {label(item.officialPriority)}</Badge>
           </div>

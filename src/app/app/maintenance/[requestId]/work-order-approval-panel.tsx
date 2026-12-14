@@ -5,10 +5,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { OperatorWorkOrderApprovals } from "@/lib/data/owner-approvals";
 import { ApprovalStatus, approvalsPath, approvalRoundLabel, approvalTypeLabel, formatApprovalAmount } from "../../owner-approvals/approval-display";
 
-export function WorkOrderApprovalPanel({ requestId, afterId, workspace }: {
+export function WorkOrderApprovalPanel({ requestId, afterId, workspace, detailPath }: {
   requestId: string;
   afterId: string | null;
   workspace?: OperatorWorkOrderApprovals;
+  detailPath?: string;
 }) {
   if (!workspace || (!workspace.items.length && !workspace.latestReview && !afterId && workspace.mode !== "error")) return null;
   const { latestReview } = workspace;
@@ -50,7 +51,7 @@ export function WorkOrderApprovalPanel({ requestId, afterId, workspace }: {
           );
         })}
       </ul>
-      <QueuePagination path={`/app/maintenance/${requestId}`} view="approvals" afterId={afterId} nextId={workspace.nextId} />
+      <QueuePagination path={detailPath ?? `/app/maintenance/${requestId}`} view="approvals" afterId={afterId} nextId={workspace.nextId} />
     </WorkspacePanel>
   );
 }
