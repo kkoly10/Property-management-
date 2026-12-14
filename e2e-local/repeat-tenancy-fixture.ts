@@ -176,7 +176,8 @@ export async function prepareRepeatTenancy() {
         and r.status='active' and h.household_id=${quote(recorded.householdId)};`);
     const recipients = op<{ relationshipId: string }[]>(`get_condition_inspection_delivery_options(${org},${tenancy},${inspection})`);
     expect(recipients.map((recipient) => recipient.relationshipId)).toEqual([relationshipId]);
-    const deliveryId = op<string>(`deliver_condition_inspection(${org},${tenancy},${inspection},${quote(relationshipId)})`);
+    const deliveryId = sql<string>(`set role authenticated; set request.jwt.claim.sub=${quote(owner.id)};
+      select to_json(public.deliver_condition_inspection(${org},${tenancy},${inspection},${quote(relationshipId)}));`);
     expect(deliveryId).toMatch(/^[0-9a-f-]{36}$/);
     const decision = purpose === "move_out" ? "disagreed" : "acknowledged";
     const comment = `Separate ${person.name} fixture response about the hall closet latch.`;
