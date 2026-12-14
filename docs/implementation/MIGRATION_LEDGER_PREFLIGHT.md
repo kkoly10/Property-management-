@@ -49,7 +49,10 @@ previous bytes and current per-row counts reproduced the new aggregate digest.
 Both hosted document buckets were private and matched the locally restored
 280-migration candidate's size limits and MIME settings. The snapshot recorded
 the owners, RLS flags and table grants for both managed Storage relations.
-Those tuples remain subject to independent release review. The comparison
+An independently reopened managed Cloud archive matched both hosted tuples
+over a private PostgreSQL socket. The comparison seal is
+`e18178f73a0fa89efe3bc2e0ddd741ba150bde804859a319701682d5236c22aa`.
+The release review still needs to record the approved expectation. The comparison
 against the deployed baseline phase still reports one missing canonical
 identity and 53 unexpected identities, with zero approved aliases. The
 unchanged catalog preserves the previous result of 15 routine body
@@ -57,6 +60,19 @@ differences after normalization.
 
 The capture, exact query and comparator result have manifest SHA-256
 `e2e1087edd9b1b1b162974fe4ff46fecc25659be52e36b63b749093ce2462660`.
+
+A follow-up read returned only byte counts and digests for the 19 previously
+unmatched retained statements and one representative of the shared digest.
+Eleven retained hashes matched their exact Git source with one final LF
+removed, including the recorded singleton array digest. Eight retained
+sources still need original evidence. The common singleton used by 63 ledger
+rows was 49 bytes. Its length differed from all 63 corresponding canonical
+source files and their tested representations. The 11 exact matches support
+review of the retained statements. Their canonical companions and release
+decisions still need separate evidence.
+
+The singleton comparison and exact Git witnesses have manifest SHA-256
+`f101d051346f0b113f087396540e2536fc5df579d1b0f1d7cbca24e16528dea8`.
 
 ## Review exceptions
 
