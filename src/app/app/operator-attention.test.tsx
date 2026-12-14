@@ -202,7 +202,7 @@ it("shows unassigned undated follow-ups and preserves their exact scope and dest
 
   expect(services.followUps).toHaveBeenCalledExactlyOnceWith(organizationId, null);
   const repair = screen.getByRole("link", { name: /WO-1/ });
-  expect(repair).toHaveAttribute("href", `/app/maintenance/${requestId}`);
+  expect(repair).toHaveAttribute("href", `/app/maintenance/${requestId}?workOrder=${workOrderId}#follow-up-${workOrderId}`);
   expect(within(repair).getByText("Unassigned")).toBeVisible();
   expect(within(repair).getByText("Overdue · 2026-12-01")).toBeVisible();
   expect(within(repair).queryByText("Follow-up date needed")).not.toBeInTheDocument();
