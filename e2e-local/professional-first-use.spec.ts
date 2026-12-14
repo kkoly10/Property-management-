@@ -358,6 +358,92 @@ test("a professional operator resumes setup and imports the first portfolio in S
       await expect(exactImport).toHaveCount(0);
     });
 
+    await test.step("retry unavailable setup progress without losing the live dashboard scope", async () => {
+      const scopes = first.getByRole("region", { name: "Filtros del centro de operaciones" });
+      const property = scopes.getByRole("combobox", { name: "Propiedad", exact: true });
+      const book = scopes.getByRole("combobox", { name: "Libro contable / moneda", exact: true });
+      const [propertyId] = await property.selectOption({ label: `${propertyName} · CAD` });
+      const [bookId] = await book.selectOption({ label: "Canada operating book · CAD" });
+      const now = Date.now();
+      const date = (daysAgo: number) => new Date(now - daysAgo * 86_400_000).toISOString().slice(0, 10);
+      const from = date(14);
+      const to = date(7);
+      const selected = { lang: "es-MX", propertyId, bookId, from, to };
+      await scopes.getByLabel("Desde").fill(from);
+      await scopes.getByLabel("Hasta").fill(to);
+      await scopes.getByRole("button", { name: "Aplica los filtros", exact: true }).click();
+      const matchesScope = (url: URL) => url.pathname === "/app"
+        && Object.entries(selected).every(([name, value]) => url.searchParams.get(name) === value);
+      await expect(first).toHaveURL(matchesScope);
+
+      async function expectScopedDashboard() {
+        await expect(first.getByRole("heading", { name: "Centro de operaciones", exact: true })).toBeVisible();
+        await expect(first.getByText(workspaceName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+        await expect(scopes.getByText("1 propiedad incluida", { exact: true })).toBeVisible();
+        await expect(property).toHaveValue(propertyId);
+        await expect(book).toHaveValue(bookId);
+        await expect(scopes.getByLabel("Desde")).toHaveValue(from);
+        await expect(scopes.getByLabel("Hasta")).toHaveValue(to);
+      }
+      await expectScopedDashboard();
+
+      type TableGrant = { grantee: string; grantor: string; privilege: string; grantable: boolean };
+      const readAccess = () => nativeSql<{ owner: string; canReadId: boolean; columns: string[]; grants: TableGrant[] }>(`
+        select jsonb_build_object('owner', pg_get_userbyid(c.relowner),
+          'canReadId', has_column_privilege('authenticated', c.oid, 'id', 'SELECT'),
+          'columns', coalesce((select jsonb_agg(a.attname order by a.attnum, g.grantor)
+            from pg_attribute a cross join lateral aclexplode(a.attacl) g
+            where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+              and g.grantee='authenticated'::regrole and g.privilege_type='SELECT'), '[]'::jsonb),
+          'grants', coalesce((select jsonb_agg(jsonb_build_object(
+            'grantee', pg_get_userbyid(g.grantee), 'grantor', pg_get_userbyid(g.grantor),
+            'privilege', g.privilege_type, 'grantable', g.is_grantable)
+            order by g.grantee, g.grantor, g.privilege_type, g.is_grantable)
+            from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) g), '[]'::jsonb))
+        from pg_class c where c.oid='public.properties'::regclass;
+      `);
+      const originalAccess = readAccess();
+      const isAuthenticatedSelect = (grant: TableGrant) => grant.grantee === "authenticated" && grant.privilege === "SELECT";
+      const directSelect = originalAccess.grants.filter(isAuthenticatedSelect);
+      expect(originalAccess.canReadId).toBe(true);
+      expect(originalAccess.columns).toEqual([]);
+      expect(directSelect).toHaveLength(1);
+      expect(directSelect[0].grantor).toBe(originalAccess.owner);
+      const ownerRole = `"${originalAccess.owner.replaceAll('"', '""')}"`;
+      const changeAccess = (statement: string) => nativeSql<number>(`begin; set local role ${ownerRole}; ${statement}; commit; select 1;`);
+      const notice = first.getByRole("alert").filter({ hasText: "No se pudo consultar el avance de la configuración" });
+      const retry = notice.getByRole("link", { name: "Vuelve a cargar el avance de la configuración", exact: true });
+      try {
+        // Withhold one direct read in this disposable stack. The command-center RPC keeps its normal authority.
+        changeAccess("revoke select on table public.properties from authenticated restrict");
+        expect(readAccess()).toEqual({
+          ...originalAccess, canReadId: false, grants: originalAccess.grants.filter((grant) => !isAuthenticatedSelect(grant)),
+        });
+        await first.reload();
+        await expect(notice).toBeVisible();
+        await expectScopedDashboard();
+        const retryURL = new URL((await retry.getAttribute("href"))!, baseURL);
+        expect(retryURL.pathname).toBe("/app");
+        expect(Object.fromEntries(retryURL.searchParams)).toEqual(selected);
+      } finally {
+        changeAccess(`grant select on table public.properties to authenticated${directSelect[0].grantable ? " with grant option" : ""}`);
+        expect(readAccess()).toEqual(originalAccess);
+      }
+
+      const reloaded = first.waitForRequest((request) => request.isNavigationRequest() && request.method() === "GET"
+        && matchesScope(new URL(request.url())));
+      await retry.press("Enter");
+      await reloaded;
+      await expect(notice).toHaveCount(0);
+      await expectScopedDashboard();
+      await expect(first.getByRole("link", { name: "Configura tu portafolio", exact: true })).toHaveCount(0);
+      await testInfo.attach("professional dashboard setup progress recovery", {
+        contentType: "application/json",
+        body: JSON.stringify({ ...selected, directReadDenied: true, dashboardAvailable: true, scopePreserved: true,
+          originalAclRestored: true, setupProgressRecovered: true, propertyCount: 1 }),
+      });
+    });
+
     await test.step("read back the actor-scoped Pro intent, Growth trial, exact source version and import receipt", async () => {
       const readback = nativeSql<Record<string, unknown>>(`
         select jsonb_build_object(
