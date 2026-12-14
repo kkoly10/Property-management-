@@ -1,5 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
+import { hasVerifiedAal2 } from "@/lib/auth/verified-assurance";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { appOrigin } from "@/lib/runtime/host";
 import { createClient } from "@/lib/supabase/server";
@@ -46,8 +47,7 @@ export async function authorizeBillingMutation(request: Request, allowLocalFree 
   if (error || !data.user) {
     return { response: billingJson({ error: "Sign in to manage billing.", code: "AUTHENTICATION_REQUIRED" }, 401) } as const;
   }
-  const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (assurance.error || assurance.data.currentLevel !== "aal2") {
+  if (!await hasVerifiedAal2(supabase, data.user.id)) {
     return { response: billingCommandError("MFA_REQUIRED") } as const;
   }
   const context = await getOrganizationContext();

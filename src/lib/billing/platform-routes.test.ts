@@ -8,7 +8,7 @@ import { routeForHost } from "@/lib/runtime/host-routing";
 import { getPlatformStripeConfig } from "./platform-stripe";
 
 const fake = vi.hoisted(() => ({
-  admin: vi.fn(), workspace: vi.fn(), context: vi.fn(), user: vi.fn(), assurance: vi.fn(),
+  admin: vi.fn(), workspace: vi.fn(), context: vi.fn(), user: vi.fn(), claims: vi.fn(),
   account: vi.fn(), price: vi.fn(), createCheckout: vi.fn(), retrieveCheckout: vi.fn(),
   portalConfig: vi.fn(), createPortal: vi.fn(), subscription: vi.fn(), updateSubscription: vi.fn(), invoice: vi.fn(),
 }));
@@ -16,7 +16,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("@/lib/organization/context", () => ({ getOrganizationContext: fake.context }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    auth: { getUser: fake.user, mfa: { getAuthenticatorAssuranceLevel: fake.assurance } },
+    auth: { getUser: fake.user, getClaims: fake.claims },
     rpc: fake.workspace,
   }),
 }));
@@ -47,6 +47,7 @@ const origin = "https://crecy-sandbox-test.vercel.app";
 const organizationId = "90000000-0000-4000-8000-000000000001";
 const otherOrganization = "90000000-0000-4000-8000-000000000002";
 const actorId = "90000000-0000-4000-8000-000000000003";
+const billingClaims = { sub: actorId, role: "authenticated", aal: "aal2" };
 const attemptId = "90000000-0000-4000-8000-000000000004";
 const upgradeId = "90000000-0000-4000-8000-000000000005";
 const metadata = { crecy_billing_scope: "crecy_platform_saas", crecy_billing_attempt_id: attemptId };
@@ -115,7 +116,7 @@ beforeEach(() => {
   for (const [name, value] of Object.entries(options)) vi.stubEnv(name, value);
   fake.context.mockResolvedValue({ state: "active", active: { organizationId } });
   fake.user.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
-  fake.assurance.mockResolvedValue({ data: { currentLevel: "aal2" }, error: null });
+  fake.claims.mockResolvedValue({ data: { claims: billingClaims }, error: null });
   fake.workspace.mockResolvedValue({
     data: { country: "CA", plan: "growth", status: "trialing", trialEndsAt: "2026-12-01T00:00:00Z", periodEndsAt: null,
       checkoutPending: false, pendingPlan: null, pendingInterval: null, hasSubscription: false, cancelAtPeriodEnd: false, portalAvailable: false },
@@ -197,12 +198,28 @@ describe("sandbox platform subscription routes", () => {
   it("denies a cross-origin request, stale workspace, low MFA and unauthorized DB scope before Stripe calls", async () => {
     expect((await checkout(mutation(plan, "https://owner.crecyos.com"))).status).toBe(403);
     expect((await portal(mutation({ organizationId: otherOrganization }))).status).toBe(409);
-    fake.assurance.mockResolvedValueOnce({ data: { currentLevel: "aal1" }, error: null });
+    fake.claims.mockResolvedValueOnce({ data: { claims: { ...billingClaims, aal: "aal1" } }, error: null });
     expect(await (await checkout(mutation())).json()).toMatchObject({ code: "MFA_REQUIRED" });
     fake.workspace.mockResolvedValueOnce({ error: { message: "BILLING_SCOPE_DENIED" } });
     expect((await checkout(mutation())).status).toBe(403);
     expect(fake.account).not.toHaveBeenCalled();
     expect(fake.admin).not.toHaveBeenCalled();
+  });
+
+  it("requires verified assurance for the authenticated actor before billing commands", async () => {
+    const otherActor = "90000000-0000-4000-8000-000000000006";
+    fake.claims.mockResolvedValueOnce({ data: { claims: { ...billingClaims, sub: otherActor } }, error: null });
+    const wrongActor = await portal(mutation({ organizationId }));
+    expect(wrongActor.status).toBe(403);
+    expect(await wrongActor.json()).toMatchObject({ code: "MFA_REQUIRED" });
+
+    fake.claims.mockResolvedValueOnce({ data: null, error: { status: 401 } });
+    const rejectedVerification = await checkout(mutation());
+    expect(rejectedVerification.status).toBe(403);
+    expect(await rejectedVerification.json()).toMatchObject({ code: "MFA_REQUIRED" });
+    expect(fake.context).not.toHaveBeenCalled();
+    expect(fake.admin).not.toHaveBeenCalled();
+    expect(fake.account).not.toHaveBeenCalled();
   });
 
   it("uses an approved localized price and the same durable key after an ambiguous Stripe result", async () => {
