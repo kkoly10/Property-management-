@@ -359,13 +359,22 @@ existing command.
 
 ## Latest local qualification
 
+The private Cloud preview serves `80f6ef5` on the 276-expand and
+seven-contract schema. An interrupted inspection reschedule replayed the
+same submission at 320px after the operator independently checked the exact
+saved appointment. The Spanish public account links retained the selected
+workspace type and language into unpriced signup. All 25 required connected cases,
+eight focused cases, 379 standalone cases, both local HTTPS viewport cases,
+and 2,263 unit tests passed.
+[Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#appointment-recovery-and-spanish-account-navigation-on-276-migrations)
+
 The 276-expand and seven-contract schema bounded the operator owner statement
 register. Native PostgreSQL verified all 56 authorized relationships, exact
 payables, one invitation per owner, and retained statement access after a
 plan restriction. The physical restore and all nine native cases passed.
 Connected Chromium passed 25 required cases and seven focused cases covering
 onboarding, vendor and owner registers, archive recovery, and settlement
-retry. The private Cloud preview serves that application revision after all
+retry. The private Cloud preview served that application revision after all
 2,254 unit tests, 379 standalone browser cases, and both configured local
 HTTPS viewport checks passed.
 [Exact local evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#owner-statement-preparation-and-recovery-on-276-migrations)

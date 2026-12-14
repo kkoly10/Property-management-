@@ -1,10 +1,43 @@
 # Connected browser verification
 
+## Appointment recovery and Spanish account navigation on 276 migrations
+
+The private Cloud preview serves `80f6ef5` with build `m0QxydsMYtdRND5-IwMEJ`.
+The live checks passed after switching from `ea7ebb2`, the immediate rollback
+build. Both revisions use the same 276 expand and seven contract migrations.
+
+At 320px, Chromium interrupted the response to a committed inspection
+reschedule. The operator opened the exact appointment in a separate tab and
+retried its original submission. PostgreSQL kept the same version, property-local
+time and assignee, with one command receipt, audit event and outbox event.
+The existing cancellation and scoped denial also passed. In the public
+flow, the Spanish pricing menu kept the professional workspace choice, and
+the landlord footer opened an unpriced Spanish signup with the landlord
+workspace choice.
+
+The managed build `4Mmv4q3mGZaKUoVMUgT-Y` passed 25 required and eight focused
+connected cases. The standalone build passed all 379 browser cases. The
+configured HTTPS build `zUUi8gEsfeo_3OnJOIZ1G` passed at 390px and 1280px with
+separate operator, owner, Living apex and community sessions. Both managed
+stacks stopped normally and all five provider counters were zero.
+
+Two unchanged finance tests timed out while the first unit run shared the
+executor with browser suites. Both test files passed the focused rerun and
+all 2,263 unit tests passed in the subsequent isolated run at the original
+time limits. TypeScript, scoped lint, migration and schedule checks passed.
+
+| Evidence | Seal SHA-256 |
+|---|---|
+| Connected Chromium and catalog | `92c3ae9bb5348c9b9fe263deaceeb436a068f030fb00469cbf908764424179d2` |
+| Isolated unit retry and static checks | `6aacbd0a47610352f2461383c6d4b4ff2ac021e0a60c43a4b27d52c90975f864` |
+| Standalone Chromium and route checks | `a7532f2a8e47f443e9665fdf3d9f6d5f8042636a246e3b66a69cbd73b3ee23eb` |
+| Configured HTTPS and Auth | `cf13df58669b37e1b9b38858057a8ca024fd46b9a2f43e612ea4dd2dddbcc15a` |
+| Live private Cloud preview | `b1af44f9a0677893f0bfafb541fc1802281ed3835eb8d6cbd2ccf5d9065bb527` |
+
 ## Owner statement preparation and recovery on 276 migrations
 
-The private Cloud preview serves `ea7ebb2` with build `vUCLX5X8GD5PrpNVuqsGj`.
-The live checks passed after switching from `954d604`, which remains the
-immediate rollback build.
+The private Cloud preview served `ea7ebb2` with build `vUCLX5X8GD5PrpNVuqsGj`
+at this checkpoint. The live checks passed after switching from `954d604`.
 
 PostgreSQL 17.12 walked 56 authorized owner/property relationships across
 pages of 25, 25 and six. The bounded summary matched the exact statement
