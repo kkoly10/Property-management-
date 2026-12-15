@@ -1,5 +1,42 @@
 # Connected browser verification
 
+## Inspection comparison recovery on 292 migrations
+
+Production build `Rs1Hd4WHEYYodoj88t65C` at `bbab527` passed the existing
+inspection evidence, repair and deposit-notice story at port 3129. The
+operator at 390px retained the selected move-out report and exact private
+evidence while the previous-report lookup was unavailable. The keyboard
+retry used a fresh GET for the same report, then reopened the exact prior
+inspection. The fixture verified an unchanged report and evidence snapshot,
+full restoration of the comparison routine grant, and no recovery prompt for
+a valid empty result or a draft.
+
+The first Chromium attempt exposed an unnamed heading inside the error
+panel. The corrected markup makes the heading and alert separately
+accessible. The first attempt's catalog and exact execute-grant restoration
+were sealed at `0ddfa4933aa1915ad6c57bb11745905eb14a40b439730aa645af59c6ada0a257`.
+
+The same build passed all 25 required connected cases across 15 files and
+four PostgreSQL readbacks. The full managed catalog, private bucket settings
+and comparison execute grants matched before and after. All five provider
+counters stayed at zero and the disposable stack stopped cleanly. The
+connected evidence manifest is
+`76d700a47cdee242a9f794b5f92d130c83b91cda9965255b282d28baa8519108`.
+
+The separate configured HTTPS build `PqIphOVntWSrteAkUX3c7` at
+`bbab527` passed at 390px and 1280px. Operator, Owner, Living and community
+sessions stayed on their respective hosts. The Owner statement matched the
+PostgreSQL readback. The managed catalog matched before and after, all
+five provider counters stayed at zero, and the stack stopped cleanly. The
+HTTPS evidence manifest is
+`859be78093c936f1cabbde59ebd1c69e3cfd9b09565d0a6dede70d90440114b9`.
+
+The offline suite reaches the disconnected inspection shell only. The new
+recovery requires a signed-in operator and a selected finalized report, so
+the connected fixture exercises the changed branch. The baseline 388 offline
+cases and 41 probes remain linked with the earlier qualification.
+[Inspection behavior](./INSPECTION_EVIDENCE_CONTINUITY.md#retrying-an-unavailable-comparison)
+
 ## Local browser qualification on 292 migrations
 
 Exact `3a383cc` production build `4EJ9Tz5RC8VQk-ccVGydS` passed the

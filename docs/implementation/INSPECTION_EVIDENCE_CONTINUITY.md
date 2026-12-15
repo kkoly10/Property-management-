@@ -9,6 +9,23 @@ This local qualification drives one finalized move-out report through operator u
 
 Use a disposable loopback Supabase stack with private Storage enabled and the same local database and API variables as the maintenance estimate qualification. Build the application with those variables, then run `pnpm exec playwright test --config=playwright.inspection-continuity-local.config.ts`. The app runs on port 3129. The scanner outcome and external deposit activity are synthetic, and the test uses no external transport. [Local configuration](../../playwright.inspection-continuity-local.config.ts) · [Shared environment instructions](./MAINTENANCE_COST_APPROVAL.md#local-estimate-reapproval-proof)
 
+## Retrying an unavailable comparison
+
+The selected finalized report and its linked evidence remain available if
+the previous-report lookup fails or returns an invalid report. The retry
+reopens the same inspection with a fresh GET under the current workspace and
+property authority. A successful lookup with no earlier finalized report
+keeps the comparison absent. Only finalized inspections request a previous
+report.
+
+On `bbab527`, the connected fixture at 390px temporarily removed only the
+comparison routine's execute grant in the disposable database. The report
+and pinned evidence stayed visible. After the original grant was restored,
+a keyboard retry opened the same finalized report and recovered the exact
+move-in notes and checklist. Both reports and the linked evidence record
+matched the pre-read snapshot.
+[Exact browser evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#inspection-comparison-recovery-on-292-migrations)
+
 ## Recovering an unconfirmed repair request
 
 With the form open, the operator can retry the same finding, title and
