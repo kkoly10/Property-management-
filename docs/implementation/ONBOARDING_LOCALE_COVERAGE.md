@@ -177,6 +177,18 @@ The landlord can reopen blank setup from a completed rental and its overview
 using the selected language.
 [Scope and connected evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#spanish-documents-messages-and-rental-continuity-on-december-14-2026)
 
+## Living message confirmation in Mexican Spanish
+
+At `b09a3ac`, the Living composer uses the selected language through message
+entry, definite rejections and confirmation of an unacknowledged send. At
+390px, Chromium lost the reply after the local API committed, then used the
+Spanish confirmation control to recover the same operation key, body and
+receipt. The thread stayed in Mexican Spanish. PostgreSQL found one
+resident message, receipt, audit event, outbox event and in-app notification.
+The three connected messaging cases passed. The evidence manifest SHA-256
+is `1d0b7915a69d4f85f42d70a50db182cd0314b0d2cedce91cb06dffa959c160ef`.
+[Message lifecycle evidence](./CRECY_COMPLETION_EVIDENCE.md#latest-local-qualification)
+
 ## Portal actions on December 14, 2026
 
 Spanish remains selected through Living maintenance reports and closure

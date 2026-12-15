@@ -369,6 +369,13 @@ existing command.
 
 ## Latest local qualification
 
+At `b09a3ac`, the three connected messaging cases passed on the same
+290-expand schema. A resident at 390px recovered an unacknowledged send
+using the Spanish composer and the exact original operation. The two local
+HTTP responses returned the same receipt. PostgreSQL matched one message,
+receipt, audit event, outbox event and notification. All five provider
+counters stayed at zero. [Spanish message confirmation](./ONBOARDING_LOCALE_COVERAGE.md#living-message-confirmation-in-mexican-spanish)
+
 At `ad0867e`, all 2,611 unit tests in 352 files passed with TypeScript,
 changed-path lint, migration and schedule checks. The static evidence
 manifest is `14912959f32097f4fdd7293f669adb8b5221e705806f129b87bcf37c56e7d1e0`.
