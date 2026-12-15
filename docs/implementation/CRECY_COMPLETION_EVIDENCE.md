@@ -369,6 +369,14 @@ existing command.
 
 ## Latest local qualification
 
+The `0e636a1` browser qualification passed 387 disconnected cases and 41
+route probes. Its 25 required connected cases and four PostgreSQL readbacks,
+scheduler, inspection and Spanish account-entry checks passed on the exact
+same application. The focused repeat recovered an older Rental Activity entry
+and verified the three Spanish landlord setup choices, including **Prepare
+for later**. Configured HTTPS passed at 390px and 1280px. The managed runtime
+and all browser cases used disposable local data. [Browser builds and receipts](./CONNECTED_E2E_VERIFICATION_REPORT.md#local-browser-qualification-on-289-migrations)
+
 At `0e636a1`, all 2,611 unit tests in 352 files passed, along with TypeScript,
 changed-path lint, migration and schedule checks. The embedded database suite
 passed all seven groups. It retained an explicit **Prepare for later** choice

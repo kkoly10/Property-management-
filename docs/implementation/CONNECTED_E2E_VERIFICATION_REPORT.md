@@ -1,5 +1,41 @@
 # Connected browser verification
 
+## Local browser qualification on 289 migrations
+
+The frozen application at `0e636a1` used 289 expand and seven contract
+migrations. The managed catalog matched the physical qualification and the
+independently projected managed digest. Build `FyOtzKWygqD_E20GILjxE` passed
+the scheduler, focused inspection and all 25 required connected cases with
+their four database readbacks. A separate Spanish account-entry case verified
+exact workspace consent and the same CAD accounting book through the manual
+property handoff. A whitespace difference in the Rental Activity test locator
+ended that combined run after those results. The preserved attempt manifest
+is `1749a8436f7ae1b6814e85195b460708b0786bab40649ae7cc6864ce0d2fc0d9`.
+
+The follow-up production build `rQ2Y_mWOniOdbKKcQcFmZ` used the same app and
+schema with the exact corrected test fixture at `d981e32`. At 390px in Mexican
+Spanish, the activity register returned 17 entries in pages of 15 and two.
+The landlord opened the exact older event and returned to the newest page.
+Foreign cursor and event keys were refused. PostgreSQL readback confirmed the
+scope had no read side effects. The three Spanish first-use journeys also
+passed. The deferred choice reopened on the exact private rental, with both
+next actions optional and one rental creation. Earlier existing-renter and
+first-listing flows retained their destinations. The focused manifest is
+`dc69cd0802355bb2aa408685df9de55c28fa6f09c7740a86182441fc595de632`.
+
+The separate configured HTTPS build `WC4wXcdlXrp5bCSER5EZI` passed at 390px and
+1280px. Operator, Owner and Living sessions stayed scoped to their hosts. The
+community host kept its own cookie boundary and the Owner browser opened the
+exact statement verified in PostgreSQL. Managed before and after catalog
+digests matched and all five provider counters stayed at zero in the focused
+and HTTPS runs. Both disposable stacks stopped cleanly. The HTTPS manifest
+is `1849dc01309017892e33f4c6fc891b2afee71f55bfd8d0362fbb985968a2e902`.
+
+Disconnected production build `RmaoKXOIW4t6EWpQ2NnWE` passed all 387 cases
+in 21 files with zero skips and all 41 route probes. The disconnected
+manifest is `8df3c70acbaf989a7cea217dc5f8d3477139bc5f8602a8c221d67afc98a7bd28`.
+[Migration and concurrency evidence](./CRECY_COMPLETION_EVIDENCE.md#latest-local-qualification)
+
 ## Reviewed owner-statement correction and receipt recovery
 
 At `4013a8a`, build `5RpDE1Q0CH9kQZgsPASgL` passed the connected owner
