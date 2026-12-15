@@ -369,6 +369,39 @@ existing command.
 
 ## Latest local qualification
 
+At `3a383cc`, W1 and W5 added Overdue and Waiting views to the existing
+follow-up queue. Counts and continuation anchors use the same authorized,
+filtered records as the page. Existing all-open links still work.
+[Queue behavior](./MAINTENANCE_WORK_ORDER_CONTINUITY.md#workspace-follow-ups)
+
+All 2,633 unit tests in 354 files passed on exact `3a383cc`, along with
+TypeScript, changed-path lint, migration and schedule checks. The final
+test-only commit updated three existing assertions for the explicit All
+selection. The static evidence manifest is
+`892e8db8f9d954db5af73478f249f33af4eccb76deb20eb2d3ce88ad96c7ad2b`.
+
+The native follow-up fixture returned 33 Waiting cases on pages of 30 and
+three, and 34 Overdue cases on pages of 30 and four. It verified the local
+due day, inspection scheduling instant, scoped and current anchors and
+retained undated work without writes. `1b8203d` and the test-only successor
+share the same migration and native script. The focused evidence manifest is
+`3ca3cd772d3dc0c00fcda260950f36ba6274556706ce41fcc182061f999c8e3f`.
+
+The same product passed the connected work-order handoff, all 25 required
+connected cases with four PostgreSQL readbacks, 388 disconnected cases,
+41 route probes and configured HTTPS at 390px and 1280px.
+[Browser evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#local-browser-qualification-on-292-migrations)
+
+T28 passed the clean replay, populated forward upgrade and independent
+physical restore on 292 expand and seven contract migrations. The prior
+authorized all-open results matched across upgrade and restore.
+[Restore evidence](./RESTORE_RUNBOOK.md#cloud-292-migration-backup-and-independent-restore-on-december-15-2026)
+
+T29 passed all ten PostgreSQL concurrency cases on exact `3a383cc`. The
+native stages were removed, the shared lock could be reacquired, and the
+preview was idle and unchanged. The manifest is
+`e890e2ebe75564efba37ca6cefde6fe7a37553ba1588cb14807b10239c25c2d5`.
+
 At `5dd8c0a`, all 2,629 unit tests in 354 files passed with TypeScript,
 changed-path lint, migration and schedule checks. The static evidence
 manifest is `6b65575cd56c8d171784f89e88f2a78ec3a87983d51b03f2df645c42038134f8`.

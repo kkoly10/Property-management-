@@ -1,5 +1,43 @@
 # Connected browser verification
 
+## Local browser qualification on 292 migrations
+
+Exact `3a383cc` production build `4EJ9Tz5RC8VQk-ccVGydS` passed the
+work-order handoff. The successor recovered the original follow-up save
+after a lost response and retained one receipt, audit and outbox event.
+The queue showed three open cases, one overdue and two waiting. The
+successor recovered the selected Waiting first page after a mismatched
+anchor, opened the exact undated work order and confirmed no read-side
+writes. The existing scope transfer and stale due-date cases passed again.
+
+The same build passed all 25 required connected cases across 15 files and
+four PostgreSQL readbacks. The full managed catalog and both private bucket
+settings matched before and after. All five provider counters stayed at
+zero and the disposable stack stopped cleanly. The connected evidence
+manifest is `a2a8dab59bce230e70e6bc14930d7eaed12a5ea714e8a5131f0186be9debaaf7`.
+The ten decoded strict browser attachments are sealed in
+`497d783d480ba43bf6fbd5692e8c1bba16a074f2e05ccaa59694110508d8c47a`.
+
+The separate configured HTTPS build `pE_WIU8PHI4EXX4jz5vOe` passed at
+390px and 1280px on the same revision. Operator, Owner, Living and the
+community host kept their own sessions. The Owner browser read the exact
+statement verified in PostgreSQL. Catalog and private bucket settings
+matched before and after. All five provider counters stayed at zero and the
+stack stopped cleanly. The HTTPS manifest is
+`0dc0a753ee2a8812702a124d070432841e09f4387b4b8e96ac82117fb3a445be`.
+
+Disconnected build `oZwknX_HD6t5pKeD9k9xO` at `1b8203d` passed all 388
+browser cases in 21 files and 41 route probes, including Follow-ups at
+390px. Package, source and runtime fingerprints matched before and after.
+The run stopped cleanly. Exact Git comparison verified `3a383cc` changes
+one unit-test file. All other tracked paths, including the application,
+browser registry, build inputs and schema, matched. The disconnected
+manifest is `38d6e3eb5b4a070f251a0b0b1792f74af0f3afab7de2acd2bc75064188179d11`
+and test-only equivalence is
+`1f6110c3fb8ad622a611f3ef6b44e3c98ef44161050d042bac8de9b0043eb081`.
+
+[Migration and concurrency evidence](./CRECY_COMPLETION_EVIDENCE.md#latest-local-qualification)
+
 ## Local browser qualification on 291 migrations
 
 Build `YoSDJKQdAYlVCnFS2Yov_` at `5dd8c0a` passed both workspace intake

@@ -28,6 +28,29 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 292-migration backup and independent restore on December 15, 2026
+
+PostgreSQL 17.12 independently replayed `3a383cc` from clean and upgraded the
+verified 291 backup. Both used 292 expand and seven contract migrations with
+ordered SHA-256 `e26b86b461a831610ff261b6214646f62f662a66094b0d61920440dc1084ace8`.
+The follow-up migration changed the previous list reader's body and added
+a shared private reader and a filtered public endpoint. Existing ownership and
+grants matched. An authorized all-open page returned the same records and
+counts through both list endpoints after upgrade and after restore.
+
+All 158 populated relation fingerprints, 30 linked record sets and three
+balanced journals matched. The reopened Unix-only PostgreSQL instance
+matched the upgraded catalog. All three detached files and both private
+bucket settings matched. The stopped database archive and detached Storage
+archive were copied to the Cloud workspace and verified again.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Local restore evidence manifest | `f853fe8eea5e313fb2d726bf1984f54172155a522f1cf8666370962bffed5ddb` |
+| Retained archive manifest | `562da18557913ef89b9e5461bcefdf22cc9b7caac40488a5645ad05e347a997f` |
+| Stopped 292 database archive | `358ea962bb74a4c83b569828ded9b83eacb2fe0460eabf8d111f2d93301abc80` |
+| Detached Storage archive | `3e52b259020e8f9a14564a71ef193f8a718c9ef7a2c31255b464b2b4ddd33cd4` |
+
 ## Cloud 291-migration backup and independent restore on December 15, 2026
 
 PostgreSQL 17.12 independently replayed `5dd8c0a` from clean and upgraded a

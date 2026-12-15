@@ -52,6 +52,16 @@ replacement and resident scope. The successor later resumed the repair after sta
 
 The command center labels the number of dashboard alerts shown and links to workspace follow-ups. The follow-up queue identifies unassigned items and missing follow-up dates. Maintenance separately identifies open requests that need a target date. A verified tour awaiting scheduling appears in follow-ups as soon as the request is ready for operator attention. The tour keeps the exact link to its authorized rental inbox. Native PostgreSQL checked older requests, property scope, confirmed tours, messages, and cancellation. [Native tour fixture](../../scripts/validate-requested-tour-attention-postgres.mjs) · [Attention route tests](../../src/app/app/operator-attention.test.tsx)
 
+The follow-up queue offers **All open**, **Overdue** and **Waiting**. The
+database applies the operator's current workspace and case-specific property
+scope before counting or paging. Overdue uses the property's local due date
+or the inspection appointment's scheduled instant. Waiting uses the recorded
+dependency. A case can appear in both views. Missing dates stay visible in
+All open and also in Waiting when a dependency is recorded. A continuation
+from another filter or an anchor that no longer qualifies leads back to the
+first page of the selected view. Existing all-open links still work.
+[Queue implementation](../../src/app/app/follow-ups/page.tsx) · [Scoped native fixture](../../scripts/validate-filtered-operational-attention-postgres.mjs) · [Connected verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#local-browser-qualification-on-292-migrations)
+
 ## Canceled and replaced work orders
 
 The maintenance request links to a read-only register of canceled and closed
