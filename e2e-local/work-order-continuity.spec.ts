@@ -325,6 +325,98 @@ test("a scoped successor takes over an interrupted vendor repair and preserves r
       await residentPage.screenshot({ path: testInfo.outputPath("390px-repair-resumed.png"), fullPage: true });
     });
 
+    await test.step("filter the successor queue and reopen an exact waiting case", async () => {
+      const overdue = createOrder(successor, "overdue filter control", 1000);
+      const undated = createOrder(successor, "undated waiting filter control", 1000);
+      const recordFollowUp = (workOrderId: string, due: string | null, waiting: "owner" | null) => command(successor,
+        `record_operational_follow_up(${org},'work_order',${quote(workOrderId)},0,${quote(randomUUID())},
+          ${quote(nextStaff.membershipId)},${due ? quote(due) : "null"},${waiting ? quote(waiting) : "null"})`);
+      expect(recordFollowUp(overdue.workOrderId, dueOn, null)).toMatchObject({ revision: 1, dueOn, waitingReason: null });
+      expect(recordFollowUp(undated.workOrderId, null, "owner")).toMatchObject({ revision: 1, dueOn: null, waitingReason: "owner" });
+
+      const exactCasePath = ({ workOrderId, requestId }: { workOrderId: string; requestId: string }) =>
+        `/app/maintenance/${requestId}?workOrder=${workOrderId}#follow-up-${workOrderId}`;
+      const workOrderIds = [repair.workOrderId, overdue.workOrderId, undated.workOrderId].map(quote).join(",");
+      const readFootprint = () => read(`select jsonb_build_object(
+        'followUps',(select jsonb_agg(to_jsonb(f) order by f.work_order_id) from private.operational_follow_ups f
+          where f.organization_id=${org} and f.work_order_id in (${workOrderIds})),
+        'audits',(select jsonb_agg(a.id order by a.id) from audit.audit_events a where a.organization_id=${org}
+          and a.resource_id in (${workOrderIds}) and a.action_code='operational_follow_up.recorded'),
+        'outbox',(select jsonb_agg(e.id order by e.id) from private.outbox_events e where e.organization_id=${org}
+          and e.aggregate_id in (${workOrderIds}) and e.event_type='operational_follow_up.recorded'));`);
+      const beforeReads = readFootprint();
+      const futureCase = nextPage.locator(`a[href="${exactFollowUpPath}"]`);
+      const overdueCase = nextPage.locator(`a[href="${exactCasePath(overdue)}"]`);
+      const undatedPath = exactCasePath(undated);
+      const undatedCase = nextPage.locator(`a[href="${undatedPath}"]`);
+      const filters = nextPage.getByRole("navigation", { name: "Queue filters", exact: true });
+      const allLink = filters.getByRole("link", { name: "All open", exact: true });
+      const overdueLink = filters.getByRole("link", { name: "Overdue", exact: true });
+      const waitingLink = filters.getByRole("link", { name: "Waiting", exact: true });
+      const waitingPath = `${followUpsPath}?view=waiting`;
+      const overduePath = `${followUpsPath}?view=overdue`;
+
+      await nextPage.goto(followUpsPath);
+      await expect(allLink).toHaveAttribute("aria-current", "page");
+      await expect(nextPage.getByRole("heading", { name: "3 open cases", exact: true })).toBeVisible();
+      await expect(futureCase).toBeVisible();
+      await expect(overdueCase).toBeVisible();
+      await expect(undatedCase).toBeVisible();
+
+      await expect(overdueLink).toHaveAttribute("href", overduePath);
+      await overdueLink.click();
+      await expect(nextPage).toHaveURL(new URL(overduePath, baseURL).href);
+      await expect(overdueLink).toHaveAttribute("aria-current", "page");
+      await expect(nextPage.getByRole("heading", { name: "1 overdue case", exact: true })).toBeVisible();
+      await expect(overdueCase.locator(`time[datetime="${dueOn}"]`)).toHaveText(`Overdue · ${dueOn}`);
+      await expect(futureCase).toHaveCount(0);
+      await expect(undatedCase).toHaveCount(0);
+
+      await expect(waitingLink).toHaveAttribute("href", waitingPath);
+      await waitingLink.click();
+      await expect(nextPage).toHaveURL(new URL(waitingPath, baseURL).href);
+      await expect(waitingLink).toHaveAttribute("aria-current", "page");
+      const waitingCount = nextPage.getByRole("heading", { name: "2 waiting cases", exact: true });
+      await expect(waitingCount).toBeVisible();
+      await expect(futureCase).toContainText("Waiting for vendor");
+      await expect(undatedCase).toContainText("Waiting for owner");
+      await expect(undatedCase).toContainText("Follow-up date needed");
+      await expect(undatedCase.locator("time")).toHaveCount(0);
+      await expect(overdueCase).toHaveCount(0);
+
+      const waitingCursor = (workOrderId: string, due: string) => `${followUpsPath}?${new URLSearchParams({
+        view: "waiting", afterView: "waiting", kind: "work_order", id: workOrderId, due,
+      })}`;
+      await nextPage.goto(waitingCursor(repair.workOrderId, revisedDueOn));
+      await expect(waitingLink).toHaveAttribute("aria-current", "page");
+      await expect(waitingCount).toBeVisible();
+      await expect(futureCase).toHaveCount(0);
+      await expect(undatedCase).toBeVisible();
+      await expect(nextPage.getByRole("link", { name: "First page", exact: true })).toHaveAttribute("href", waitingPath);
+
+      await nextPage.goto(waitingCursor(overdue.workOrderId, dueOn));
+      await expect(waitingLink).toHaveAttribute("aria-current", "page");
+      await expect(nextPage.getByText("This page link is invalid or no longer available.", { exact: false })).toBeVisible();
+      await expect(overdueCase).toHaveCount(0);
+      await expect(futureCase).toHaveCount(0);
+      await expect(undatedCase).toHaveCount(0);
+      const recover = nextPage.getByRole("link", { name: "Start at the first page", exact: true });
+      await expect(recover).toHaveAttribute("href", waitingPath);
+      await recover.click();
+      await expect(nextPage).toHaveURL(new URL(waitingPath, baseURL).href);
+      await expect(waitingCount).toBeVisible();
+      await undatedCase.click();
+      await expect(nextPage).toHaveURL(new URL(undatedPath, baseURL).href);
+      const exactPanel = nextPage.locator(`#follow-up-${undated.workOrderId}`);
+      await expect(exactPanel.getByLabel("Follow-up date")).toHaveValue("");
+      await expect(exactPanel.getByLabel("Waiting for", { exact: true })).toHaveValue("owner");
+      expect(readFootprint()).toEqual(beforeReads);
+      await testInfo.attach("follow-up-filter-qualification", { contentType: "application/json", body: JSON.stringify({
+        allOpen: 3, overdue: 1, waiting: 2, undatedCase: undated.workOrderId, exactCasePath: undatedPath,
+        waitingContinuationAccepted: true, filteredAnchorDenied: true, recoveredWaitingFirstPage: true, readSideEffects: false,
+      }) });
+    });
+
     const events = visitEvents();
     expect(events.map(({ action, actor_user_id }) => [action, actor_user_id])).toEqual([
       ["no_show", predecessor.id], ["reschedule", predecessor.id], ["parts_delay", predecessor.id], ["resume_after_parts", successor.id],

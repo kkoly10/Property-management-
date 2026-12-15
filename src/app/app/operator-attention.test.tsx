@@ -200,7 +200,7 @@ it("shows unassigned undated follow-ups and preserves their exact scope and dest
   ] });
   render(await FollowUpsPage({ searchParams: noSearch() }));
 
-  expect(services.followUps).toHaveBeenCalledExactlyOnceWith(organizationId, null);
+  expect(services.followUps).toHaveBeenCalledExactlyOnceWith(organizationId, null, "all");
   const repair = screen.getByRole("link", { name: /WO-1/ });
   expect(repair).toHaveAttribute("href", `/app/maintenance/${requestId}?workOrder=${workOrderId}#follow-up-${workOrderId}`);
   expect(within(repair).getByText("Unassigned")).toBeVisible();
@@ -217,6 +217,51 @@ it("shows unassigned undated follow-ups and preserves their exact scope and dest
     expect(within(item).getByText("Follow-up date needed")).toHaveClass("text-warning");
     expect(within(item).queryByText(/Overdue/)).not.toBeInTheDocument();
   }
+});
+
+it("keeps a waiting page and its independent total tied to the selected filter", async () => {
+  const anchor = { kind: "inquiry", resourceId: inquiryId, dueOn: null } as const;
+  services.followUps.mockResolvedValueOnce({ mode: "ready", count: 41, hasMore: true, items: [
+    { ...anchor, propertyName: "Fixture property", assigneeLabel: null, waitingReason: "resident", overdue: false,
+      requestId: null, unitId, label: "INQ-DCBA98765432" },
+  ] }).mockResolvedValueOnce({ mode: "ready", count: 41, hasMore: false, items: [] });
+  const { rerender } = render(await FollowUpsPage({ searchParams: Promise.resolve({ view: "waiting" }) }));
+  expect(services.followUps).toHaveBeenNthCalledWith(1, organizationId, null, "waiting");
+  const filters = within(screen.getByRole("navigation", { name: "Queue filters" }));
+  expect(filters.getByRole("link", { name: "Waiting" })).toHaveAttribute("aria-current", "page");
+  expect(filters.getByRole("link", { name: "Overdue" })).toHaveAttribute("href", "/app/follow-ups?view=overdue");
+  expect(screen.getByText("41 waiting cases")).toBeVisible();
+  const next = screen.getByRole("link", { name: "Next page" });
+  expect(next).toHaveAttribute("href", `/app/follow-ups?view=waiting&afterView=waiting&kind=inquiry&id=${inquiryId}`);
+  expect(next).toHaveAttribute("rel", "next");
+
+  rerender(await FollowUpsPage({
+    searchParams: Promise.resolve({ view: "waiting", afterView: "waiting", kind: anchor.kind, id: anchor.resourceId }),
+  }));
+  expect(services.followUps).toHaveBeenNthCalledWith(2, organizationId, anchor, "waiting");
+  expect(screen.getByRole("link", { name: "First page" })).toHaveAttribute("href", "/app/follow-ups?view=waiting");
+  expect(screen.getByText("41 waiting cases")).toBeVisible();
+});
+
+it("refuses a continuation from another filter and offers only the selected first page", async () => {
+  render(await FollowUpsPage({
+    searchParams: Promise.resolve({ view: "waiting", afterView: "overdue", kind: "inquiry", id: inquiryId }),
+  }));
+  expect(services.followUps).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Start at the first page" })).toHaveAttribute("href", "/app/follow-ups?view=waiting");
+  expect(screen.queryByRole("navigation", { name: "Follow-up pages" })).not.toBeInTheDocument();
+});
+
+it("keeps legacy unfiltered continuation URLs working and refuses unknown filters", async () => {
+  services.followUps.mockResolvedValueOnce({ mode: "ready", count: 4, hasMore: false, items: [] });
+  const { rerender } = render(await FollowUpsPage({ searchParams: Promise.resolve({ kind: "inquiry", id: inquiryId }) }));
+  expect(services.followUps).toHaveBeenCalledExactlyOnceWith(organizationId,
+    { kind: "inquiry", resourceId: inquiryId, dueOn: null }, "all");
+  expect(screen.getByRole("link", { name: "First page" })).toHaveAttribute("href", "/app/follow-ups");
+
+  rerender(await FollowUpsPage({ searchParams: Promise.resolve({ view: "all,waiting" }) }));
+  expect(services.followUps).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("link", { name: "Show all open cases" })).toHaveAttribute("href", "/app/follow-ups");
 });
 
 it("flags an active maintenance request with no target apart from the overdue count", async () => {

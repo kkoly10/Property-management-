@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
-import { followUpDetail, followUpPage, type FollowUpCursor, type FollowUpKind } from "./follow-up-contract";
+import { followUpDetail, followUpPage, type FollowUpCursor, type FollowUpFilter, type FollowUpKind } from "./follow-up-contract";
 
 export async function getOperationalFollowUp(organizationId: string, kind: FollowUpKind, resourceId: string) {
   const supabase = await createClient();
@@ -15,14 +15,19 @@ export async function getOperationalFollowUp(organizationId: string, kind: Follo
   return { ...result.data, actorId: auth && !auth.error ? auth.data.user?.id ?? null : null };
 }
 
-export async function getOperationalAttentionPage(organizationId: string, cursor: FollowUpCursor | null) {
+export async function getOperationalAttentionPage(organizationId: string, cursor: FollowUpCursor | null, filter: FollowUpFilter = "all") {
   const unavailable = { mode: "unavailable" } as const;
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_operational_attention_page", {
+    const pageArgs = {
       p_organization_id: organizationId, p_after_kind: cursor?.kind ?? null,
       p_after_resource_id: cursor?.resourceId ?? null, p_after_due_on: cursor?.dueOn ?? null,
-    });
+    };
+    const { data, error } = filter === "all"
+      ? await supabase.rpc("get_operational_attention_page", pageArgs)
+      : await supabase.rpc("get_filtered_operational_attention_page", {
+        ...pageArgs, p_filter: filter, p_after_filter: cursor ? filter : null,
+      });
     if (cursor && error?.code === "22023" && error.message === "INVALID_ATTENTION_CURSOR") {
       return { mode: "invalid_cursor" } as const;
     }

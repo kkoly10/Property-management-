@@ -101,6 +101,9 @@ const inspectionAppointmentPosition = writableFollowUpPosition.extend({
   dueOn: z.iso.date(),
 });
 
+export const followUpFilter = z.enum(["all", "overdue", "waiting"]);
+export type FollowUpFilter = z.infer<typeof followUpFilter>;
+
 export const followUpCursor = z.discriminatedUnion("kind", [writableFollowUpPosition, inspectionAppointmentPosition]);
 export type FollowUpCursor = z.infer<typeof followUpCursor>;
 

@@ -20,6 +20,23 @@ it("keeps an undated valid anchor and the independent total", async () => {
   });
 });
 
+it("uses the selected filter and independently validates a filtered continuation", async () => {
+  rpc.mockResolvedValueOnce({ data: { count: 41, hasMore: true, items: [] }, error: null })
+    .mockResolvedValueOnce({ error: { code: "22023", message: "INVALID_ATTENTION_CURSOR" } });
+  await expect(getOperationalAttentionPage(organizationId, null, "overdue")).resolves.toEqual({
+    mode: "ready", count: 41, hasMore: true, items: [],
+  });
+  expect(rpc).toHaveBeenNthCalledWith(1, "get_filtered_operational_attention_page", {
+    p_organization_id: organizationId, p_filter: "overdue", p_after_kind: null,
+    p_after_resource_id: null, p_after_due_on: null, p_after_filter: null,
+  });
+  await expect(getOperationalAttentionPage(organizationId, cursor, "waiting")).resolves.toEqual({ mode: "invalid_cursor" });
+  expect(rpc).toHaveBeenNthCalledWith(2, "get_filtered_operational_attention_page", {
+    p_organization_id: organizationId, p_filter: "waiting", p_after_kind: "inquiry",
+    p_after_resource_id: cursor.resourceId, p_after_due_on: null, p_after_filter: "waiting",
+  });
+});
+
 it("marks the exact database cursor refusal as invalid without treating a scope or transport error as pagination", async () => {
   rpc.mockResolvedValueOnce({ error: { code: "22023", message: "INVALID_ATTENTION_CURSOR" } })
     .mockResolvedValueOnce({ error: { code: "42501", message: "ORGANIZATION_SCOPE_DENIED" } })
