@@ -38,7 +38,7 @@ it("shows the actual scheduled time and leads to the exact appointment without a
   expect(within(link).getByText("Unassigned · Staff access ended")).toBeVisible();
   expect(within(link).getByText("Overdue · 2026-12-10 09:30 · America/New_York")).toHaveAttribute("datetime", startsAt);
   expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", `/app/follow-ups?kind=inspection_appointment&id=${inspectionAppointmentId}&due=2026-12-10`);
-  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, null);
+  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, null, "all");
   expect(followUpKind.safeParse(appointment.kind).success).toBe(false);
 
   render(<InspectionAppointmentPanel organizationId={organizationId} actorId={null} tenancyId={tenancyId} record={null} pageIsOlder={false}
@@ -74,7 +74,8 @@ it("loads a later page with an exact appointment date and ignores a cursor witho
   expect(read).not.toHaveBeenCalled();
 
   rerender(await FollowUpsPage({ searchParams: Promise.resolve({ ...search, due: appointment.dueOn }) }));
-  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, { kind: appointment.kind, resourceId: inspectionAppointmentId, dueOn: appointment.dueOn });
+  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId,
+    { kind: appointment.kind, resourceId: inspectionAppointmentId, dueOn: appointment.dueOn }, "all");
   expect(screen.getByText("No more cases on this page.")).toBeVisible();
 });
 
@@ -83,7 +84,8 @@ it("offers the first page when a previously valid case no longer anchors the cur
   read.mockResolvedValue({ mode: "invalid_cursor" });
   render(await FollowUpsPage({ searchParams: Promise.resolve({ kind: "work_order", id: inspectionAppointmentId }) }));
 
-  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, { kind: "work_order", resourceId: inspectionAppointmentId, dueOn: null });
+  expect(read).toHaveBeenCalledExactlyOnceWith(organizationId,
+    { kind: "work_order", resourceId: inspectionAppointmentId, dueOn: null }, "all");
   expect(screen.getByText(/This page link is invalid or no longer available/)).toBeVisible();
   expect(screen.getByRole("link", { name: "Start at the first page" })).toHaveAttribute("href", "/app/follow-ups");
   expect(screen.queryByText("No more cases on this page.")).not.toBeInTheDocument();
