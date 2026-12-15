@@ -3,35 +3,16 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
-import { getRentalUnitActivity, rentalActivityHref } from "@/lib/data/rental-activity";
+import { getRentalUnitActivity } from "@/lib/data/rental-activity";
 import { getRentalSetupFirstAction } from "@/lib/organization/setup";
-import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { rentalDetailsPath, rentalLeaseSetupPath } from "../existing-renter-path";
 import { rentalListingPath } from "../listing-path";
 import { OptionalRentalSetup, readOptionalRentalSetup } from "./optional-rental-setup";
-import { rentalFacilities, rentalWorkspaceCopy, spanishRentalActivityLabel } from "./rental-workspace-copy";
+import { rentalFacilities, rentalWorkspaceCopy } from "./rental-workspace-copy";
+import { RentalActivityPanel } from "./rental-activity-panel";
+
 export const dynamic = "force-dynamic";
-
-function activityDateFormat(timeZone: string, country: string, presentationLocale: AuthEntryLocale) {
-  const options = { dateStyle: "medium", timeStyle: "short" } as const;
-  const locale = presentationLocale === "es-MX" || country === "MX" ? "es-MX" : country === "CA" ? "en-CA" : "en-US";
-  try {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZone });
-  } catch {
-    return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
-  }
-}
-
-function activityLabel(label: string, locale: AuthEntryLocale) {
-  if (locale === "en-US") return label;
-  return spanishRentalActivityLabel(label) ?? <span lang="en-US">{label}</span>;
-}
-
-function activityHref(unitId: string, locale: AuthEntryLocale, query: Record<string, string> = {}) {
-  const search = new URLSearchParams(query);
-  if (locale === "es-MX") search.set("lang", locale);
-  return `/app/rentals/${unitId}${search.size ? `?${search}` : ""}#rental-activity`;
-}
 
 export default async function RentalPage({ params, searchParams }: {
   params: Promise<{ unitId: string }>;
@@ -54,7 +35,9 @@ export default async function RentalPage({ params, searchParams }: {
   const property = preview ? { id: "preview-property", address_line1: "123 Example Street", locality: "Example City", time_zone: "America/New_York", country_code: "US" }
     : workspace.properties.find((item) => item.id === unit?.property_id);
   if (!unit || !property) notFound();
+  const isHistory = query.activityAfter !== undefined || query.activityEvent !== undefined;
   if (workspace.organization?.customerPath === "property_manager") {
+    const activity = await getRentalUnitActivity(workspace.organization.organizationId, unit.id, query);
     return <div lang={locale} className="mx-auto max-w-4xl space-y-6">
       <Link href={`/app/properties/${property.id}#units`} className="text-sm font-medium text-primary">{copy.professional.propertyUnits}</Link>
       <header className="space-y-2">
@@ -67,6 +50,7 @@ export default async function RentalPage({ params, searchParams }: {
         <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/tours`}>{copy.tours}</Link></Button>
         <Button asChild variant="outline"><Link href={`/app/rentals/${unit.id}/applications`}>{copy.applications}</Link></Button>
       </div>
+      <RentalActivityPanel activity={activity} unitId={unit.id} property={property} locale={locale} isHistory={isHistory} />
     </div>;
   }
   const tenancies = workspace.tenancies.filter((tenancy) => tenancy.unit_id === unit.id);
@@ -86,14 +70,6 @@ export default async function RentalPage({ params, searchParams }: {
     : firstAction?.mode === "unavailable" ? "unavailable"
     : savedAction === "later" ? "deferred"
     : savedAction === "find_renter" ? "listing" : "existing";
-  const formatActivityDate = activityDateFormat(property.time_zone, property.country_code, locale);
-  const isHistory = query.activityAfter !== undefined || query.activityEvent !== undefined;
-  const activityList = activity?.mode === "ready" ? activity : null;
-  const activityItems = activity?.mode === "event" ? [activity.event] : activityList?.events ?? [];
-  const activityIssue = activity?.mode === "invalidCursor" ? copy.activityPageUnavailable
-    : activity?.mode === "missingEvent" ? copy.activityEntryUnavailable
-    : activity?.mode === "historyUnavailable" ? copy.activityHistoryUnavailable
-    : activity?.mode === "error" ? copy.activityUnavailable : null;
   return <div lang={locale} className="mx-auto max-w-4xl space-y-8">
     <Link lang={locale} href={locale === "es-MX" ? "/app/rentals?lang=es-MX" : "/app/rentals"} className="text-sm font-medium text-primary">{copy.back}</Link>
     {preview && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
@@ -123,36 +99,7 @@ export default async function RentalPage({ params, searchParams }: {
       </div> : null}
     </section>
     {optionalSetup && <OptionalRentalSetup setup={optionalSetup} unitId={unit.id} locale={locale} />}
-    {activity && activity.mode !== "unavailable" && <section id="rental-activity" aria-labelledby="rental-activity-heading" className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
-      <h2 id="rental-activity-heading" className="text-xl font-semibold">{copy.activity}</h2>
-      {activityIssue ? <p role="alert" className="text-sm text-muted-foreground">{activityIssue}</p> : <>
-        {activityList?.total != null ? <p className="text-sm text-muted-foreground">{copy.activityCount(activityList.total)}</p> : null}
-        {activityList?.nextAction && <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/45 p-3">
-          <span className="text-sm font-medium">{copy.nextUp}</span>
-          <Button asChild variant="outline" size="sm"><Link href={rentalActivityHref(unit.id, activityList.nextAction)}>{activityLabel(activityList.nextAction.label, locale)}</Link></Button>
-        </div>}
-        {activityItems.length ? <ol className="divide-y border-y">
-          {activityItems.map((event, index) => <li key={event.eventKey ?? index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
-            <div className="min-w-0 space-y-1">
-              <Link className="font-medium underline-offset-4 hover:underline focus-visible:underline" href={rentalActivityHref(unit.id, event)}>
-                {activityLabel(event.label, locale)}
-              </Link>
-              {event.reference && <p className="break-words font-mono text-xs text-muted-foreground">{event.reference}</p>}
-              {activityList && event.eventKey ? <Link className="inline-flex min-h-11 items-center text-xs underline-offset-4 hover:underline focus-visible:underline"
-                href={activityHref(unit.id, locale, { activityEvent: event.eventKey })}>
-                {copy.viewActivityEntry}<span className="sr-only">, {activityLabel(event.label, locale)}</span>
-              </Link> : null}
-            </div>
-            <time dateTime={event.occurredAt} className="text-xs text-muted-foreground">{formatActivityDate.format(new Date(event.occurredAt))}</time>
-          </li>)}
-        </ol> : <p className="text-sm text-muted-foreground">{isHistory ? copy.noOlderActivity : copy.noActivity}</p>}
-      </>}
-      {isHistory || activityList?.nextKey ? <div className="flex flex-wrap gap-2">
-        {activityList?.nextKey ? <Button asChild variant="outline"><Link href={activityHref(unit.id, locale,
-          { activityAfter: activityList.nextKey })}>{copy.olderActivity}</Link></Button> : null}
-        {isHistory ? <Button asChild variant="outline"><Link href={activityHref(unit.id, locale)}>{copy.newestActivity}</Link></Button> : null}
-      </div> : null}
-    </section>}
+    <RentalActivityPanel activity={activity} unitId={unit.id} property={property} locale={locale} isHistory={isHistory} />
     <section><h2 className="text-xl font-semibold">{copy.facilities}</h2><dl className="mt-4 grid gap-4 sm:grid-cols-2">{rentalFacilities.map((key) => {
       const access = details[key];
       const label = access === "private" || access === "shared" || access === "none" ? copy.access[access] : typeof access === "string" ? access : copy.notRecorded;

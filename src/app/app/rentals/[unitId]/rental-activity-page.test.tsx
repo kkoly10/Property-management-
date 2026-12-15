@@ -156,21 +156,34 @@ it("pages and reopens exact Spanish activity without falling through to the newe
   expect(panel().queryByRole("list")).toBeNull();
 });
 
-it("localizes the professional leasing entry without offering listing management to a restricted operator", async () => {
+it("reopens scoped professional activity without offering listing management to a restricted operator", async () => {
   const workspace = {
     mode: "ready", organization: { organizationId, customerPath: "property_manager" },
     units: [{ id: unitId, property_id: propertyId, unit_code: "Garden suite" }],
-    properties: [{ id: propertyId, address_line1: "Fixture street", locality: "Fixture city" }],
+    properties: [{ id: propertyId, address_line1: "Fixture street", locality: "Fixture city",
+      time_zone: "America/Toronto", country_code: "CA" }],
   };
   services.workspace.mockResolvedValueOnce({ ...workspace, canManageListing: false }).mockResolvedValueOnce({ ...workspace, canManageListing: true });
-  const { rerender } = render(await RentalPage(spanishRoute));
+  services.activity.mockResolvedValueOnce({ mode: "event", event: {
+    eventKey, label: "Tour rescheduled", kind: "tour", targetId: null,
+    reference: "TOUR-38D398F569A0", occurredAt: eventDate,
+  } }).mockResolvedValueOnce({ mode: "unavailable" });
+  const exactQuery = { lang: "es-MX", activityEvent: eventKey };
+  const { rerender } = render(await RentalPage({ ...spanishRoute, searchParams: Promise.resolve(exactQuery) }));
   expect(screen.getByRole("heading", { name: "Arrendamiento · Garden suite" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Volver a las unidades de la propiedad (en inglés)" }))
     .toHaveAttribute("href", `/app/properties/${propertyId}#units`);
   expect(screen.queryByRole("link", { name: "Administra el anuncio" })).toBeNull();
-  expect(services.activity).not.toHaveBeenCalled();
+  expect(services.activity).toHaveBeenCalledWith(organizationId, unitId, exactQuery);
+  const panel = within(screen.getByRole("region", { name: "Actividad de la renta" }));
+  expect(panel.getByRole("link", { name: "Visita reprogramada" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}/tours?ref=TOUR-38D398F569A0`);
+  expect(panel.getByRole("link", { name: "Volver a la actividad más reciente" }))
+    .toHaveAttribute("href", `/app/rentals/${unitId}?lang=es-MX#rental-activity`);
+  expect(services.firstAction).not.toHaveBeenCalled();
   rerender(await RentalPage(spanishRoute));
   expect(screen.getByRole("link", { name: "Administra el anuncio" })).toHaveAttribute("href", `/app/rentals/${unitId}/listing?lang=es-MX`);
+  expect(screen.queryByRole("region", { name: "Actividad de la renta" })).toBeNull();
 });
 
 it("returns to the same Spanish existing-renter setup while keeping the rental time zone", async () => {
