@@ -17,7 +17,7 @@ for policy approvals and service checks.
 | D03, D04 | Authorized scheduled release preserves signed artifacts and blocks obligations requiring financial review. The property workspace displays current, scheduled and historical episodes separately from recorded handover, and keeps a separate count for current units with missing handover evidence. [Property workspace](./OPERATOR_PROPERTY_WORKSPACE.md) |
 | D05, D06 | Exact detail and scoped, paged registers report complete repairs and approval totals. The exact `a810f68` native fixture walked 150 distinct open repairs and 105 scoped pending approvals. |
 | D07 | Scoped prospect and old-message pages retain direct case links. Import sources and jobs, properties, resident tenancies, and lease, signing, and draft inspection options page independently of their totals. Native fixtures reproduced the former 1,000-row lease limits and the 30-scan inspection limit, and recovered exact omitted records. [Import-source paging](./OPERATOR_DOCUMENT_REGISTER.md#import-source-selection) · [Lease picker evidence](./EXISTING_LEASE_SIGNED_VERSION_BOUNDARY.md) · [Standalone signing evidence](./RENTAL_AGREEMENT_SIGNING.md) · [Inspection evidence](./INSPECTION_EVIDENCE_CONTINUITY.md#exact-draft-attachment-options) Prospect continuation anchors now use the same Open or History and cancellation filters as the list and count. Exact verified references still resolve across views. |
-| D08 | Professional listings use scoped property permissions, selected contact applications and the existing agreement and tenancy engine. Separate professional screening authority remains off. |
+| D08 | Professional listings use scoped property permissions, selected contact applications and the existing agreement and tenancy engine. Professional Rental Activity pages verified inquiry, tour and contact-application history using the same property scope. Applicant screening and delegated execution require separate decisions. [Professional browser evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#local-browser-qualification-on-290-migrations) |
 | D09, D15 | Cost posting, external payable settlement and owner statements have native evidence. Operators reached the scoped management-agreement register from the connected owner directory, passed MFA and recorded exact signed evidence with unchanged journal and statement inputs. The governed export includes review history. Fee policy and posting remain subject to accounting approval. |
 | D10 | Native signing covers separately verified first-time co-lessees, owner takeover from a property staff preparer, and recording an externally executed rent-only renewal. The verified-account standalone form recovers and opens an exact PDF before issuance. Native replay retains the approved version after a newer upload. At `1a8246c`, the application-backed owner form links to the exact private version and clears both confirmations when the source or reviewed terms change. Native PostgreSQL verified the exact locator and denied prepare-only staff and outside actors. Connected Chromium verified two distinct exact owner downloads, reset both confirmations on a version switch and preserved the nine-day signing window. The populated `e0cc0ef` migration enforces matching workspace IDs along the application-backed claim chain and preserves signed evidence. Standalone first-time claims, guarantors, delegated signing authority and broader amendments remain open. [Standalone signing](./RENTAL_AGREEMENT_SIGNING.md) · [Proposed first-time claims contract](../crecy-v4/ADR_2026_12_10_STANDALONE_FIRST_TIME_AGREEMENT.md) |
 | D12 | Work orders, relationship conversations and verified prospect cases support exact accountable follow-up and revoked-assignee fallback. The queue also shows scheduled inspections with their existing assignee and local time. The browser opened the exact appointment and confirmed it left the queue after cancellation. The dashboard labels its alert sample and links to workspace follow-ups. [Workspace follow-ups](./MAINTENANCE_WORK_ORDER_CONTINUITY.md#workspace-follow-ups) · [Inspection continuity](./INSPECTION_EVIDENCE_CONTINUITY.md#professional-inspection-appointments) Follow-up pagination validates the exact case and current date inside the authorized queue. Stale links offer an explicit first-page recovery. |
@@ -368,6 +368,29 @@ existing command.
 | Integrated launch certification | The strict Cloud browser and native role tests give local release evidence. Provider-backed acceptance, policy-dependent cases, hosted migration reconciliation, production authority and rollout evidence remain open. |
 
 ## Latest local qualification
+
+At `ad0867e`, all 2,611 unit tests in 352 files passed with TypeScript,
+changed-path lint, migration and schedule checks. The static evidence
+manifest is `14912959f32097f4fdd7293f669adb8b5221e705806f129b87bcf37c56e7d1e0`.
+The same application passed both scoped Rental Activity browsers, the 25
+required connected cases with four readbacks, 387 disconnected cases and 41
+route probes, and configured HTTPS at 390px and 1280px. [Current browser and native readbacks](./CONNECTED_E2E_VERIFICATION_REPORT.md#local-browser-qualification-on-290-migrations)
+
+PostgreSQL verified authorized professional activity paging, canceled tour
+history, refusal after staff revocation, separate property scope and hiding of
+unverified, signing and private-evidence events. The exact page and event
+reads wrote zero records. The scoped native manifest is
+`945ac09b2cf471263f3a161062dbb4db9bfad9f04c596ee93f681f79d9860cd1`.
+The clean install, populated forward migration and independent restore
+passed on the same 290 expand and seven contract migrations.
+[Restore and archive evidence](./RESTORE_RUNBOOK.md#cloud-290-migration-backup-and-independent-restore-on-december-15-2026)
+
+All ten PostgreSQL concurrency cases passed. The original wrapper's idle
+check detected Chromium in the separate disconnected namespace. An independent
+postcheck rehashed all ten witnesses, verified disposal of the native stages
+and reacquired and released the shared lock. The original and independent
+manifests are `864a5e47d64b97eb2127502cc71e2cbcc9799f794888db79cf803967c8f3653b`
+and `cbf0d07061308960f196ba7270836c5fdb5f18037607b5d007e9989d038caaa2`.
 
 The `0e636a1` browser qualification passed 387 disconnected cases and 41
 route probes. Its 25 required connected cases and four PostgreSQL readbacks,

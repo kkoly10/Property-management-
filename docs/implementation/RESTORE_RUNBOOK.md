@@ -28,6 +28,28 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 290-migration backup and independent restore on December 15, 2026
+
+PostgreSQL 17.12 upgraded the stopped, populated 289 backup to exact `ad0867e`
+and separately replayed the clean schema. Both used 290 expand and seven
+contract migrations with ordered SHA-256
+`8e8995dd03645d57f71084da390c2d042904075c42d1736353532aedc5f638de`.
+The additive migration changed only the professional activity reader's body.
+Its identity, ownership, security mode and named grants matched the earlier
+schema. The 158 populated fingerprints, 30 linked sets, three balanced
+journals and scoped readbacks passed.
+
+The upgraded database stopped before archiving and reopened in a second
+Unix-only PostgreSQL instance. The upgraded and reopened catalog digests
+matched. All three detached files and both private bucket settings matched.
+Independent archive copies in the Cloud workspace passed their checksums.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Local restore evidence manifest | `6ac0d03f0a491cd138498b7445e3a5e890481cb75bc864aa2578045f90c6516d` |
+| Stopped 290 database archive | `b47c70e501a5e6ba2d0a25a1d62cf37a036b788573c0a3ecbec5dbfaf9d40b88` |
+| Detached Storage archive | `902711c0100a582e4050d6bfff8df30d62cf7e8489d6279f707c36994ed84557` |
+
 ## Cloud 289-migration backup and independent restore on December 14, 2026
 
 PostgreSQL 17.12 independently replayed `0e636a1` from clean and upgraded the

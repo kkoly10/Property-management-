@@ -1,5 +1,33 @@
 # Connected browser verification
 
+## Local browser qualification on 290 migrations
+
+Build `1nWJPUaUlLWdV4j1OyHmo` at `ad0867e` passed both Spanish Rental
+Activity cases at 390px. Landlord and property-scoped professional sessions
+each reached 17 entries in pages of 15 and two, reopened the exact older
+event and denied a foreign cursor and exact-entry key. The professional
+session kept its existing listing authority. The event contents and database
+readbacks confirmed the read scope generated no writes. The same build
+passed all 25 required connected cases across 15 files and four PostgreSQL
+readbacks. The connected manifest SHA-256 is
+`7b1170b88d7035809249a92ba4dd98493ce931b5e01733520fe61825bd67349b`.
+
+The separate configured HTTPS build `0olrsJzhibKb0Ixej2pUI` passed at 390px
+and 1280px across operator, Owner, Living and the community host. Sessions
+remained host scoped and the Owner browser read the exact statement verified
+in PostgreSQL. Both managed stacks stopped cleanly. Their catalog digests
+matched before and after, and all five provider counters stayed at zero.
+The HTTPS evidence manifest is
+`3d3cb1e9a1ef6b16dec9b921f53c578118aacf8e09aafa4b0066d152817cf1eb`.
+
+Disconnected build `vvi01rgeJMVclfQI9XCo9` passed all 387 cases in 21 files
+and all 41 route probes with zero skips. A concurrent Vitest cache write
+invalidated the earlier attempt's package fingerprint. The final attempt
+used a private read-only dependency copy and matched its complete inventory
+before and after the run. The disconnected manifest is
+`567a601005cdaceb7df4914a236b03de921b8509a871ffb5bc4d1170b793839f`.
+[Migration and concurrency evidence](./CRECY_COMPLETION_EVIDENCE.md#latest-local-qualification)
+
 ## Local browser qualification on 289 migrations
 
 The frozen application at `0e636a1` used 289 expand and seven contract
