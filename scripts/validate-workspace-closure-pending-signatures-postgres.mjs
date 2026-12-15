@@ -179,7 +179,8 @@ await withLocalPostgres(({ psql, postgres }) => {
 
   // A fixture-only permission change demonstrates that the pause continues seeing every blocker.
   const [restrictedCount, restrictedPage, restrictedDetail] = sql(`begin;
-    delete from public.role_permissions where role_code='org_owner' and permission_code='documents.manage';
+    delete from public.role_permissions where role_code='org_owner' and permission_code in ('*','documents.manage');
+    insert into public.role_permissions(role_code,permission_code) values('org_owner','organization.manage') on conflict do nothing;
     ${identity(owner)}
     select public.get_organization_closure_readiness(${quote(organizationId)})->'counts'->'pendingDocumentSignatures';
     select public.${pageCall(organizationId)};
