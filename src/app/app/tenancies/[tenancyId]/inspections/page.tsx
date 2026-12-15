@@ -63,6 +63,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const evidenceSearch = typeof query.evidence === "string" ? query.evidence.trim().slice(0, 80) : "";
   const requestedVersion = queueRecordId(query.evidenceVersion);
   const appointments = inspectionAppointments.safeParse(appointmentResult?.data);
+  const finalizedInspection = record?.finalizedAt ? record : null;
   const noticeRecord = canManage && record?.finalizedAt && record.purpose === "move_out" ? record : null;
   const [deliveryOptions, linkedEvidence, evidenceOptions, repairOptions, previousRecord, noticeOptions, templateOptions, auth] = await Promise.all([
     canManage && record?.finalizedAt
@@ -73,7 +74,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
       query: evidenceSearch, selectedId: requestedVersion ?? undefined,
     }) : null,
     record?.finalizedAt ? client.rpc("list_condition_inspection_repairs", { ...scope, p_inspection_id: record.id }) : null,
-    record?.finalizedAt ? client.rpc("get_previous_finalized_condition_inspection", { ...scope, p_inspection_id: record.id }) : null,
+    finalizedInspection ? Promise.resolve(client.rpc("get_previous_finalized_condition_inspection", {
+      ...scope, p_inspection_id: finalizedInspection.id,
+    })).catch(() => null) : null,
     noticeRecord ? client.rpc("get_inspection_deposit_notice_options", { ...scope, p_inspection_id: noticeRecord.id }) : null,
     creating && canManageTemplates ? client.rpc("list_condition_checklist_templates", scope) : null,
     editing || record?.finalizedAt || (appointments.success && appointments.data.canManage) ? client.auth.getUser() : null,
@@ -83,7 +86,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const evidence = inspectionEvidence.safeParse(linkedEvidence?.data);
   const alreadyLinked = evidence.success && evidence.data.attached.some((file) => file.versionId === requestedVersion);
   const evidencePage = evidenceOptions?.mode === "ready" ? evidenceOptions : null;
-  const previous = inspectionDetail.safeParse(previousRecord?.data);
+  const previous = previousRecord && !previousRecord.error ? inspectionDetail.nullable().safeParse(previousRecord.data) : null;
+  const prior = previous?.success ? previous.data : null;
+  const comparison = prior?.finalizedAt && prior.id !== finalizedInspection?.id ? prior : null;
   const notices = depositNoticeOptions.safeParse(noticeOptions?.data);
   const templates = conditionChecklistTemplates.safeParse(templateOptions?.data);
   const repairs = inspectionRepairLinks.safeParse(repairOptions?.data);
@@ -129,22 +134,30 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
       <SaveChecklistTemplateForm key={`${record.id}-${record.version}`} organizationId={organizationId} tenancyId={tenancyId.data}
         inspectionId={record.id} sourceVersion={record.version} operationId={crypto.randomUUID()} />
     </details> : null}
-    {previous.success ? <details className="rounded-xl border p-4 sm:p-5">
+    {comparison ? <details className="rounded-xl border p-4 sm:p-5">
       <summary className="min-h-11 cursor-pointer font-medium">Compare with the previous finalized inspection</summary>
       <div className="space-y-2 pt-2 text-sm">
-        <Link className="font-medium underline underline-offset-4" href={`${path}?inspection=${previous.data.id}`}>
-          {inspectionPurposeLabel[previous.data.purpose]} · {previous.data.observedOn}
+        <Link className="font-medium underline underline-offset-4" href={`${path}?inspection=${comparison.id}`}>
+          {inspectionPurposeLabel[comparison.purpose]} · {comparison.observedOn}
         </Link>
         <dl className="divide-y">
-          {previous.data.checklist.map((item, index) => <div className="py-2" key={index}>
+          {comparison.checklist.map((item, index) => <div className="py-2" key={index}>
             <dt className="break-words font-medium">{item.label}</dt>
             <dd>{inspectionConditionLabel[item.condition]}</dd>
             {item.notes ? <dd className="whitespace-pre-wrap break-words text-muted-foreground">{item.notes}</dd> : null}
           </div>)}
         </dl>
-        {previous.data.notes ? <p className="whitespace-pre-wrap break-words">{previous.data.notes}</p> : null}
+        {comparison.notes ? <p className="whitespace-pre-wrap break-words">{comparison.notes}</p> : null}
       </div>
-    </details> : null}
+    </details> : finalizedInspection && (!previous?.success || previous.data !== null) ? (
+      <section className="space-y-3 rounded-xl border p-4 sm:p-5" aria-labelledby="inspection-comparison-unavailable">
+        <h2 className="font-semibold" id="inspection-comparison-unavailable"><span role="alert">Previous finalized inspection unavailable</span></h2>
+        <form method="get" action={path}>
+          <input name="inspection" type="hidden" value={finalizedInspection.id} />
+          <Button size="sm" variant="outline" type="submit">Retry comparison</Button>
+        </form>
+      </section>
+    ) : null}
     {record && evidence.success ? <section className="space-y-4 rounded-xl border p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Linked evidence</h2>
       {evidence.data.attached.length ? <ul className="divide-y">

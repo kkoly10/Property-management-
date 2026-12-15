@@ -70,6 +70,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     browser.newContext({ baseURL, viewport: { width: 768, height: 920 } }),
   ]);
   const [operator, primary, secondary] = await Promise.all(contexts.map((context) => context.newPage()));
+  const comparisonUnavailable = operator.getByRole("heading", { name: "Previous finalized inspection unavailable", exact: true });
+  const retryComparison = operator.getByRole("button", { name: "Retry comparison", exact: true });
+  const comparisonRoutine = "get_previous_finalized_condition_inspection";
+  const readPrevious = (id: string) => command(admin, `${comparisonRoutine}(${org},${tenancy},${quote(id)})`);
   const post = (page: Page, path: string) => page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === path);
 
@@ -122,6 +126,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await finalize.click();
       await expect(finalize).toHaveCount(0);
       await expect(operator.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
+      expect(readPrevious(earlier.inspectionId)).toBeNull();
+      await expect(operator.getByText(comparisonLabel, { exact: true })).toHaveCount(0);
+      await expect(comparisonUnavailable).toHaveCount(0);
+      await expect(retryComparison).toHaveCount(0);
       await operator.getByLabel("Recipient", { exact: true }).selectOption({ label: "Fixture Resident" });
       await operator.getByRole("button", { name: "Share report", exact: true }).click();
       await expect(operator.getByText("Awaiting response", { exact: true })).toBeVisible();
@@ -247,7 +255,10 @@ test("scanned inspection evidence supports distinct resident responses, a repair
 
     const { inspectionId, reportPath } = await createDraft("move_out", localDate, "needs_attention");
     expect(inspectionId).not.toBe(moveIn.inspectionId);
+    expect(readPrevious(inspectionId)).toBeNull();
     await expect(operator.getByText(comparisonLabel, { exact: true })).toHaveCount(0);
+    await expect(comparisonUnavailable).toHaveCount(0);
+    await expect(retryComparison).toHaveCount(0);
     const inspection = quote(inspectionId);
 
     const evidence = await test.step("upload actual private bytes, enforce quarantine, and link the exact scanned version", async () => {
@@ -359,12 +370,85 @@ test("scanned inspection evidence supports distinct resident responses, a repair
       await expect(current.getByText(finding, { exact: true })).toBeVisible();
       await expect(current.getByText("Needs attention", { exact: true })).toBeVisible();
       const comparison = operator.locator("details").filter({ has: operator.getByText(comparisonLabel, { exact: true }) });
+      const pinned = operator.getByRole("link", { name: `${evidenceTitle} · version 1`, exact: true });
+      await expect(pinned).toHaveAttribute("href", evidence.downloadPath);
+      await expect(operator).toHaveURL(reportPath);
+      expect(readPrevious(inspectionId)).toMatchObject({ id: moveIn.inspectionId });
+
+      const readComparisonInputs = () => ({
+        current: readInspection(inspectionId), prior: readInspection(moveIn.inspectionId),
+        linkedEvidence: read<Record<string, unknown>[]>(`select coalesce(jsonb_agg(to_jsonb(e) order by e.evidence_version_id), '[]'::jsonb)
+          from private.condition_inspection_evidence e join private.tenancy_condition_inspections i on i.id=e.inspection_id
+          where i.organization_id=${org} and i.tenancy_id=${tenancy} and i.id=${inspection};`),
+      });
+      const originalInputs = readComparisonInputs();
+      expect(originalInputs.linkedEvidence).toEqual([expect.objectContaining({ evidence_version_id: evidence.versionId, evidence_sha256: checksum })]);
+
+      type FunctionGrant = { grantee: string; grantor: string; privilege: string; grantable: boolean };
+      const signature = `public.${comparisonRoutine}(uuid,uuid,uuid)`;
+      const access = () => read<{ owner: string; canExecute: boolean; grants: FunctionGrant[] }>(`
+        select jsonb_build_object('owner', pg_get_userbyid(p.proowner),
+          'canExecute', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+          'grants', coalesce((select jsonb_agg(jsonb_build_object(
+            'grantee', case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+            'grantor', pg_get_userbyid(a.grantor), 'privilege', a.privilege_type, 'grantable', a.is_grantable)
+            order by a.grantee, a.grantor, a.privilege_type, a.is_grantable)
+            from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a), '[]'::jsonb))
+        from pg_proc p where p.oid=${quote(signature)}::regprocedure;`);
+      const originalAccess = access();
+      const isAuthenticatedExecute = (grant: FunctionGrant) => grant.grantee === "authenticated" && grant.privilege === "EXECUTE";
+      const held = originalAccess.grants.filter(isAuthenticatedExecute);
+      expect(originalAccess.canExecute).toBe(true);
+      expect(held).toHaveLength(1);
+      expect(held[0].grantor).toBe(originalAccess.owner);
+      const grantor = `"${held[0].grantor.replaceAll('"', '""')}"`;
+      const changeAccess = (statement: string) => read<number>(`begin; set local role ${grantor}; ${statement}; commit; select 1;`);
+      const comparisonViewport = { width: 390, height: 844 };
+      await operator.setViewportSize(comparisonViewport);
+      try {
+        changeAccess(`revoke execute on function ${signature} from authenticated restrict`);
+        expect(access()).toEqual({ ...originalAccess, canExecute: false, grants: originalAccess.grants.filter(grant => !isAuthenticatedExecute(grant)) });
+        expect(() => readPrevious(inspectionId)).toThrow(`permission denied for function ${comparisonRoutine}`);
+        await operator.reload();
+        await expect(comparisonUnavailable.getByRole("alert")).toBeVisible();
+        await expect(retryComparison).toBeVisible();
+        await expect(current.getByText("Needs attention", { exact: true })).toBeVisible();
+        await expect(pinned).toBeVisible();
+        await expect(pinned).toHaveAttribute("href", evidence.downloadPath);
+        await expect(comparison).toHaveCount(0);
+        await expect(operator.getByText(moveInObservations.report, { exact: true })).toHaveCount(0);
+      } finally {
+        changeAccess(`grant execute on function ${signature} to authenticated${held[0].grantable ? " with grant option" : ""}`);
+        expect(access()).toEqual(originalAccess);
+      }
+      const [retryRequest] = await Promise.all([
+        operator.waitForRequest((request) => {
+          const url = new URL(request.url());
+          return request.isNavigationRequest() && request.method() === "GET" && url.origin === baseURL
+            && `${url.pathname}${url.search}` === reportPath && !url.hash;
+        }),
+        retryComparison.press("Enter"),
+      ]);
+      await expect(operator).toHaveURL(reportPath);
+      await expect(comparisonUnavailable).toHaveCount(0);
+      await expect(retryComparison).toHaveCount(0);
+      await expect(current.getByText("Needs attention", { exact: true })).toBeVisible();
+      await expect(pinned).toBeVisible();
+      await expect(pinned).toHaveAttribute("href", evidence.downloadPath);
+      await operator.setViewportSize({ width: 1024, height: 900 });
       await comparison.locator("summary").click();
       for (const text of [finding, "Worn", moveInObservations.item, moveInObservations.report]) {
         await expect(comparison.getByText(text, { exact: true })).toBeVisible();
       }
       const earlier = comparison.getByRole("link", { name: `Move-in · ${moveInOn}`, exact: true });
       await expect(earlier).toHaveAttribute("href", moveIn.reportPath);
+      expect(readComparisonInputs()).toEqual(originalInputs);
+      await testInfo.attach("inspection comparison recovery", { contentType: "application/json", body: JSON.stringify({
+        tenancyId, inspectionId, previousInspectionId: moveIn.inspectionId, evidenceVersionId: evidence.versionId,
+        viewportWidth: comparisonViewport.width, retryMethod: retryRequest.method(), retryPath: reportPath,
+        originalGrantRestored: true, currentInspectionAndEvidenceVisible: true,
+        priorHiddenDuringError: true, noPriorStayedQuiet: true, draftStayedQuiet: true, inspectionAndEvidenceUnchanged: true,
+      }) });
       await earlier.click();
       await expect(operator).toHaveURL(moveIn.reportPath);
       await expect(operator.getByRole("heading", { name: "Move-in inspection", exact: true })).toBeVisible();
