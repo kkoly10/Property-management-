@@ -58,9 +58,12 @@ async function openMessageNotification(page: import("@playwright/test").Page, me
   await expect(page.locator(`#${anchor}`).getByText(text, { exact: true })).toBeVisible();
 }
 
-test("resident confirms a sent message after losing its first receipt", async ({ page }) => {
-  await signIn(page, RES_EMAIL!, RES_PASSWORD!, `/messages/${CONV}`);
-  await page.goto(`/messages/${CONV}`);
+test("resident confirms a sent message after losing its first receipt", async ({ page }, testInfo) => {
+  const locale = "es-MX";
+  const threadHref = `/messages/${CONV}?lang=${locale}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, RES_EMAIL!, RES_PASSWORD!, threadHref);
+  await page.goto(threadHref);
   const attempts: Array<{ key: string | undefined; body: unknown; status: number; receipt: unknown }> = [];
   await page.route(`**/api/v1/conversations/${CONV}/messages`, async (route) => {
     const request = route.request();
@@ -77,15 +80,17 @@ test("resident confirms a sent message after losing its first receipt", async ({
     else await route.fulfill({ response });
   });
 
-  const box = page.getByRole("textbox", { name: /Message/i });
+  const box = page.getByRole("textbox", { name: "Mensaje", exact: true });
   await box.fill(FROM_RESIDENT);
-  await page.getByRole("button", { name: /^Send$/ }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "The send could not be confirmed." })).toBeVisible();
+  expect(await box.evaluate((element) => element.closest("[lang]")?.getAttribute("lang"))).toBe(locale);
+  await page.getByRole("button", { name: "Enviar", exact: true }).press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "No se pudo confirmar el envío." })).toBeVisible();
   await expect(box).toHaveValue(FROM_RESIDENT);
   await expect(box).toHaveAttribute("readonly", "");
 
-  await page.getByRole("button", { name: "Confirm send", exact: true }).click();
+  await page.getByRole("button", { name: "Confirmar envío", exact: true }).press("Enter");
   await expect(box).toHaveValue("");
+  await expect(page).toHaveURL(threadHref);
   await expect(page.getByText(FROM_RESIDENT, { exact: true })).toHaveCount(1);
   expect(attempts).toHaveLength(2);
   expect(attempts[0]).toEqual({
@@ -100,6 +105,11 @@ test("resident confirms a sent message after losing its first receipt", async ({
   });
   expect(attempts[1]).toEqual(attempts[0]);
   residentMessageId = (attempts[0].receipt as { messageId: string }).messageId;
+  await testInfo.attach("living-message-retry-locale", {
+    contentType: "application/json",
+    body: JSON.stringify({ locale, viewportWidth: 390, conversationId: CONV, messageId: residentMessageId,
+      threadHref, sameOperationAndReceipt: true, upstreamStatuses: attempts.map(({ status }) => status) }),
+  });
 });
 
 test("operator sees the resident message and replies", async ({ page }) => {

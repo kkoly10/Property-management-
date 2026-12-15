@@ -9,9 +9,10 @@ import { conversationMessageAnchor, conversationSendReceipt, conversationSendRej
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { conversationSender, conversationTimestamp } from "./living-message-copy";
+import {
+  conversationComposerCopy, conversationSender, conversationSendIssueMessage, conversationTimestamp, type ConversationSendIssue,
+} from "./living-message-copy";
 
-const uncertainSend = "The send could not be confirmed. Confirm the same reply to check whether it was sent.";
 type SendAttempt = { conversationId: string; bodyText: string; key: string; inFlight: boolean };
 
 export function ConversationThread({
@@ -31,11 +32,14 @@ export function ConversationThread({
   const [bodyText, setBodyText] = useState("");
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [error, setError] = useState<string>();
+  const [issue, setIssue] = useState<ConversationSendIssue>();
   const attempt = useRef<SendAttempt | null>(null);
   const readOnly = disabled && !unconfirmed;
-  const composerLanguage = readLocale === "es-MX" ? "en-US" : undefined;
-  const sendLabel = busy ? "Sending…" : unconfirmed ? "Confirm send" : presentation === "owner" ? "Send reply" : "Send";
+  const composerLocale = presentation === "owner" ? "en-US" : readLocale;
+  const composerLanguage = composerLocale === "es-MX" ? composerLocale : undefined;
+  const copy = conversationComposerCopy[composerLocale];
+  const error = issue && conversationSendIssueMessage(issue, composerLocale);
+  const sendLabel = busy ? copy.sending : unconfirmed ? copy.confirm : presentation === "owner" ? "Send reply" : copy.send;
 
   async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,7 +51,7 @@ export function ConversationThread({
     outgoing.inFlight = true;
     attempt.current = outgoing;
     setBusy(true);
-    setError(undefined);
+    setIssue(undefined);
     try {
       const response = await fetch(`/api/v1/conversations/${outgoing.conversationId}/messages`, {
         method: "POST",
@@ -69,21 +73,17 @@ export function ConversationThread({
         if (rejection.success) {
           // A fresh, definite rejection can return to editing. A rejection during
           // confirmation cannot establish whether the first request committed.
-          if (!retry) {
-            attempt.current = null;
-            setError(rejection.data.error);
-            return;
-          }
-          setUnconfirmed(true);
-          setError(`${rejection.data.error} Your original reply is still unconfirmed.`);
+          if (retry) setUnconfirmed(true);
+          else attempt.current = null;
+          setIssue({ kind: "rejected", rejection: rejection.data, confirming: Boolean(retry) });
           return;
         }
       }
       setUnconfirmed(true);
-      setError(uncertainSend);
+      setIssue({ kind: "uncertain" });
     } catch {
       setUnconfirmed(true);
-      setError(uncertainSend);
+      setIssue({ kind: "uncertain" });
     } finally {
       outgoing.inFlight = false;
       setBusy(false);
@@ -168,17 +168,17 @@ export function ConversationThread({
       {error ? <Alert variant="destructive" lang={composerLanguage}><AlertDescription>{error}</AlertDescription></Alert> : null}
       <form lang={composerLanguage} className="rounded-xl border bg-card p-3 shadow-xs" onSubmit={sendMessage}>
         <Textarea
-          aria-label="Message"
+          aria-label={copy.field}
           disabled={readOnly || busy}
           readOnly={unconfirmed}
           maxLength={10_000}
-          placeholder={readOnly ? "This conversation is closed." : "Write a message…"}
+          placeholder={readOnly ? copy.closed : copy.placeholder}
           value={bodyText}
           onChange={(event) => setBodyText(event.target.value)}
           className="min-h-24 resize-y border-0 bg-transparent shadow-none focus-visible:ring-0"
         />
         <div className="mt-2 flex items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">{bodyText.length.toLocaleString()} / 10,000</p>
+          <p className="text-xs text-muted-foreground">{bodyText.length.toLocaleString(composerLanguage)} / 10,000</p>
           <Button type="submit" disabled={readOnly || busy || !bodyText.trim()}>
             {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             {sendLabel}

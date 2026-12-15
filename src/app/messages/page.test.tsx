@@ -73,8 +73,8 @@ it("preserves the exact message anchor and reader scope on the Spanish thread an
   expect(screen.getByText("Administración de la propiedad")).toBeVisible();
   expect(screen.getByText(bodyText).closest("[id]")).toHaveAttribute("id", `message-${latestMessage.messageId}`);
   expect(screen.getByRole("link", { name: "Mensajes" })).toHaveAttribute("href", "/messages?lang=es-MX");
-  const composer = screen.getByRole("textbox", { name: "Message" });
-  expect(composer.closest("form")).toHaveAttribute("lang", "en-US");
+  const composer = screen.getByRole("textbox", { name: "Mensaje" });
+  expect(composer.closest("form")).toHaveAttribute("lang", "es-MX");
   expect(composer).toBeDisabled();
   expect(detail).toHaveBeenCalledExactlyOnceWith(conversationId);
 });
