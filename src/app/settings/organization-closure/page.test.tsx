@@ -18,6 +18,7 @@ const readiness = {
     scheduledTenancies: 1,
     scheduledRenewals: 3,
     pendingAgreements: 1,
+    pendingDocumentSignatures: 1,
     pendingOwnerApprovals: 105,
     unappliedResidentPayments: 2,
     openVendorPayables: 1,
@@ -111,6 +112,7 @@ it("takes the owner from live blockers to the existing scoped review surfaces", 
   expect(screen.getByRole("link", { name: "Scheduled tenancies" })).toHaveAttribute("href", "/app/residents?view=scheduled");
   expect(screen.getByRole("link", { name: "Signed renewals awaiting application" })).toHaveAttribute("href", "/settings/organization-closure/renewals");
   expect(screen.getByRole("link", { name: "Open rental agreements" })).toHaveAttribute("href", "/app/agreements?view=open");
+  expect(screen.getByRole("link", { name: "Pending document signatures" })).toHaveAttribute("href", "/settings/organization-closure/signatures");
   expect(screen.getByRole("link", { name: "Pending owner approvals" })).toHaveAttribute("href", "/app/owner-approvals?view=open");
   expect(screen.getByRole("link", { name: "Resident payments awaiting allocation" }))
     .toHaveAttribute("href", "/app/payments#allocation-review");
@@ -134,6 +136,8 @@ it("keeps the same live counts visible when the review action is unavailable", a
 
   expect(screen.getByText("Signed renewals awaiting application")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Signed renewals awaiting application" })).not.toBeInTheDocument();
+  expect(screen.getByText("Pending document signatures")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Pending document signatures" })).not.toBeInTheDocument();
   expect(screen.getByText("Resident payments awaiting allocation")).toBeVisible();
   expect(screen.getByText("Active privacy requests")).toBeVisible();
   expect(screen.getByText("Tenancies with unresolved recorded deposits")).toBeVisible();

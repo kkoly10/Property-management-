@@ -24,6 +24,7 @@ const readinessActions: Partial<Record<keyof ClosureCounts, string>> = {
   scheduledTenancies: "/app/residents?view=scheduled",
   scheduledRenewals: "/settings/organization-closure/renewals",
   pendingAgreements: "/app/agreements?view=open",
+  pendingDocumentSignatures: "/settings/organization-closure/signatures",
   pendingOwnerApprovals: "/app/owner-approvals?view=open",
   unfinishedImportJobs: "/app/imports",
   openMaintenanceRequests: "/app/maintenance?view=open",

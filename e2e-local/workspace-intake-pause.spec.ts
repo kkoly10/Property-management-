@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { quote } from "../scripts/maintenance-postgres-fixture.mjs";
+import { enrollLocalAuthenticator } from "./financial-fixture-auth";
 import { signIn } from "./maintenance-fixture";
 import { submittedNextActionFields } from "./submitted-next-action-form";
 
@@ -300,4 +301,102 @@ test("an MFA-verified owner pauses reviewed intake and separately restores the o
   } finally {
     await anonymousContext.close();
   }
+});
+
+test("an MFA-verified owner pages pending signatures and opens the exact delivery blocking intake pause", async ({ page, baseURL }, testInfo) => {
+  expect(baseURL).toBe("http://127.0.0.1:3239");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const postgres = nativeSql<string>("select to_json(current_setting('server_version'));");
+  expect(postgres).toMatch(/^17\./);
+  const fixture = await prepareFixture();
+  const org = quote(fixture.organizationId);
+  const propertyId = nativeSql<string>(`select to_json(property_id) from public.rental_listings where id=${quote(fixture.listingId)};`);
+  const records = Array.from({ length: 28 }, (_, index) => ({
+    position: index + 1, document_id: randomUUID(), version_id: randomUUID(), delivery_id: randomUUID(),
+    title: `Synthetic signature notice ${index + 1}`,
+  }));
+  const oldest = records[0];
+  const stale = records[2];
+  const expired = records[27];
+  nativeSql(`begin;
+    create temporary table closure_signature_fixtures on commit drop as
+      select * from jsonb_to_recordset(${quote(JSON.stringify(records))}::jsonb)
+      as seed(position integer, document_id uuid, version_id uuid, delivery_id uuid, title text);
+    insert into public.documents(id,organization_id,property_id,document_type,title)
+      select document_id,${org},${quote(propertyId)},'notice',title from closure_signature_fixtures;
+    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,mime_type,
+      size_bytes,sha256_hex,original_filename,upload_status)
+      select version_id,${org},document_id,1,'private-documents',version_id::text,'application/pdf',
+        32,repeat('b',64),'notice.pdf','clean' from closure_signature_fixtures;
+    insert into public.document_deliveries(id,organization_id,document_version_id,recipient_user_id,
+      delivery_channel,status,signature_requested_at,expires_at)
+      select delivery_id,${org},version_id,${quote(fixture.ownerId)},'portal','delivered',
+        now()-make_interval(mins=>32-position),now()+case when position=28 then interval '-1 minute' else interval '1 day' end
+      from closure_signature_fixtures;
+    commit;`);
+
+  const path = `${readinessPath}/signatures`;
+  await signIn(page, fixture.email, fixture.password, path);
+  await expect(page.getByRole("link", { name: "Continue to security check" })).toBeVisible();
+  await expect(page.getByText(oldest.title, { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Continue to security check" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/security/mfa" && url.searchParams.get("returnTo") === path);
+  await enrollLocalAuthenticator(page);
+  await expect(page).toHaveURL(path);
+
+  await page.getByRole("link", { name: "Back to closure readiness" }).click();
+  await page.getByRole("button", { name: "Request closure review" }).click();
+  await expect(page.getByText(/^Review requested/)).toBeVisible();
+  await page.getByRole("button", { name: "Record current readiness" }).click();
+  await expect(page.getByText(/^Readiness reviewed/)).toBeVisible();
+  await expect(page.getByText("Resolve occupancy, rent schedules and pending signatures first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause workspace intake" })).toHaveCount(0);
+  const snapshot = () => nativeSql(`begin read only;
+    select jsonb_build_object('status',o.status,'intake',(select count(*) from private.workspace_intake_actions i where i.organization_id=o.id),
+      'deliveries',(select jsonb_agg(to_jsonb(d) order by d.id) from public.document_deliveries d where d.organization_id=o.id),
+      'audits',(select count(*) from audit.audit_events a where a.organization_id=o.id),
+      'events',(select count(*) from private.outbox_events e where e.organization_id=o.id),
+      'notifications',(select count(*) from private.notification_jobs n where n.organization_id=o.id))
+    from public.organizations o where o.id=${org}; commit;`);
+  const beforeReads = snapshot();
+  expect(beforeReads).toMatchObject({ status: "trial", intake: 0, notifications: 0 });
+  const pending = page.getByRole("link", { name: "Pending document signatures", exact: true });
+  await expect(pending).toHaveAttribute("href", path);
+  await expect(pending.locator("xpath=../following-sibling::dd")).toHaveText("27");
+  await pending.click();
+
+  const list = page.getByRole("list", { name: "Pending signature requests" });
+  await expect(list.getByRole("listitem")).toHaveCount(25);
+  await expect(list.getByRole("heading", { name: expired.title, exact: true })).toHaveCount(0);
+  await expect(list.getByRole("heading", { name: oldest.title, exact: true })).toHaveCount(0);
+  const olderPage = `${path}?after=${stale.delivery_id}`;
+  await expect(page.getByRole("link", { name: "Next page", exact: true })).toHaveAttribute("href", olderPage);
+  await page.getByRole("link", { name: "Next page", exact: true }).press("Enter");
+  await expect(page).toHaveURL(olderPage);
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  const oldestRow = list.getByRole("listitem").filter({ has: page.getByRole("heading", { name: oldest.title, exact: true }) });
+  const delivery = `/app/documents/${oldest.document_id}/deliveries?delivery=${oldest.delivery_id}`;
+  const reviewDelivery = oldestRow.getByRole("link", { name: "Review delivery status" });
+  await expect(reviewDelivery).toHaveAttribute("href", delivery);
+  await reviewDelivery.press("Enter");
+  await expect(page).toHaveURL(delivery);
+  await expect(page.getByRole("heading", { name: "Delivery status", exact: true })).toBeVisible();
+  await expect(page.getByText(oldest.title, { exact: true })).toBeVisible();
+  expect(snapshot()).toEqual(beforeReads);
+
+  nativeSql(`update public.document_deliveries set expires_at=now()-interval '1 minute'
+    where id=${quote(stale.delivery_id)} and organization_id=${org};`);
+  const afterFixtureExpiry = snapshot();
+  await page.goto(olderPage);
+  await expect(page.getByText("This pending signature page is unavailable", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "First page", exact: true })).toHaveAttribute("href", path);
+  await expect(list).toHaveCount(0);
+  await page.getByRole("link", { name: "First page", exact: true }).press("Enter");
+  await expect(page).toHaveURL(path);
+  await expect(list.getByRole("heading", { name: stale.title, exact: true })).toHaveCount(0);
+  expect(snapshot()).toEqual(afterFixtureExpiry);
+  await testInfo.attach("pending-signature-intake-blockers", { contentType: "application/json", body: JSON.stringify({
+    postgres, viewportWidth: 390, organizationId: fixture.organizationId, totalBeforeExpiry: 27, pageSizes: [25, 2], olderPage, delivery,
+    exactDeliveryId: oldest.delivery_id, expiredCursorRecovered: true, readSideEffects: false, intakeRemainedBlocked: true,
+  }) });
 });
