@@ -151,7 +151,9 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
       </div>
     </details> : finalizedInspection && (!previous?.success || previous.data !== null) ? (
       <section className="space-y-3 rounded-xl border p-4 sm:p-5" aria-labelledby="inspection-comparison-unavailable">
-        <h2 className="font-semibold" id="inspection-comparison-unavailable"><span role="alert">Previous finalized inspection unavailable</span></h2>
+        <div role="alert">
+          <h2 className="font-semibold" id="inspection-comparison-unavailable">Previous finalized inspection unavailable</h2>
+        </div>
         <form method="get" action={path}>
           <input name="inspection" type="hidden" value={finalizedInspection.id} />
           <Button size="sm" variant="outline" type="submit">Retry comparison</Button>

@@ -70,7 +70,8 @@ test("scanned inspection evidence supports distinct resident responses, a repair
     browser.newContext({ baseURL, viewport: { width: 768, height: 920 } }),
   ]);
   const [operator, primary, secondary] = await Promise.all(contexts.map((context) => context.newPage()));
-  const comparisonUnavailable = operator.getByRole("heading", { name: "Previous finalized inspection unavailable", exact: true });
+  const unavailableLabel = "Previous finalized inspection unavailable";
+  const comparisonUnavailable = operator.getByRole("heading", { name: unavailableLabel, exact: true });
   const retryComparison = operator.getByRole("button", { name: "Retry comparison", exact: true });
   const comparisonRoutine = "get_previous_finalized_condition_inspection";
   const readPrevious = (id: string) => command(admin, `${comparisonRoutine}(${org},${tenancy},${quote(id)})`);
@@ -410,7 +411,8 @@ test("scanned inspection evidence supports distinct resident responses, a repair
         expect(access()).toEqual({ ...originalAccess, canExecute: false, grants: originalAccess.grants.filter(grant => !isAuthenticatedExecute(grant)) });
         expect(() => readPrevious(inspectionId)).toThrow(`permission denied for function ${comparisonRoutine}`);
         await operator.reload();
-        await expect(comparisonUnavailable.getByRole("alert")).toBeVisible();
+        await expect(comparisonUnavailable).toBeVisible();
+        await expect(operator.getByRole("region", { name: unavailableLabel, exact: true }).getByRole("alert")).toBeVisible();
         await expect(retryComparison).toBeVisible();
         await expect(current.getByText("Needs attention", { exact: true })).toBeVisible();
         await expect(pinned).toBeVisible();
