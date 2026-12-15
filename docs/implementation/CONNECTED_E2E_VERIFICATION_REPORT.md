@@ -1,5 +1,41 @@
 # Connected browser verification
 
+## Local browser qualification on 291 migrations
+
+Build `YoSDJKQdAYlVCnFS2Yov_` at `5dd8c0a` passed both workspace intake
+cases. The MFA-verified owner at 390px found 27 current signature requests
+in pages of 25 and two and opened the exact older document delivery. An
+expired cursor triggered recovery to the first page. Reads left all rows
+unchanged and pending signatures continued to block intake pause. The
+existing case also verified pause and resume, preserved the same listing
+and photo bytes, and recovered the original public URL.
+
+The same build passed all 25 required connected cases in 15 files and four
+PostgreSQL readbacks. The Mexican Spanish Living composer recovered a lost
+send response with the exact original reply and operation key. PostgreSQL
+found one message, completed receipt, audit, outbox event and in-app job.
+The managed catalog and both private bucket settings matched before and
+after. All five provider counters stayed at zero and the stack stopped
+cleanly. The connected evidence manifest is
+`ac374f93830a6d143647f0a8bc1b2213f3dfcb75e135162970474252de90240b`.
+The additional receipt of all ten exact strict browser attachments is
+`6fc537030ef6c1c9312ad7973bfd2446f6832b2d35ca3da068d25ca81e907616`.
+
+The separate configured HTTPS build `OuGvw4JFaH8ojShCcMeSR` passed at 390px
+and 1280px across operator, Owner, Living and the community host. Each
+role kept a host-only session. The Owner statement matched the PostgreSQL
+readback, the private catalog matched before and after, all five provider
+counters stayed at zero and the stack stopped cleanly. The HTTPS evidence
+manifest is `eaba58eb72a008b697cd1fdc77648720cff298a2c62cf9218d650187f94f8258`.
+
+Disconnected build `K4_yG8PtPLwbbTXoHDx0y` passed all 388 browser cases
+across 21 files and all 41 route probes. The new signature-blocker route
+passed at 390px. The private package inventory and runtime fingerprints
+matched before and after, and the disposable runtime stopped cleanly. The
+disconnected manifest is
+`47e4b9d5bc2f0979dc11c14b8e03fc87a8061d175721f6fbcb66fa86012e7786`.
+[Migration and concurrency evidence](./CRECY_COMPLETION_EVIDENCE.md#latest-local-qualification)
+
 ## Local browser qualification on 290 migrations
 
 Build `1nWJPUaUlLWdV4j1OyHmo` at `ad0867e` passed both Spanish Rental

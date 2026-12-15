@@ -28,6 +28,30 @@ daily backup access for Pro, Team and Enterprise. Current backup inventory, PITR
 and a representative hosted restore into an approved target still need direct evidence.
 [Crecy project](https://supabase.com/dashboard/project/tbivpbbejttacfcqeqia) · [Supabase backup plans](https://supabase.com/docs/guides/platform/backups)
 
+## Cloud 291-migration backup and independent restore on December 15, 2026
+
+PostgreSQL 17.12 independently replayed `5dd8c0a` from clean and upgraded a
+verified copy of the populated 290 database. Both used 291 expand and seven
+contract migrations with ordered SHA-256
+`e16d65acf33d123cad1d31e042e5009e73cd0bc582487acc3e34482683395bb7`.
+The upgrade added the pending-signature predicate, owner reader and partial
+index, and updated the readiness body without changing prior routine grants.
+All 158 populated fingerprints, 30 linked record sets and three balanced
+journals matched. Restricted evidence still required MFA and the exact scope.
+The original reviewed receipt and cross-workspace denial passed again.
+
+A separate Unix-only PostgreSQL instance reopened the stopped backup. Its
+catalog and grants matched the upgraded instance. All three detached objects
+and both private bucket settings matched. The durable archive copies passed
+their checksums. The disposable working instances stopped and were removed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Local restore evidence manifest | `d2140c053f83fe69e3222608463ce33b8426411a8dcc4f40b63947febe20a99a` |
+| Retained archive manifest | `05d2f39760ee9c35b5d547152c96c12facb2202e864ab20f10c015dc15407bef` |
+| Stopped 291 database archive | `8b70a92c250a497f39fc87b23c7abafa849cdd0808cdc5f1768a0f4598632726` |
+| Detached Storage archive | `1c504698aa8694c4963d077a0e64de33963a0f46b83569b4be304145b9766dcb` |
+
 ## Cloud 290-migration backup and independent restore on December 15, 2026
 
 PostgreSQL 17.12 upgraded the stopped, populated 289 backup to exact `ad0867e`
