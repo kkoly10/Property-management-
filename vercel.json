@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "codex/crecy-architecture-buildout": false,
+      "integration/crecy-architecture": false,
       "codex/owner-secondary-premium-redesign": false,
       "codex/security-hero-word-split": false,
       "codex/pilot-vendor-workflow": false,
