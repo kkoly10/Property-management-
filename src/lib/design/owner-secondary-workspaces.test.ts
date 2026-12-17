@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ownerApprovalCopy } from "@/app/owner/approvals/approval-copy";
+import { ownerDocumentCopy } from "@/app/owner/documents/document-copy";
+import { ownerStatementCopy } from "@/app/owner/statements/statement-copy";
 
 const source = (path: string) => readFileSync(resolve(__dirname, path), "utf8");
 
@@ -29,10 +32,12 @@ describe("Crecy Owner secondary workspaces", () => {
   });
 
   it("renders statement detail as an immutable financial record, not a KPI card wall", () => {
-    expect(statement).toContain("Statement financial summary");
-    expect(statement).toContain("Account summary ledger");
-    expect(statement).toContain("Recorded remittances");
-    expect(statement).toContain("Record integrity");
+    const sections = {
+      financialSummary: "Statement financial summary", accountSummary: "Account summary ledger",
+      remittances: "Recorded remittances", integrity: "Record integrity",
+    };
+    expect(ownerStatementCopy["en-US"]).toMatchObject(sections);
+    for (const key of Object.keys(sections)) expect(statement).toContain(`{copy.${key}}`);
     expect(statement).toContain("item.sha256Hex");
     expect(statement).toContain("getOwnerStatementDetail(statementId)");
     expect(statement).toContain("/api/v1/owner-statements/${statementId}/export");
@@ -40,19 +45,22 @@ describe("Crecy Owner secondary workspaces", () => {
   });
 
   it("renders approvals as a decision dossier while retaining concurrency controls", () => {
-    expect(approval).toContain("Work-order decision dossier");
-    expect(approval).toContain("Requested scope");
-    expect(approval).toContain("Request chronology");
-    expect(approval).toContain("Record your decision");
+    const sections = {
+      detailTitle: "Work-order decision dossier", scope: "Requested scope",
+      chronology: "Request chronology", recordDecision: "Record your decision",
+    };
+    expect(ownerApprovalCopy["en-US"]).toMatchObject(sections);
+    for (const key of Object.keys(sections)) expect(approval).toContain(`copy.${key}`);
     expect(approval).not.toContain("uppercase tracking-wide");
     expect(approvalForm).toContain("expectedVersion: version");
-    expect(approvalForm).toContain('"idempotency-key": idempotencyKey.current');
-    expect(approvalForm).toContain("/api/v1/owner-approvals/${approvalRequestId}/decision");
+    expect(approvalForm).toContain('"idempotency-key": attempt.key');
+    expect(approvalForm).toContain("/api/v1/owner-approvals/${attempt.approvalRequestId}/decision");
   });
 
   it("uses continuous Owner registers for documents and messages", () => {
-    expect(documents).toContain('aria-label="Owner document register"');
-    expect(documents).toContain('getRecipientDocumentDeliveries("owner_entity")');
+    expect(ownerDocumentCopy["en-US"].register).toBe("Owner document register");
+    expect(documents).toContain("aria-label={copy.register}");
+    expect(documents).toContain('getRecipientDocumentDeliveries("owner_entity",');
     expect(documents).toContain("/api/v1/document-deliveries/${item.deliveryId}/download");
     expect(documents).toContain("<DocumentAcknowledgeForm");
     expect(messages).toContain('presentation="owner"');
@@ -63,8 +71,8 @@ describe("Crecy Owner secondary workspaces", () => {
     expect(conversation).toContain('presentation="owner"');
     expect(conversationThread).toContain('aria-label="Owner correspondence"');
     expect(conversationThread).toContain("Correspondence record");
-    expect(conversationThread).toContain("/api/v1/conversations/${conversationId}/messages");
-    expect(conversationThread).toContain('"Idempotency-Key": idempotencyKey.current');
+    expect(conversationThread).toMatch(/`\/api\/v1\/conversations\/\$\{[^}]+\}\/messages`/);
+    expect(conversationThread).toContain('"Idempotency-Key":');
   });
 
   it("uses an Owner report layout for the shared user-bound preferences contract", () => {

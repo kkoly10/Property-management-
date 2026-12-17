@@ -29,13 +29,25 @@ const NARROW = { width: 320, height: 720 };  // The floor: iPhone SE 1st gen, an
  * Keyed by full route first so that `[ownerEntityId]` can differ between the owner directory and the
  * owner-statements register, then by bare segment name.
  */
-const ROUTE_FIXTURES: Record<string, string> = {
-  "/app/owner-statements/[ownerEntityId]": "d1000000-0000-4000-8000-000000000001",
+const previewStatementOwner = "d1000000-0000-4000-8000-000000000001";
+const previewStatementProperty = "e2000000-0000-4000-8000-000000000001";
+const ROUTE_FIXTURES: Record<string, { id: string; search?: Record<string, string> }> = {
+  "/app/announcements/[announcementId]": { id: "a0000000-0000-4000-8000-000000000001" },
+  "/home/announcements/[deliveryId]": { id: "b0000000-0000-4000-8000-000000000001" },
+  "/owner/announcements/[deliveryId]": { id: "b0000000-0000-4000-8000-000000000001" },
+  "/app/owner-statements/[ownerEntityId]": { id: previewStatementOwner },
+  "/app/owner-statements/[ownerEntityId]/history": { id: previewStatementOwner, search: {
+    propertyId: previewStatementProperty, bookId: "d2000000-0000-4000-8000-000000000001",
+  } },
+  "/app/owner-statements/[ownerEntityId]/remittances": { id: previewStatementOwner, search: { propertyId: previewStatementProperty } },
+  "/app/payments/settlements/[settlementId]/history": { id: "90000000-0000-4000-8000-000000000009" },
+  "/settings/organization-closure/archive-history/[reviewId]": { id: "94000000-0000-4000-8000-000000000094" },
 };
 const SEGMENT_FIXTURES: Record<string, string> = {
   "[unitId]": "80000000-0000-4000-8000-000000000008",
   "[importJobId]": "preview-import",
   "[requestId]": "a0000000-0000-4000-8000-000000000001",
+  "[[...workOrder]]": "c0000000-0000-4000-8000-000000000001",
   "[conversationId]": "f0000000-0000-4000-8000-000000000001",
   "[ownerEntityId]": "b0000000-0000-4000-8000-000000000001",
   "[paymentId]": "50000000-0000-4000-8000-000000000005",
@@ -52,6 +64,7 @@ const SEGMENT_FIXTURES: Record<string, string> = {
   "[documentId]": "preview-document",
   "[publicId]": "81000000-0000-4000-8000-000000000081",
   "[tenancyId]": "62000000-0000-4000-8000-000000000001",
+  "[assessmentId]": "9f000000-0000-4000-8000-000000000001",
 };
 
 function collectPageFiles(dir: string, found: string[] = []): string[] {
@@ -73,18 +86,30 @@ function routes(): string[] {
     // `/dev/*` is the development-only email preview surface and fails closed in production.
     .filter((route) => !route.startsWith("/dev/"));
 
-  return [...new Set(patterns)].sort().map((pattern) => {
-    if (!pattern.includes("[")) return pattern;
+  return [...new Set(patterns)].sort().flatMap((pattern) => {
     const override = ROUTE_FIXTURES[pattern];
-    return pattern.replace(/\[[^\]]+\]/g, (segment) => {
-      const value = override ?? SEGMENT_FIXTURES[segment];
-      if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so this route is covered on a phone.`);
-      return value;
+    const tail = pattern.match(/\/(\[\[\.\.\.[^/]+\]\])$/);
+    let variants = [pattern];
+    if (tail) {
+      const segment = tail[1];
+      const value = SEGMENT_FIXTURES[segment];
+      if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so both forms are covered on a phone.`);
+      const base = pattern.slice(0, -tail[0].length);
+      variants = [base || "/", `${base}/${value}`];
+    }
+    return variants.map((variant) => {
+      const path = variant.replace(/\[[^\]]+\]/g, (segment) => {
+        const value = override?.id ?? SEGMENT_FIXTURES[segment];
+        if (!value) throw new Error(`No fixture id for ${segment} in ${pattern}. Add one to SEGMENT_FIXTURES so this route is covered on a phone.`);
+        return value;
+      });
+      return override?.search ? `${path}?${new URLSearchParams(override.search)}` : path;
     });
   });
 }
 
 const ALL_ROUTES = routes();
+const workOrderHistory = `/app/maintenance/${SEGMENT_FIXTURES["[requestId]"]}/work-orders`;
 
 /**
  * The page is wider than the phone if the document's content box is.
@@ -136,6 +161,16 @@ test.describe("every page fits a phone", () => {
       // Restricted application evidence is intentionally disabled in the ordinary demo build.
       if (route === "/applications/evidence" || /^\/app\/rentals\/[^/]+\/applications\/[^/]+\/evidence$/.test(route)) {
         expect(response?.status(), `${route} must fail closed while evidence collection is disabled`).toBe(404);
+        return;
+      }
+      if (route === "/app/payments/settlements/90000000-0000-4000-8000-000000000009/history") {
+        expect(response?.status(), "Private settlement history requires an authorized workspace").toBe(404);
+        await expect(page.getByText("SET-3F7A91C224BE", { exact: true })).toHaveCount(0);
+        return;
+      }
+      if (route === workOrderHistory || route === `${workOrderHistory}/${SEGMENT_FIXTURES["[[...workOrder]]"]}`) {
+        expect(response?.status(), "Private work order history requires an authorized workspace").toBe(404);
+        await expect(page.getByRole("heading", { name: /^Work order (history|WO-)/ })).toHaveCount(0);
         return;
       }
       if (isApplicantStatus) {
@@ -282,9 +317,15 @@ test.describe("owner navigation on a phone", () => {
     await nav.getByRole("button", { name: "More", exact: true }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("link", { name: "Distributions", exact: true })).toHaveAttribute("href", "/owner#remittances");
+    const distributions = sheet.getByRole("link", { name: "Distributions", exact: true });
+    await expect(distributions).toHaveAttribute("href", "/owner/distributions");
     await expect(sheet.getByRole("link", { name: "Documents", exact: true })).toHaveAttribute("href", "/owner/documents");
     await expect(sheet.getByRole("link", { name: "Preferences", exact: true })).toHaveAttribute("href", "/owner/preferences");
+    await distributions.click();
+    await expect(page.getByRole("heading", { name: "Distribution history" })).toBeVisible();
+    const recorded = page.getByRole("list", { name: "Recorded distributions" });
+    await expect(recorded.getByText("REM-EXAMPLE00001", { exact: true })).toBeVisible();
+    await expect(recorded.getByRole("link", { name: "View linked statement" })).toHaveAttribute("href", "/owner/statements/e0000000-0000-4000-8000-000000000001");
   });
 
   test("the owner bottom bar does not cover the end of the page", async ({ page }) => {

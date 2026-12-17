@@ -6,11 +6,16 @@ import { CheckCircle2, LoaderCircle, LogIn, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
+import { staffInvitationAcceptError, staffInvitationCopy } from "./staff-invitation-copy";
 
-type StaffInvitationAcceptanceProps = { token: string | null; signedIn: boolean };
+type StaffInvitationAcceptanceProps = { token: string | null; signedIn: boolean; locale: AuthEntryLocale };
 
-export function StaffInvitationAcceptance({ token, signedIn }: StaffInvitationAcceptanceProps) {
+export function StaffInvitationAcceptance({ token, signedIn, locale }: StaffInvitationAcceptanceProps) {
   const router = useRouter();
+  const copy = staffInvitationCopy[locale];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [complete, setComplete] = useState(false);
@@ -26,41 +31,44 @@ export function StaffInvitationAcceptance({ token, signedIn }: StaffInvitationAc
         body: JSON.stringify({ token }),
       });
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error ?? "The invitation could not be accepted.");
-      setComplete(true);
-      router.refresh();
+      if (!response.ok) {
+        setError(staffInvitationAcceptError(locale, result));
+      } else {
+        setComplete(true);
+        router.refresh();
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The invitation could not be accepted.");
+      setError(locale === "en-US" && cause instanceof Error ? cause.message : copy.error);
     } finally {
       setBusy(false);
     }
   }
 
-  if (!token) return <Alert variant="destructive"><AlertDescription>The invitation link is incomplete.</AlertDescription></Alert>;
+  if (!token) return <Alert variant="destructive"><AlertDescription>{copy.incomplete}</AlertDescription></Alert>;
   if (!signedIn) {
-    const next = `/settings/team/accept?token=${encodeURIComponent(token)}`;
+    const next = staffInvitationPath(token, locale);
     return (
       <div className="space-y-4">
-        <Alert variant="info"><LogIn className="h-5 w-5" /><AlertDescription>Sign in with the email address that received this invitation. The invitation stays bound to that account.</AlertDescription></Alert>
-        <Button asChild><Link href={`/login?next=${encodeURIComponent(next)}`}>Sign in to continue</Link></Button>
+        <Alert variant="info"><LogIn className="h-5 w-5" /><AlertDescription>{copy.signInDetail}</AlertDescription></Alert>
+        <Button asChild><Link href={authEntryPath("/login", locale, { next })}>{copy.signIn}</Link></Button>
       </div>
     );
   }
   if (complete) {
     return (
       <div className="space-y-4">
-        <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>Your staff access is active.</AlertDescription></Alert>
-        <Button asChild><Link href="/app">Open command center</Link></Button>
+        <Alert variant="info"><CheckCircle2 className="h-5 w-5" /><AlertDescription>{copy.active}</AlertDescription></Alert>
+        <Button asChild><Link href={workspaceHomePath(locale)}>{copy.openApp}</Link></Button>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm leading-6 text-muted-foreground">Accepting activates the assigned role, property scopes, access dates, and MFA requirement. The operator can suspend or revoke access later.</p>
+      <p className="text-sm leading-6 text-muted-foreground">{copy.acceptDetail}</p>
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
       <Button type="button" disabled={busy} onClick={accept}>
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
-        {busy ? "Activating…" : "Accept staff invitation"}
+        {busy ? copy.accepting : copy.accept}
       </Button>
     </div>
   );

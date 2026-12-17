@@ -54,6 +54,7 @@ export async function POST(request: Request) {
     p_idempotency_key: request.headers.get("idempotency-key") ?? crypto.randomUUID(),
   });
   if (created.error || !created.data) {
+    if (created.error?.message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return errorResponse("This workspace has stopped accepting new import jobs.", 409);
     const denied = created.error?.message.includes("DENIED");
     const plan = created.error?.message.includes("PLAN_LIMIT");
     return errorResponse(plan ? "Bulk import is not included in this plan." : denied ? "Organization-wide property access is required." : "The import job could not be created.", plan ? 402 : denied ? 403 : 422);

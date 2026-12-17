@@ -3,7 +3,10 @@ import type { Metadata } from "next";
 import { Button } from "@/components/ui/button";
 import { Section, StatementList } from "@/components/marketing/sections";
 import { PricingExplorer } from "@/components/marketing/pricing-explorer";
+import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
+import { billingPeriodFrom, customerPathFrom, priceBookFrom } from "@/lib/marketing/acquisition";
 import { marketingMetadata } from "@/lib/marketing/metadata";
+import { PRICING_ENTRY_COPY } from "@/lib/marketing/pricing-entry-copy";
 import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, PAYMENT_DISCLOSURE } from "@/lib/marketing/pricing";
 
 export const metadata: Metadata = marketingMetadata({
@@ -20,10 +23,18 @@ const FAQ: { question: string; answer: string }[] = [
   { question: "Does the trial need a card?", answer: "No. The Growth trial runs for 30 days without a card. It does not bypass connected-account verification or the production payment gates, so online payment collection still requires that verification to complete." },
   { question: "Does Crecy take a percentage of rent?", answer: "No. Crecy charges no transaction or application fee on resident rent, and there is no mandatory resident convenience fee. You pay for the software; rent moves separately." },
   { question: "Which currency am I billed in?", answer: "The currency of your country's price book — USD, CAD or MXN. Crecy publishes localized price books rather than converting a single currency at checkout." },
-  { question: `What if I run more than ${CUSTOM_AGREEMENT_UNITS} units?`, answer: "That is a custom agreement rather than a listed plan. Join the pilot and tell us the shape of the portfolio." },
+  { question: `What if I run ${CUSTOM_AGREEMENT_UNITS} or more units?`, answer: "Request an implementation assessment to discuss a custom agreement for your portfolio." },
 ];
 
-export default function PricingPage() {
+export default async function PricingPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const locale = authEntryLocale(params.lang);
+  const copy = PRICING_ENTRY_COPY[locale];
+  const book = priceBookFrom(params.country) ?? "US";
+  const period = billingPeriodFrom(params.period) ?? "monthly";
+  const customerPath = customerPathFrom(params.path);
   return (
     <>
       <Section className="!pb-8 !pt-14 sm:!pt-20 lg:!pb-10 lg:!pt-24">
@@ -39,7 +50,7 @@ export default function PricingPage() {
       </Section>
 
       <Section className="!pt-8 lg:!pt-10">
-        <PricingExplorer />
+        <PricingExplorer key={`${book}.${period}`} initialBook={book} initialPeriod={period} locale={locale} customerPath={customerPath} />
       </Section>
 
       <Section className="!py-12 lg:!py-16">
@@ -52,7 +63,12 @@ export default function PricingPage() {
             <p className="text-base leading-7 text-muted-foreground">
               The Free plan includes one active unit. A self-managing landlord can use the simpler rental workspace, bring an existing renter or publish a listing, and keep the resident relationship in Crecy Living after move-in.
             </p>
-            <p className="mt-4"><Link href="/landlords" className="text-sm font-semibold text-primary hover:underline">See the landlord workflow →</Link></p>
+            <p className="mt-4">
+              <Link lang={locale} href={locale === "es-MX" ? "/landlords?lang=es-MX" : "/landlords"}
+                className="text-sm font-semibold text-primary hover:underline">
+                {copy.landlordWorkflow}{" "}<span aria-hidden="true">→</span>
+              </Link>
+            </p>
           </div>
         </div>
       </Section>
@@ -128,7 +144,9 @@ export default function PricingPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg"><Link href="/signup">Start free</Link></Button>
+            <Button asChild size="lg"><Link lang={locale} href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing: null } })}>
+              {copy.startFree}
+            </Link></Button>
             <Button asChild size="lg" variant="outline"><Link href="/pilot">Join the pilot</Link></Button>
           </div>
         </div>

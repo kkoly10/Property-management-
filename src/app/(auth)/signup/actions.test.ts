@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { professionalSignupSignInPath } from "@/lib/auth/entry-locale";
 
 const GOOD_HASH = "abcdef0123456789abcdef0123456789";
 const generateLink = vi.fn();
@@ -29,21 +30,6 @@ vi.mock("@/lib/notifications/sender", () => ({
     unsubscribable: false,
   }),
 }));
-vi.mock("@/lib/notifications/html-email", () => ({ renderEmailHtml: () => "<html>signup</html>" }));
-vi.mock("@/lib/notifications/auth-email", () => ({
-  renderAuthEmail: ({ confirmUrl }: { confirmUrl: string }) => ({
-    subject: "Confirm your email address",
-    body: `Confirm: ${confirmUrl}`,
-    preheader: "Confirm your account",
-    paragraphs: ["Confirm your account"],
-    heading: "Confirm your email address",
-    ctaLabel: "Confirm my email",
-    ctaUrl: confirmUrl,
-    securityNote: "Ignore this message if you did not sign up.",
-    language: "en",
-  }),
-}));
-
 const { signupAction } = await import("./actions");
 
 function form(
@@ -76,7 +62,7 @@ describe("signup activation", () => {
       error: null,
     });
 
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
 
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc.mock.calls[0][0]).toBe("claim_public_signup_attempt");
@@ -102,7 +88,7 @@ describe("signup activation", () => {
       error: null,
     });
 
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
 
     expect(generateLink).toHaveBeenCalledWith({
       type: "signup",
@@ -137,7 +123,61 @@ describe("signup activation", () => {
     expect(String(message.text)).toContain("next=%2Fonboarding%2Flandlord");
   });
 
-  it("gives an existing account the same neutral completion state and sends a one-time sign-in link", async () => {
+  it.each([
+    ["English", "", "", "en", "Confirm your email address", "Confirm my email"],
+    ["Mexican Spanish", "es-MX", "&lang=es-MX", "es", "Confirma tu correo electrónico", "Confirmar mi correo"],
+  ])("stores only pricing preference and sends the localized exact confirmation for %s", async (_name, locale, localeQuery, language, subject, button) => {
+    const intentId = "20000000-0000-4000-8000-000000000001";
+    rpc.mockResolvedValueOnce({ data: { allowed: true }, error: null })
+      .mockResolvedValueOnce({ data: intentId, error: null });
+    generateLink.mockResolvedValue({
+      data: { user: { id: "pricing-actor" }, properties: { hashed_token: GOOD_HASH } },
+      error: null,
+    });
+    const data = form("pricing@example.com", "a-secure-password-123", "property_manager");
+    data.set("plan", "pro");
+    data.set("country", "CA");
+    data.set("period", "annual");
+    if (locale) data.set("lang", locale);
+
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow("REDIRECT:");
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(
+      `/signup?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=${intentId}${localeQuery}`,
+    );
+    expect(generateLink).toHaveBeenCalledExactlyOnceWith({
+      type: "signup", email: "pricing@example.com", password: "a-secure-password-123",
+    });
+    expect(rpc).toHaveBeenNthCalledWith(2, "create_signup_pricing_intent", {
+      p_actor_user_id: "pricing-actor",
+      p_customer_path: "property_manager",
+      p_plan: "pro",
+      p_price_book: "CA",
+      p_billing_period: "annual",
+    });
+    const message = sendViaResend.mock.calls[0][0];
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=signup&next=%2Fonboarding%2Fcontinue%3Fintent%3D${intentId}%26path%3Dproperty_manager${localeQuery}`;
+    expect(message.to).toBe("pricing@example.com");
+    expect(message.subject).toBe(subject);
+    expect(message.text).toContain(`${button}: ${destination}`);
+    expect(message.text).not.toContain("period=annual");
+    expect(message.html).toContain(`<html lang="${language}">`);
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
+  });
+
+  it("uses an identical check-email URL shape if the account link is unavailable", async () => {
+    const data = form("no-link@example.com", "a-secure-password-123", "property_manager");
+    data.set("plan", "pro");
+    data.set("country", "CA");
+    data.set("period", "annual");
+    generateLink.mockResolvedValue({ data: null, error: { code: "link_unavailable" } });
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(/REDIRECT:\/signup\?check_email=1&path=property_manager&plan=pro&country=CA&period=annual&intent=[a-f0-9-]{36}$/);
+    expect(sendViaResend).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["en-US", "", "en", "Your Crecy sign-in link", "Sign in"],
+    ["es-MX", "&lang=es-MX", "es", "Tu enlace de acceso a Crecy", "Iniciar sesión"],
+  ])("keeps the neutral completion state and sends a one-time sign-in link in %s for an existing account", async (locale, suffix, language, subject, button) => {
     generateLink
       .mockResolvedValueOnce({
         data: null,
@@ -148,15 +188,20 @@ describe("signup activation", () => {
         error: null,
       });
 
-    await expect(signupAction({ status: "idle" }, form("existing@example.com"))).rejects.toThrow(
-      "REDIRECT:/signup?check_email=1",
-    );
+    const data = form("existing@example.com");
+    data.set("lang", locale);
+    await expect(signupAction({ status: "idle" }, data)).rejects.toThrow(`REDIRECT:/signup?check_email=1&path=property_manager${suffix}`);
 
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["claim_public_signup_attempt"]);
     expect(generateLink).toHaveBeenNthCalledWith(2, { type: "magiclink", email: "existing@example.com" });
     expect(sendViaResend).toHaveBeenCalledTimes(1);
     const message = sendViaResend.mock.calls[0][0];
-    expect(String(message.text)).toContain("type=magiclink");
-    expect(String(message.text)).toContain("next=%2Fapp");
+    const destination = `https://app.crecyos.com/auth/confirm?token_hash=${GOOD_HASH}&type=magiclink&next=${encodeURIComponent(professionalSignupSignInPath)}${suffix}`;
+    expect(message.to).toBe("existing@example.com");
+    expect(message.subject).toBe(subject);
+    expect(message.text).toContain(`${button}: ${destination}`);
+    expect(message.html).toContain(`<html lang="${language}">`);
+    expect(message.html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
     expect(message.idempotencyKey).toMatch(/^auth-magiclink-/);
     expect(deleteUser).not.toHaveBeenCalled();
   });
@@ -190,7 +235,7 @@ describe("signup activation", () => {
       generateLink
         .mockResolvedValueOnce({ data: null, error: { code: "email_exists" } })
         .mockResolvedValueOnce({ data: { user: { id: "existing-user" }, properties: { hashed_token } }, error: null });
-      await expect(signupAction({ status: "idle" }, form("existing@example.com"))).rejects.toThrow("REDIRECT:/signup?check_email=1");
+      await expect(signupAction({ status: "idle" }, form("existing@example.com"))).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
     }
     expect(sendViaResend).toHaveBeenCalledTimes(2);
     const [first, second] = sendViaResend.mock.calls.map(([message]) => message);
@@ -211,7 +256,7 @@ describe("signup activation", () => {
       });
 
     await expect(signupAction({ status: "idle" }, form("existing@example.com"))).rejects.toThrow(
-      "REDIRECT:/signup?check_email=1",
+      "REDIRECT:/signup?check_email=1&path=property_manager",
     );
 
     expect(sendViaResend).not.toHaveBeenCalled();
@@ -227,7 +272,7 @@ describe("signup activation", () => {
       .mockResolvedValueOnce({ ok: false, code: "MAIL_PROVIDER_UNREACHABLE", detail: "timeout", retryable: true })
       .mockResolvedValueOnce({ ok: true, messageId: "msg_retry" });
 
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
 
     expect(sendViaResend).toHaveBeenCalledTimes(2);
     expect(sendViaResend.mock.calls[0][0]).toEqual(sendViaResend.mock.calls[1][0]);
@@ -246,7 +291,7 @@ describe("signup activation", () => {
       retryable: false,
     });
 
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
     expect(deleteUser).not.toHaveBeenCalled();
     expect(sendViaResend).toHaveBeenCalledTimes(1);
   });
@@ -259,7 +304,7 @@ describe("signup activation", () => {
     sendViaResend.mockResolvedValue({
       ok: false, code: "MAIL_PROVIDER_UNREACHABLE", detail: "timeout", retryable: true,
     });
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
     expect(sendViaResend).toHaveBeenCalledTimes(2);
     expect(sendViaResend.mock.calls[0][0]).toEqual(sendViaResend.mock.calls[1][0]);
     expect(deleteUser).not.toHaveBeenCalled();
@@ -271,7 +316,7 @@ describe("signup activation", () => {
       error: null,
     });
 
-    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1");
+    await expect(signupAction({ status: "idle" }, form())).rejects.toThrow("REDIRECT:/signup?check_email=1&path=property_manager");
     expect(sendViaResend).not.toHaveBeenCalled();
     expect(deleteUser).not.toHaveBeenCalled();
   });

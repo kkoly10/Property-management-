@@ -68,3 +68,10 @@ export const saveLeaseSetupSchema = leaseSetupTargetSchema.extend({
 export const activateLeaseSetupSchema = leaseSetupTargetSchema.extend({
   setupId: z.uuid(), expectedRevision: z.number().int().min(1), openingConfirmed: z.literal(true), agreementConfirmed: z.literal(true),
 }).strict();
+export type ActivateLeaseSetup = z.infer<typeof activateLeaseSetupSchema>;
+export const leaseActivationActorHeader = "x-crecy-expected-actor";
+export const leaseActivationReceiptHeader = "x-crecy-lease-setup-receipt";
+export const leaseActivationRejectionHeader = "x-crecy-lease-setup-rejected";
+export function leaseActivationRevision({ setupId, expectedRevision }: Pick<ActivateLeaseSetup, "setupId" | "expectedRevision">) {
+  return `${setupId}.${expectedRevision}`;
+}

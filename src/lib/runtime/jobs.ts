@@ -1,15 +1,18 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { getNotificationTransport, type TransportResult } from "@/lib/notifications/transport";
 import { hasTemplate, renderNotification } from "@/lib/notifications/templates";
 import { secureLinkUrl } from "@/lib/notifications/secure-link";
-import { getDocumentScanner, type DocumentObjectSource } from "@/lib/documents/scanner";
+import { getDocumentScanner, type DocumentObjectSource, type ScanResult } from "@/lib/documents/scanner";
 import { VERCEL_SCAN_PROVIDER_CODE } from "@/lib/documents/scanner-vercel";
 import { resolveVercelScannerSnapshot } from "@/lib/documents/scanner-snapshot";
 import { claimedNotificationJobSchema, type ClaimedNotificationJob } from "@/lib/validation/notification-worker";
 import { audienceForRelationshipType } from "@/lib/notifications/sender";
-import { claimedDocumentScanJobSchema } from "@/lib/validation/document-scan-worker";
-import { NOTIFICATION_WORKER_CONCURRENCY, SCAN_SANDBOX_WORKER_BATCH_SIZE, SCAN_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
+import { claimedDocumentScanJobSchema, type ClaimedDocumentScanJob } from "@/lib/validation/document-scan-worker";
+import { DOCUMENT_SCAN_RPC_TIMEOUT_MS, NOTIFICATION_WORKER_CONCURRENCY, RECURRING_CHARGE_RPC_TIMEOUT_MS,
+  RECURRING_CHARGE_WORK_BUDGET_MS, RECURRING_CHARGE_WORKER_CONCURRENCY, SCAN_SANDBOX_WORKER_BATCH_SIZE,
+  SCAN_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
 
 /**
  * The bodies of the scheduled workers, extracted so the manual POST routes and the cron GET routes run
@@ -240,14 +243,18 @@ export async function runDocumentScanDispatch(
     };
   }
 
-  const { error: sweepError } = await supabase.rpc("requeue_stalled_document_scans", { p_stall_minutes: input.stallMinutes });
+  function scanRpc(name: string, args: Record<string, unknown>, signal = AbortSignal.timeout(DOCUMENT_SCAN_RPC_TIMEOUT_MS)) {
+    return supabase.rpc(name, args).abortSignal(signal);
+  }
+
+  const { error: sweepError } = await scanRpc("requeue_stalled_document_scans", { p_stall_minutes: input.stallMinutes });
   if (sweepError) return { ok: false, status: 422, error: "Stalled document scans could not be swept." };
 
   const limit = scanner.providerCode === VERCEL_SCAN_PROVIDER_CODE
     ? Math.min(input.limit, SCAN_SANDBOX_WORKER_BATCH_SIZE)
     : input.limit;
   const claimRunId = crypto.randomUUID();
-  const { data: claim, error: claimError } = await supabase.rpc("claim_document_scan_jobs", {
+  const { data: claim, error: claimError } = await scanRpc("claim_document_scan_jobs", {
     p_limit: limit,
     p_worker_run_id: claimRunId,
   });
@@ -274,44 +281,31 @@ export async function runDocumentScanDispatch(
   let failed = 0;
   let unsettled = 0;
 
-  // Scanned with BOUNDED parallelism, then recorded sequentially. Sequential scanning made the run's
-  // worst case (batch size x relay timeout) exceed any serverless duration budget, and a function
-  // killed mid-run leaves every claimed job in 'scanning' until the stall sweep — so one timeout
-  // stranded the whole batch. Bounded rather than unbounded because the relay is someone else's
-  // service, and a cron that fans out arbitrarily wide causes the outage it was meant to survive.
-  const scanned: { job: (typeof jobs.data)[number]; result: Awaited<ReturnType<typeof scanner.scan>> }[] = [];
-  for (let offset = 0; offset < jobs.data.length; offset += SCAN_WORKER_CONCURRENCY) {
-    const wave = jobs.data.slice(offset, offset + SCAN_WORKER_CONCURRENCY);
-    const results = await Promise.all(wave.map((job) => scanner.scan(
-      { documentScanJobId: job.documentScanJobId, storageBucket: job.storageBucket, storagePath: job.storagePath },
-      source,
-    )));
-    wave.forEach((job, index) => scanned.push({ job, result: results[index] }));
-  }
-
-  for (const { job, result } of scanned) {
+  async function settleScan(job: ClaimedDocumentScanJob, result: ScanResult) {
     if (result.ok) {
       // The digest travels with the verdict. complete_document_scan re-proves it against the job AND
       // the live version, so a scanner that read a different object cannot clean this one.
-      const { error } = await supabase.rpc("complete_document_scan_attempt", {
+      const deadline = AbortSignal.timeout(DOCUMENT_SCAN_RPC_TIMEOUT_MS);
+      const { error, status } = await scanRpc("complete_document_scan_attempt", {
         p_document_scan_job_id: job.documentScanJobId,
         p_worker_run_id: claimRunId,
         p_verdict: result.verdict,
         p_observed_sha256_hex: result.observedSha256Hex,
         p_provider_code: result.providerCode,
         p_provider_reference: result.providerReference,
-      });
+      }, deadline);
       if (error) {
-        if (error.message.includes("QUEUE_ATTEMPT_STALE")) {
+        // The SDK's status 0 can hide a committed verdict. Leave the claim for normal recovery.
+        if (deadline.aborted || status === 0 || error.message.includes("QUEUE_ATTEMPT_STALE")) {
           unsettled += 1;
           failed += 1;
-          continue;
+          return;
         }
         // The database refused the verdict (mismatched digest, unscannable version). That is a failed
         // ATTEMPT, not a verdict: report it so the job leaves 'scanning' and the document stays
         // quarantined. A mismatch will not fix itself, so it is not retryable.
         const mismatch = error.message.includes("SCAN_TARGET_MISMATCH") || error.message.includes("DOCUMENT_VERSION_NOT_SCANNABLE");
-        const { error: settlementError } = await supabase.rpc("fail_document_scan_attempt", {
+        const { error: settlementError } = await scanRpc("fail_document_scan_attempt", {
           p_document_scan_job_id: job.documentScanJobId,
           p_worker_run_id: claimRunId,
           p_error_code: mismatch ? "SCAN_TARGET_MISMATCH" : "VERDICT_NOT_APPLIED",
@@ -325,7 +319,7 @@ export async function runDocumentScanDispatch(
         rejected += 1;
       }
     } else {
-      const { error } = await supabase.rpc("fail_document_scan_attempt", {
+      const { error } = await scanRpc("fail_document_scan_attempt", {
         p_document_scan_job_id: job.documentScanJobId,
         p_worker_run_id: claimRunId,
         p_error_code: result.errorCode,
@@ -336,86 +330,177 @@ export async function runDocumentScanDispatch(
     }
   }
 
+  for (let offset = 0; offset < jobs.data.length; offset += SCAN_WORKER_CONCURRENCY) {
+    const wave = jobs.data.slice(offset, offset + SCAN_WORKER_CONCURRENCY);
+    // Each ready verdict can settle while other scans are still waiting on storage or the scanner.
+    const results = await Promise.allSettled(wave.map(async (job) => {
+      let result: ScanResult;
+      try {
+        result = await scanner.scan({ documentScanJobId: job.documentScanJobId,
+          storageBucket: job.storageBucket, storagePath: job.storagePath }, source);
+      } catch {
+        result = { ok: false, errorCode: "SCAN_ATTEMPT_INTERRUPTED", retryable: true };
+      }
+      await settleScan(job, result);
+    }));
+    const interrupted = results.filter(({ status }) => status === "rejected").length;
+    // A rejected settlement may have committed before the response was lost. Keep its claim fenced.
+    unsettled += interrupted;
+    failed += interrupted;
+  }
+
   return {
     ok: true,
     summary: { workerRunId: input.workerRunId, claimRunId, claimed: jobs.data.length, cleaned, rejected, failed, unsettled },
   };
 }
 
-// ── Recurring rent generation, per property time zone ─────────────────────────────────────────────
-/**
- * The scheduler never invents a run date. list_due_charge_schedule_batches partitions due schedules by
- * their property's own time zone, derives the operational date in each, and returns a worker-run id
- * derived from (zone, local date, exact schedule set) — so a repeated or overlapping invocation replays
- * rather than double-charging. Each batch is then handed to the existing, proven command unchanged.
- */
+// ── Recurring rent generation by workspace and property time zone ────────────────────────────────
+const workspaceChargeBatch = z.object({
+  organizationId: z.guid(), timeZone: z.string().min(1), localDate: z.iso.date(), workerRunId: z.string().min(8).max(200),
+  schedules: z.array(z.object({ scheduleId: z.guid(), nextRunOn: z.iso.date() })).min(1).max(500),
+  scheduleCount: z.number().int().positive(),
+}).refine(({ schedules, scheduleCount }) => schedules.length === scheduleCount);
+
+const workspaceChargePlan = z.object({
+  evaluatedAt: z.iso.datetime({ offset: true }), batches: z.array(workspaceChargeBatch),
+  invalidTimeZones: z.array(z.string()), scheduleLimitReached: z.boolean(),
+  blockedSchedules: z.array(z.object({ scheduleId: z.guid(), timeZone: z.string(), localDate: z.iso.date(), reason: z.string() })),
+});
+
+const workspaceChargeReceipt = z.object({
+  workerRunId: z.string(), runDate: z.iso.date(), chargeIds: z.array(z.guid()),
+  generatedCount: z.number().int().nonnegative(), replayed: z.boolean(),
+  deferredClosureSchedules: z.number().int().nonnegative().optional(),
+});
+
+const workspaceChargeDeferral = z.strictObject({
+  deferredSchedules: z.number().int().positive(), deferredReason: z.enum(["stale", "locked"]),
+});
+
+type WorkspaceChargeBatch = z.infer<typeof workspaceChargeBatch>;
+type ChargeBatchIssue = Pick<WorkspaceChargeBatch, "organizationId" | "timeZone" | "workerRunId"> & { code: string };
+type RecurringChargeOutcome = Extract<JobOutcome, { ok: false }> | { ok: true; summary: {
+  evaluatedAt: string;
+  zonesDue: number;
+  attemptedBatches: number;
+  generatedCharges: number;
+  replayedBatches: number;
+  startedHomeownerTenancies: number;
+  tenancyStartLimitReached: boolean;
+  scheduleLimitReached: boolean;
+  deferredClosureSchedules: number;
+  deferredLockedSchedules: number;
+  deferredStaleSchedules: number;
+  deferredBudgetBatches: number;
+  deferredBudgetSchedules: number;
+  deferredUnconfirmedBatches: number;
+  deferredUnconfirmedSchedules: number;
+  failedBatches: ChargeBatchIssue[];
+  unconfirmedBatches: ChargeBatchIssue[];
+  invalidTimeZones: string[];
+  blockedSchedules: z.infer<typeof workspaceChargePlan>["blockedSchedules"];
+} };
+
 export async function runRecurringChargeGeneration(
   supabase: Client,
   input: { limit: number },
-): Promise<JobOutcome> {
+): Promise<RecurringChargeOutcome> {
+  const deadline = performance.now() + RECURRING_CHARGE_WORK_BUDGET_MS;
   const evaluatedAt = new Date().toISOString();
-  const { data: started, error: startError } = await supabase.rpc("start_due_homeowner_tenancies", {
+  const remainingRpcMs = () => Math.max(0, Math.min(RECURRING_CHARGE_RPC_TIMEOUT_MS, Math.floor(deadline - performance.now())));
+  async function boundedRpc(name: string, args: Record<string, unknown>, timeoutMs = remainingRpcMs()) {
+    if (timeoutMs === 0) return null;
+    try {
+      return await supabase.rpc(name, args).abortSignal(AbortSignal.timeout(timeoutMs));
+    } catch {
+      return null;
+    }
+  }
+
+  const started = await boundedRpc("start_due_homeowner_tenancies", {
     p_at: evaluatedAt, p_limit: input.limit,
   });
-  if (startError || !started) {
-    return { ok: false, status: 502, error: "Scheduled homeowner rentals could not be started. No charge batch was attempted." };
+  if (!started?.data || started.error) {
+    return { ok: false, status: 502, error: "Scheduled homeowner rental starts could not be confirmed. No charge batch was attempted." };
   }
-  const { data: due, error: dueError } = await supabase.rpc("list_due_charge_schedule_batches", {
+  const due = await boundedRpc("list_due_workspace_charge_batches", {
     p_at: evaluatedAt,
     p_limit: input.limit,
   });
-  if (dueError || !due) {
-    if ((dueError?.message ?? "").includes("INVALID_SCHEDULE_BATCH_SIZE")) {
-      return { ok: false, status: 422, error: "That batch size is outside the supported range." };
-    }
-    return { ok: false, status: 422, error: "Due charge schedules could not be evaluated." };
+  const dueErrorMessage = due?.error?.message;
+  if (typeof dueErrorMessage === "string" && dueErrorMessage.includes("INVALID_SCHEDULE_BATCH_SIZE")) {
+    return { ok: false, status: 422, error: "That batch size is outside the supported range." };
+  }
+  const plan = workspaceChargePlan.safeParse(due?.data);
+  if (due?.error || !plan.success || Date.parse(plan.data.evaluatedAt) !== Date.parse(evaluatedAt)) {
+    return { ok: false, status: 502, error: "Due workspace charge schedules could not be evaluated." };
   }
 
-  const evaluated = due as {
-    evaluatedAt: string;
-    batches?: { timeZone: string; localDate: string; workerRunId: string; scheduleIds: string[] }[];
-    invalidTimeZones?: string[];
-    blockedSchedules?: { scheduleId: string; timeZone: string; reason: string }[];
+  const { batches, invalidTimeZones, blockedSchedules, scheduleLimitReached } = plan.data;
+  const summary: Extract<RecurringChargeOutcome, { ok: true }>["summary"] = {
+    evaluatedAt: plan.data.evaluatedAt, zonesDue: new Set(batches.map(({ timeZone }) => timeZone)).size,
+    attemptedBatches: 0, generatedCharges: 0, replayedBatches: 0, failedBatches: [], unconfirmedBatches: [],
+    startedHomeownerTenancies: (started.data as { started?: number }).started ?? 0,
+    tenancyStartLimitReached: (started.data as { limitReached?: boolean }).limitReached === true,
+    scheduleLimitReached, invalidTimeZones, blockedSchedules, deferredClosureSchedules: 0, deferredLockedSchedules: 0,
+    deferredStaleSchedules: 0, deferredBudgetBatches: 0, deferredBudgetSchedules: 0,
+    deferredUnconfirmedBatches: 0, deferredUnconfirmedSchedules: 0,
   };
-  const batches = evaluated.batches ?? [];
-
-  let generated = 0;
-  let replayed = 0;
-  const failures: { timeZone: string; error: string }[] = [];
+  const organizations = new Map<string, WorkspaceChargeBatch[]>();
   for (const batch of batches) {
-    const { data, error } = await supabase.rpc("generate_recurring_charges", {
-      p_run_date: batch.localDate,
-      p_schedule_ids: batch.scheduleIds,
-      p_worker_run_id: batch.workerRunId,
-    });
-    if (error || !data) {
-      // One zone failing must not stop the others: a misconfigured book in Denver cannot be allowed to
-      // hold up rent in every other market. The failure is reported, not swallowed.
-      failures.push({ timeZone: batch.timeZone, error: error?.message ?? "GENERATION_FAILED" });
-      continue;
-    }
-    const result = data as { generatedCount?: number; replayed?: boolean };
-    if (result.replayed) replayed += 1;
-    else generated += result.generatedCount ?? 0;
+    const queue = organizations.get(batch.organizationId);
+    if (queue) queue.push(batch);
+    else organizations.set(batch.organizationId, [batch]);
   }
+  const pending = [...organizations.values()];
 
-  return {
-    ok: true,
-    summary: {
-      evaluatedAt: evaluated.evaluatedAt,
-      zonesDue: batches.length,
-      generatedCharges: generated,
-      startedHomeownerTenancies: (started as { started?: number }).started ?? 0,
-      tenancyStartLimitReached: (started as { limitReached?: boolean }).limitReached === true,
-      replayedBatches: replayed,
-      failedBatches: failures,
-      invalidTimeZones: evaluated.invalidTimeZones ?? [],
-      // Schedules the command would refuse (closed book, inactive receivable, currency mismatch).
-      // They are excluded from their batch on purpose: carrying one in would roll back every healthy
-      // schedule beside it, because generate_recurring_charges raises from inside its loop.
-      blockedSchedules: evaluated.blockedSchedules ?? [],
-    },
-  };
+  async function dispatch() {
+    while (pending.length > 0) {
+      const timeoutMs = remainingRpcMs();
+      if (timeoutMs === 0) return;
+      const queue = pending.shift()!;
+      const { organizationId, timeZone, localDate, schedules, scheduleCount, workerRunId } = queue.shift()!;
+      const scope = { organizationId, timeZone, workerRunId };
+      summary.attemptedBatches += 1;
+      const response = await boundedRpc("generate_workspace_recurring_charges", {
+        p_at: evaluatedAt, p_organization_id: organizationId, p_time_zone: timeZone, p_local_date: localDate,
+        p_schedules: schedules, p_worker_run_id: workerRunId,
+      }, timeoutMs);
+      const code = response?.error?.code;
+      const deferral = workspaceChargeDeferral.safeParse(response?.data);
+      const result = workspaceChargeReceipt.safeParse(response?.data);
+      if (code === "55P03") {
+        summary.deferredLockedSchedules += scheduleCount;
+      } else if (typeof code === "string" && (response?.status ?? 0) > 0
+        && /^(?:(?:22|23|42|54)[A-Z0-9]{3}|40001|40P01|PGRST202)$/.test(code)) {
+        summary.failedBatches.push({ ...scope, code });
+      } else if (!response?.error && deferral.success && deferral.data.deferredSchedules === scheduleCount) {
+        if (deferral.data.deferredReason === "locked") summary.deferredLockedSchedules += scheduleCount;
+        else summary.deferredStaleSchedules += scheduleCount;
+      } else if (response?.error || !result.success || result.data.workerRunId !== workerRunId || result.data.runDate !== localDate
+        || result.data.generatedCount !== result.data.chargeIds.length || result.data.generatedCount > scheduleCount
+        || result.data.generatedCount + (result.data.deferredClosureSchedules ?? 0) > scheduleCount) {
+        // A lost response can follow a commit. Leave remaining batches for this workspace to a later invocation.
+        summary.unconfirmedBatches.push({ ...scope, code: "GENERATION_UNCONFIRMED" });
+        summary.deferredUnconfirmedBatches += queue.length;
+        summary.deferredUnconfirmedSchedules += queue.reduce((total, batch) => total + batch.scheduleCount, 0);
+        continue;
+      } else if (result.data.replayed) {
+        summary.replayedBatches += 1;
+      } else {
+        summary.generatedCharges += result.data.generatedCount;
+        summary.deferredClosureSchedules += result.data.deferredClosureSchedules ?? 0;
+      }
+      if (queue.length > 0) pending.push(queue);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(RECURRING_CHARGE_WORKER_CONCURRENCY, pending.length) }, dispatch));
+  for (const batch of pending.flat()) {
+    summary.deferredBudgetBatches += 1;
+    summary.deferredBudgetSchedules += batch.scheduleCount;
+  }
+  return { ok: true, summary };
 }
 
 // ── Stale operational state ───────────────────────────────────────────────────────────────────────

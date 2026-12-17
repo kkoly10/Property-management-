@@ -76,10 +76,52 @@ describe("the session proxy, with Supabase configured", () => {
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toBe("/app/properties");
 
+    const intent = "20000000-0000-4000-8000-000000000001";
+    const setup = await gated(request(`/onboarding/organization?intent=${intent}&path=property_manager&lang=es-MX&token_hash=discard`));
+    const setupLogin = new URL(setup.headers.get("location")!);
+    expect(setupLogin.pathname).toBe("/login");
+    expect(Object.fromEntries(setupLogin.searchParams)).toEqual({
+      next: `/onboarding/organization?path=property_manager&intent=${intent}`,
+      lang: "es-MX",
+    });
+
+    for (const path of ["/onboarding/entity", "/onboarding/property", "/app/rentals/new"]) {
+      const bookmark = await gated(request(`${path}?lang=es-MX&intent=${intent}&org=unverified`));
+      const login = new URL(bookmark.headers.get("location")!);
+      expect(login.pathname).toBe("/login");
+      expect([...login.searchParams]).toEqual([["next", path], ["lang", "es-MX"]]);
+
+      const ambiguous = await gated(request(`${path}?lang=es-MX&lang=es-MX`));
+      expect([...new URL(ambiguous.headers.get("location")!).searchParams]).toEqual([["next", path]]);
+    }
+
     // The way in must stay open, or nobody can ever authenticate.
     for (const path of ["/login", "/signup", "/invitations/accept", "/documents/secure/token-abc"]) {
       const open = await gated(request(path));
       expect(open.status, `${path} redirected an anonymous visitor`).toBe(200);
+    }
+    const staffPath = "/settings/team/accept";
+    const app = "https://app.crecyos.com";
+    const staffEntry = await gated(request(`${staffPath}?token=synthetic&lang=es-MX`, app));
+    expect(staffEntry.status).toBe(200);
+    expect(staffEntry.headers.get("location")).toBeNull();
+    expect(staffEntry.headers.get("cache-control")).toBe("private, no-store");
+    for (const path of ["/settings/team", `${staffPath}/history`]) {
+      const protectedPage = await gated(request(path, app));
+      expect(protectedPage.status).toBe(307);
+      expect(new URL(protectedPage.headers.get("location")!).searchParams.get("next")).toBe(path);
+    }
+    const living = "https://crecyliving.com";
+    const agreement = "/documents/agreements/85000000-0000-4000-8000-000000000085";
+    for (const path of ["/documents/agreements/claim", agreement + "/claim"]) {
+      const open = await gated(request(path, living));
+      expect(open.status).toBe(200);
+      expect(open.headers.get("cache-control")).toBe("private, no-store");
+    }
+    for (const path of [agreement, agreement + "/claim/receipt", "/documents/agreements/not-an-id/claim"]) {
+      const protectedPage = await gated(request(path, living));
+      expect(protectedPage.status).toBe(307);
+      expect(new URL(protectedPage.headers.get("location")!).pathname).toBe("/login");
     }
     vi.doUnmock("@supabase/ssr");
     vi.resetModules();

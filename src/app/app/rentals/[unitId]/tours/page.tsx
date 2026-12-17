@@ -4,7 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { QueueFilters, QueuePagination } from "@/components/crecy/queue-navigation";
+import { LegacyRentalQueueLink } from "@/components/rentals/legacy-queue-link";
+import { rentalQueueInput } from "@/lib/data/queue-cursor";
 import { getRentalTourWorkspace } from "@/lib/data/rental-tours";
+import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { OperatorRentalConversation } from "@/components/rentals/operator-rental-conversation";
 import { TourActions } from "./tour-actions";
 
@@ -18,12 +22,25 @@ function localTime(value: string, timeZone: string) {
   }).format(new Date(value));
 }
 
-export default async function RentalToursPage({ params }: { params: Promise<{ unitId: string }> }) {
-  const { unitId } = await params;
+export default async function RentalToursPage({ params, searchParams }: {
+  params: Promise<{ unitId: string }>;
+  searchParams?: Promise<{ view?: string; after?: string; ref?: string }>;
+}) {
+  const [{ unitId }, query] = await Promise.all([params, searchParams]);
+  const input = rentalQueueInput(query, "TOUR");
+  const path = `/app/rentals/${unitId}/tours`;
   if (!z.uuid().safeParse(unitId).success) notFound();
-  const workspace = await getRentalTourWorkspace(unitId);
+  const workspace = await getRentalTourWorkspace(unitId, input);
   if (workspace.mode === "unavailable") redirect("/app");
   if (workspace.mode === "not_found") notFound();
+  if (workspace.invalidCursor) {
+    return <div role="alert" className="space-y-2">
+      <p>This tour page is no longer available.</p>
+      <Link className="text-sm font-medium text-primary underline" href={{ pathname: path, query: { view: input.view } }}>
+        Return to the first page
+      </Link>
+    </div>;
+  }
   if (workspace.mode === "error") {
     return <p role="alert">Tour requests could not be loaded. Refresh to try again.</p>;
   }
@@ -40,6 +57,16 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
           it does not approve, rank, or qualify a prospective renter.
         </p>
       </header>
+      <LegacyRentalQueueLink prefix="tour" />
+      {input.reference ? (
+        <Link href={path} className="text-sm font-semibold text-primary hover:underline">View the full queue</Link>
+      ) : (
+        <div className="flex flex-wrap items-center gap-4">
+          <QueueFilters path={path} view={input.view} filters={[{ value: "open", label: "Current" }, { value: "history", label: "History" }]} />
+          {workspace.mode === "ready" ? <p className="text-sm text-muted-foreground">{workspace.total} in this view</p> : null}
+        </div>
+      )}
+
 
       {preview ? (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
@@ -56,11 +83,13 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-semibold">{item.firstName} {item.lastName}</h2>
-                    <Badge variant={item.status === "confirmed" ? "success" : "info"}>
-                      {item.status === "cancelled" ? "Canceled" : item.status}
+                    <Badge variant={item.status === "cancelled" || item.appointmentEnded ? "neutral" : item.status === "confirmed" ? "success" : "info"}>
+                      {item.status === "cancelled" ? "Canceled" : item.appointmentEnded ? "Scheduled time ended" : item.status}
                     </Badge>
                     {item.renterChangePending ? <Badge variant="warning">New times proposed</Badge> : null}
-                    <span className="font-mono text-xs text-muted-foreground">{item.publicReference}</span>
+                    <Link className="font-mono text-xs text-primary hover:underline" href={{ pathname: path, query: { ref: item.publicReference } }}>
+                    {item.publicReference}
+                  </Link>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                     <span className="inline-flex items-center gap-1.5">
@@ -75,7 +104,7 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                     <div className="mt-4 flex items-start gap-3 rounded-lg bg-muted/45 p-4">
                       <CalendarCheck2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <div>
-                        <p className="text-xs font-medium text-muted-foreground">Confirmed tour</p>
+                        <p className="text-xs font-medium text-muted-foreground">{item.appointmentEnded ? "Originally confirmed for" : "Confirmed tour"}</p>
                         <p className="mt-1 font-semibold">{localTime(item.confirmedStartAt, item.propertyTimeZone)}</p>
                         {item.confirmedMeetingLocation ? (
                           <p className="mt-2 break-words text-sm text-muted-foreground">
@@ -98,11 +127,16 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                   )}
                   {item.renterChangePending && item.status === "confirmed" ? (
                     <p className="mt-3 text-sm text-muted-foreground">
-                      The renter sent alternatives. The current appointment holds until you confirm a new time.
+                      {item.appointmentEnded
+                        ? "The renter proposed alternatives. The original scheduled time has ended."
+                        : "The renter sent alternatives. The current appointment holds until you confirm a new time."}
                     </p>
                   ) : null}
                   {workspace.organizationId && !preview ? (
+                    <>
                     <OperatorRentalConversation organizationId={workspace.organizationId} kind="tour" id={item.id} />
+                    {input.reference ? <FollowUpPanel organizationId={workspace.organizationId} kind="tour" resourceId={item.id} /> : null}
+                  </>
                   ) : null}
                 </div>
 
@@ -110,7 +144,7 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
                   <Button asChild size="sm" variant="outline">
                     <a href={`mailto:${encodeURIComponent(item.email)}`}>Reply by email</a>
                   </Button>
-                  {item.status !== "cancelled" ? (
+                  {item.status !== "cancelled" && !item.appointmentEnded ? (
                     <TourActions
                       key={item.version}
                       organizationId={workspace.organizationId ?? ""}
@@ -132,12 +166,13 @@ export default async function RentalToursPage({ params }: { params: Promise<{ un
         </div>
       ) : (
         <div className="rounded-xl border border-dashed p-10 text-center">
-          <h2 className="font-semibold">No verified tour requests yet</h2>
+          <h2 className="font-semibold">{input.view === "history" ? "No tour history" : "No current tour requests"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             A request appears here only after the visitor verifies their email.
           </p>
         </div>
       )}
+      <QueuePagination path={path} view={input.view} afterId={input.afterId} nextId={workspace.nextId ?? null} />
     </div>
   );
 }

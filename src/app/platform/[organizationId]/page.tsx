@@ -4,7 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getActiveSupportSessions, getPlatformAuthenticatorLevel, getSupportOrganizationDiagnostics } from "@/lib/data/platform-support";
+import { getActiveSupportSessions, getPlatformAuthenticatorLevel, getPlatformSupportActorId, getSupportOrganizationDiagnostics } from "@/lib/data/platform-support";
 import { StartSupportSessionForm } from "../start-support-session-form";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +17,10 @@ export default async function PlatformOrganizationPage({ params }: { params: Pro
   // Only when we are on the "open a session" view do we need the extra context: whether the actor is
   // already at AAL2 (the DB requires it) and whether they already hold a session elsewhere (only one
   // active session per actor is allowed). Both let us gate the form BEFORE it submits into a 403/409.
-  const [authLevel, activeSessions] =
+  const [authLevel, activeSessions, actorId] =
     state.mode === "no_session"
-      ? await Promise.all([getPlatformAuthenticatorLevel(), getActiveSupportSessions()])
-      : (["aal2", []] as const);
+      ? await Promise.all([getPlatformAuthenticatorLevel(), getActiveSupportSessions(), getPlatformSupportActorId()])
+      : (["aal2", [], null] as const);
   const needsStepUp = authLevel !== "aal2";
   const activeElsewhere = activeSessions.find((session) => session.organizationId !== organizationId) ?? null;
   const stepUpHref = `/settings/security/mfa?returnTo=${encodeURIComponent(`/platform/${organizationId}`)}`;
@@ -62,7 +62,7 @@ export default async function PlatformOrganizationPage({ params }: { params: Pro
                     </AlertDescription>
                   </Alert>
                 ) : null}
-                <StartSupportSessionForm organizationId={organizationId} disabled={activeElsewhere != null} />
+                <StartSupportSessionForm key={`${actorId}:${organizationId}`} actorId={actorId} organizationId={organizationId} disabled={activeElsewhere != null} />
               </>
             )}
           </CardContent>

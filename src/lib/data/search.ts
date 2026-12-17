@@ -3,6 +3,7 @@ import "server-only";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { OPERATOR_SEARCH_LIMIT } from "@/lib/validation/search";
+import { historicalWorkOrderHref } from "@/lib/operations/work-order-history-path";
 
 export type OperatorSearchKind =
   | "property"
@@ -66,15 +67,19 @@ function normalizeItems(value: unknown): OperatorSearchItem[] {
     const kind = item.kind as OperatorSearchKind;
     const href = String(item.href ?? "");
     if (!kinds.has(kind) || !allowedHrefPrefixes[kind].some((prefix) => href.startsWith(prefix))) return [];
+    const resourceId = String(item.resourceId ?? "");
+    const status = String(item.status ?? "");
+    const parentRequestId = kind === "work_order" && typeof item.href === "string"
+      ? /^\/app\/maintenance\/([^/?#]+)$/.exec(item.href)?.[1] : null;
     return [{
       kind,
-      resourceId: String(item.resourceId ?? ""),
+      resourceId,
       title: String(item.title ?? ""),
       subtitle: String(item.subtitle ?? ""),
-      status: String(item.status ?? ""),
+      status,
       propertyId: item.propertyId == null ? null : String(item.propertyId),
       propertyName: item.propertyName == null ? null : String(item.propertyName),
-      href,
+      href: historicalWorkOrderHref(parentRequestId, item.resourceId, item.status) ?? href,
     }];
   });
 }

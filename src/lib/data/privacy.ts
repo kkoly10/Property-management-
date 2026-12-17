@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import type { DataMode } from "@/lib/data/maintenance";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +16,13 @@ export type PrivacyRequestStatus =
   | "partially_fulfilled"
   | "denied"
   | "canceled";
+
+export type WorkspacePrivacyQueue = "all" | "open" | "holds";
+const workspaceQueueSummary = z.object({
+  all: z.number().int().nonnegative(),
+  open: z.number().int().nonnegative(),
+  holds: z.number().int().nonnegative(),
+});
 
 export type PrivacyOrganization = {
   organizationId: string;
@@ -49,6 +57,8 @@ export type PrivacyRequestWorkspace = {
   organizations: PrivacyOrganization[];
   items: PrivacyRequestItem[];
   canRecordOutcomes?: boolean;
+  workspaceSummary?: z.infer<typeof workspaceQueueSummary>;
+  workspaceFilterUnavailable?: boolean;
   nextCursor?: string;
   requestId?: string;
 };
@@ -133,6 +143,7 @@ function normalizeItem(value: unknown): PrivacyRequestItem {
 export async function getPrivacyRequestWorkspace(
   organizationId: string | null = null,
   beforeRequestId?: string,
+  queue: WorkspacePrivacyQueue = "all",
 ): Promise<PrivacyRequestWorkspace> {
   if (!getPublicSupabaseConfig()) {
     return {
@@ -145,19 +156,29 @@ export async function getPrivacyRequestWorkspace(
 
   try {
     const supabase = await createClient();
-    const { data, error } = organizationId
-      ? await supabase.rpc("get_privacy_request_workspace", { p_organization_id: organizationId })
+    let result = organizationId
+      ? await supabase.rpc("get_workspace_privacy_case_page", {
+        p_organization_id: organizationId, p_queue: queue, p_before_request_id: beforeRequestId ?? null,
+      })
       : await supabase.rpc("get_relationship_privacy_request_workspace", beforeRequestId
         ? { p_before_request_id: beforeRequestId }
         : undefined);
+    const legacyWorkspace = Boolean(organizationId && result.error?.code === "PGRST202");
+    if (legacyWorkspace) {
+      result = await supabase.rpc("get_privacy_request_workspace", { p_organization_id: organizationId });
+    }
+    const { data, error } = result;
     if (error || !data) throw error ?? new Error("Privacy requests are unavailable.");
     const root = data as Record<string, unknown>;
+    const summary = organizationId && !legacyWorkspace ? workspaceQueueSummary.parse(root.summary) : undefined;
     return {
       mode: "ready",
       authenticatorLevel: root.authenticatorLevel === "aal2" ? "aal2" : "aal1",
       organizations: list(data, "organizations").map(normalizeOrganization),
       items: list(data, "items").map(normalizeItem),
       canRecordOutcomes: Boolean(organizationId && root.canRecordOutcomes === true),
+      workspaceSummary: summary,
+      workspaceFilterUnavailable: legacyWorkspace && queue !== "all",
       nextCursor: typeof root.nextCursor === "string" ? root.nextCursor : undefined,
     };
   } catch {

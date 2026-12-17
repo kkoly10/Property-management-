@@ -6,20 +6,35 @@ import { redirect } from "next/navigation";
 import { signupSchema } from "@/lib/validation/auth";
 import type { ActionState } from "@/lib/actions/state";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { authEntryLocale, authEntryPath, professionalSignupSignInPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
-
-const SIGNUP_SUCCESS_PATH = "/signup?check_email=1";
+import { pricingIntentFrom, signupIntentIdFrom, signupResumePath, type CustomerPath, type PricingIntent } from "@/lib/marketing/acquisition";
 
 function onboardingDestination(customerPath: "property_manager" | "self_managing", existingAccount = false) {
   if (customerPath === "self_managing") return "/onboarding/landlord";
-  return existingAccount ? "/app" : "/onboarding/organization";
+  return existingAccount ? professionalSignupSignInPath : "/onboarding/organization";
 }
 
-function signupSuccessPath(customerPath: "property_manager" | "self_managing") {
-  return customerPath === "self_managing"
-    ? "/signup?check_email=1&path=self_managing"
-    : SIGNUP_SUCCESS_PATH;
+async function savePricingIntent(
+  admin: ReturnType<typeof createAdminClient>,
+  actorId: string,
+  customerPath: CustomerPath,
+  pricing: PricingIntent,
+) {
+  try {
+    const { data, error } = await admin.rpc("create_signup_pricing_intent", {
+      p_actor_user_id: actorId,
+      p_customer_path: customerPath,
+      p_plan: pricing.plan,
+      p_price_book: pricing.country,
+      p_billing_period: pricing.period,
+    });
+    if (!error) return signupIntentIdFrom(data);
+  } catch {
+    // Account confirmation remains available when a pricing preference cannot be saved.
+  }
+  return null;
 }
 
 function authErrorCode(error: unknown): string {
@@ -73,6 +88,8 @@ async function claimSignupAttempt(
 }
 
 export async function signupAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
+  const locale = authEntryLocale(formData.get("lang"));
+  const pricing = pricingIntentFrom(formData.get("plan"), formData.get("country"), formData.get("period"));
   const result = signupSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -82,6 +99,12 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
   if (!result.success) {
     return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
   }
+  const customerPath = result.data.customerPath;
+  // Use the same opaque format when the preference or account link cannot be stored.
+  let recoveryIntent = pricing ? crypto.randomUUID() : null;
+  const destination = (existing = false) => recoveryIntent
+    ? signupResumePath(recoveryIntent, customerPath)
+    : onboardingDestination(customerPath, existing);
 
   try {
     const admin = createAdminClient();
@@ -110,15 +133,14 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
       const tokenHash = signIn.data?.properties?.hashed_token;
       const userId = signIn.data?.user?.id;
       if (!signIn.error && isPlausibleTokenHash(tokenHash) && userId) {
-        // Preserve the acquisition intent without creating or selecting an organization implicitly.
-        // Professional signups return to /app; a self-managing signup lands on the landlord resolver,
-        // which either enters an explicitly selected rental workspace or offers workspace creation.
+        if (pricing) recoveryIntent = await savePricingIntent(admin, userId, customerPath, pricing) ?? recoveryIntent;
         await sendAuthLink({
           email: result.data.email,
           actionType: "magiclink",
           tokenHash,
-          next: onboardingDestination(result.data.customerPath, true),
+          next: destination(true),
           audience: "operator",
+          locale,
         });
       }
       // Fail closed on account enumeration: even if the recovery link could not be minted or sent, the
@@ -126,12 +148,14 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     } else if (!error) {
       const tokenHash = data?.properties?.hashed_token;
       if (isPlausibleTokenHash(tokenHash) && data?.user?.id) {
+        if (pricing) recoveryIntent = await savePricingIntent(admin, data.user.id, customerPath, pricing) ?? recoveryIntent;
         await sendAuthLink({
           email: result.data.email,
           actionType: "signup",
           tokenHash,
-          next: onboardingDestination(result.data.customerPath),
+          next: destination(),
           audience: "operator",
+          locale,
         });
       }
     }
@@ -140,5 +164,7 @@ export async function signupAction(_previousState: ActionState, formData: FormDa
     // link can work and a later request can recover. Keep the result neutral for every email address.
   }
 
-  redirect(signupSuccessPath(result.data.customerPath));
+  redirect(authEntryPath("/signup", locale, {
+    signup: { path: customerPath, pricing, checkEmail: true, intent: recoveryIntent },
+  }));
 }

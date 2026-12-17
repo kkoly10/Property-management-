@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { onboardingTimeZone } from "@/lib/validation/onboarding";
 
 const optionalNumber = <Schema extends z.ZodType>(schema: Schema) =>
   z.preprocess((value) => value === "" || value === null ? undefined : value, schema.optional());
@@ -13,7 +14,7 @@ export const propertySchema = z.object({
   subdivisionCode: z.string().trim().max(20).optional(),
   postalCode: z.string().trim().max(20).optional(),
   countryCode: z.enum(["US", "CA", "MX"]),
-  timeZone: z.string().trim().min(1, "Choose a time zone.").max(80),
+  timeZone: onboardingTimeZone,
   idempotencyKey: z.uuid(),
 });
 

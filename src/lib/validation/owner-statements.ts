@@ -30,11 +30,33 @@ const ownerStatementContextSchema = z.object({
 });
 
 export const ownerStatementDraftSchema = ownerStatementContextSchema;
+export const ownerPayableBelowRemittedCode = "OWNER_PAYABLE_BELOW_REMITTED";
+export const ownerStatementRejectedCode = "OWNER_STATEMENT_REJECTED";
+
+export const ownerStatementDraftVersionSchema = z.object({
+  statementSnapshotId: z.uuid(),
+  versionNumber: z.int().positive(),
+  matchesCalculation: z.boolean(),
+}).nullable();
+export type OwnerStatementDraftVersion = z.infer<typeof ownerStatementDraftVersionSchema>;
 
 export const finalizeOwnerStatementSchema = ownerStatementContextSchema.and(z.object({
   expectedCalculationHash: z.string().regex(/^[0-9a-f]{64}$/, "Recalculate the statement before finalizing it."),
   correctionReason: z.string().trim().min(3).max(500).optional(),
 }));
+
+const ownerStatementReceiptSchema = z.object({
+  statementSnapshotId: z.uuid(),
+  statementSeriesId: z.uuid(),
+  versionNumber: z.int().positive(),
+  currencyCode: z.string().regex(/^[A-Z]{3}$/),
+  sha256Hex: z.string(),
+});
+
+export function matchingOwnerStatementReceipt(value: unknown, expectedCalculationHash: string) {
+  const receipt = ownerStatementReceiptSchema.safeParse(value);
+  return receipt.success && receipt.data.sha256Hex === expectedCalculationHash ? receipt.data : null;
+}
 
 export type OwnerStatementDraftInput = z.infer<typeof ownerStatementDraftSchema>;
 export type FinalizeOwnerStatementInput = z.infer<typeof finalizeOwnerStatementSchema>;

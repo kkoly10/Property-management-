@@ -6,24 +6,30 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/brand/wordmark";
 import { safeRedirectPath } from "@/lib/auth/redirect";
-import { getPrivacyRequestWorkspace } from "@/lib/data/privacy";
+import { getPrivacyRequestWorkspace, type WorkspacePrivacyQueue } from "@/lib/data/privacy";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 
 export const dynamic = "force-dynamic";
+const queueLabels = { all: "All cases", open: "Active cases", holds: "Legal and retention holds" } as const;
 
 export default async function PrivacySettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string; view?: string; before?: string }>;
+  searchParams: Promise<{ returnTo?: string; view?: string; before?: string; queue?: string }>;
 }) {
   const query = await searchParams;
   const returnTo = safeRedirectPath(query.returnTo, "/");
   const organizationId = await getActiveOrganizationId();
   const personal = query.view === "personal" || !organizationId;
-  const before = personal && z.uuid().safeParse(query.before).success ? query.before : undefined;
-  const workspace = await getPrivacyRequestWorkspace(personal ? null : organizationId, before);
-  const viewHref = (view: "personal" | "workspace", cursor?: string) =>
-    `/settings/privacy?${new URLSearchParams({ view, returnTo, ...(cursor ? { before: cursor } : {}) })}`;
+  const view = personal ? "personal" : "workspace";
+  const before = z.uuid().safeParse(query.before).success ? query.before : undefined;
+  const queue = query.queue === "open" || query.queue === "holds" ? query.queue : "all";
+  const workspace = await getPrivacyRequestWorkspace(personal ? null : organizationId, before, queue);
+  const viewHref = (target: "personal" | "workspace", filter: WorkspacePrivacyQueue = "all", cursor?: string) =>
+    `/settings/privacy?${new URLSearchParams({ view: target, returnTo,
+      ...(target === "workspace" && filter !== "all" ? { queue: filter } : {}), ...(cursor ? { before: cursor } : {}),
+    })}`;
+  const workspaceSummary = workspace.workspaceSummary;
   return (
     <div className="min-h-screen bg-[#f6f8fb]">
       <header className="border-b bg-white">
@@ -54,18 +60,34 @@ export default async function PrivacySettingsPage({
         {workspace.mode === "error" ? (
           <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Privacy requests unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription></Alert>
         ) : null}
+        {workspace.workspaceFilterUnavailable ? (
+          <Alert variant="info"><AlertTitle>Workspace case filters are unavailable</AlertTitle>
+            <AlertDescription>The recent workspace requests appear below.</AlertDescription>
+          </Alert>
+        ) : null}
+        {workspaceSummary ? (
+          <nav aria-label="Workspace privacy case filters" className="flex flex-wrap gap-2">
+            {(Object.keys(queueLabels) as WorkspacePrivacyQueue[]).map((filter) => (
+              <Button key={filter} size="sm" variant={queue === filter ? "default" : "outline"} asChild>
+                <Link href={viewHref("workspace", filter)} aria-current={queue === filter ? "page" : undefined}>
+                  {queueLabels[filter]} ({workspaceSummary[filter].toLocaleString("en-US")})
+                </Link>
+              </Button>
+            ))}
+          </nav>
+        ) : null}
         <PrivacyRequestCenter
           authenticatorLevel={workspace.authenticatorLevel}
           organizations={workspace.organizations}
           items={workspace.items}
           canRecordOutcomes={workspace.canRecordOutcomes}
-          returnTo={viewHref(personal ? "personal" : "workspace", before)}
+          returnTo={viewHref(view, queue, before)}
           disabled={workspace.mode !== "ready"}
         />
         {before || workspace.nextCursor ? (
           <nav aria-label="Privacy request history pages" className="flex flex-wrap gap-2">
-            {before ? <Button variant="outline" asChild><Link href={viewHref("personal")}>Latest requests</Link></Button> : null}
-            {workspace.nextCursor ? <Button variant="outline" asChild><Link href={viewHref("personal", workspace.nextCursor)}>Older requests</Link></Button> : null}
+            {before ? <Button variant="outline" asChild><Link href={viewHref(view, queue)}>Latest requests</Link></Button> : null}
+            {workspace.nextCursor ? <Button variant="outline" asChild><Link href={viewHref(view, queue, workspace.nextCursor)}>Older requests</Link></Button> : null}
           </nav>
         ) : null}
       </main>

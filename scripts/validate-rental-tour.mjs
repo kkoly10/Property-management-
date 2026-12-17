@@ -11,7 +11,7 @@ function localDateTime(daysAhead, hour, minute = 0) {
   return `${parts.year}-${parts.month}-${parts.day}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-export async function validateRentalTour(db, { assert, expectDatabaseError, createOrganizationAsServer }) {
+export async function validateRentalTour(db, { assert, expectDatabaseError, createOrganizationAsServer, useCurrentSchema = false }) {
   const actor = "fb000000-0000-4000-8000-000000000001";
   const outsider = "fb000000-0000-4000-8000-000000000002";
   const scoped = "fb000000-0000-4000-8000-000000000003";
@@ -74,12 +74,19 @@ export async function validateRentalTour(db, { assert, expectDatabaseError, crea
   const finalized = await rpc("finalize_document", "$1,$2,$3,$4", [
     actor, grant.grantId, sha, "tour-photo-final-0001",
   ]);
-  const claimed = await rpc("claim_document_scan_jobs", "100,$1", ["tour-scan-worker"]);
+  const workerRun = "tour-scan-worker";
+  const claimed = await rpc("claim_document_scan_jobs", "100,$1", [workerRun]);
   const scanJob = claimed.jobs.find((job) => job.documentVersionId === finalized.versionId);
   assert(scanJob, "Tour listing photo scan job was not claimable.");
-  await rpc("complete_document_scan", "$1,'clean',$2,'tour-test-scanner',$3", [
-    scanJob.documentScanJobId, sha, "tour-photo-clean-0001",
-  ]);
+  if (useCurrentSchema) {
+    await rpc("complete_document_scan_attempt", "$1,$2,'clean',$3,'tour-test-scanner',$4", [
+      scanJob.documentScanJobId, workerRun, sha, "tour-photo-clean-0001",
+    ]);
+  } else {
+    await rpc("complete_document_scan", "$1,'clean',$2,'tour-test-scanner',$3", [
+      scanJob.documentScanJobId, sha, "tour-photo-clean-0001",
+    ]);
+  }
 
   await act();
   const saved = await rpc("save_rental_listing", "$1,$2,$3,$4::jsonb,$5", [
@@ -210,9 +217,17 @@ export async function validateRentalTour(db, { assert, expectDatabaseError, crea
 
   // Terminal notification bookkeeping removes the raw verification credential.
   await db.exec("reset role");
-  await db.query("update private.notification_jobs set status='processing' where id=$1", [job.id]);
-  await db.exec("set role service_role");
-  await rpc("complete_notification_job", "$1,'test-mail','tour-message-1'", [job.id]);
+  if (useCurrentSchema) {
+    const notificationRun = "tour-notification-worker";
+    await db.exec("set role service_role");
+    const claim = await rpc("claim_rental_fast_notification_job", "$1,$2", [job.id, notificationRun]);
+    assert(claim.jobs.some((item) => item.notificationJobId === job.id), "Tour verification mail was not claimable.");
+    await rpc("complete_notification_attempt", "$1,$2,'test-mail','tour-message-1'", [job.id, notificationRun]);
+  } else {
+    await db.query("update private.notification_jobs set status='processing' where id=$1", [job.id]);
+    await db.exec("set role service_role");
+    await rpc("complete_notification_job", "$1,'test-mail','tour-message-1'", [job.id]);
+  }
   await db.exec("reset role");
   const scrubbed = (await db.query(
     "select payload,status from private.notification_jobs where id=$1",

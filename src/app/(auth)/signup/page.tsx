@@ -1,49 +1,89 @@
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
-import { SignupForm } from "@/app/(auth)/signup/signup-form";
+import { SignupCheckEmail, SignupForm } from "@/app/(auth)/signup/signup-form";
+import { AuthLanguageLink } from "@/components/auth/auth-language-link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
+import { authEntryLocale, authEntryPath, pricingReviewPath, signupSignInNext } from "@/lib/auth/entry-locale";
+import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
+import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
+import { formatPrice, PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
 
-export default async function SignupPage({ searchParams }: { searchParams: Promise<{ check_email?: string; auth_error?: string; path?: string }> }) {
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await searchParams;
-  const customerPath = params.path === "self_managing" ? "self_managing" : "property_manager";
+  const locale = authEntryLocale(params.lang);
+  const entry = AUTH_ENTRY_COPY[locale];
+  const copy = AUTH_SIGNUP_COPY[locale];
+  const customerPath = customerPathFrom(params.path);
+  const pricing = pricingIntentFrom(params.plan, params.country, params.period);
   const selfManaging = customerPath === "self_managing";
+  const checkEmail = params.check_email === "1";
+  const authError = params.auth_error === "1";
+  const book = pricing ? PRICE_BOOKS[pricing.country] : null;
+  const price = book && pricing ? book.plans[pricing.plan] : null;
+  const intent = checkEmail && pricing && customerPath ? signupIntentIdFrom(params.intent) : null;
+  const next = signupSignInNext(customerPath, pricing, intent);
+  const signIn = authEntryPath("/login", locale, { next });
+  const signup = { path: customerPath, pricing, checkEmail, intent };
+  const legalLanguage = locale === "es-MX" ? "en" : undefined;
+
   return (
-    <div className="w-full max-w-md">
+    <div lang={locale} className="w-full max-w-md">
       <div className="mb-8 lg:hidden"><Wordmark /></div>
       <Card className="border-0 shadow-none sm:border sm:shadow-[0_12px_32px_rgba(16,24,40,0.08)]">
         <CardHeader className="pb-4">
-          <p className="mb-2 text-sm font-semibold text-primary">{selfManaging ? "Set up your rental" : "Start your Growth trial"}</p>
-          <CardTitle className="text-2xl">{selfManaging ? "Create your landlord account" : "Create your Crecy account"}</CardTitle>
-          <CardDescription>
-            {selfManaging
-              ? "Start with the home or space you rent. No payment method is required for setup."
-              : "No payment method is required for the initial workspace setup."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {params.check_email ? (
-            <Alert className="mb-5 border-[#abefc6] bg-[#ecfdf3] text-success">
-              <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
-              <AlertTitle>Check your email</AlertTitle>
-              <AlertDescription>
-                If this is a new Crecy account, use the confirmation link to continue setup. If you already have Crecy
-                access, use the one-time sign-in link instead. If nothing arrives,{" "}
-                <Link
-                  href={selfManaging ? "/login?next=%2Fonboarding%2Flandlord" : "/login"}
-                  className="font-semibold underline underline-offset-2"
-                >
-                  open Sign in
-                </Link>.
-              </AlertDescription>
-            </Alert>
+          <CardTitle className="text-2xl">{checkEmail ? entry.checkEmail : selfManaging ? copy.landlordHeading : copy.signupHeading}</CardTitle>
+          {!checkEmail ? (
+            <CardDescription>{selfManaging ? copy.landlordLead : copy.operatorLead} {copy.trial}</CardDescription>
           ) : null}
-          {params.auth_error ? <Alert variant="destructive" className="mb-5"><CheckCircle2 aria-hidden="true" className="h-5 w-5" /><AlertTitle>That link could not be verified</AlertTitle><AlertDescription>Request a new sign-in link and try again.</AlertDescription></Alert> : null}
-          <SignupForm customerPath={customerPath} />
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {book && price && pricing ? (
+            <div className="rounded-md border bg-muted/40 p-4 text-sm">
+              <p className="font-semibold">{PLAN_LABELS[pricing.plan]} · {copy.priceBook(book)}</p>
+              <p className="mt-1 text-muted-foreground">
+                {formatPrice(book, pricing.period === "annual" ? price.annualMinor : price.monthlyMinor)} {book.currency}
+                {pricing.period === "annual" ? copy.annually : copy.monthly}
+                {" · "}{copy.planPreference}
+              </p>
+              <Link href={pricingReviewPath(locale, customerPath, pricing)} className="mt-2 inline-block font-semibold text-primary underline underline-offset-4">{copy.changePlan}</Link>
+            </div>
+          ) : null}
+          {authError ? <Alert variant="destructive"><AlertTitle>{entry.invalidLinkTitle}</AlertTitle><AlertDescription>{copy.invalidLinkDescription}</AlertDescription></Alert> : null}
+          {checkEmail ? (
+            <>
+              <SignupCheckEmail key={next} locale={locale} next={next ?? "/app"} />
+              <div className="flex flex-wrap gap-4 text-sm font-semibold text-primary">
+                <Link href={authEntryPath("/signup", locale, { signup: { path: customerPath, pricing } })} className="underline underline-offset-4">{copy.useDifferentEmail}</Link>
+                <Link href={signIn} className="underline underline-offset-4">{entry.signIn}</Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <SignupForm locale={locale} initialCustomerPath={customerPath} pricing={pricing} />
+              {customerPath ? <Link href={authEntryPath("/signup", locale, { signup: { path: null, pricing } })}
+                className="text-sm font-semibold text-primary underline underline-offset-4">{copy.changeWorkspace}</Link> : null}
+            </>
+          )}
         </CardContent>
       </Card>
-      <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">By continuing, you agree to Crecy&apos;s Terms and acknowledge the Privacy Notice.</p>
+      <div className="mt-3 text-center">
+        <AuthLanguageLink route="/signup" locale={locale} options={{ signup, auth_error: authError ? "1" : undefined }} />
+      </div>
+      <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
+        {copy.legalIntro}{" "}
+        <Link href="/legal/operator-terms" hrefLang={legalLanguage} target="_blank" rel="noopener noreferrer"
+          prefetch={false} aria-describedby="signup-legal-review" className="underline underline-offset-2">{copy.operatorTerms}</Link>{" "}
+        {copy.legalConjunction}{" "}
+        <Link href="/legal/privacy-notice" hrefLang={legalLanguage} target="_blank" rel="noopener noreferrer"
+          prefetch={false} aria-describedby="signup-legal-review" className="underline underline-offset-2">{copy.privacyNotice}</Link>{" "}
+        {copy.legalPurpose}{" "}<span id="signup-legal-review">{copy.legalReviewNewTab}</span>
+      </p>
     </div>
   );
 }

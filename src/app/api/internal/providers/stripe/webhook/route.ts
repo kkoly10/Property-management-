@@ -30,6 +30,14 @@ export async function POST(request: Request) {
   if (!event.account || !/^acct_[A-Za-z0-9]+$/.test(event.account)) {
     return errorResponse("CONNECTED_ACCOUNT_REQUIRED", "A connected Stripe account is required.", 400);
   }
+  const keyMode = /^(?:sk|rk)_(test|live)_/.exec(process.env.STRIPE_SECRET_KEY ?? "")?.[1];
+  if (!keyMode) {
+    return errorResponse("WEBHOOK_NOT_CONFIGURED", "Stripe Connect mode is unavailable.", 503);
+  }
+  // Stripe can send test events to a production Connect destination.
+  if (event.livemode !== (keyMode === "live")) {
+    return NextResponse.json({ outcome: "ignored" });
+  }
 
   const refundEvent = event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed";
   const disputeEvent = event.type === "charge.dispute.created" || event.type === "charge.dispute.updated" || event.type === "charge.dispute.closed";

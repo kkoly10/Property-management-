@@ -29,6 +29,8 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const message = error?.message ?? "";
+    if (message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return reply({ error: "This workspace has stopped preparing new leases." }, 409);
+    if (message.includes("APPLICATION_LEASE_AUTHORITY_REQUIRED")) return reply({ error: "An authorized workspace owner must prepare this lease." }, 403);
     if (error?.code === "42501") return reply({ error: "This application is outside your scope." }, 403);
     if (message.includes("APPLICATION_VERSION_CONFLICT")) return reply({ error: "Application changed. Reload and try again." }, 409);
     if (message.includes("ANOTHER_APPLICATION_IN_LEASE_PREPARATION")) return reply({ error: "Another application is already in lease preparation for this rental." }, 409);

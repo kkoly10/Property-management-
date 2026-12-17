@@ -42,6 +42,9 @@ export async function POST(
     if (code.includes("IDEMPOTENCY_CONFLICT")) {
       return errorResponse("IDEMPOTENCY_CONFLICT", "This retry no longer matches the original cancellation.", 409);
     }
+    if (code === "PRIVACY_COMMAND_IN_PROGRESS") {
+      return errorResponse("PRIVACY_COMMAND_IN_PROGRESS", "Work on this privacy request is already in progress. Try again after it finishes.", 409);
+    }
     if (code.includes("COMMAND_IN_PROGRESS")) {
       return errorResponse("COMMAND_IN_PROGRESS", "The cancellation is still being recorded. Try again shortly.", 409);
     }

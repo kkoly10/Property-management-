@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { ownerReviewActorHeader } from "@/app/app/owners/review-actor-header";
 import { createClient } from "@/lib/supabase/server";
 import { createOwnershipInterestSchema } from "@/lib/validation/owners";
+import { checkOwnerReviewScope } from "../owners/review-scope";
 
 const errorResponse = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 
@@ -13,6 +15,8 @@ export async function POST(request: Request) {
   if (authError || !auth.user) return errorResponse("Sign in to add an ownership interest.", 401);
 
   const interest = parsed.data;
+  const scopeError = await checkOwnerReviewScope(request, auth.user.id, interest.organizationId);
+  if (scopeError) return scopeError;
   const { data, error } = await supabase.rpc("create_ownership_interest", {
     p_organization_id: interest.organizationId,
     p_property_id: interest.propertyId,
@@ -34,6 +38,7 @@ export async function POST(request: Request) {
     if (code.includes("INVALID_OWNERSHIP_FRACTION")) return errorResponse("Enter a share greater than 0 and up to 100%.", 422);
     if (code.includes("INVALID_EFFECTIVE")) return errorResponse("Check the effective dates.", 422);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original interest.", 409);
+    if (request.headers.has(ownerReviewActorHeader)) return errorResponse("The result could not be confirmed. Retry the same request.", 503);
     return errorResponse("The ownership interest could not be added.", 422);
   }
   return NextResponse.json(data, { status: 201 });

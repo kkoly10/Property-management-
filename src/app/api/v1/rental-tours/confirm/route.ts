@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { confirmRentalTourSchema } from "@/lib/validation/rental-tour";
 
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
   });
   if (error || !data) {
     const message = error?.message ?? "";
+    if (message === mixedHomeInventoryCode) return reply({ error: mixedHomeInventoryCopy["en-US"] }, 422);
+    if (message === "WORKSPACE_NEW_WORK_UNAVAILABLE") return reply({ error: "This workspace has stopped scheduling new tour times." }, 409);
     if (error?.code === "42501") return reply({ error: "This tour is outside your rental scope." }, 403);
     if (message.includes("TOUR_VERSION_CONFLICT")) {
       return reply({ error: "This tour changed elsewhere. Reload before confirming it." }, 409);

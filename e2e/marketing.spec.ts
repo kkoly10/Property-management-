@@ -90,6 +90,62 @@ test.describe("public marketing surface", () => {
     );
   });
 
+  test("320px Spanish pricing opens the landlord workflow and an unpriced Spanish signup", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.goto("/pricing?country=CA&period=annual&path=property_manager&lang=es-MX");
+    await expect(page.getByRole("button", { name: "Canadá", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Anual", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const menuToggle = page.locator('label[for="marketing-menu"]');
+    const menu = page.locator("#marketing-mobile-menu");
+    await menuToggle.click();
+    await expect(menu.getByRole("link", { name: "Comenzar gratis", exact: true }))
+      .toHaveAttribute("href", "/signup?path=property_manager&lang=es-MX");
+    await expect(menu.getByRole("link", { name: "Iniciar sesión", exact: true })).toHaveAttribute("href", "/login?lang=es-MX");
+    await menuToggle.click();
+    await page.getByRole("link", { name: "Ver cómo funciona para arrendadores", exact: true }).press("Enter");
+    await expect(page).toHaveURL("/landlords?lang=es-MX");
+
+    const landlordSignup = page.getByRole("link", { name: "Configurar mi renta", exact: true });
+    await expect(landlordSignup).toHaveCount(2);
+    for (const link of await landlordSignup.all()) {
+      await expect(link).toHaveAttribute("href", "/signup?path=self_managing&lang=es-MX");
+      await expect(link).toHaveAttribute("lang", "es-MX");
+    }
+    const footerSignup = page.locator("footer").getByRole("link", { name: "Comenzar gratis", exact: true });
+    await expect(footerSignup).toHaveAttribute("href", "/signup?path=self_managing&lang=es-MX");
+    await footerSignup.press("Enter");
+    await expect(page).toHaveURL("/signup?path=self_managing&lang=es-MX");
+    await expect(page.getByRole("heading", { name: "Crea tu cuenta de arrendador", exact: true })).toBeVisible();
+    await expect(page.locator('input[name="customerPath"]')).toHaveValue("self_managing");
+    await expect(page.locator('input[name="plan"], input[name="country"], input[name="period"]')).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Iniciar sesión", exact: true }))
+      .toHaveAttribute("href", "/login?next=%2Fonboarding%2Flandlord&lang=es-MX");
+
+    await page.goto("/landlords?lang=es-MX&lang=en-US");
+    await expect(page.getByRole("link", { name: "Set up my rental", exact: true }).first())
+      .toHaveAttribute("href", "/signup?path=self_managing");
+    await expect(page.locator("footer").getByRole("link", { name: "Start free", exact: true }))
+      .toHaveAttribute("href", "/signup?path=self_managing");
+  });
+
+  test("pricing carries country and interval into an accessible signup form", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/pricing");
+    await page.getByRole("button", { name: "Canada", exact: true }).click();
+    await page.getByRole("button", { name: "Annual", exact: true }).click();
+    await page.getByRole("link", { name: "Start with Pro", exact: true }).click();
+    await expect(page.getByText("Pro · Canada", { exact: true })).toBeVisible();
+    await expect(page.getByText(/CAD \/ year.*plan preference/)).toBeVisible();
+    await page.getByLabel("What would you like to manage?").selectOption("property_manager");
+    await page.getByLabel("Work email").fill("invalid-email");
+    await page.getByLabel("Password", { exact: true }).fill("short");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+    await expect(page.getByLabel("Work email")).toHaveValue("invalid-email");
+    await expect(page.getByLabel("Work email")).toHaveAttribute("aria-describedby", "signup-email-error");
+    await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-describedby", /signup-password-error/);
+  });
+
   test("desktop navigation reaches the marketing pages and rental search", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     for (const [label, path] of [

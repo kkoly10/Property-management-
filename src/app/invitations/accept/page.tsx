@@ -1,17 +1,22 @@
 import { KeyRound } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Wordmark } from "@/components/brand/wordmark";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { RelationshipInvitationAcceptance } from "./relationship-invitation-acceptance";
+import { invitationCopy } from "./invitation-copy";
 
 export const dynamic = "force-dynamic";
 
 export default async function RelationshipInvitationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string; lang?: string | string[] }>;
 }) {
+  const { token, lang } = await searchParams;
+  const locale = authEntryLocale(lang);
+  const copy = invitationCopy[locale];
   /*
    * Without a configured backend this page used to crash with a 500 before it rendered a single
    * element — which made it, together with the other invitation screen, one of only two surfaces in
@@ -24,14 +29,14 @@ export default async function RelationshipInvitationPage({
    */
   if (!getPublicSupabaseConfig()) {
     return (
-      <main className="min-h-screen bg-[#f6f8fb] gutter-5 py-5 lg:py-10">
+      <main lang={locale} className="min-h-screen bg-[#f6f8fb] gutter-5 py-5 lg:py-10">
         <div className="mx-auto max-w-xl space-y-8">
           <Wordmark />
           <Card>
             <CardHeader>
               <span className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground"><KeyRound className="h-6 w-6" /></span>
-              <CardTitle>Portal activation unavailable</CardTitle>
-              <CardDescription>This invitation cannot be opened right now. Request a new invitation from your property team, or try the link again shortly.</CardDescription>
+              <CardTitle>{copy.unavailableTitle}</CardTitle>
+              <CardDescription>{copy.unavailableDetail}</CardDescription>
             </CardHeader>
           </Card>
         </div>
@@ -39,19 +44,19 @@ export default async function RelationshipInvitationPage({
     );
   }
 
-  const [{ token }, supabase] = await Promise.all([searchParams, createClient()]);
+  const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   return (
-    <main className="min-h-screen bg-[#f6f8fb] gutter-5 py-5 lg:py-10">
+    <main lang={locale} className="min-h-screen bg-[#f6f8fb] gutter-5 py-5 lg:py-10">
       <div className="mx-auto max-w-xl space-y-8">
         <Wordmark />
         <Card>
           <CardHeader>
             <span className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-secondary text-secondary-foreground"><KeyRound className="h-6 w-6" /></span>
-            <CardTitle>Activate your portal</CardTitle>
-            <CardDescription>This 72-hour invitation links your account to the resident or owner record your property team invited.</CardDescription>
+            <CardTitle>{copy.title}</CardTitle>
+            <CardDescription>{copy.description}</CardDescription>
           </CardHeader>
-          <CardContent><RelationshipInvitationAcceptance token={token ?? null} signedIn={Boolean(auth.user)} /></CardContent>
+          <CardContent><RelationshipInvitationAcceptance token={token ?? null} signedIn={Boolean(auth.user)} locale={locale} /></CardContent>
         </Card>
       </div>
     </main>

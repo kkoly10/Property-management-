@@ -32,8 +32,8 @@ function secondLink() {
   return new URLSearchParams(url.hash.slice(1)).get("sign_in")!;
 }
 
-function post(body: object, host = "crecyliving.com") {
-  return POST(new Request(`https://${host}/api/v1/rental-agreements/claim?surface=participant`, {
+function post(body: object, host = "crecyliving.com", query = "") {
+  return POST(new Request(`https://${host}/api/v1/rental-agreements/claim?surface=participant${query}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }));
 }
@@ -63,6 +63,19 @@ describe("first-time agreement claim", () => {
     expect(dependencies.caller).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["&lang=es-MX", { locale: "es-MX" }],
+    ["&lang=es-MX&lang=en-US", {}],
+    ["&lang=fr-CA", {}],
+  ] as const)("applies only an explicit supported presentation choice to the exact recipient (%s)", async (query, presentation) => {
+    const response = await post({ token }, "crecyliving.com", query);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ emailRequested: true });
+    expect(dependencies.sendSignIn).toHaveBeenCalledExactlyOnceWith({ email, tokenHash, agreementId: id, invitationHash, ...presentation });
+    expect(dependencies.verifyOtp).not.toHaveBeenCalled();
+    expect(dependencies.caller).not.toHaveBeenCalled();
+  });
+
   it("blocks the wrong origin, expired invitations, and signed-out ID-only requests", async () => {
     expect((await post({ token }, "app.crecyos.com")).status).toBe(404);
     expect(dependencies.service).not.toHaveBeenCalled();
@@ -78,6 +91,26 @@ describe("first-time agreement claim", () => {
     expect((await post({ token })).status).toBe(404);
     expect(dependencies.sendSignIn).not.toHaveBeenCalled();
     expect(dependencies.caller).not.toHaveBeenCalled();
+  });
+
+  it("binds two invitations for the same agreement to separate renters", async () => {
+    const coEmail = "co-lessee@example.test";
+    const coToken = "c".repeat(64);
+    const coHash = createHash("sha256").update(coToken).digest("hex");
+    dependencies.service.mockImplementation(async (_name, { p_token_hash }) => ({
+      data: { agreementId: id, expectedEmail: p_token_hash === coHash ? coEmail : email, throttled: false },
+    }));
+    expect((await post({ token })).status).toBe(202);
+    expect((await post({ token: coToken })).status).toBe(202);
+    expect(dependencies.sendSignIn).toHaveBeenNthCalledWith(1, { email, tokenHash, agreementId: id, invitationHash });
+    expect(dependencies.sendSignIn).toHaveBeenNthCalledWith(2, { email: coEmail, tokenHash, agreementId: id, invitationHash: coHash });
+
+    dependencies.getUser.mockResolvedValueOnce({ data: { user: authRecipient } });
+    expect((await post({ token: coToken })).status).toBe(404);
+    dependencies.getUser.mockResolvedValue({ data: { user: { ...authRecipient, email: coEmail } } });
+    expect((await post({ token })).status).toBe(404);
+    expect(dependencies.caller).not.toHaveBeenCalled();
+    expect((await post({ token: coToken })).status).toBe(200);
   });
 
   it("checks the exact verified-account receipt and offers retry after ambiguous success", async () => {

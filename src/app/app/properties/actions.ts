@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
 import { createClient } from "@/lib/supabase/server";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { unitSchema } from "@/lib/validation/portfolio";
 
 export async function createUnitAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
@@ -23,6 +24,10 @@ export async function createUnitAction(_previousState: ActionState, formData: Fo
       p_idempotency_key: result.data.idempotencyKey,
     });
     if (error) {
+      if (error.message === mixedHomeInventoryCode) return { status: "error", message: mixedHomeInventoryCopy["en-US"] };
+      if (error.message === "WORKSPACE_NEW_WORK_UNAVAILABLE") {
+        return { status: "error", message: "This workspace has stopped accepting new units." };
+      }
       const message = error.message === "PLAN_UNAVAILABLE"
         ? "Your workspace cannot add units on its current subscription. Ask an owner or administrator to open subscription settings."
         : error.message;

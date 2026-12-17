@@ -20,3 +20,11 @@ export const recordOwnerRemittanceSchema = z.object({
 });
 
 export type RecordOwnerRemittanceInput = z.infer<typeof recordOwnerRemittanceSchema>;
+
+export const ownerRemittanceActorHeader = "x-crecy-expected-actor-id";
+export const ownerRemittanceReceiptSchema = z.object({
+  remittanceId: z.uuid(), publicReference: z.string().min(1), statementSnapshotId: z.uuid().nullable(), journalTransactionId: z.uuid(),
+  amountMinor: z.int().positive(), currencyCode: z.string().regex(/^[A-Z]{3}$/), paidOn: isoDate,
+  availableOwnerPayableMinor: z.int().nonnegative(),
+});
+export const ownerRemittanceRejectionSchema = z.object({ code: z.literal("OWNER_REMITTANCE_REJECTED"), error: z.string().min(1) });

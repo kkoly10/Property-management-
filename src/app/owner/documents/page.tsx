@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecipientDeliveryRegisterNavigation } from "@/app/documents/recipient-delivery-register-navigation";
 import { ArrowLeft, BadgeCheck, CircleAlert, Download, FileText, PenLine, ShieldCheck } from "lucide-react";
 import { DocumentAcknowledgeForm } from "@/app/documents/document-acknowledge-form";
 import { EmptyState } from "@/components/crecy/empty-state";
@@ -7,55 +8,63 @@ import { OwnerShell } from "@/components/owner/owner-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientDocumentDeliveries } from "@/lib/data/documents";
+import { portalHref } from "@/lib/portal-href";
+import { ownerDeliveryLabel, ownerDocumentCopy } from "./document-copy";
 
 export const dynamic = "force-dynamic";
 
-const titleCase = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
-const delivered = (value: string | null) => value
-  ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value))
-  : "Delivery pending";
+const documentsPath = "/owner/documents";
 
-export default async function OwnerDocumentsPage() {
-  const deliveries = await getRecipientDocumentDeliveries("owner_entity");
+export default async function OwnerDocumentsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { lang, delivery, after } = await searchParams;
+  const locale = authEntryLocale(lang);
+  const spanish = locale === "es-MX";
+  const copy = ownerDocumentCopy[locale];
+  const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" });
+  const deliveries = await getRecipientDocumentDeliveries("owner_entity", { delivery, after });
+  const { total } = deliveries;
 
   return (
-    <OwnerShell chromeTitle="Ownership records" chromeDescription="Delivered documents, signatures, and certificates">
-      <div className="space-y-7">
+    <OwnerShell chromeTitle={copy.chromeTitle} chromeDescription={copy.chromeDescription} chromeLocale={locale}>
+      <div lang={locale} className="space-y-7">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
-          <Link href="/owner"><ArrowLeft aria-hidden="true" className="h-4 w-4" />Owner overview</Link>
+          <Link href={portalHref("/owner", locale)}><ArrowLeft aria-hidden="true" className="h-4 w-4" />{copy.overview}</Link>
         </Button>
 
         <PageHeader
-          context="Ownership document register"
-          title="Documents delivered to you"
-          description="Review the exact versions shared with your ownership, acknowledge receipt, and retain signature certificates as durable evidence."
-          meta={`${deliveries.items.length} ${deliveries.items.length === 1 ? "delivery record" : "delivery records"}`}
+          context={copy.context}
+          title={copy.title}
+          description={copy.description}
+          meta={total === null ? undefined : copy.count(total)}
         />
 
         {deliveries.mode === "setup" ? (
           <Alert variant="info">
             <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Documents preview</AlertTitle>
-            <AlertDescription>This sample shows delivered documents until Supabase is connected.</AlertDescription>
+            <AlertTitle>{copy.preview}</AlertTitle>
+            <AlertDescription>{copy.previewDetail}</AlertDescription>
           </Alert>
         ) : null}
 
         {deliveries.mode === "error" ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Documents unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {deliveries.requestId}.</AlertDescription>
+            <AlertTitle>{copy.unavailable}</AlertTitle>
+            <AlertDescription>{copy.refresh}{deliveries.requestId ? ` ${copy.request(deliveries.requestId)}` : null}</AlertDescription>
           </Alert>
         ) : null}
 
         {deliveries.items.length ? (
-          <section aria-label="Owner document register" className="overflow-hidden border-y bg-card sm:rounded-xl sm:border">
+          <section aria-label={copy.register} className="overflow-hidden border-y bg-card sm:rounded-xl sm:border">
             <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(150px,.55fr)_minmax(170px,.65fr)_auto] gap-4 border-b bg-[var(--surface-subtle)]/70 px-6 py-3 text-xs font-medium text-muted-foreground lg:grid">
-              <span>Document</span>
-              <span>Delivery</span>
-              <span>Record state</span>
-              <span className="text-right">Actions</span>
+              <span>{copy.document}</span>
+              <span>{copy.delivery}</span>
+              <span>{copy.record}</span>
+              <span className="text-right">{copy.actions}</span>
             </div>
             <div className="divide-y">
               {deliveries.items.map((item) => {
@@ -67,41 +76,48 @@ export default async function OwnerDocumentsPage() {
                       <div className="flex items-start gap-3">
                         <FileText aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                         <div className="min-w-0">
-                          <h2 className="font-semibold tracking-[-0.01em]">{item.title}</h2>
-                          <p className="mt-1 text-xs text-muted-foreground">{titleCase(item.documentType)}{item.versionNumber ? ` · Version ${item.versionNumber}` : ""}</p>
+                          <h2 className="font-semibold tracking-[-0.01em]">
+                            {deliveries.mode === "ready" && !deliveries.isExact ? (
+                              <Link className="hover:underline" href={{ pathname: documentsPath,
+                                query: { delivery: item.deliveryId, ...(spanish && { lang: locale }) } }}>
+                                {item.title}
+                              </Link>
+                            ) : item.title}
+                          </h2>
+                          <p className="mt-1 text-xs text-muted-foreground">{ownerDeliveryLabel(item.documentType, locale)}{item.versionNumber ? ` · ${copy.version(item.versionNumber)}` : ""}</p>
                         </div>
                       </div>
                     </div>
 
                     <div>
-                      <p className="text-xs text-muted-foreground lg:hidden">Delivery</p>
-                      <p className="mt-1 text-sm font-medium lg:mt-0">{delivered(item.deliveredAt)}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{titleCase(item.status)}</p>
+                      <p className="text-xs text-muted-foreground lg:hidden">{copy.delivery}</p>
+                      <p className="mt-1 text-sm font-medium lg:mt-0">{item.deliveredAt ? date.format(new Date(item.deliveredAt)) : copy.deliveryPending}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{ownerDeliveryLabel(item.status, locale)}</p>
                     </div>
 
                     <div>
-                      <p className="mb-2 text-xs text-muted-foreground lg:hidden">Record state</p>
+                      <p className="mb-2 text-xs text-muted-foreground lg:hidden">{copy.record}</p>
                       {signed ? (
-                        <Badge variant="success"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />Signed</Badge>
+                        <Badge variant="success"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />{copy.signed}</Badge>
                       ) : acknowledged ? (
-                        <Badge variant="success"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />Acknowledged</Badge>
-                      ) : <Badge variant="warning">{item.signable ? "Signature requested" : item.signatureRequested ? "Signing unavailable" : "Awaiting response"}</Badge>}
+                        <Badge variant="success"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge>
+                      ) : <Badge variant="warning">{item.signable ? copy.signatureRequested : item.signatureRequested ? copy.signingUnavailable : copy.awaitingResponse}</Badge>}
                     </div>
 
                     <div className="grid gap-2 sm:flex sm:flex-wrap lg:max-w-[210px] lg:justify-end">
                       {item.downloadable ? (
                         <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
-                          <Link href={`/api/v1/document-deliveries/${item.deliveryId}/download`}><Download aria-hidden="true" className="h-4 w-4" />Download</Link>
+                          <Link href={`/api/v1/document-deliveries/${item.deliveryId}/download`}><Download aria-hidden="true" className="h-4 w-4" />{copy.download}</Link>
                         </Button>
                       ) : null}
                       {signed ? (
                         <Button asChild size="sm" variant="secondary" className="w-full sm:w-auto">
-                          <Link href={`/documents/${item.deliveryId}/certificate`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />Certificate</Link>
+                          <Link href={`/documents/${item.deliveryId}/certificate`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />{copy.certificate}</Link>
                         </Button>
                       ) : (
                         <>
                           {item.signable ? <Button asChild size="sm" className="w-full sm:w-auto">
-                            <Link href={`/documents/${item.deliveryId}/sign`}><PenLine aria-hidden="true" className="h-4 w-4" />Review &amp; sign</Link>
+                            <Link href={`/documents/${item.deliveryId}/sign`}><PenLine aria-hidden="true" className="h-4 w-4" />{copy.sign}</Link>
                           </Button> : null}
                           <DocumentAcknowledgeForm
                             deliveryId={item.deliveryId}
@@ -109,6 +125,7 @@ export default async function OwnerDocumentsPage() {
                             evidenceHash={item.sha256Hex}
                             acknowledged={acknowledged}
                             disabled={deliveries.mode !== "ready"}
+                            locale={locale}
                           />
                         </>
                       )}
@@ -118,11 +135,12 @@ export default async function OwnerDocumentsPage() {
               })}
             </div>
           </section>
-        ) : deliveries.mode !== "error" ? (
+        ) : deliveries.mode !== "error" && !deliveries.isExact && !deliveries.invalidCursor ? (
           <div className="border-y bg-card sm:rounded-xl sm:border">
-            <EmptyState icon={FileText} title="No documents delivered" description="Documents your operator delivers to your exact owner relationship will appear in this register." className="py-14" />
+            <EmptyState icon={FileText} title={copy.empty} description={copy.emptyDetail} className="py-14" />
           </div>
         ) : null}
+        <RecipientDeliveryRegisterNavigation path={documentsPath} relationshipType="owner_entity" deliveries={deliveries} locale={locale} />
       </div>
     </OwnerShell>
   );

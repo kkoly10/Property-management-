@@ -1,75 +1,51 @@
-import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { replayCurrentSchema, withLocalPostgres } from "./validate-rental-application-local-postgres.mjs";
 
-// Nonproduction PostgreSQL 17 migration replay. Every write is guarded by an
-// exact localhost cluster identity and isolated per-run database.
-const root = resolve(import.meta.dirname, "..");
-const bin = "/opt/homebrew/opt/postgresql@17/bin";
-const env = { ...process.env, PGHOST: "127.0.0.1", PGPORT: "55439", PGDATABASE: "postgres" };
-function execute(binary, args, input) {
-  const result = spawnSync(`${bin}/${binary}`, args, {
-    encoding: "utf8", env, input, timeout: 45000, maxBuffer: 4 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    throw new Error(`${binary}: ${result.stderr || result.error || "unknown failure"}`);
+await withLocalPostgres(({ psql, postgres }) => {
+  const database = "crecy_schema_qualification";
+  psql("postgres", `create database ${database}`);
+  const migrations = replayCurrentSchema(psql, database);
+  const { publicTables, activationGuard, episodeGuard, possessionGuard, oldPossessionIndex, grantMismatches } = JSON.parse(psql(database, `
+    with expected_grants (role, signature, allowed) as (values
+      ('authenticated', 'public.sign_document(uuid,uuid,text,boolean,text,boolean,text,text,text,text)', false),
+      ('service_role', 'public.sign_reviewed_document(uuid,uuid,uuid,uuid,text,text,text,text)', true),
+      ('authenticated', 'public.get_operator_payment_export(date,date,uuid,uuid)', false),
+      ('authenticated', 'public.get_operator_payment_export_for_organization(uuid,date,date,uuid,uuid)', true),
+      ('service_role', 'public.complete_notification_job(uuid,text,text)', false),
+      ('service_role', 'public.fail_notification_job(uuid,text,boolean)', false),
+      ('service_role', 'public.complete_document_scan(uuid,text,text,text,text)', false),
+      ('service_role', 'public.fail_document_scan(uuid,text,boolean)', false),
+      ('service_role', 'public.complete_notification_attempt(uuid,text,text,text)', true),
+      ('service_role', 'public.fail_notification_attempt(uuid,text,text,boolean)', true),
+      ('service_role', 'public.complete_document_scan_attempt(uuid,text,text,text,text,text)', true),
+      ('service_role', 'public.fail_document_scan_attempt(uuid,text,text,boolean)', true),
+      ('authenticated', 'public.activate_homeowner_lease_setup(uuid,uuid,integer,boolean,boolean)', false),
+      ('authenticated', 'public.activate_homeowner_lease_episode(uuid,uuid,uuid,integer,boolean,boolean)', true),
+      ('authenticated', 'public.issue_rental_application_agreement(uuid,uuid,uuid,integer,uuid,uuid,integer,boolean)', false),
+      ('authenticated', 'public.send_rental_application_agreement(uuid,uuid,uuid,integer,integer,uuid,uuid,integer,boolean,boolean)', true)
+    )
+    select jsonb_build_object(
+      'publicTables', (select count(*) from pg_tables where schemaname='public'),
+      'activationGuard', exists (select 1 from pg_trigger
+        where tgrelid='public.tenancies'::regclass
+          and tgname='rental_application_tenancy_activation_guard' and tgdeferrable and tginitdeferred),
+      'episodeGuard', exists (select 1 from pg_constraint
+        where conrelid='public.tenancies'::regclass
+          and conname='tenancies_unit_reservation_dates_excl' and contype='x' and convalidated),
+      'possessionGuard', exists (select 1 from pg_index
+        where indrelid='public.tenancies'::regclass and indisvalid and indisunique
+          and indexrelid=to_regclass('public.tenancies_unit_one_physical_possession')),
+      'oldPossessionIndex', to_regclass('public.tenancies_unit_active_unique') is not null,
+      'grantMismatches', (select coalesce(jsonb_agg(to_jsonb(g) order by role, signature), '[]')
+        from expected_grants g where
+          (has_function_privilege(role, to_regprocedure(signature), 'EXECUTE') is true) is distinct from allowed)
+    )
+  `));
+  if (!publicTables || !activationGuard || !episodeGuard || !possessionGuard || oldPossessionIndex) {
+    throw new Error("Current PostgreSQL schema is missing required tenancy guards.");
   }
-  return result.stdout.trim();
-}
-function query(db, sql) {
-  return execute("psql", ["-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", sql]);
-}
-function replay(db, sql, label) {
-  try {
-    execute("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", db, "-f", "-"], sql);
-  } catch (err) {
-    throw new Error(`Isolated PostgreSQL replay failed at ${label}: ${err.message}`);
+  if (grantMismatches.length) {
+    throw new Error(`Unexpected effective PostgreSQL RPC grants: ${JSON.stringify(grantMismatches)}`);
   }
-}
-const location = query("postgres", "select current_setting('data_directory')");
-if (location !== "/tmp/crecy-b4-local-pg-guard") {
-  throw new Error("Refusing replay: PostgreSQL target is not the known isolated B4 cluster.");
-}
-const source = readFileSync(resolve(root, "scripts/validate-schema.mjs"), "utf8");
-const prelude = source.match(/async function prepareSupabasePrelude\(db\)\s*\{\s*await db\.exec\(`([\s\S]*?)`\);\s*\}/)?.[1];
-if (!prelude) throw new Error("Could not recover the existing Supabase test prelude.");
-const pathByVariable = new Map(
-  [...source.matchAll(/const (\w+Sql) = await readFile\(resolve\(root, "([^"]+)"\), "utf8"\);/g)]
-    .map((match) => [match[1], match[2]]),
-);
-const beginning = source.indexOf("async function validateRecurringCharges()");
-const end = source.indexOf("  const admin = ", beginning);
-if (beginning < 0 || end < 0) throw new Error("Current migration replay section not found.");
-const migrations = [...source.slice(beginning, end).matchAll(/await db\.exec\((\w+Sql)\);/g)]
-  .map((match) => match[1]);
-const missing = migrations.filter((name) => !pathByVariable.has(name));
-if (missing.length || !migrations.includes("rentalApplicationSql")) {
-  throw new Error(`Incomplete migration plan: ${missing.join(",")}`);
-}
-const db = `crecy_b4_schema_${process.pid}`;
-let created = false;
-try {
-  execute("createdb", ["--maintenance-db=postgres", db]);
-  created = true;
-  replay(db, "create extension if not exists citext; create extension if not exists pgcrypto;", "extensions");
-  // Database roles are cluster-global and survive dropping the prior fixture DB.
-  const roleSafePrelude = prelude.replace(/create role (anon|authenticated|service_role) nologin;/g,
-    (_match, role) => `do $$ begin if not exists(select 1 from pg_roles where rolname='${role}') then execute 'create role ${role} nologin'; end if; end $$;`);
-  replay(db, roleSafePrelude, "Supabase test prelude");
-  for (const name of migrations) {
-    replay(db, readFileSync(resolve(root, pathByVariable.get(name)), "utf8"), name);
-  }
-  const tables = query(db, "select count(*) from pg_tables where schemaname='public'");
-  const guard = query(db, "select count(*) from pg_trigger where tgname='rental_application_tenancy_activation_guard' and tgdeferrable and tginitdeferred");
-  // Finance replay contains 70 public tables; the separate authority fixture has 91.
-  if (Number(tables) < 65 || Number(guard) !== 1) {
-    throw new Error(`Incomplete real PostgreSQL schema: ${tables} tables / ${guard} deferred guards`);
-  }
-  console.log(JSON.stringify({
-    postgresFullSchemaApplied: true, replayedMigrations: migrations.length,
-    publicTables: Number(tables), applicationDeferredGuardInstalled: true,
-    transactionalLifecycleCertified: false, concurrencyCertified: false,
-  }));
-} finally {
-  if (created) execute("dropdb", ["--maintenance-db=postgres", db]);
-}
+  console.log(JSON.stringify({ postgres, migrations, publicTables, activationGuard, episodeGuard,
+    possessionGuard, oldPossessionIndex, contractedGrantsPassed: true }));
+});

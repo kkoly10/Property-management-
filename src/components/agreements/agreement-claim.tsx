@@ -5,16 +5,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { participantAgreementClaimPath, participantAgreementPath } from "@/lib/auth/participant-agreement-path";
+import { PARTICIPANT_AGREEMENT_COPY } from "./participant-agreement-copy";
 
 const claim = z.object({ agreementId: z.uuid(), claimed: z.literal(true), replayed: z.boolean() });
 
-export function AgreementClaim({ agreementId }: { agreementId?: string }) {
+type ClaimMessage = "claimInvalid" | "claimMail" | "claimLinkUnavailable" | "claimUnavailable" | "claimError";
+
+export function AgreementClaim({ agreementId, initialLocale = "en-US" }: { agreementId?: string; initialLocale?: AuthEntryLocale }) {
   const router = useRouter();
+  const [locale, setLocale] = useState(initialLocale);
+  const copy = PARTICIPANT_AGREEMENT_COPY[locale];
   const inFlight = useRef(false);
   const [token, setToken] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "busy" | "mail" | "error">("loading");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<ClaimMessage | null>(null);
   useEffect(() => {
     let disposed = false;
     queueMicrotask(() => {
@@ -32,19 +39,28 @@ export function AgreementClaim({ agreementId }: { agreementId?: string }) {
         setState("ready");
       } else {
         setState("error");
-        setMessage("Open the signing invitation from your email. If the link has expired, contact your landlord for a new invitation.");
+        setMessage("claimInvalid");
       }
     });
     return () => { disposed = true; };
   }, [agreementId]);
 
+  function switchLanguage() {
+    if (state === "loading" || inFlight.current) return;
+    const next = locale === "es-MX" ? "en-US" : "es-MX";
+    // The already scrubbed credential stays in memory. Changing copy does not reload or resubmit.
+    window.history.replaceState(null, "", participantAgreementClaimPath(next, agreementId));
+    setLocale(next);
+  }
+
   async function open() {
     if (inFlight.current || (!agreementId && !token)) return;
     inFlight.current = true;
     setState("busy");
-    setMessage("");
+    setMessage(null);
     try {
-      const response = await fetch("/api/v1/rental-agreements/claim?surface=participant", {
+      const claimPath = "/api/v1/rental-agreements/claim?surface=participant";
+      const response = await fetch(locale === "es-MX" ? `${claimPath}&lang=es-MX` : claimPath, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(agreementId ? (signIn ? { agreementId, signIn } : { agreementId }) : { token }),
       });
@@ -53,36 +69,36 @@ export function AgreementClaim({ agreementId }: { agreementId?: string }) {
       if (response.ok && receipt.success && (!agreementId || receipt.data.agreementId === agreementId)) {
         setToken(null);
         setSignIn(null);
-        router.replace(`/documents/agreements/${receipt.data.agreementId}`);
+        router.replace(participantAgreementPath(locale, receipt.data.agreementId));
         return;
       }
       if (response.status === 202 && data?.emailRequested === true && !agreementId) {
         setState("mail");
-        setMessage("Check the email address you used to apply for a Crecy sign-in link. You can open it on a different device.");
+        setMessage("claimMail");
         return;
       }
       setState("error");
-      setMessage(response.status === 404
-        ? signIn
-          ? "This sign-in link is unavailable. Open the first invitation in a private browser window to request another sign-in email. If the invitation expired, contact your landlord."
-          : "This invitation may have expired, or you may be signed in with a different email. Open the invitation in a private browser window to use the email from your application. If the link has expired, contact your landlord for a new invitation."
-        : "Signing access could not be confirmed. Try again in a minute.");
+      setMessage(response.status === 404 ? (signIn ? "claimLinkUnavailable" : "claimUnavailable") : "claimError");
     } catch {
       setState("error");
-      setMessage("Signing access could not be confirmed. Try again in a minute.");
+      setMessage("claimError");
     } finally {
       inFlight.current = false;
     }
   }
 
-  return <div className="mx-auto max-w-xl space-y-4">
-    <h1 className="text-3xl font-semibold tracking-tight">Open your rental agreement</h1>
-    <p className="text-sm text-muted-foreground">Use the verified email from your application to review and sign this agreement.</p>
-    {state === "loading" && <p role="status">Preparing your invitation…</p>}
-    {message && <p role={state === "error" ? "alert" : "status"} className="text-sm">{message}</p>}
+  return <div lang={locale} className="mx-auto max-w-xl space-y-4">
+    <Button type="button" variant="outline" lang={locale === "es-MX" ? "en" : "es-MX"}
+      disabled={state === "loading" || state === "busy"} onClick={switchLanguage}>
+      {locale === "es-MX" ? "English" : "Español (México)"}
+    </Button>
+    <h1 className="text-3xl font-semibold tracking-tight">{copy.claimTitle}</h1>
+    <p className="text-sm text-muted-foreground">{copy.claimHelp}</p>
+    {state === "loading" && <p role="status">{copy.claimLoading}</p>}
+    {message && <p role={state === "error" ? "alert" : "status"} className="text-sm">{copy[message]}</p>}
     {state !== "loading" && (token || agreementId) && <Button type="button" disabled={state === "busy"} onClick={() => void open()}>
-      {state === "busy" ? "Checking access…" : state === "mail" ? "Request another sign-in link" : "Continue to agreement"}
+      {state === "busy" ? copy.claimBusy : state === "mail" ? copy.claimRetry : copy.claimContinue}
     </Button>}
-    <p><Link className="text-sm underline" href="/documents/agreements">My rental agreements</Link></p>
+    <p><Link className="text-sm underline" href={participantAgreementPath(locale)}>{copy.claimList}</Link></p>
   </div>;
 }

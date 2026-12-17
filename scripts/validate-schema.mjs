@@ -1,3 +1,16 @@
+import { validateVendorSettlement } from "./validate-vendor-settlement.mjs";
+import { validatePortfolioExport } from "./validate-portfolio-export.mjs";
+import { validateAssistedImplementation } from "./validate-assisted-implementation.mjs";
+import { validateAssistedCutover } from "./validate-assisted-cutover.mjs";
+import { validateInspectionTemplates } from "./validate-inspection-templates.mjs";
+import { validateWorkspaceClosureWorkerCounts } from "./validate-workspace-closure-worker-counts.mjs";
+import { validateUnappliedRentCash } from "./validate-unapplied-rent-cash.mjs";
+import { validateOnboardingSetup } from "./validate-onboarding-setup.mjs";
+import { validateOnboardingInputDrafts } from "./validate-onboarding-input-drafts.mjs";
+import { validateOperationalQueues } from "./validate-operational-queues.mjs";
+import { validateEnterpriseAssessment } from "./validate-enterprise-assessment.mjs";
+import { validateOperationalFollowUps } from "./validate-operational-follow-ups.mjs";
+import { validateFinanceContinuity } from "./validate-finance-continuity.mjs";
 import { validateHomeownerLease } from "./validate-homeowner-lease.mjs";
 import { validateHomeownerRental } from "./validate-homeowner-rental.mjs";
 import { validateSharedListing } from "./validate-shared-listing.mjs";
@@ -20,6 +33,7 @@ import { validatePrivacyFulfillment } from "./validate-privacy-fulfillment.mjs";
 import { validateTenancyDeposit } from "./validate-tenancy-deposit.mjs";
 import { readFile } from "node:fs/promises";
 import { validateRentalAgreements } from "./validate-rental-agreements.mjs";
+import { validateRentalAgreementWorkspaceBindingUpgrade } from "./validate-rental-agreement-workspace-bindings.mjs";
 import { proveSelectedApplicationAgreement, validateFirstTimeAgreementSigning } from "./validate-first-time-agreement-signing.mjs";
 import { validateDocumentSigningBoundary } from "./validate-document-signing.mjs";
 import { validateRuntimeReliability } from "./validate-runtime-reliability.mjs";
@@ -6436,9 +6450,54 @@ async function validateRecurringCharges() {
       assert, expectDatabaseError, assertListingPaused: true,
     }),
   }) });
-  const tenancyMoveIn = await validateTenancyMoveIn(db, { assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true });
+  for (const filename of [
+    "20261204010300_enforce_listing_availability.sql",
+    "20261204010310_release_unstarted_reservation.sql",
+    "20261204010320_enable_professional_listing_inboxes.sql",
+    "20261204010510_record_tenancy_condition_inspections.sql",
+    "20261204020600_share_finalized_condition_inspections.sql",
+    "20261204020610_link_inspection_evidence.sql",
+    "20261204020640_create_repair_from_inspection.sql",
+    "20261204020650_compare_finalized_condition_inspections.sql",
+    "20261204020660_share_inspection_deposit_notices.sql",
+    "20261204020680_reuse_condition_checklist_templates.sql",
+    "20261204020720_use_property_date_for_existing_lease.sql",
+    "20261204020730_pin_existing_lease_document_version.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261210200400_page_tenancy_move_in_history.sql"), "utf8"));
+  const tenancyMoveIn = await validateTenancyMoveIn(db, {
+    assert, expectDatabaseError, migrationsApplied: true, assertResidentChecklist: true, assertListingAvailability: true,
+    assertConditionInspection: true, assertInspectionDelivery: true, assertInspectionEvidence: true, assertInspectionRepair: true,
+    assertInspectionComparison: true, assertDepositNotices: true, assertDirectSignedVersion: true, assertHistoryPage: true,
+  });
   const tenancyRenewal = await validateTenancyRenewal(db, { assert, expectDatabaseError, createOrganizationAsServer });
-  const signedImport = await validateImportedTenancyAgreement(db, { assert, expectDatabaseError });
+  const signedImport = await validateImportedTenancyAgreement(db, {
+    assert, expectDatabaseError, assertReservationRelease: true, assertProfessionalListing: true,
+  });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020100_convert_professional_contact_applications.sql"), "utf8"));
+  const professionalApplication = await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020110_name_verified_application_co_lessees.sql"), "utf8"));
+  const namedCoLesseeAgreement = await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, namedCoLessee: true });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020120_delegate_professional_lease_preparation.sql"), "utf8"));
+  const delegatedAgreement = await validateFirstTimeAgreementSigning(db, {
+    assert, expectDatabaseError, professional: true, namedCoLessee: true, delegatedPreparation: true,
+  });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020130_claim_joint_first_time_agreement_signers.sql"), "utf8"));
+  const jointFirstTimeAgreement = await validateFirstTimeAgreementSigning(db, {
+    assert, expectDatabaseError, professional: true, jointFirstTime: true, assertNotifications: true,
+  });
+  await db.exec("reset role");
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020330_fence_workspace_public_leasing_admission.sql"), "utf8"));
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204020500_page_signed_agreement_choices.sql"), "utf8"));
+  const signedImportChoices = await validateImportedTenancyAgreement(db, {
+    assert, expectDatabaseError, migrationsApplied: true, assertChoicePages: true, fixtureSlug: "paged-import-agreement-fixture",
+  });
   const maintenanceCostApproval = await validateMaintenanceCostApproval(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId,
     propertyId: property.propertyId, tenancyId: activation.tenancyId, admin,
@@ -6447,6 +6506,7 @@ async function validateRecurringCharges() {
   await validatePlatformBilling(db);
   await db.exec(organizationClosureDepositsSql);
   await db.exec(workspaceClosureReviewSql);
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204010610_include_open_operations_in_closure_readiness.sql"), "utf8"));
   await validateOrganizationClosure(db);
   // Exercise the legacy fixture paths before retiring the unfenced worker commands.
   await validateRuntimeReliability(db, {
@@ -6459,8 +6519,134 @@ async function validateRecurringCharges() {
   const privacyFulfillment = await validatePrivacyFulfillment(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
   });
+  const financeContinuity = await validateFinanceContinuity(db, { assert, expectDatabaseError });
+  const unappliedRentCash = await validateUnappliedRentCash(db, { assert, expectDatabaseError });
+  await db.exec("reset role");
+  for (const filename of [
+    "20261204020620_record_external_vendor_settlement.sql",
+    "20261204020630_include_unapplied_and_vendor_closure_balances.sql",
+    "20261204020300_prepare_portfolio_export.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  const vendorSettlement = await validateVendorSettlement(db, {
+    assert, expectDatabaseError, organizationId: organization.organizationId, workOrderId: workOrder.workOrderId, admin, outsider: resident,
+  });
+  const portfolioExport = await validatePortfolioExport(db);
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261204010500_record_operational_follow_ups.sql"), "utf8"));
+  const operationalFollowUps = await validateOperationalFollowUps(db, {
+    assert, expectDatabaseError, organizationId: organization.organizationId, otherOrganizationId: ctxOrgB.organizationId,
+    propertyId: property.propertyId, admin, resident, workOrderId: costGuardWorkOrder.workOrderId,
+    conversationId: residentConversation.conversationId,
+  });
+  for (const filename of [
+    "20261204010100_scope_operational_queues.sql",
+    "20261204010101_index_rental_case_queues.sql",
+    "20261204010102_page_rental_conversation_history.sql",
+    "20260918163000_signup_activation_throttle.sql",
+    "20261204010400_signup_pricing_intent.sql",
+    "20261204010410_resume_workspace_book_setup.sql",
+    "20261204010600_enterprise_assessment_intake.sql",
+    "20261204020310_record_assisted_workspace_validation.sql",
+    "20261204020320_record_assisted_cutover_review.sql",
+    "20261204020400_resume_organization_setup.sql",
+    "20261204020410_resume_inventory_setup.sql",
+    "20261214141000_record_deferred_rental_setup_choice.sql",
+    "20261204020510_record_work_order_visit_recovery.sql",
+    "20261204020670_order_resident_visit_updates_by_work_order_version.sql",
+    "20261214064500_page_rental_conversation_initial_summary.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  const operationalQueues = await validateOperationalQueues(db, { assertVisitRecovery: true });
+  const enterpriseAssessment = await validateEnterpriseAssessment(db);
+  const onboardingSetup = await validateOnboardingSetup(db);
+  const onboardingInputDrafts = await validateOnboardingInputDrafts(db);
+  const assistedImplementation = await validateAssistedImplementation(db);
+  const assistedCutover = await validateAssistedCutover(db);
+  await validateInspectionTemplates(db);
+  for (const filename of [
+    "20261204020800_stage_assisted_scheduled_possession.sql",
+    "20261204020900_record_signed_rent_only_renewal.sql",
+    "20261204021000_fence_and_share_charge_allocation_preflight.sql",
+    "20261204021100_revise_work_order_estimate_approval.sql",
+    "20261204021200_preserve_historical_payment_exports.sql",
+    "20261204021210_fence_recurring_rent_during_workspace_closure.sql",
+    "20261204021300_record_management_agreement_evidence.sql",
+    "20261204021310_export_management_agreement_evidence.sql",
+    "20261204021400_fence_workspace_inventory_agreement_and_import_admission.sql",
+    "20261204021500_include_worker_obligations_in_closure_readiness.sql",
+    "20261204021600_fence_workspace_future_leasing_admission.sql",
+    "20261204021680_emit_management_agreement_evidence_events.sql",
+    "20261204021690_project_operator_owner_workspace.sql",
+    "20261204021700_explain_reservation_release_financial_blockers.sql",
+    "20261204021750_add_local_workspace_fair_queue_claims.sql",
+    "20261204021780_serialize_scheduled_reservation_updates.sql",
+    "20261204021800_approve_assisted_import_before_commit.sql",
+    "20261204021840_page_operator_owner_directory.sql",
+    "20261204021900_record_uncommitted_import_cancellation.sql",
+    "20261204021920_preserve_existing_owner_remittance_settlement.sql",
+    "20261204021940_serialize_professional_lease_authority.sql",
+    "20261204021980_bind_runtime_heartbeats_to_deployment.sql",
+    "20261204022000_timestamp_runtime_observations_after_read.sql",
+    "20261204022020_dispose_unassigned_maintenance_requests.sql",
+    "20261204022100_record_workspace_intake_pause.sql",
+    "20261204022210_preserve_privacy_job_holds_on_cancellation.sql",
+    "20261204022230_include_restricted_evidence_scans_in_closure_readiness.sql",
+    "20261204022260_record_portfolio_archive_generation.sql",
+    "20261204022270_fence_terminal_maintenance_assignment_after_workspace_closure.sql",
+    "20261204022300_schedule_tenancy_condition_inspections.sql",
+    "20261204022320_page_operator_rental_agreements.sql",
+    "20261204022330_record_workspace_archive_review.sql",
+    "20261204022340_page_workspace_privacy_cases.sql",
+    "20261204022350_fence_staff_invitations_after_workspace_closure.sql",
+    "20261204022360_fence_restricted_evidence_scan_claims_during_closure.sql",
+    "20261204022370_page_operator_owner_approvals.sql",
+    "20261204022380_include_verified_tour_requests_in_attention.sql",
+    "20261204022390_show_operator_owner_approval_rounds.sql",
+    "20261204022400_observe_restricted_evidence_queue.sql",
+    "20261204022420_project_assisted_possession_recovery.sql",
+    "20261204022440_page_operator_document_register.sql",
+    "20261204022450_read_operator_document_delivery_history.sql",
+    "20261204022460_page_operator_import_sources.sql",
+    "20261204022470_select_scoped_document_delivery_recipients.sql",
+    "20261204022480_page_operator_import_register.sql",
+    "20261204022490_page_operator_property_register.sql",
+    "20261204022500_get_operator_property_workspace.sql",
+    "20261204022510_project_property_control_permissions.sql",
+    "20261204022520_guard_owner_accounting_staff_authority.sql",
+    "20261204022530_link_dashboard_owner_approval_actions.sql",
+    "20261204022540_page_workspace_closure_deposit_blockers.sql",
+    "20261204022550_list_owner_remittance_statement_series.sql",
+    "20261204022600_page_operator_resident_directory.sql",
+    "20261204022620_page_workspace_archive_review_history.sql",
+    "20261204022630_page_professional_existing_lease_options.sql",
+    "20261204022660_page_standalone_agreement_issue_options.sql",
+    "20261204022670_page_vendor_settlement_history.sql",
+    "20261204022680_page_condition_inspection_evidence.sql",
+    "20261204022690_page_operator_finalized_owner_statements.sql",
+    "20261204022700_include_inspection_appointments_in_attention.sql",
+    "20261204022710_project_manual_payment_reference_correction_history.sql",
+    "20261204022720_page_owner_portal_statement_history.sql",
+    "20261204022730_page_management_agreement_evidence_options.sql",
+    "20261204022740_restore_terminal_application_signing_links.sql",
+  ]) {
+    await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
+  }
+  await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
+  rentalAgreements.terminalApplicationRecovery = true;
+  Object.assign(rentalAgreements, await validateRentalAgreementWorkspaceBindingUpgrade(db, { assert, expectDatabaseError }));
+  await db.exec("reset role");
+  await db.query("update public.organizations set status='closed' where id=$1", [organization.organizationId]);
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='${admin}'; set request.jwt.claim.aal='aal2'`);
+  const closureExport = (await db.query(
+    "select public.get_operator_payment_export_for_organization($1) as result", [organization.organizationId],
+  )).rows[0].result;
+  assert(closureExport.items.some((item) => item.paymentId === payment.paymentId),
+    "Authorized historical payment disappeared when the workspace closed.");
+  const closureWorkerCounts = await validateWorkspaceClosureWorkerCounts(db);
   await db.close();
-  return { resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
+  return { professionalApplication, namedCoLesseeAgreement, delegatedAgreement, jointFirstTimeAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, closureWorkerCounts, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, inspectionTemplates: true, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
 }
 
 try {
@@ -6484,6 +6670,7 @@ try {
       position: error?.position,
       internalQuery: error?.internalQuery,
       routine: error?.routine,
+      stack: error instanceof Error ? error.stack : undefined,
     }),
   );
   process.exitCode = 1;

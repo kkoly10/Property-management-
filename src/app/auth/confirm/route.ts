@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
+import { authEntryPath, authEntryQueryLocale, isDirectSignupRetryPath, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { classifyHost } from "@/lib/runtime/host";
+import { signupResumeFrom } from "@/lib/marketing/acquisition";
 
 /**
  * Token-hash confirmation for Crecy-rendered authentication email.
@@ -52,27 +54,58 @@ function privateRedirect(destination: URL) {
   });
 }
 
+const loopbackHostname = /^(?:localhost|127\.0\.0\.1|\[::1\])$/i;
+const loopbackAuthority = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i;
+
+function confirmationOrigin(request: NextRequest): string {
+  const resolved = request.nextUrl;
+  const requestHost = request.headers.get("host");
+  if (!loopbackHostname.test(resolved.hostname) || !requestHost || !loopbackAuthority.test(requestHost)) return resolved.origin;
+
+  // Next can report localhost internally for a browser request to 127.0.0.1. Both must be
+  // loopback on the same port before we preserve the browser's host-only session cookie.
+  try {
+    const browser = new URL(`${resolved.protocol}//${requestHost}`);
+    if (browser.port === resolved.port) return browser.origin;
+  } catch {
+    // An invalid authority cannot change the existing redirect origin.
+  }
+  return resolved.origin;
+}
+
 export async function GET(request: NextRequest) {
-  const tokenHash = request.nextUrl.searchParams.get("token_hash");
-  const type = request.nextUrl.searchParams.get("type");
-  const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "/");
+  const search = request.nextUrl.searchParams;
+  const tokenHash = search.get("token_hash");
+  const type = search.get("type");
+  const next = safeRedirectPath(search.get("next"), "/");
+  const locale = authEntryQueryLocale(search);
+  const operatorEntry = type === "signup" || type === "magiclink";
+  const recoveryHost = type === "recovery" ? classifyHost(request.nextUrl.host) : null;
+  const recoveryNext = recoveryHost ? recoverySetupPath(search.getAll("next"), recoveryHost.kind) : undefined;
+  const origin = confirmationOrigin(request);
 
   // A failure must not say WHICH check failed: "bad type" and "bad token" are different answers to
   // someone probing the endpoint. One destination for every rejection.
-  const failure = privateRedirect(new URL("/login?auth_error=1", request.url));
+  const failureUrl = new URL(authEntryPath("/login", locale, { auth_error: "1" }), origin);
+  const resume = recoveryHost ? recoveryNext : operatorEntry ? onboardingEntryPath(next, "en-US") : signupResumeFrom(next);
+  if (resume) failureUrl.searchParams.set("next", resume);
+  if (operatorEntry && search.getAll("type").length === 1 && search.getAll("next").length === 1 && isDirectSignupRetryPath(search.get("next"))) {
+    const host = classifyHost(request.nextUrl.host).kind;
+    if (host === "app" || host === "development") failureUrl.searchParams.set("signup_retry", "1");
+  }
+  const failure = privateRedirect(failureUrl);
 
   if (!isEmailOtpType(type) || !isPlausibleTokenHash(tokenHash)) return failure;
-  if (type === "recovery") {
-    const host = classifyHost(request.nextUrl.host);
-    const proof = request.nextUrl.searchParams.get("recovery_proof");
-    if (host.kind === "unknown" || host.kind === "vendor" || host.kind === "marketing"
+  if (recoveryHost) {
+    const proof = search.get("recovery_proof");
+    if (recoveryHost.kind === "unknown" || recoveryHost.kind === "vendor" || recoveryHost.kind === "marketing"
       || !proof || !isPasswordRecoveryProof(tokenHash, proof)) return failure;
 
     // Mail previews may follow GET links. Stage the capability on this origin and let the user
     // redeem it only when submitting a new password. The flow ID stops a second link silently
     // changing which account an already-open reset form will update.
-    const secure = host.kind !== "development" || request.nextUrl.protocol === "https:";
-    const response = privateRedirect(new URL("/reset-password", request.nextUrl.origin));
+    const secure = recoveryHost.kind !== "development" || request.nextUrl.protocol === "https:";
+    const response = privateRedirect(new URL(authEntryPath("/reset-password", locale, { next: recoveryNext }), origin));
     const cookieName = PASSWORD_RECOVERY_COOKIES[secure ? 0 : 1];
     response.cookies.set(cookieName, `${crypto.randomUUID()}.${tokenHash}.${proof}`, {
       ...passwordRecoveryCookieOptions(cookieName), maxAge: PASSWORD_RECOVERY_TTL_SECONDS,
@@ -86,5 +119,6 @@ export async function GET(request: NextRequest) {
 
   // Built from the validated relative path and this request's ORIGIN only. The incoming query string —
   // which still holds the token hash — is deliberately not carried over.
-  return privateRedirect(new URL(next, request.nextUrl.origin));
+  const destination = operatorEntry ? onboardingEntryPath(next, locale) ?? next : next;
+  return privateRedirect(new URL(destination, origin));
 }

@@ -28,11 +28,13 @@ export function LivingCommunityForm({
   propertyName,
   profile,
   disabled,
+  readOnly,
 }: {
   propertyId: string;
   propertyName: string;
   profile: OperatorLivingCommunityProfile | null;
   disabled: boolean;
+  readOnly: boolean;
 }) {
   const router = useRouter();
   const [subdomain, setSubdomain] = useState(profile?.subdomain ?? "");
@@ -52,12 +54,16 @@ export function LivingCommunityForm({
   const [saved, setSaved] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
 
-  const previewUrl = subdomain.trim()
-    ? "https://" + subdomain.trim().toLowerCase() + ".crecyliving.com/login"
+  const previewSubdomain = readOnly ? profile?.subdomain : subdomain;
+  const previewName = readOnly ? profile?.displayName : displayName;
+  const previewAddress = readOnly ? profile?.publicAddressText : publicAddressText;
+  const previewStatus = readOnly ? profile?.status : status;
+  const previewUrl = previewSubdomain?.trim()
+    ? "https://" + previewSubdomain.trim().toLowerCase() + ".crecyliving.com/login"
     : null;
 
   async function save(nextStatus: "draft" | "published") {
-    if (disabled || pending) return;
+    if (disabled || readOnly || pending) return;
     const normalizedPhone = normalizePhoneE164(leasingPhoneE164);
     if (normalizedPhone == null) {
       setError("Enter a 10-digit US/Canada phone number or include +country code for an international number.");
@@ -124,7 +130,24 @@ export function LivingCommunityForm({
 
   return (
     <div className="grid gap-6 2xl:grid-cols-[minmax(0,1.15fr)_minmax(330px,.85fr)]">
-      <div className="space-y-6">
+      {readOnly ? (
+        <div className="space-y-4">
+          {profile ? <>
+            <Badge variant={profile.status === "published" ? "success" : "neutral"}>{profile.status}</Badge>
+            <dl className="grid gap-4 text-sm sm:grid-cols-2">
+              {[
+                ["Community name", profile.displayName], ["Resident welcome line", profile.headline],
+                ["Public community address", profile.publicAddressText], ["Leasing email", profile.leasingEmail],
+                ["Leasing phone", profile.leasingPhoneE164], ["Office hours", profile.officeHours.join("\n")],
+                ["Featured amenities", profile.amenities.join("\n")],
+                ["Public notice", [profile.publicNoticeTitle, profile.publicNoticeBody].filter(Boolean).join("\n")],
+              ].filter(([, value]) => value).map(([label, value]) => <div key={label}>
+                <dt className="font-medium">{label}</dt><dd className="whitespace-pre-wrap break-words text-muted-foreground">{value}</dd>
+              </div>)}
+            </dl>
+          </> : <p className="text-sm text-muted-foreground">No resident portal profile is saved.</p>}
+        </div>
+      ) : <div className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="living-display-name">Community name</Label>
@@ -291,7 +314,7 @@ export function LivingCommunityForm({
           </Button>
           <Badge variant={status === "published" ? "success" : "neutral"}>{status}</Badge>
         </div>
-      </div>
+      </div>}
 
       <aside className="space-y-5">
         <div className="overflow-hidden rounded-[1rem] border bg-card">
@@ -301,7 +324,7 @@ export function LivingCommunityForm({
                 <p className="text-sm font-semibold">Resident portal preview</p>
                 <p className="mt-1 text-xs text-muted-foreground">Public identity only — no resident data.</p>
               </div>
-              {previewUrl && status === "published" ? (
+              {previewUrl && previewStatus === "published" ? (
                 <Button asChild variant="ghost" size="sm">
                   <a href={previewUrl} target="_blank" rel="noreferrer">
                     Open <ExternalLink aria-hidden="true" className="h-4 w-4" />
@@ -323,13 +346,13 @@ export function LivingCommunityForm({
                 )}
                 <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgba(4,18,14,.76))]" />
                 <div className="absolute inset-x-0 bottom-0 p-4">
-                  <p className="text-lg font-semibold">{displayName || propertyName}</p>
-                  <p className="mt-1 text-xs text-white/75">{publicAddressText || "Resident portal"}</p>
+                  <p className="text-lg font-semibold">{previewName || propertyName}</p>
+                  <p className="mt-1 text-xs text-white/75">{previewAddress || "Resident portal"}</p>
                 </div>
               </div>
             </div>
             <p className="mt-4 break-all text-xs text-muted-foreground">
-              {previewUrl ?? "Choose a community address to create the Living URL."}
+              {previewUrl ?? (readOnly ? "No Crecy Living address is saved." : "Choose a community address to create the Living URL.")}
             </p>
           </div>
         </div>
@@ -358,11 +381,11 @@ export function LivingCommunityForm({
               </div>
             ))}
           </div>
-          <div className="border-t px-5 py-4">
+          {!readOnly ? <div className="border-t px-5 py-4">
             <p className="text-xs leading-5 text-muted-foreground">
               Upload and replacement controls will activate through Crecy-managed storage; raw third-party image URLs are never accepted.
             </p>
-          </div>
+          </div> : null}
         </div>
       </aside>
     </div>

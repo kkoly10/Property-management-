@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CircleAlert, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowRight, CircleAlert, Download, KeyRound, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-str
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { getBusinessOverview } from "@/lib/data/platform-business";
-import { runtimeJobStatus, runtimeQueueIsDelayed, type RuntimeJob } from "@/lib/runtime/health";
+import { RUNTIME_QUEUE_DELAY_MINUTES, runtimeJobStatus, runtimeQueueIsDelayed, type RuntimeJob } from "@/lib/runtime/health";
 
 export const dynamic = "force-dynamic";
 
@@ -99,26 +99,32 @@ export default async function PlatformOverviewPage() {
 
   const { overview } = state;
   const { customers, plans, portfolio, money: ledger, operations } = overview;
-  const mailFailures = (operations.notificationJobsByStatus.dead_letter ?? 0) + (operations.notificationJobsByStatus.failed ?? 0);
   const nowMs = Date.parse(overview.generatedAt ?? "");
   const runtime = operations.runtime;
   const cronHealth: MetricStripItem[] = runtime ? (Object.keys(cronLabels) as RuntimeJob[]).map((job) => {
     const heartbeat = runtime.heartbeats[job];
     const value = runtimeJobStatus(job, heartbeat, nowMs);
+    const build = heartbeat?.deploymentRevision?.slice(0, 12) ?? heartbeat?.deploymentId;
     return {
       label: cronLabels[job],
       value,
-      detail: heartbeat ? when(heartbeat.finishedAt) : undefined,
+      detail: heartbeat ? [when(heartbeat.finishedAt), build && `Build ${build}`].filter(Boolean).join(" · ") : undefined,
       emphasis: value === "On schedule" ? "default" : "warning",
     };
   }) : [];
-  const mailDelayed = runtimeQueueIsDelayed(runtime?.oldestDueNotificationAt ?? null, nowMs);
+  const scheduledEmail = runtime?.scheduledEmail;
+  const mailFailures = scheduledEmail?.failedCount;
+  const mailDelayed = runtimeQueueIsDelayed(scheduledEmail?.oldestReadyAt ?? null, nowMs);
+  const mailNeedsAttention = (mailFailures ?? 0) > 0 || mailDelayed;
   const scansDelayed = runtimeQueueIsDelayed(runtime?.oldestDueScanAt ?? null, nowMs);
-  const needsAttention = mailFailures > 0 || operations.documentsQuarantined > 0
-    || mailDelayed || scansDelayed || cronHealth.some(item => item.value !== "On schedule");
+  const restricted = runtime?.restrictedEvidenceScans;
+  const restrictedDelayed = runtimeQueueIsDelayed(restricted?.oldestReadyAt ?? null, nowMs);
+  const needsAttention = mailNeedsAttention || operations.documentsQuarantined > 0
+    || scansDelayed || restrictedDelayed || cronHealth.some(item => item.value !== "On schedule");
   const healthSummary = state.mode === "setup" ? "Preview"
     : needsAttention ? "Needs attention"
-    : runtime ? "On schedule" : "Scheduler status unavailable";
+    : !runtime ? "Scheduler status unavailable"
+    : !restricted || !scheduledEmail ? "Runtime observations incomplete" : "On schedule";
 
   const headline: MetricStripItem[] = [
     { label: "Customers", value: whole(customers.total), detail: `${whole(customers.newLast30Days)} joined in the last 30 days`, emphasis: "brand" },
@@ -130,8 +136,14 @@ export default async function PlatformOverviewPage() {
   const health: MetricStripItem[] = [
     ...cronHealth,
     { label: "Last charge generation", value: operations.lastCompletedChargeRunAt ? "Completed" : "No recorded charges", detail: operations.lastCompletedChargeRunAt ? when(operations.lastCompletedChargeRunAt) : undefined },
-    { label: "Mail job failures", value: whole(mailFailures), detail: mailDelayed ? "Ready mail has been waiting more than 25 minutes" : "Failed or dead-lettered jobs", emphasis: mailFailures > 0 || mailDelayed ? "warning" : "default" },
-    { label: "Quarantined files", value: whole(operations.documentsQuarantined), detail: scansDelayed ? "Ready scans have been waiting more than 25 minutes" : `${whole(operations.documentsRejected)} rejected by the scanner`, emphasis: operations.documentsQuarantined > 0 || scansDelayed ? "warning" : "default" },
+    { label: "Mail job failures", value: mailFailures === undefined ? "Unavailable" : whole(mailFailures),
+      detail: mailDelayed ? `Ready email has been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes`
+        : scheduledEmail ? `${whole(scheduledEmail.readyCount)} ready for the email worker` : undefined,
+      emphasis: mailNeedsAttention ? "warning" : "default" },
+    { label: "Quarantined files", value: whole(operations.documentsQuarantined), detail: scansDelayed ? `Ready scans have been waiting more than ${RUNTIME_QUEUE_DELAY_MINUTES} minutes` : `${whole(operations.documentsRejected)} rejected by the scanner`, emphasis: operations.documentsQuarantined > 0 || scansDelayed ? "warning" : "default" },
+    { label: "Restricted evidence ready for a worker", value: restricted ? whole(restricted.readyCount) : "Unavailable",
+      detail: restricted?.oldestReadyAt ? `Oldest ready since ${when(restricted.oldestReadyAt)}` : undefined,
+      emphasis: restrictedDelayed ? "warning" : "default" },
     { label: "Open support sessions", value: whole(operations.openSupportSessions), detail: "active grants into customer data" },
   ];
 
@@ -195,7 +207,12 @@ export default async function PlatformOverviewPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em]">Operations</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em]">Operations</h2>
+          {state.mode === "ready" && runtime ? <Button asChild variant="outline" size="sm">
+            <a href="/api/v1/platform/runtime-observations"><Download className="h-4 w-4" />Download runtime observations</a>
+          </Button> : null}
+        </div>
         <MetricStrip items={health} />
       </div>
 

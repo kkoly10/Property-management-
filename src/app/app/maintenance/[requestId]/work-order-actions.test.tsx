@@ -45,6 +45,27 @@ it("moves a draft into the existing lifecycle through an explicit in-house assig
   }));
 });
 
+it("labels device-local entry and does not send a reversed visit window", async () => {
+  const fetch = vi.fn(async () => json({ workOrderId: WO, status: "scheduled", version: 3 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="accepted" version={2} disabled={false} />);
+
+  const fields = within(screen.getByRole("group", { name: "Visit window in this device’s time zone" }));
+  fireEvent.change(fields.getByLabelText("Visit start"), { target: { value: "2026-07-15T12:00" } });
+  fireEvent.change(fields.getByLabelText("Visit end"), { target: { value: "2026-07-15T11:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule visit" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose a visit end after the start.");
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent.change(fields.getByLabelText("Visit end"), { target: { value: "2026-07-15T13:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Schedule visit" }));
+  await screen.findByText("Updated to scheduled");
+  expect(fetch).toHaveBeenCalledWith(`/api/v1/work-orders/${WO}/transitions`, expect.objectContaining({
+    body: JSON.stringify({ expectedVersion: 2, transition: "schedule", scheduledStart: new Date("2026-07-15T12:00").toISOString(),
+      scheduledEnd: new Date("2026-07-15T13:00").toISOString() }),
+  }));
+});
+
 describe("WorkOrderActions completion evidence gating", () => {
   it("blocks completion while evidence is still scanning", async () => {
     vi.stubGlobal("fetch", stubFetch("quarantined"));

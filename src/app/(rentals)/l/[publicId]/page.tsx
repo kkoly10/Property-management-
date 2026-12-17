@@ -96,7 +96,7 @@ export default async function SharedRentalListingPage({ params }: { params: Prom
               <Detail icon={PawPrint} label="Pets" value={listing.petsText} />
             </dl>
           </section>
-          {listing.applicationRequirements ? (
+          {listing.canApply && listing.applicationRequirements ? (
             <section id="listing-application-requirements" aria-labelledby="listing-requirements-heading"
               className="scroll-mt-4 rounded-2xl border bg-card p-4 sm:p-5">
               <h2 id="listing-requirements-heading" className="text-xl font-semibold tracking-tight">Before you apply</h2>
@@ -109,7 +109,7 @@ export default async function SharedRentalListingPage({ params }: { params: Prom
 
         <aside className="min-w-0">
           <RentalListingActions publicId={listing.publicId} timeZone={listing.timeZone}
-            availableOn={minimumMoveInOn} latestMoveInOn={maximumMoveInOn}
+            availableOn={minimumMoveInOn} latestMoveInOn={maximumMoveInOn} canApply={listing.canApply}
             requirementsVersion={listing.applicationRequirements?.requirementsVersion} />
         </aside>
       </div>

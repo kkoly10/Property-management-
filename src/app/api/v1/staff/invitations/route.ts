@@ -1,7 +1,9 @@
 import { createHash, createHmac } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { generateInvitationAuthToken } from "@/lib/auth/invitation-link";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { staffDatabaseError, staffErrorResponse } from "@/lib/api/staff";
 import { inviteStaffSchema } from "@/lib/validation/staff";
 
@@ -25,14 +27,16 @@ export async function POST(request: Request) {
     p_organization_id: input.organizationId,
   });
   const workspace = preflight as {
-    organization?: { organizationId?: string } | null;
+    organization?: { organizationId?: string; canInviteStaff?: boolean } | null;
     staffSeatCount?: number;
     staffSeatLimit?: number | null;
+    invitations?: { invitationId: string; deliveryState: string }[];
   } | null;
   if (preflightError || workspace?.organization?.organizationId !== input.organizationId) {
     return staffErrorResponse("FORBIDDEN", "You cannot manage staff for this organization.", 403);
   }
-  if (workspace.staffSeatLimit !== null && Number(workspace.staffSeatCount) >= Number(workspace.staffSeatLimit)) {
+  const workspaceClosed = workspace.organization.canInviteStaff === false;
+  if (!workspaceClosed && workspace.staffSeatLimit !== null && Number(workspace.staffSeatCount) >= Number(workspace.staffSeatLimit)) {
     return staffErrorResponse("PLAN_LIMIT_EXCEEDED", "This plan has no available staff seats.", 422);
   }
 
@@ -45,7 +49,27 @@ export async function POST(request: Request) {
     .digest("base64url");
   const tokenHash = createHash("sha256").update(rawToken).digest("hex");
   const tokenPrefix = tokenHash.slice(0, 10);
-  const activationPath = `/settings/team/accept?token=${encodeURIComponent(rawToken)}`;
+  const activationPath = staffInvitationPath(rawToken, authEntryLocale(input.locale));
+  const command = (invitedUserId: string) => ({
+    p_organization_id: input.organizationId,
+    p_invited_user_id: invitedUserId,
+    p_email: input.email,
+    p_role_code: input.roleCode,
+    p_property_ids: input.propertyIds,
+    p_starts_at: input.startsAt,
+    p_ends_at: input.endsAt,
+    p_mfa_required: input.mfaRequired,
+    p_locale: input.locale,
+    p_token_hash: tokenHash,
+    p_token_prefix: tokenPrefix,
+    p_audit_reason: input.auditReason,
+    p_idempotency_key: idempotencyKey,
+  });
+  const archivedReceipt = (receipt: Record<string, unknown>) => Response.json({
+    ...receipt,
+    workspaceClosed: true,
+    deliveryState: workspace.invitations?.find(({ invitationId }) => invitationId === receipt.invitationId)?.deliveryState ?? "unknown",
+  });
   let admin;
   try {
     admin = createAdminClient();
@@ -60,6 +84,16 @@ export async function POST(request: Request) {
   }
 
   let invitedUserId = typeof existingId === "string" ? existingId : null;
+  if (workspaceClosed) {
+    if (!invitedUserId) return staffDatabaseError("STAFF_INVITATION_WORKSPACE_CLOSED");
+    // The canonical overload verifies the caller, the exact request hash and
+    // the final-state marker before any invitation or queue write.
+    const { data, error } = await supabase.rpc("invite_staff_member", command(invitedUserId));
+    const receipt = data as Record<string, unknown> | null;
+    if (error || !receipt) return staffDatabaseError(error?.message ?? "");
+    if (receipt.idempotentReplay !== true) return staffDatabaseError("STAFF_INVITATION_WORKSPACE_CLOSED");
+    return archivedReceipt(receipt);
+  }
   let createdAuthUser = false;
   if (!invitedUserId) {
     const { data: created, error: createError } = await admin.auth.admin.createUser({
@@ -94,24 +128,12 @@ export async function POST(request: Request) {
   }
 
   const { data, error } = await supabase.rpc("invite_staff_member", {
-    p_organization_id: input.organizationId,
-    p_invited_user_id: invitedUserId,
-    p_email: input.email,
-    p_role_code: input.roleCode,
-    p_property_ids: input.propertyIds,
-    p_starts_at: input.startsAt,
-    p_ends_at: input.endsAt,
-    p_mfa_required: input.mfaRequired,
-    p_locale: input.locale,
-    p_token_hash: tokenHash,
-    p_token_prefix: tokenPrefix,
-    p_audit_reason: input.auditReason,
+    ...command(invitedUserId),
     p_activation_token: rawToken,
     // Not the credential — a flag saying one is coming, so the queued job is held back until the
     // service-role attach below lands. This command runs as the OPERATOR, and nothing an operator
     // can call is allowed to decide what an invitation email contains.
     p_defer_for_auth_token: true,
-    p_idempotency_key: idempotencyKey,
   });
   if (error || !data) {
     if (createdAuthUser) await admin.auth.admin.deleteUser(invitedUserId).catch(() => undefined);
@@ -136,7 +158,11 @@ export async function POST(request: Request) {
     p_recipient_address: input.email,
     p_auth_token_hash: authToken.tokenHash,
   });
-  const attached = (attach.data as { attached?: unknown } | null)?.attached === true;
+  const attachment = attach.data as { attached?: boolean; workspaceClosed?: boolean } | null;
+  // Final closure may win between an earlier admission and the separate Auth
+  // attachment. Preserve the recorded invitation and its existing delivery.
+  if (!attach.error && attachment?.workspaceClosed) return archivedReceipt(result);
+  const attached = attachment?.attached === true;
   if (attach.error || !attached) {
     // Roll the failed attempt back before telling the operator to retry, because otherwise the retry
     // is impossible: `invite_staff_member` has already committed an `invited` membership, and it

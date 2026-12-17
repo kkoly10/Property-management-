@@ -116,7 +116,9 @@ export function getNotificationTransport(): NotificationTransport | null {
         if (!response.ok) return classifyRelayStatus(response.status);
         const receipt = (await response.json().catch(() => null)) as { messageId?: unknown } | null;
         const messageId = readProviderMessageId(receipt?.messageId);
-        if (!messageId) return { ok: false, errorCode: "RELAY_RECEIPT_MISSING", retryable: true };
+        if (!messageId) {
+          return { ok: false, errorCode: controller.signal.aborted ? "RELAY_TIMEOUT" : "RELAY_RECEIPT_MISSING", retryable: true };
+        }
         return { ok: true, providerCode: "relay", providerMessageId: messageId };
       } catch (error) {
         const aborted = error instanceof Error && error.name === "AbortError";

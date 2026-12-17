@@ -1,12 +1,21 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { maintenanceCreationRejectedHeader, maintenanceExpectedActorHeader } from "@/lib/api/maintenance-create-contract";
 import { AssignVendorForm } from "./assign-vendor-form";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const ORG = "10000000-0000-4000-8000-000000000001";
 const REQUEST = "20000000-0000-4000-8000-000000000001";
+const ACTOR = "40000000-0000-4000-8000-000000000001";
 const EXISTING = { vendorId: "30000000-0000-4000-8000-000000000001", displayName: "Ready Fix Plumbing", email: null, phoneE164: null, status: "active" };
+const workOrder = { workOrderId: "50000000-0000-4000-8000-000000000001", publicReference: "WO-500000000000",
+  status: "assigned", ownerApprovalStatus: null };
+const vendor = { vendorId: "30000000-0000-4000-8000-0000000000ff", displayName: "Northside Plumbing", status: "active" };
+const props = { maintenanceRequestId: REQUEST, organizationId: ORG, actorId: ACTOR, disabled: false };
+const rejected = (error: string, status: number) => Response.json({ error }, {
+  status, headers: { [maintenanceCreationRejectedHeader]: "true" },
+});
 
 type Call = { url: string; body: Record<string, unknown> };
 
@@ -22,17 +31,9 @@ function mockFetch(vendorOutcomes: boolean[]) {
     calls.push({ url, body: JSON.parse((init?.body as string) ?? "{}") });
     if (url === "/api/v1/vendors") {
       const ok = vendorOutcomes[vendorAttempt++] ?? true;
-      return {
-        ok,
-        json: async () => ok
-          ? { vendorId: "30000000-0000-4000-8000-0000000000ff", displayName: "Northside Plumbing" }
-          : { error: "The vendor could not be added." },
-      } as Response;
+      return ok ? Response.json(vendor, { status: 201 }) : rejected("Check the vendor details.", 400);
     }
-    return { ok: true, json: async () => ({
-      workOrderId: "wo1", publicReference: "WO-1001",
-      status: calls.at(-1)?.body.vendorId ? "assigned" : "draft", ownerApprovalStatus: null,
-    }) } as Response;
+    return Response.json({ ...workOrder, status: calls.at(-1)?.body.vendorId ? "assigned" : "draft" }, { status: 201 });
   });
   vi.stubGlobal("fetch", fetchMock);
   return calls;
@@ -62,12 +63,12 @@ function expectWorkOrderDraftIntact() {
 
 // This project does not enable RTL auto-cleanup, so renders would otherwise accumulate across tests
 // and every query would match several mounted forms.
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("AssignVendorForm contextual vendor creation", () => {
   it("creates a draft for the in-house team when the vendor directory is empty", async () => {
     const calls = mockFetch([]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[]} />);
 
     expect(screen.getByRole("combobox", { name: "Vendor or in-house team" })).toHaveValue("");
     expect(screen.getByRole("option", { name: "In-house team" })).toBeInTheDocument();
@@ -86,7 +87,7 @@ describe("AssignVendorForm contextual vendor creation", () => {
     // The journey this exists for: a brand-new organization, a first maintenance request, and no
     // vendor to assign. Losing the scope and cost on the way to creating one is the defect.
     const calls = mockFetch([false, true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[]} />);
 
     expect(screen.getByRole("combobox", { name: "Vendor or in-house team" })).toHaveValue("");
 
@@ -94,12 +95,13 @@ describe("AssignVendorForm contextual vendor creation", () => {
     fillVendor();
     fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
 
-    await waitFor(() => expect(screen.getByText("The vendor could not be added.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Check the vendor details.")).toBeInTheDocument());
     expectWorkOrderDraftIntact();
     // The vendor fields are not cleared either: retrying should not mean retyping.
     expect(screen.getByLabelText("Name")).toHaveValue("Northside Plumbing");
     expect(screen.getByLabelText(/^Email/)).toHaveValue("dispatch@example.com");
     expect(screen.getByLabelText(/^Phone/)).toHaveValue("+14045551234");
+    expect(screen.getByLabelText("Name")).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
 
@@ -109,10 +111,10 @@ describe("AssignVendorForm contextual vendor creation", () => {
     expectWorkOrderDraftIntact();
 
     fireEvent.click(screen.getByRole("button", { name: /create work order/i }));
-    await waitFor(() => expect(screen.getByText(/Work order WO-1001 created/)).toBeInTheDocument());
+    await screen.findByText(`Work order ${workOrder.publicReference} created`);
 
-    const workOrder = calls.find((call) => call.url === "/api/v1/work-orders");
-    expect(workOrder?.body).toMatchObject({
+    const orderCall = calls.find((call) => call.url === "/api/v1/work-orders");
+    expect(orderCall?.body).toMatchObject({
       organizationId: ORG,
       maintenanceRequestId: REQUEST,
       vendorId: "30000000-0000-4000-8000-0000000000ff",
@@ -126,7 +128,7 @@ describe("AssignVendorForm contextual vendor creation", () => {
 
   it("does not create a vendor until the vendor form is submitted", async () => {
     const calls = mockFetch([true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[]} />);
 
     fillVendor();
     expect(calls).toHaveLength(0);
@@ -134,7 +136,7 @@ describe("AssignVendorForm contextual vendor creation", () => {
 
   it("offers contextual creation when vendors already exist and selects the new one", async () => {
     mockFetch([true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[EXISTING]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[EXISTING]} />);
 
     expect(screen.getByRole("combobox", { name: "Vendor or in-house team" })).toHaveValue(EXISTING.vendorId);
     expect(screen.queryByText("New vendor")).toBeNull();
@@ -153,7 +155,7 @@ describe("AssignVendorForm contextual vendor creation", () => {
     // panel used to be means a keyboard operator has to hunt for the form they just asked for, and
     // then hunt again for the selection that was just made on their behalf.
     mockFetch([true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[EXISTING]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[EXISTING]} />);
 
     fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
@@ -165,7 +167,7 @@ describe("AssignVendorForm contextual vendor creation", () => {
 
   it("treats Enter inside a vendor field as adding the vendor, not creating the work order", async () => {
     const calls = mockFetch([true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[]} />);
 
     fillWorkOrder();
     fillVendor();
@@ -177,9 +179,74 @@ describe("AssignVendorForm contextual vendor creation", () => {
 
   it("labels and describes the contextual vendor fields", () => {
     mockFetch([true]);
-    render(<AssignVendorForm maintenanceRequestId={REQUEST} organizationId={ORG} vendors={[]} disabled={false} />);
+    render(<AssignVendorForm {...props} vendors={[]} />);
 
     expect(screen.getByLabelText("Name")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Phone/)).toHaveAccessibleDescription(/E\.164 format/);
+  });
+});
+
+describe("AssignVendorForm exact creation recovery", () => {
+  it("locks the work-order draft after a gateway interruption, including when a retry is denied", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: "Gateway lost the receipt" }, { status: 502 }))
+      .mockResolvedValueOnce(rejected("The work order is unavailable to this account.", 403))
+      .mockResolvedValueOnce(Response.json(workOrder, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AssignVendorForm {...props} vendors={[EXISTING]} />);
+    fillWorkOrder();
+    fireEvent.click(screen.getByRole("button", { name: "Create work order" }));
+
+    await screen.findByText("Work order creation unconfirmed");
+    expectWorkOrderDraftIntact();
+    expect(screen.getByLabelText("Scope of work")).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Vendor or in-house team" })).toBeDisabled();
+    expect(screen.queryByText("Work order not created")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry work order confirmation" }));
+    await screen.findByText("The work order is unavailable to this account.");
+    expect(screen.getByText("Work order creation unconfirmed")).toBeVisible();
+    expect(screen.getByLabelText("Official priority")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry work order confirmation" }));
+    await screen.findByText(`Work order ${workOrder.publicReference} created`);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ [maintenanceExpectedActorHeader]: ACTOR,
+      "idempotency-key": expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(fetchMock.mock.calls).toEqual(Array.from({ length: 3 }, () => fetchMock.mock.calls[0]));
+  });
+
+  it("lets an operator correct a verified rejection before creating a new attempt", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(rejected("The selected vendor is unavailable.", 422))
+      .mockResolvedValueOnce(Response.json({ ...workOrder, status: "draft" }, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AssignVendorForm {...props} vendors={[EXISTING]} />);
+    fillWorkOrder();
+    fireEvent.click(screen.getByRole("button", { name: "Create work order" }));
+    await screen.findByText("Work order not created");
+    const selected = screen.getByRole("combobox", { name: "Vendor or in-house team" });
+    expect(selected).toBeEnabled();
+    fireEvent.change(selected, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create work order" }));
+    await screen.findByText("Assign the draft in-house to schedule the work.");
+    expect(fetchMock.mock.calls[1][1].headers["idempotency-key"]).not.toBe(fetchMock.mock.calls[0][1].headers["idempotency-key"]);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty("vendorId");
+  });
+
+  it("confirms the original inline vendor after a malformed receipt without disturbing the work-order draft", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ displayName: vendor.displayName }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json(vendor, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AssignVendorForm {...props} vendors={[]} />);
+    fillWorkOrder();
+    fillVendor();
+    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    await screen.findByText("Vendor creation unconfirmed");
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create work order" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry vendor confirmation" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Vendor or in-house team" })).toHaveValue(vendor.vendorId));
+    expect(fetchMock.mock.calls).toEqual([fetchMock.mock.calls[0], fetchMock.mock.calls[0]]);
+    expectWorkOrderDraftIntact();
   });
 });

@@ -6,9 +6,12 @@ const applicationUrl = z.url({ protocol: /^https?$/ }).max(2048);
 export const stripeOnboardingLinkSchema = z.object({
   organizationId: z.uuid(),
   operatingEntityId: z.uuid(),
+  expectedActorId: z.uuid().optional(),
   returnUrl: applicationUrl,
   refreshUrl: applicationUrl,
 }).strict();
+
+export const stripeConnectionRefreshSchema = stripeOnboardingLinkSchema.pick({ organizationId: true, operatingEntityId: true, expectedActorId: true });
 
 export type StripeOnboardingLinkInput = z.infer<typeof stripeOnboardingLinkSchema>;
 

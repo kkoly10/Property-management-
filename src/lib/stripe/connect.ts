@@ -2,7 +2,9 @@ import "server-only";
 
 import Stripe from "stripe";
 import { buildDirectChargeCheckoutRequest, type DirectChargeCheckoutInput } from "@/lib/stripe/checkout";
-import { buildDirectChargeRefundRequest, normalizeStripeRefundStatus, type DirectChargeRefundInput } from "@/lib/stripe/refund";
+import { buildDirectChargeRefundRequest, hasExactDirectChargeRefundScope, inspectStripeRefund,
+  isStripeRefundReference, normalizeStripeRefundStatus, type DirectChargeRefundInput,
+  type DirectChargeRefundInspectionInput, type StripeRefundInspection } from "@/lib/stripe/refund";
 import { listStripePayoutBalanceTransactions, sanitizeStripePayout } from "@/lib/stripe/settlement";
 import { snapshotStripeAccount } from "@/lib/stripe/snapshot";
 
@@ -13,9 +15,18 @@ export class StripeRefundDefinitiveError extends Error {
   constructor(public readonly code: string, message: string) { super(message); }
 }
 
+function stripeConnectSecretKey() {
+  const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+  return secretKey && !secretKey.includes("replace_me") ? secretKey : null;
+}
+
+export function hasStripeConnectConfiguration() {
+  return stripeConnectSecretKey() !== null;
+}
+
 function getStripeClient() {
-  const secretKey = process.env.STRIPE_SECRET_KEY;
-  if (!secretKey || secretKey.includes("replace_me")) {
+  const secretKey = stripeConnectSecretKey();
+  if (!secretKey) {
     throw new StripeConnectConfigurationError("STRIPE_SECRET_KEY is not configured.");
   }
   client ??= new Stripe(secretKey, { appInfo: { name: "Crecy", version: "0.1.0" } });
@@ -44,6 +55,14 @@ export async function getOrCreateStandardAccount(input: {
 
   if ("deleted" in account && account.deleted) throw new Error("The connected Stripe account is unavailable.");
   if (account.type !== "standard") throw new Error("The Stripe account does not use the required Standard configuration.");
+  return snapshotStripeAccount(account);
+}
+
+export async function retrieveStandardAccountSnapshot(providerAccountId: string) {
+  const account = await getStripeClient().accounts.retrieve(providerAccountId);
+  if (("deleted" in account && account.deleted) || account.id !== providerAccountId || account.type !== "standard") {
+    throw new Error("The registered Standard Stripe account is unavailable.");
+  }
   return snapshotStripeAccount(account);
 }
 
@@ -97,6 +116,41 @@ export async function createDirectChargeRefund(input: DirectChargeRefundInput) {
     }
     throw error;
   }
+}
+
+export async function inspectExistingDirectChargeRefund(input: DirectChargeRefundInspectionInput): Promise<StripeRefundInspection | null> {
+  if (!/^acct_[A-Za-z0-9_]{1,250}$/.test(input.providerAccountId) || !input.providerChargeId.trim()) return null;
+  const { refunds } = getStripeClient();
+  const options: Stripe.RequestOptions = { stripeAccount: input.providerAccountId, timeout: 5_000, maxNetworkRetries: 0 };
+  if (input.providerRefundId !== null) {
+    const refund = await refunds.retrieve(input.providerRefundId, {}, options).catch((error: unknown) => {
+      const stripeError = error as Stripe.errors.StripeError | null;
+      if (stripeError?.type === "StripeInvalidRequestError" && stripeError.statusCode === 404 && stripeError.code === "resource_missing") return null;
+      throw error;
+    });
+    return refund?.id === input.providerRefundId && hasExactDirectChargeRefundScope(refund, input) ? inspectStripeRefund(refund) : null;
+  }
+
+  const limit = 100;
+  const seen = new Set<string>();
+  let startingAfter: string | undefined;
+  let match: StripeRefundInspection | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const page = await refunds.list({ charge: input.providerChargeId, limit, starting_after: startingAfter }, options);
+    if (page?.object !== "list" || typeof page.has_more !== "boolean" || !Array.isArray(page.data) || page.data.length > limit) return null;
+    if (!page.data.length && (page.has_more || startingAfter)) return null;
+    for (const refund of page.data) {
+      if (!isStripeRefundReference(refund) || seen.has(refund.id)) return null;
+      seen.add(refund.id);
+      if (!hasExactDirectChargeRefundScope(refund, input)) continue;
+      if (match) return null;
+      match = inspectStripeRefund(refund);
+      if (!match) return null;
+    }
+    if (!page.has_more) return match;
+    startingAfter = page.data.at(-1)?.id;
+  }
+  return null;
 }
 
 export async function importStripeSettlementEvent(

@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { RUNTIME_JOB_FRESHNESS_MINUTES, type RuntimeHealthSnapshot, type RuntimeJob } from "@/lib/runtime/health";
+import { RUNTIME_JOB_FRESHNESS_MINUTES, type RuntimeHealthSnapshot, type RuntimeJob, type RuntimeReadyQueue } from "@/lib/runtime/health";
 
 /**
  * The founder's view of the whole business.
@@ -58,21 +58,43 @@ function counts(raw: unknown): CountsByKey {
   return out;
 }
 
+function normalizeReadyQueue(raw: unknown): RuntimeReadyQueue | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { readyCount, oldestReadyAt } = raw as Record<string, unknown>;
+  return typeof readyCount === "number" && Number.isSafeInteger(readyCount)
+    && ((readyCount === 0 && oldestReadyAt === null)
+      || (readyCount > 0 && typeof oldestReadyAt === "string" && Number.isFinite(Date.parse(oldestReadyAt))))
+    ? { readyCount, oldestReadyAt } : undefined;
+}
+
 function normalizeRuntime(raw: unknown): RuntimeHealthSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const dto = raw as Record<string, unknown>;
   const source = (dto.heartbeats ?? {}) as Record<string, unknown>;
   const heartbeats: RuntimeHealthSnapshot["heartbeats"] = {};
   for (const name of Object.keys(RUNTIME_JOB_FRESHNESS_MINUTES) as RuntimeJob[]) {
-    const heartbeat = source[name] as { finishedAt?: unknown; status?: unknown } | undefined;
+    const heartbeat = source[name] as Record<string, unknown> | undefined;
     if (heartbeat && typeof heartbeat.finishedAt === "string" && typeof heartbeat.status === "number") {
-      heartbeats[name] = { finishedAt: heartbeat.finishedAt, status: heartbeat.status };
+      heartbeats[name] = {
+        startedAt: typeof heartbeat.startedAt === "string" ? heartbeat.startedAt : undefined,
+        finishedAt: heartbeat.finishedAt,
+        status: heartbeat.status,
+        deploymentRevision: typeof heartbeat.deploymentRevision === "string" ? heartbeat.deploymentRevision : undefined,
+        deploymentId: typeof heartbeat.deploymentId === "string" ? heartbeat.deploymentId : undefined,
+      };
     }
   }
+  const email = dto.scheduledEmail as Record<string, unknown> | undefined;
+  const readyEmail = normalizeReadyQueue(email);
+  const failedCount = email?.failedCount;
+  const scheduledEmail = readyEmail && typeof failedCount === "number" && Number.isSafeInteger(failedCount) && failedCount >= 0
+    ? { ...readyEmail, failedCount } : undefined;
   return {
     heartbeats,
     oldestDueNotificationAt: s(dto.oldestDueNotificationAt),
     oldestDueScanAt: s(dto.oldestDueScanAt),
+    scheduledEmail,
+    restrictedEvidenceScans: normalizeReadyQueue(dto.restrictedEvidenceScans),
   };
 }
 
@@ -167,7 +189,8 @@ export async function getBusinessOverview(): Promise<BusinessOverviewState> {
     if (error) {
       // The database is the authority on both gates; these only decide which explanation to render.
       if (error.message.includes("MFA_STEP_UP_REQUIRED")) return { mode: "mfa_required" };
-      if (error.message.includes("NOT_PLATFORM_ADMIN") || error.message.includes("AUTHENTICATION_REQUIRED")) return { mode: "forbidden" };
+      if (error.code === "42501" || error.message.includes("NOT_PLATFORM_ADMIN")
+        || error.message.includes("AUTHENTICATION_REQUIRED")) return { mode: "forbidden" };
       throw error;
     }
     return { mode: "ready", overview: normalize(data) };

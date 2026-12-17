@@ -18,7 +18,7 @@ test("unlisted public preview exposes coarse listing data but no private address
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(`/l/${PUBLIC_ID}`);
   await expect(page.getByRole("heading", { name: "Private basement apartment" })).toBeVisible();
-  await expect(page.getByText("$1,350", { exact: true })).toBeVisible();
+  await expect(page.getByText("$1,350 / month", { exact: true })).toBeVisible();
   await expect(page.getByText("Example City, VA, US")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("123 Example Street");
   await expect(page.locator("body")).not.toContainText("22030");

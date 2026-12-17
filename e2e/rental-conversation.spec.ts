@@ -28,6 +28,8 @@ test("the renter opens a private conversation explicitly and a different link cl
       reference: opened,
       canReply: true,
       originalQuestion: opened === firstReference ? "Is water included?" : null,
+      total: sent ? 1 : 0,
+      nextId: null,
       messages: sent ? [{
         id: "11111111-1111-4111-8111-111111111111", author: "renter", body: "Thank you for confirming.",
         createdAt: "2026-11-23T12:00:00Z",
@@ -65,7 +67,7 @@ test("a verified renter proposes new times without moving the confirmed tour, th
   await page.setViewportSize({ width: 320, height: 740 });
   await page.route("**/api/v1/rental-conversations**", async (route) => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ json: { reference, canReply: tour.status !== "cancelled", originalQuestion: null, messages: [], tour } });
+      return route.fulfill({ json: { reference, canReply: tour.status !== "cancelled", originalQuestion: null, messages: [], total: 0, nextId: null, tour } });
     }
     const input = route.request().postDataJSON();
     expect(input.reference).toBe(reference);
@@ -93,4 +95,49 @@ test("a verified renter proposes new times without moving the confirmed tour, th
   await expect(page.getByText("Your tour is canceled.")).toBeVisible();
   await expect(page.getByText("Meet by the side gate")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test("older rental replies follow the server cursor at the first-page boundary", async ({ page }) => {
+  const reference = "INQ-111111111111";
+  const entry = `/inquiries/conversation?ref=${reference}`;
+  const reply = (number: number) => ({
+    id: `12000000-0000-4000-8000-${String(number).padStart(12, "0")}`,
+    author: "renter",
+    body: `Fixture reply ${number}`,
+    createdAt: "2026-11-23T12:00:00Z",
+  });
+  const messages = Array.from({ length: 100 }, (_, index) => reply(index + 2));
+  let total = 100;
+  let olderReads = 0;
+  await page.route("**/api/v1/rental-conversations**", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("ref")).toBe(reference);
+    if (query.has("before")) {
+      expect(total).toBe(101);
+      expect(query.get("before")).toBe(reply(2).id);
+      olderReads += 1;
+      return route.fulfill({ json: { messages: [reply(1)], nextId: null } });
+    }
+    return route.fulfill({ json: { reference, canReply: true, originalQuestion: null,
+      messages, total, nextId: total === 101 ? reply(2).id : null } });
+  });
+
+  const firstVisible = page.getByText(reply(2).body, { exact: true });
+  const older = page.getByRole("button", { name: "Older replies", exact: true });
+  await page.goto(entry);
+  await expect(firstVisible).toBeVisible();
+  await expect(older).toHaveCount(0);
+  expect(olderReads).toBe(0);
+
+  total = 101;
+  await page.reload();
+  await expect(firstVisible).toBeVisible();
+  await older.press("Enter");
+  await expect(page.getByText(reply(1).body, { exact: true })).toBeVisible();
+  await expect(older).toHaveCount(0);
+  expect(olderReads).toBe(1);
+
+  await page.getByRole("button", { name: "Latest replies", exact: true }).press("Enter");
+  await expect(firstVisible).toBeVisible();
+  await expect(older).toBeVisible();
 });

@@ -1,7 +1,8 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
-import { getRelationshipInvitationDelivery, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
+import { getRelationshipInvitationDelivery, INVITATION_DELIVERY_STATES, type InvitationDeliveryState } from "@/lib/data/invitation-delivery";
 import { createClient } from "@/lib/supabase/server";
 import type { DataMode } from "@/lib/data/maintenance";
 
@@ -49,6 +50,8 @@ export type OwnerRemittanceEvidence = {
 
 export type OperatorOwnerStatementContext = {
   organizationId: string;
+  settlementOnly: boolean;
+  settlementVerificationRequired: boolean;
   ownerEntityId: string;
   ownerName: string;
   email: string | null;
@@ -77,6 +80,60 @@ export type OperatorOwnerStatementContext = {
   } | null;
 };
 
+export type OwnerRemittanceStatement = NonNullable<OperatorOwnerStatementContext["latestStatement"]>;
+
+const remittanceStatementSchema = z.object({
+  statementSnapshotId: z.uuid(),
+  statementSeriesId: z.uuid(),
+  periodStart: z.iso.date(),
+  periodEnd: z.iso.date(),
+  versionNumber: z.int().positive(),
+  netOwnerPositionMinor: z.int(),
+  remittedMinor: z.int().nonnegative(),
+  availableToRemitMinor: z.int().nonnegative(),
+  finalizedAt: z.string(),
+});
+
+const preparationPageSize = 25;
+const preparationCursorSchema = z.object({ propertyId: z.uuid(), ownerEntityId: z.uuid() });
+type PreparationCursor = z.infer<typeof preparationCursorSchema>;
+const preparationRowSchema = z.object({
+  ...preparationCursorSchema.shape,
+  organizationId: z.uuid(), accountingBookId: z.uuid(), ownerName: z.string(), propertyName: z.string(),
+  currencyCode: z.string(), effectiveFrom: z.iso.date(), effectiveTo: z.iso.date().nullable(),
+  ownerPayableMinor: z.int(), settlementOnly: z.boolean(), inviteHere: z.boolean(), email: z.string().nullable(),
+  invitationState: z.enum(["active", "invited", "not_invited"]), invitationDelivery: z.enum(INVITATION_DELIVERY_STATES).nullable(),
+  latestStatement: remittanceStatementSchema.nullable(),
+});
+const preparationPageSchema = z.object({
+  items: z.array(preparationRowSchema).max(preparationPageSize), total: z.int().nonnegative(),
+  next: preparationCursorSchema.nullable(), invalidCursor: z.boolean(),
+});
+type PreparationPage = z.infer<typeof preparationPageSchema>;
+const emptyPreparation: PreparationPage = { items: [], total: 0, next: null, invalidCursor: false };
+
+export function ownerStatementPreparationCursor(value: unknown) {
+  if (typeof value !== "string") return null;
+  const [view, propertyId, ownerEntityId, extra] = value.split(".", 4);
+  if (view !== "all" || extra !== undefined) return null;
+  const parsed = preparationCursorSchema.safeParse({ propertyId, ownerEntityId });
+  return parsed.success ? parsed.data : null;
+}
+
+export function ownerStatementPreparationAnchor({ propertyId, ownerEntityId }: PreparationCursor) {
+  return `${propertyId}.${ownerEntityId}`;
+}
+
+const remittanceSeriesSchema = z.object({
+  items: z.array(remittanceStatementSchema),
+  selected: remittanceStatementSchema.nullable(),
+  nextId: z.uuid().nullable(),
+});
+
+export type OwnerRemittanceStatementSeries =
+  | ({ mode: "ready" } & z.infer<typeof remittanceSeriesSchema>)
+  | { mode: "unavailable" | "cursorUnavailable" };
+
 export type OwnerStatementLine = {
   accountCode: string;
   accountName: string;
@@ -85,11 +142,18 @@ export type OwnerStatementLine = {
   transactionCount: number;
 };
 
+const ownerStatementVersionLink = z.object({ statementSnapshotId: z.uuid(), versionNumber: z.int().positive() });
+const ownerStatementVersionHistory = z.object({
+  previous: ownerStatementVersionLink.nullable(),
+  latest: ownerStatementVersionLink.nullable(),
+});
+
 export type OwnerStatementDetail = {
   statementSnapshotId: string;
   statementSeriesId: string;
   versionNumber: number;
   supersedesSnapshotId: string | null;
+  versionHistory?: z.infer<typeof ownerStatementVersionHistory>;
   correctionReason: string | null;
   finalizedAt: string;
   sha256Hex: string;
@@ -133,6 +197,8 @@ const previewSummary: OwnerStatementSummary = {
 };
 
 const previewContext: OperatorOwnerStatementContext = {
+  settlementOnly: false,
+  settlementVerificationRequired: false,
   organizationId: "d0000000-0000-4000-8000-000000000001",
   ownerEntityId: previewSummary.ownerEntityId,
   ownerName: previewSummary.ownerName,
@@ -257,6 +323,8 @@ function normalizeContext(raw: unknown): OperatorOwnerStatementContext {
   const remittances = Array.isArray(item.remittances) ? item.remittances : [];
   return {
     organizationId: stringValue(item.organizationId),
+    settlementOnly: item.settlementOnly === true,
+    settlementVerificationRequired: item.settlementVerificationRequired === true,
     ownerEntityId: stringValue(item.ownerEntityId),
     ownerName: stringValue(item.ownerName),
     email: nullableString(item.email),
@@ -299,11 +367,13 @@ function normalizeDetail(raw: unknown): OwnerStatementDetail {
   const snapshot = item.snapshot as Record<string, unknown>;
   const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
   const remittances = Array.isArray(item.remittances) ? item.remittances : [];
+  const versionHistory = ownerStatementVersionHistory.safeParse(item.versionHistory);
   return {
     statementSnapshotId: stringValue(item.statementSnapshotId),
     statementSeriesId: stringValue(item.statementSeriesId),
     versionNumber: Number(item.versionNumber),
     supersedesSnapshotId: nullableString(item.supersedesSnapshotId),
+    versionHistory: versionHistory.success ? versionHistory.data : undefined,
     correctionReason: nullableString(item.correctionReason),
     finalizedAt: stringValue(item.finalizedAt),
     sha256Hex: stringValue(item.sha256Hex),
@@ -378,6 +448,60 @@ export async function getOperatorOwnerStatementWorkspace(organizationId: string 
   }
 }
 
+export async function getOperatorOwnerStatementPreparationPage(organizationId: string | null, after: PreparationCursor | null): Promise<
+  PreparationPage & { mode: DataMode; requestId?: string }
+> {
+  if (!getPublicSupabaseConfig()) {
+    const preview = preparationRowSchema.parse({ ...previewContext, inviteHere: true });
+    return { ...emptyPreparation, mode: "setup", total: 1, items: after ? [] : [preview], invalidCursor: Boolean(after) };
+  }
+  if (!organizationId) return { ...emptyPreparation, mode: "error" };
+
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_owner_statement_preparation_page", {
+      p_organization_id: organizationId, p_after_property_id: after?.propertyId ?? null,
+      p_after_owner_entity_id: after?.ownerEntityId ?? null, p_limit: preparationPageSize,
+    });
+    if (error) throw error;
+    const page = preparationPageSchema.parse(data);
+    const last = page.items.at(-1);
+    if (page.items.some((row) => row.organizationId !== organizationId.toLowerCase())
+      || (page.next && (page.items.length !== preparationPageSize || !last
+        || ownerStatementPreparationAnchor(page.next) !== ownerStatementPreparationAnchor(last)))) {
+      throw new Error("Invalid owner statement preparation page.");
+    }
+    return { ...page, mode: "ready" };
+  } catch {
+    return { ...emptyPreparation, mode: "error", requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOperatorOwnerStatementContext(organizationId: string | null, ownerEntityId: string, propertyId: string | undefined): Promise<{
+  mode: DataMode; owner?: OperatorOwnerStatementContext; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig()) {
+    const matches = ownerEntityId === previewContext.ownerEntityId && propertyId === previewContext.propertyId;
+    return { mode: "setup", owner: matches ? { ...previewContext, remittances: previewContext.remittances.slice(0, 5) } : undefined };
+  }
+  if (!organizationId) return { mode: "error" };
+  const ownerId = z.uuid().safeParse(ownerEntityId);
+  const siteId = z.uuid().safeParse(propertyId);
+  if (!ownerId.success || !siteId.success) return { mode: "ready" };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_owner_statement_context", {
+      p_organization_id: organizationId, p_owner_entity_id: ownerId.data, p_property_id: siteId.data,
+    });
+    if (error) throw error;
+    if (!data) return { mode: "ready" };
+    const owner = normalizeContext(data);
+    if (owner.organizationId !== organizationId || owner.ownerEntityId !== ownerId.data.toLowerCase()
+      || owner.propertyId !== siteId.data.toLowerCase() || !z.uuid().safeParse(owner.accountingBookId).success) return { mode: "ready" };
+    return { mode: "ready", owner };
+  } catch { return { mode: "error", requestId: crypto.randomUUID() }; }
+}
+
 export async function getOwnerStatementDetail(statementSnapshotId: string): Promise<{ mode: DataMode; item?: OwnerStatementDetail; requestId?: string }> {
   if (!getPublicSupabaseConfig()) return { mode: "setup", item: previewDetail };
   try {
@@ -385,9 +509,35 @@ export async function getOwnerStatementDetail(statementSnapshotId: string): Prom
     const { data, error } = await supabase.rpc("get_owner_statement_detail", {
       p_statement_snapshot_id: statementSnapshotId,
     });
+    if (error?.code === "P0002" && error.message === "OWNER_STATEMENT_NOT_FOUND") return { mode: "ready" };
     if (error || !data) throw error ?? new Error("Owner statement detail is unavailable.");
     return { mode: "ready", item: normalizeDetail(data) };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };
+  }
+}
+
+export async function getOwnerRemittanceStatementSeries(
+  owner: Pick<OperatorOwnerStatementContext, "organizationId" | "ownerEntityId" | "propertyId" | "accountingBookId">,
+  selectedId: string | null,
+  afterId: string | null,
+): Promise<OwnerRemittanceStatementSeries> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_owner_remittance_statement_series", {
+      p_organization_id: owner.organizationId,
+      p_owner_entity_id: owner.ownerEntityId,
+      p_property_id: owner.propertyId,
+      p_accounting_book_id: owner.accountingBookId,
+      p_selected_id: selectedId,
+      p_after_id: afterId,
+      p_limit: 20,
+    });
+    if (error?.code === "22023" && error.message === "INVALID_OWNER_REMITTANCE_SERIES_CURSOR") return { mode: "cursorUnavailable" };
+    if (error) return { mode: "unavailable" };
+    const series = remittanceSeriesSchema.safeParse(data);
+    return series.success ? { mode: "ready", ...series.data } : { mode: "unavailable" };
+  } catch {
+    return { mode: "unavailable" };
   }
 }

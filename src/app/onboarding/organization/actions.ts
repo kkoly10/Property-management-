@@ -3,10 +3,50 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { organizationSchema } from "@/lib/validation/onboarding";
+import { organizationDraftSchema, organizationSchema, organizationSetupContextSchema } from "@/lib/validation/onboarding";
 import { resolveOrganizationConsent, requiresPublishedLegalDocuments, DeploymentEnvironmentError } from "@/lib/legal/registry";
 import { setActiveOrganization } from "@/lib/organization/actions";
+import { getSignupPricingIntent } from "@/lib/organization/setup";
+import { signupIntentIdFrom } from "@/lib/marketing/acquisition";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import type { ActionState } from "@/lib/actions/state";
+import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
+import { z } from "zod";
+import { CLAIMED_ORGANIZATION_COPY, claimedWorkspacePath } from "./claimed-organization-copy";
+import { organizationConsentReview, type OrganizationConsentReview } from "./consent-review";
+
+export async function resumeClaimedOrganizationAction(_previous: ActionState, formData: FormData): Promise<ActionState> {
+  const locale = authEntryLocale(formData.get("lang"));
+  const unavailable: ActionState = { status: "error", message: CLAIMED_ORGANIZATION_COPY[locale].unavailable };
+  const intents = formData.getAll("intent");
+  const intentId = intents.length === 1 ? signupIntentIdFrom(intents[0]) : null;
+  if (!intentId) return unavailable;
+
+  try {
+    const intent = await getSignupPricingIntent(intentId);
+    if (!intent?.organizationId || !await setActiveOrganization(intent.organizationId)) return unavailable;
+  } catch {
+    return unavailable;
+  }
+  redirect(claimedWorkspacePath(locale));
+}
+
+export type OrganizationSetupState = Omit<ActionState, "status"> & {
+  status: ActionState["status"] | "consent_changed";
+  revision?: number;
+  consentReview?: OrganizationConsentReview;
+};
+
+const spanishFieldErrors: Record<string, string> = {
+  displayName: "Escribe un nombre de hasta 160 caracteres.",
+  slug: "Usa hasta 81 caracteres: letras minúsculas, números y guiones.",
+  customerPath: "Elige cómo administras las propiedades.",
+  headquartersCountryCode: "Elige el país de la oficina principal.",
+  defaultLocale: "Elige una configuración regional.",
+  defaultTimeZone: "Elige una zona horaria válida.",
+  acceptedTerms: "Acepta los documentos legales enlazados para continuar.",
+  consentVersion: "Vuelve a cargar la página y revisa la versión vigente de los documentos.",
+};
 
 /**
  * Create the operator's organization.
@@ -22,10 +62,56 @@ import type { ActionState } from "@/lib/actions/state";
  * remained callable from the browser with an arbitrary `p_terms_version` — that hole is closed by the
  * contract release, which removes the browser grant.
  */
-export async function createOrganizationAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
-  const result = organizationSchema.safeParse(Object.fromEntries(formData));
+export async function createOrganizationAction(previous: OrganizationSetupState, formData: FormData): Promise<OrganizationSetupState> {
+  const state = await submitOrganizationSetup(previous, formData);
+  return { ...state, revision: state.revision ?? previous.revision };
+}
+
+async function submitOrganizationSetup(previous: OrganizationSetupState, formData: FormData): Promise<OrganizationSetupState> {
+  const fields = Object.fromEntries(formData);
+  const locale = authEntryLocale(fields.lang);
+  const spanish = locale === "es-MX";
+  const message = (en: string, es: string) => spanish ? es : en;
+  const fieldErrors = (errors: Record<string, string[]> | undefined) => {
+    if (!errors || !spanish) return errors;
+    return Object.fromEntries(Object.keys(errors).map((field) => [field, [spanishFieldErrors[field] ?? "Revisa este dato y vuelve a intentarlo."]]));
+  };
+  const checkFields = message("Check the highlighted fields.", "Revisa los campos marcados.");
+  const changedDraft = message("This setup changed in another tab or device. Reload to see the latest draft.", "La configuración cambió en otra pestaña o dispositivo. Vuelve a cargar la página para ver el borrador más reciente.");
+  const draftFailed = message("The draft could not be saved. Reload to check your setup.", "No pudimos guardar el borrador. Vuelve a cargar la página para revisar tu configuración.");
+  const createFailed = message("Unable to create the workspace.", "No pudimos crear el espacio de trabajo.");
+  const setup = fields.startPath !== undefined ? organizationSetupContextSchema.safeParse(fields) : null;
+  if (setup && !setup.success) {
+    return { status: "error", revision: previous.revision, message: message("Reload workspace setup before continuing.", "Vuelve a cargar la página antes de continuar.") };
+  }
+  if (fields.saveDraft === "yes") {
+    const draft = organizationDraftSchema.safeParse(fields);
+    if (!setup?.success || !draft.success) {
+      return { status: "error", revision: previous.revision, message: checkFields, fieldErrors: fieldErrors(draft.error?.flatten().fieldErrors) };
+    }
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase.rpc("save_organization_setup_draft", {
+        p_start_path: setup.data.startPath,
+        p_signup_intent: setup.data.signupIntentId ?? null,
+        p_expected_revision: setup.data.setupRevision,
+        p_operation_key: setup.data.idempotencyKey,
+        p_fields: draft.data,
+      });
+      const saved = z.object({ revision: z.number().int().positive() }).safeParse(data);
+      if (!error && saved.success) {
+        return { status: "success", revision: saved.data.revision, message: message("Draft saved. Open this setup on another device to continue.", "Borrador guardado. Puedes abrir esta configuración en otro dispositivo para continuar.") };
+      }
+      const changed = error?.message === "ORGANIZATION_SETUP_CHANGED";
+      return { status: "error", revision: previous.revision, message: changed ? changedDraft : draftFailed };
+    } catch {
+      return { status: "error", revision: previous.revision, message: draftFailed };
+    }
+  }
+  const result = organizationSchema.safeParse(fields);
   if (!result.success) {
-    return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
+    const errors = result.error.flatten().fieldErrors;
+    return { status: "error", revision: previous.revision, message: spanish && errors.consentVersion ? spanishFieldErrors.consentVersion : checkFields, fieldErrors: fieldErrors(errors) };
   }
 
   // The version sent to the command is DERIVED from the documents the server can actually produce,
@@ -37,7 +123,7 @@ export async function createOrganizationAction(_previousState: ActionState, form
   } catch (error) {
     // A misconfigured deployment environment must not silently relax the publication gate.
     if (error instanceof DeploymentEnvironmentError) {
-      return { status: "error", message: "This deployment is misconfigured and cannot record consent. Contact Crecy support." };
+      return { status: "error", message: message("This deployment is misconfigured and cannot record consent. Contact Crecy support.", "Este entorno no puede registrar la aceptación. Comunícate con el equipo de soporte de Crecy.") };
     }
     throw error;
   }
@@ -49,8 +135,8 @@ export async function createOrganizationAction(_previousState: ActionState, form
     return {
       status: "error",
       message: consent.reason === "LEGAL_DOCUMENT_NOT_PUBLISHED"
-        ? `Crecy cannot create a workspace until its binding legal documents are published (${detail}). This is a configuration gate, not a problem with your details.`
-        : `A required legal document is missing from this deployment (${detail}). Contact Crecy support.`,
+        ? message(`Crecy cannot create a workspace until its binding legal documents are published (${detail}). This is a configuration gate, not a problem with your details.`, "Podrás crear el espacio de trabajo cuando Crecy publique los documentos legales obligatorios.")
+        : message(`A required legal document is missing from this deployment (${detail}). Contact Crecy support.`, "Falta un documento legal obligatorio en este entorno. Comunícate con el equipo de soporte de Crecy."),
     };
   }
 
@@ -59,8 +145,9 @@ export async function createOrganizationAction(_previousState: ActionState, form
   // submit — in which case the user has accepted something that is no longer current.
   if (result.data.consentVersion !== consent.binding.version) {
     return {
-      status: "error",
-      message: "The Terms or Privacy Notice changed while you were on this page. Reload and review the current version before continuing.",
+      status: "consent_changed",
+      message: WORKSPACE_SETUP_COPY[locale].legalChanged,
+      consentReview: organizationConsentReview(consent.binding),
     };
   }
 
@@ -70,10 +157,10 @@ export async function createOrganizationAction(_previousState: ActionState, form
     // signed-in user create an organization owned by someone else.
     const supabase = await createClient();
     const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData.user) return { status: "error", message: "Your session expired. Sign in and try again." };
+    if (userError || !userData.user) return { status: "error", message: message("Your session expired. Sign in and try again.", "Tu sesión venció. Inicia sesión y vuelve a intentarlo.") };
 
     const admin = createAdminClient();
-    const { data, error } = await admin.rpc("create_organization_as_actor", {
+    const command = {
       p_actor_user_id: userData.user.id,
       p_display_name: result.data.displayName,
       p_slug: result.data.slug,
@@ -83,28 +170,49 @@ export async function createOrganizationAction(_previousState: ActionState, form
       p_default_time_zone: result.data.defaultTimeZone,
       p_terms_version: consent.binding.version,
       p_idempotency_key: result.data.idempotencyKey,
-    });
+    };
+    const { p_idempotency_key, ...setupCommand } = command;
+    const { data, error } = setup?.success
+      ? await admin.rpc("complete_organization_setup_draft", {
+        ...setupCommand,
+        p_start_path: setup.data.startPath,
+        p_signup_intent: setup.data.signupIntentId ?? null,
+        p_expected_revision: setup.data.setupRevision,
+        p_operation_key: p_idempotency_key,
+      })
+      : result.data.signupIntentId
+        ? await admin.rpc("create_organization_from_signup_intent", { ...command, p_intent_id: result.data.signupIntentId })
+        : await admin.rpc("create_organization_as_actor", command);
 
     if (error || !data) {
       const code = error?.message ?? "";
-      if (code.includes("IDEMPOTENCY_CONFLICT")) return { status: "error", message: "That request was already used with different details. Reload and try again." };
-      if (code.includes("COMMAND_IN_PROGRESS")) return { status: "error", message: "This workspace is already being created." };
-      if (code.includes("CONSENT_VERSION_REQUIRED")) return { status: "error", message: "The accepted Terms and Privacy Notice version is missing. Reload and try again." };
-      if (code.includes("duplicate key") || code.includes("organizations_slug")) return { status: "error", message: "That workspace URL is taken. Choose another.", fieldErrors: { slug: ["That workspace URL is taken."] } };
-      return { status: "error", message: error?.message ?? "Unable to create the workspace.", requestId: crypto.randomUUID() };
+      if (code.includes("IDEMPOTENCY_CONFLICT")) return { status: "error", message: message("That request was already used with different details. Reload and try again.", "Esta solicitud ya se usó con otros datos. Vuelve a cargar la página e inténtalo de nuevo.") };
+      if (code.includes("COMMAND_IN_PROGRESS")) return { status: "error", message: message("This workspace is already being created.", "Ya se está creando este espacio de trabajo.") };
+      if (code.includes("ORGANIZATION_SETUP_CHANGED")) return { status: "error", revision: previous.revision, message: changedDraft };
+      if (code.includes("SIGNUP_INTENT_UNAVAILABLE")) return { status: "error", message: message("This setup link expired or belongs to another account. Open the workspace setup page and try again.", "Este enlace venció o corresponde a otra cuenta. Abre la página de configuración e inténtalo de nuevo.") };
+      if (code.includes("CONSENT_VERSION_REQUIRED")) return { status: "error", message: message("The accepted Terms and Privacy Notice version is missing. Reload and try again.", spanishFieldErrors.consentVersion) };
+      if (code.includes("duplicate key") || code.includes("organizations_slug")) {
+        const slugTaken = message("That workspace URL is taken.", "La dirección del espacio de trabajo ya está en uso.");
+        return { status: "error", message: `${slugTaken} ${message("Choose another.", "Elige otra.")}`, fieldErrors: { slug: [slugTaken] } };
+      }
+      return { status: "error", message: spanish ? createFailed : error?.message ?? createFailed, requestId: crypto.randomUUID() };
     }
 
     organizationId = String((data as { organizationId?: unknown }).organizationId ?? "");
-    if (!organizationId) return { status: "error", message: "The workspace was created but returned no identifier.", requestId: crypto.randomUUID() };
+    if (!organizationId) return { status: "error", message: message("The workspace was created but returned no identifier.", "El espacio de trabajo se creó, pero no recibimos su identificador."), requestId: crypto.randomUUID() };
   } catch (error) {
-    return { status: "error", message: error instanceof Error ? error.message : "Unable to create the workspace.", requestId: crypto.randomUUID() };
+    return { status: "error", message: !spanish && error instanceof Error ? error.message : createFailed, requestId: crypto.randomUUID() };
   }
 
   // Make the organization the operator JUST created the active one, using the id the command
   // returned. Inferring it from membership ordering would be exactly the implicit-organization bug
   // A3 removed — and for an operator who already belongs to another organization it would silently
   // continue onboarding inside the WRONG tenant, putting the entity, book and first property there.
-  await setActiveOrganization(organizationId);
+  const selected = await setActiveOrganization(organizationId);
+  if (selected === false) {
+    return { status: "error", message: message("Your workspace was created. Open the workspace selector to continue setup.", "Se creó el espacio de trabajo. Abre el selector de espacios para continuar la configuración.") };
+  }
 
-  redirect(result.data.customerPath === "self_managing" ? "/app/rentals/new" : "/onboarding/entity");
+  if (result.data.customerPath === "self_managing") redirect(spanish ? "/app/rentals/new?lang=es-MX" : "/app/rentals/new");
+  redirect(spanish ? "/onboarding/entity?lang=es-MX" : "/onboarding/entity");
 }

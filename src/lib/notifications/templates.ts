@@ -1,5 +1,8 @@
 import "server-only";
 import { z } from "zod";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { originForAudience, rentalsOrigin, type LinkAudience } from "@/lib/runtime/host";
 import { EMAIL_CHROME } from "@/lib/notifications/email-brand";
 import { isRentalInquiryTopic, rentalInquiryTopicLabels } from "@/lib/rental-inquiry-topics";
@@ -144,7 +147,7 @@ function inquiryWorkspaceLink(p: Record<string, unknown>): string | undefined {
   const origin = originForAudience("operator");
   if (!unit.success || !origin) return undefined;
   const reference = inquiryReference(p);
-  return `${origin}/app/rentals/${unit.data}/inquiries${reference ? `#inquiry-${reference}` : ""}`;
+  return `${origin}/app/rentals/${unit.data}/inquiries${reference ? `?ref=${reference}` : ""}`;
 }
 
 function inquiryReference(p: Record<string, unknown>): string | null {
@@ -246,8 +249,7 @@ function documentPortalUrl(audience: LinkAudience | null | undefined): string | 
  *
  * Opening it lands on Crecy's `/auth/confirm`, which redeems the hash server-side with
  * `verifyOtp({ type: "magiclink", token_hash })`, writes the session to cookies, and then redirects to
- * `next` — the invitation acceptance path with the Crecy token. One click signs the person in AND
- * accepts, and there is no second competing email.
+ * `next`, the invitation acceptance path with the Crecy token. The recipient then accepts explicitly.
  *
  * `next` stays relative on purpose. `/auth/confirm` re-validates it with `safeRedirectPath` and builds
  * the final redirect from its own origin, so nothing here can steer a just-signed-in user off-site.
@@ -258,12 +260,11 @@ function documentPortalUrl(audience: LinkAudience | null | undefined): string | 
  * `authTokenRequired` is refused by the worker rather than rendered this way, because this template's
  * own copy says opening the link signs the recipient in, and without the credential that is false.
  */
-function invitationCta(p: Record<string, unknown>, path: string, audience: LinkAudience): string {
-  const token = typeof p.invitationToken === "string" ? p.invitationToken.trim() : "";
+function invitationCta(p: Record<string, unknown>, path: "/invitations/accept" | "/settings/team/accept", audience: LinkAudience, locale: AuthEntryLocale = "en-US"): string {
+  const candidate = typeof p.invitationToken === "string" ? p.invitationToken.trim() : "";
   // base64url only — the shape the invitation route mints. Anything else is not appended.
-  const acceptPath = token && /^[A-Za-z0-9_-]+$/.test(token)
-    ? `${path}?token=${encodeURIComponent(token)}`
-    : path;
+  const token = /^[A-Za-z0-9_-]+$/.test(candidate) ? candidate : null;
+  const acceptPath = path === "/invitations/accept" ? relationshipInvitationPath(token, locale) : staffInvitationPath(token, locale);
 
   const hash = typeof p.authTokenHash === "string" ? p.authTokenHash.trim() : "";
   const origin = originForAudience(audience);
@@ -273,6 +274,7 @@ function invitationCta(p: Record<string, unknown>, path: string, audience: LinkA
   url.searchParams.set("token_hash", hash);
   url.searchParams.set("type", "magiclink");
   url.searchParams.set("next", acceptPath);
+  if (locale === "es-MX") url.searchParams.set("lang", locale);
   return url.toString();
 }
 
@@ -573,12 +575,12 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         subject: `${org} te invitó a unirte a su equipo en Crecy`,
         heading: `Te invitaron a ${org}`,
         paragraphs: [
-          `${org} usa Crecy para administrar sus propiedades y te invitó a unirte al equipo. Al abrir el enlace de abajo inicias sesión y aceptas la invitación.`,
-          ...(p.mfaRequired === true ? ["Esta función requiere autenticación de dos factores. Se te pedirá configurarla después de iniciar sesión."] : []),
+          `${org} usa Crecy para administrar sus propiedades y te invitó a unirte al equipo. Abre el enlace para iniciar sesión y después acepta la invitación.`,
+          ...(p.mfaRequired === true ? ["Este rol requiere autenticación de dos factores."] : []),
         ],
         details: invitationDetails(p, "es", { organization: org, withRole: true }),
         ctaLabel: "Aceptar la invitación",
-        ctaUrl: invitationCta(p, "/settings/team/accept", "operator"),
+        ctaUrl: invitationCta(p, "/settings/team/accept", "operator", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
@@ -628,7 +630,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         ],
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de residente",
-        ctaUrl: invitationCta(p, "/invitations/accept", "resident"),
+        ctaUrl: invitationCta(p, "/invitations/accept", "resident", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
@@ -676,7 +678,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         ],
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de propietario",
-        ctaUrl: invitationCta(p, "/invitations/accept", "owner"),
+        ctaUrl: invitationCta(p, "/invitations/accept", "owner", "es-MX"),
         securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
@@ -833,17 +835,17 @@ const RENTAL_ACTIONS = {
     agreement: "Open my lease", conversation: "Read the reply", listing: "View the rental", reference: "Reference",
     tourChange: "Ask to change the tour",
     time: "Tour time", place: "Meeting location", expires: "Sign by",
-    expiry: "If your invitation expires, ask your landlord for a new one. If you did not apply for this rental, ignore this email." },
+    expiry: "If your invitation expires, ask your landlord for a new one. If you weren’t expecting this invitation, ignore this email." },
   es: { dashboard: "Abrir el panel de Crecy", application: "Ver mi solicitud", sign: "Revisar y firmar el contrato",
     agreement: "Abrir mi contrato", conversation: "Leer la respuesta", listing: "Ver el alquiler", reference: "Referencia",
     tourChange: "Solicitar un cambio de visita",
     time: "Hora de la visita", place: "Lugar de encuentro", expires: "Fecha límite para firmar",
-    expiry: "Si la invitación vence, pide otra al propietario. Si no solicitaste este alquiler, ignora este mensaje." },
+    expiry: "Si la invitación vence, pide otra al propietario. Si no esperabas esta invitación, ignora este mensaje." },
   fr: { dashboard: "Ouvrir le tableau de bord Crecy", application: "Suivre ma demande", sign: "Examiner et signer le bail",
     agreement: "Ouvrir mon bail", conversation: "Lire la réponse", listing: "Voir le logement", reference: "Référence",
     tourChange: "Demander un changement de visite",
     time: "Heure de la visite", place: "Lieu de rendez-vous", expires: "Date limite de signature",
-    expiry: "Si l’invitation expire, demandez-en une nouvelle au propriétaire. Si vous n’avez pas demandé ce logement, ignorez ce courriel." },
+    expiry: "Si l’invitation expire, demandez-en une nouvelle au propriétaire. Si vous ne vous attendiez pas à cette invitation, ignorez ce courriel." },
 };
 
 function renderRentalLifecycle(
@@ -873,8 +875,9 @@ function renderRentalLifecycle(
     case "applicationOperator":
       if (unitId) {
         const section = copy.destination === "tourOperator" ? "tours" : "applications";
-        const fragment = reference ? `#${section === "tours" ? "tour" : "application"}-${reference}` : "";
-        target = { label: labels.dashboard, url: link(`/app/rentals/${unitId}/${section}${fragment}`, "operator") };
+        const exactReference = section === "tours" ? reference?.startsWith("TOUR-") : reference?.startsWith("APP-");
+        const query = exactReference ? `?ref=${reference}` : "";
+        target = { label: labels.dashboard, url: link(`/app/rentals/${unitId}/${section}${query}`, "operator") };
       }
       break;
     case "applicationRenter":

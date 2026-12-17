@@ -2,6 +2,7 @@ import type { LeaseSetupState, LeaseActivationResult } from "@/lib/homeowner/lea
 import { emptyLeaseDraft } from "./homeowner-lease";
 export const leaseOrg = "20000000-0000-4000-8000-000000000002";
 export const leaseUnit = "80000000-0000-4000-8000-000000000008";
+export const leaseActor = "30000000-0000-4000-8000-000000000003";
 export const agreementVersion = "50000000-0000-4000-8000-000000000005";
 export const agreementDoc = "60000000-0000-4000-8000-000000000006";
 export function leaseFixture(): LeaseSetupState {

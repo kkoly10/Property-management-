@@ -4,43 +4,50 @@ import { PageHeader } from "@/components/crecy/page-header";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { LivingShell } from "@/components/living/living-shell";
 import { NotificationPreferencesForm } from "@/components/notifications/notification-preferences-form";
+import { notificationPreferencesCopy } from "@/components/notifications/notification-preferences-copy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SESSION_SETTINGS_PATH } from "@/lib/auth/session-settings-path";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getNotificationPreferencesWorkspace } from "@/lib/data/notification-preferences";
+import { portalHref } from "@/lib/portal-href";
 
 export const dynamic = "force-dynamic";
 
-export default async function NotificationPreferencesPage() {
-  const workspace = await getNotificationPreferencesWorkspace();
+export default async function NotificationPreferencesPage({ searchParams }: {
+  searchParams: Promise<{ lang?: string | string[] }>;
+}) {
+  const [query, workspace] = await Promise.all([searchParams, getNotificationPreferencesWorkspace()]);
+  const locale = authEntryLocale(query.lang);
+  const copy = notificationPreferencesCopy[locale];
+  const sessionHref = locale === "es-MX"
+    ? `${SESSION_SETTINGS_PATH}?${new URLSearchParams({ returnTo: portalHref("/more/preferences", locale) })}`
+    : `${SESSION_SETTINGS_PATH}?returnTo=/more/preferences`;
 
   return (
-    <LivingShell maxWidth="max-w-5xl">
-      <div className="space-y-6">
-        <PageHeader
-          title="Preferences"
-          description="Choose transactional delivery channels, language, text size, and accessibility settings for your account."
-        />
+    <LivingShell maxWidth="max-w-5xl" locale={locale}>
+      <div lang={locale} className="space-y-6">
+        <PageHeader title={copy.residentPage} description={copy.residentDescription} />
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href={`${SESSION_SETTINGS_PATH}?returnTo=/more/preferences`}>Account sessions</Link>
+            <Link href={sessionHref}>{copy.sessions}</Link>
           </Button>
-          <SignOutButton />
+          <SignOutButton locale={locale} />
         </div>
 
         {workspace.mode === "setup" ? (
           <Alert variant="info">
             <BellRing aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Preferences preview</AlertTitle>
-            <AlertDescription>This sample is read-only until Supabase is connected.</AlertDescription>
+            <AlertTitle>{copy.preview}</AlertTitle>
+            <AlertDescription>{copy.previewDetail}</AlertDescription>
           </Alert>
         ) : null}
 
         {workspace.mode === "error" || !workspace.profile ? (
           <Alert variant="destructive">
             <CircleAlert aria-hidden="true" className="h-5 w-5" />
-            <AlertTitle>Preferences unavailable</AlertTitle>
-            <AlertDescription>Refresh and try again. Request {workspace.requestId ?? "unavailable"}.</AlertDescription>
+            <AlertTitle>{copy.unavailable}</AlertTitle>
+            <AlertDescription>{copy.refresh(workspace.requestId)}</AlertDescription>
           </Alert>
         ) : (
           <NotificationPreferencesForm
@@ -50,6 +57,7 @@ export default async function NotificationPreferencesPage() {
             deliverySummary={workspace.deliverySummary}
             recentDeliveries={workspace.recentDeliveries}
             disabled={workspace.mode !== "ready"}
+            locale={locale}
           />
         )}
       </div>

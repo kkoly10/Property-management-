@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { TransportFailure } from "@/lib/notifications/transport";
 import { classifyScannerStatus } from "./scanner-failure";
-import { SCAN_RELAY_TIMEOUT_MS, SCAN_SANDBOX_ATTEMPT_TIMEOUT_MS } from "@/lib/runtime/budget";
+import { SCAN_RELAY_TIMEOUT_MS, SCAN_SANDBOX_ATTEMPT_TIMEOUT_MS, SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS } from "@/lib/runtime/budget";
 import { pinnedVercelScannerSnapshot } from "./scanner-snapshot";
 import { scanInVercelSandbox, VERCEL_SCAN_PROVIDER_CODE } from "./scanner-vercel";
 
@@ -86,6 +86,19 @@ async function readTargetBytes(
   };
 }
 
+async function readTargetWithDownloadDeadline(target: ScanTarget, source: DocumentObjectSource) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SCAN_STORAGE_DOWNLOAD_TIMEOUT_MS);
+  try {
+    return await readTargetBytes(target, source, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+    return { ok: false, errorCode: "STORAGE_DOWNLOAD_TIMEOUT", retryable: true } as const;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * A relay body is only a verdict if it says so unambiguously. Anything else — a missing field, an
  * unknown word, a truncated response — is a FAILED ATTEMPT, never a silent "clean". The asymmetry is
@@ -104,7 +117,7 @@ function relayScanner(config: { url: string; secret: string }): DocumentScanner 
   return {
     providerCode: "relay",
     async scan(target: ScanTarget, source: DocumentObjectSource): Promise<ScanResult> {
-      const loaded = await readTargetBytes(target, source);
+      const loaded = await readTargetWithDownloadDeadline(target, source);
       if ("ok" in loaded) return loaded;
       const { bytes, observedSha256Hex } = loaded;
 
@@ -124,7 +137,9 @@ function relayScanner(config: { url: string; secret: string }): DocumentScanner 
         });
         if (!response.ok) return classifyScannerStatus(response.status);
         const verdict = readScanVerdict(await response.json().catch(() => null));
-        if (!verdict) return { ok: false, errorCode: "UNREADABLE_SCAN_VERDICT", retryable: true };
+        if (!verdict) {
+          return { ok: false, errorCode: controller.signal.aborted ? "SCANNER_TIMEOUT" : "UNREADABLE_SCAN_VERDICT", retryable: true };
+        }
         return {
           ok: true,
           verdict: verdict.verdict,
@@ -146,7 +161,7 @@ function cloudmersiveScanner(config: { url: string; apiKey: string }): DocumentS
   return {
     providerCode: "cloudmersive",
     async scan(target: ScanTarget, source: DocumentObjectSource): Promise<ScanResult> {
-      const loaded = await readTargetBytes(target, source);
+      const loaded = await readTargetWithDownloadDeadline(target, source);
       if ("ok" in loaded) return loaded;
       const { bytes, observedSha256Hex } = loaded;
 
@@ -164,7 +179,9 @@ function cloudmersiveScanner(config: { url: string; apiKey: string }): DocumentS
         });
         if (!response.ok) return classifyScannerStatus(response.status);
         const verdict = readCloudmersiveVerdict(await response.json().catch(() => null));
-        if (!verdict) return { ok: false, errorCode: "UNREADABLE_SCAN_VERDICT", retryable: true };
+        if (!verdict) {
+          return { ok: false, errorCode: controller.signal.aborted ? "SCANNER_TIMEOUT" : "UNREADABLE_SCAN_VERDICT", retryable: true };
+        }
         return {
           ok: true,
           verdict,

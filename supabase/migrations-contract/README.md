@@ -1,38 +1,33 @@
-# Contract releases — NOT part of the ordinary migration set
+# Contract releases
 
-Everything in `supabase/migrations/` is **additive** and safe to apply at any time, in timestamp order,
-without coordinating with a deploy. That property is what makes `supabase db push` a safe command.
+`supabase/migrations/` holds the expand sequence. Before a hosted expansion, reconcile the exact
+target ledger and catalog with the reviewed phase, then verify recovery and compatibility for the
+approved migration list. The contract files in this directory are staged separately.
+[Launch runbook](../../docs/implementation/LAUNCH_RUNBOOK.md) · [Migration ledger preflight](../../docs/implementation/MIGRATION_LEDGER_PREFLIGHT.md)
 
-The migrations in **this** directory are not. Each one **removes** something the previously deployed
-application still uses, so applying it before the compatible build is live takes the product down.
-
-They live here, outside the migration path, because a directory whose safe execution depends on someone
-remembering to stop halfway through, deploy, and resume is not a safe directory. A fresh engineer
-following the repository's standard instructions must not be able to break production by doing the
-normal thing.
+Each contract retires a previously supported surface or schema assumption. Keep these files
+outside the expand path so the release can verify compatible callers before each retirement.
 
 ## The release procedure
 
-For each file here, in timestamp order:
+Use the approved release record to select the precise expand prefix and pending contract files.
+Verify the required prerequisites and target aliases for each ordered step.
 
-1. **Expand.** Apply everything in `supabase/migrations/`. This is additive; the running application is
-   unaffected.
-2. **Deploy.** Ship the application build that uses the new surfaces.
-3. **Verify.** Confirm the deployed build is actually calling them — not merely that it built. Smoke
-   the affected screens against the target environment.
-4. **Contract.** Only now apply the file from this directory.
-5. **Smoke again**, immediately. A contraction is the step most likely to surface a caller nobody knew
-   about, and the window to notice is right after it runs.
+1. **Expand.** Apply the approved expansion list and verify the exact stage.
+2. **Deploy.** Ship the application build that uses the replacement surfaces.
+3. **Verify.** Confirm the deployed callers use the replacement RPCs. Finish or recover old
+   worker claims where the contract changes settlement.
+4. **Contract.** Apply the approved file after its target checks pass.
+5. **Verify again.** Compare the resulting catalog and repeat the affected scope and denial checks.
 
-Steps 1–3 can be repeated safely. Step 4 cannot be undone by re-running anything here — restoring a
-grant requires a new forward migration.
-
+Keep the compatible build and a reviewed forward-recovery path available through contraction.
 
 ## Release sequence for `20260918130000_phase_8_retire_invitation_email_marks.sql`
 
-This one retires `mark_staff_invitation_email_sent` and `mark_relationship_invitation_email_sent` from
-`service_role`. The currently deployed invitation routes **call them**, so applying it before the new
-build is live breaks every invitation on the running site. The order is not advisory:
+This historical contract retires `mark_staff_invitation_email_sent` and
+`mark_relationship_invitation_email_sent` from `service_role`. Earlier invitation routes depended
+on both functions. Use the steps below only if the reviewed target still needs this contract,
+and verify mail behavior with authorized test recipients.
 
 1. **Verify the production migration ledger.** Confirm which migrations the target project has actually
    applied, and that `20260918120000_phase_8_invitation_email_delivery.sql` is not among them yet.
@@ -41,8 +36,8 @@ build is live breaks every invitation on the running site. The order is not advi
    `supabase/migrations/20260918120000_phase_8_invitation_email_delivery.sql`.
    It is additive — new overloads, a new `service_role`-only attach command, a new delivery-state
    helper, a widened scrub trigger. The running application is unaffected by all of it.
-3. **Do NOT apply the contract migration yet.** The deployed build still calls the mark-as-sent RPCs.
-4. **Deploy the compatible application build** (this PR, once merged).
+3. **Keep the old grants during expansion.** Establish the replacement workflow before retirement.
+4. **Deploy the compatible application build** authorized in the release record.
 5. **Verify the new architecture is actually in use**, not merely built: send one staff invitation and
    one relationship invitation against the target environment, and confirm the queued job carries
    `authTokenHash`, that the rendered link points at `/auth/confirm` on the recipient's own origin, and
@@ -56,18 +51,17 @@ build is live breaks every invitation on the running site. The order is not advi
 Step 6 cannot be undone by re-running anything here; restoring the grants requires a new forward
 migration. Steps 1–5 are all repeatable.
 
-## What is in here
+## Contract files and required evidence
 
-For `20261122143918_retire_implicit_payment_export.sql`, apply the scope expansion first. Smoke the
-Payments export in the selected workspace with date, property, accounting book and MFA filters.
-Then remove the legacy RPC grant and verify the scoped CSV and organization-switch tests again.
-
-| File | Removes | Safe only after |
+| File | Removes | Verify first |
 | --- | --- | --- |
-| `20260828130000_phase_8_close_unscoped_operator_surfaces.sql` | `EXECUTE` for `authenticated` on 11 unscoped operator **collection** RPCs, and on the browser `create_organization` | the build whose fetchers pass an explicit organization, and whose onboarding creates organizations through the server boundary |
-| `20261122144145_retire_unfenced_queue_settlement.sql` | `EXECUTE` for `service_role` on four legacy job settlement RPCs | scheduled and manual workers use the fenced RPCs and the previous workers have finished or been recovered. See [runtime worker recovery](../../docs/implementation/RUNTIME_WORKER_RECOVERY.md). |
-| `20261122072946_retire_unbound_signing_and_broad_download.sql` | Direct execution of `sign_document`, delivery-based access to sibling versions and nonclean storage objects, and declining a signed delivery | the build using `sign_reviewed_document` and delivery-specific downloads |
-| `20261122144712_enable_independent_tenancy_episodes.sql` | The two unit-only homeowner setup writers and their superseded uniqueness constraints | the build using explicit setup IDs for save, activation, and application handoff |
+| `20260828130000_phase_8_close_unscoped_operator_surfaces.sql` | Authenticated execution of unscoped collection RPCs and browser organization creation | Explicit workspace readers and server-bound creation |
+| `20260918130000_phase_8_retire_invitation_email_marks.sql` | Two legacy mark-as-sent grants from `service_role` | Worker-based staff and relationship invitation settlement |
+| `20261122072946_retire_unbound_signing_and_broad_download.sql` | Unreviewed signing, sibling or nonclean downloads and declines of signed deliveries | Exact reviewed signing, clean delivery reads and certificates |
+| `20261122143918_retire_implicit_payment_export.sql` | Execution of the implicit payment export | Scoped export with workspace, property, book, date and MFA checks |
+| `20261122144145_retire_unfenced_queue_settlement.sql` | Four legacy queue settlement grants from `service_role` | Fenced scheduled and manual workers and recovered old claims. [Worker recovery](../../docs/implementation/RUNTIME_WORKER_RECOVERY.md) |
+| `20261122144712_enable_independent_tenancy_episodes.sql` | Two unit-only setup writers and superseded uniqueness rules | Exact setup IDs, compatible applicant handoff and episode restrictions |
+| `20261123060522_retire_unapproved_application_agreement_issue.sql` | Authenticated execution of the legacy application agreement issue RPC | Compatible sender, exact historical executed agreements and independent signing |
 
 ## Tenancy episode release sequence
 
@@ -84,9 +78,8 @@ Then remove the legacy RPC grant and verify the scoped CSV and organization-swit
 
 Existing completed signatures and their certificates remain intact. Existing unsigned deliveries can still be acknowledged or downloaded when delivered. An operator who needs a signature on a previously delivered document can send a new delivery with the signature option selected.
 
-## How this is enforced
+## How this is verified
 
-`npm run check` runs `scripts/check-migrations.mjs`, which fails if a contract migration is found in
-`supabase/migrations/`. `npm run test:db` still replays this directory **after** the expand set, so the
-end state — including every revocation — is proven on every run. The separation is about *when* a human
-may apply them, not about whether they are tested.
+`npm run check` includes the migration guard. Use the exact native clean replay and populated
+upgrade to verify the ordered expand and contract catalog before a release, alongside the
+connected caller and scope tests. [Restore evidence](../../docs/implementation/RESTORE_RUNBOOK.md) · [Connected verification](../../docs/implementation/CONNECTED_E2E_VERIFICATION_REPORT.md)

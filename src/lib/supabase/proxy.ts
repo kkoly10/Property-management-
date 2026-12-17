@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { requiresSession } from "@/lib/marketing/navigation";
 import { isCacheablePublicRequest, isSessionIndependentPublicRequest } from "@/lib/runtime/host-routing";
+import { authEntryPath, authEntryQueryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
 
 export async function updateSession(request: NextRequest) {
   const config = getPublicSupabaseConfig();
@@ -46,6 +47,12 @@ export async function updateSession(request: NextRequest) {
   const isProtected = requiresSession(request.nextUrl.pathname);
 
   if (isProtected && (error || !data.user)) {
+    const requested = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+    const setupPath = onboardingEntryPath(requested, "en-US");
+    if (setupPath) {
+      const locale = authEntryQueryLocale(request.nextUrl.searchParams);
+      return NextResponse.redirect(new URL(authEntryPath("/login", locale, { next: setupPath }), request.nextUrl.origin));
+    }
     const signInUrl = request.nextUrl.clone();
     signInUrl.pathname = "/login";
     signInUrl.searchParams.set("next", request.nextUrl.pathname);

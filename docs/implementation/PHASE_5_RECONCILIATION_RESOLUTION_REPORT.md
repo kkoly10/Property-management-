@@ -47,4 +47,9 @@ Authority counts stayed at 74/59.
 ## Deferred / follow-up
 
 - **Payment-level reconciliation flag re-derivation** across all sources (reconciliation + disputes) so a payment un-flags only when *no* source still flags it — deferred to avoid hiding active disputes.
-- **Resolution history view.** Resolved/waived exceptions drop off the open queue; a closed-exception audit view is not built (the audit trail exists).
+
+## Recorded resolution history
+
+An operator with workspace-wide finance management access can now open **Resolution history** from the exact settlement batch. Each page shows resolved and waived outcomes with their recorded date, expected value, actual value, and currency. The batch's current reconciliation status remains visible alongside the past dispositions. A batch can remain unreconciled after its last exception leaves the queue. [Read migration](../../supabase/migrations/20261211045900_page_exact_settlement_resolution_history.sql)
+
+The PostgreSQL fixture checks authorized resolution and waiver, tied result paging, exact workspace and batch scope, continued denial for property-scoped staff, and identical accounting and audit readbacks. [Native fixture](../../scripts/validate-settlement-resolution-history-postgres.mjs)

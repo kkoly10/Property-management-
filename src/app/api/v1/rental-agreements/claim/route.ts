@@ -4,6 +4,7 @@ import { z } from "zod";
 import { readAgreementSignInLink } from "@/lib/auth/agreement-sign-in-link";
 import { prepareInvitedAccountToken } from "@/lib/auth/prepare-invited-account";
 import { sendAgreementSignInLink } from "@/lib/auth/send-auth-link";
+import { authEntryQueryLocale } from "@/lib/auth/entry-locale";
 import { classifyHost } from "@/lib/runtime/host";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -58,7 +59,11 @@ export async function POST(request: Request) {
       } else if (!user) {
         const token = await prepareInvitedAccountToken(admin, email);
         if (!token.ok) return reply({ error: "Signing access is temporarily unavailable. Retry in a minute." }, 503);
-        const accepted = await sendAgreementSignInLink({ email, tokenHash: token.tokenHash, agreementId, invitationHash });
+        const locale = authEntryQueryLocale(url.searchParams);
+        const accepted = await sendAgreementSignInLink({
+          email, tokenHash: token.tokenHash, agreementId, invitationHash,
+          ...(locale === "es-MX" ? { locale } : {}),
+        });
         if (!accepted) return reply({ error: "The sign-in email could not be sent. Try again in a minute." }, 503);
         return reply({ emailRequested: true }, 202);
       }

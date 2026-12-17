@@ -1,5 +1,34 @@
 import { z } from "zod";
 
+const unassignedDisposition = z.enum(["resolved_externally", "transferred", "duplicate", "withdrawn"]);
+
+export const unassignedDispositionLabels = {
+  resolved_externally: "Resolved outside Crecy",
+  transferred: "Transferred to another property team",
+  duplicate: "Duplicate request",
+  withdrawn: "Withdrawn by the resident",
+} satisfies Record<z.infer<typeof unassignedDisposition>, string>;
+
+export const unassignedMaintenanceDispositionSchema = z.object({
+  version: z.number().int().positive(),
+  canClose: z.boolean(),
+  receipt: z.object({
+    disposition: unassignedDisposition,
+    recordedAt: z.iso.datetime({ offset: true }),
+    reason: z.string().nullable(),
+  }).nullable(),
+});
+
+export const closeUnassignedMaintenanceSchema = z.object({
+  organizationId: z.uuid(),
+  requestId: z.uuid(),
+  version: z.coerce.number().int().min(1).max(2147483646),
+  operationKey: z.uuid(),
+  disposition: unassignedDisposition,
+  reason: z.string().trim().min(3).max(500),
+  confirmed: z.literal("on"),
+});
+
 const preferredTimeSchema = z.object({
   start: z.iso.datetime({ offset: true }),
   end: z.iso.datetime({ offset: true }),
@@ -17,6 +46,24 @@ export const submitMaintenanceRequestSchema = z.object({
   preferredTimes: z.array(preferredTimeSchema).max(5).default([]),
   evidenceDocumentIds: z.array(z.uuid()).max(5).refine((items) => new Set(items).size === items.length, "Evidence images must be unique.").default([]),
 });
+
+export const maintenanceRequestReceipt = z.object({
+  maintenanceRequestId: z.uuid(),
+  publicReference: z.string(),
+  status: z.literal("new"),
+}).refine(({ maintenanceRequestId, publicReference }) =>
+  publicReference === `MR-${maintenanceRequestId.replaceAll("-", "").slice(0, 12).toUpperCase()}`);
+
+export const maintenanceRequestRejection = z.object({
+  error: z.string().min(1),
+  code: z.enum([
+    "INVALID_REQUEST", "AUTHENTICATION_REQUIRED", "TENANCY_SCOPE_DENIED", "TENANCY_UNAVAILABLE",
+    "MAINTENANCE_RATE_LIMITED", "EVIDENCE_NOT_AVAILABLE", "IDEMPOTENCY_CONFLICT",
+  ]),
+});
+
+export type MaintenanceRequestReceipt = z.infer<typeof maintenanceRequestReceipt>;
+export type MaintenanceRequestRejectionCode = z.infer<typeof maintenanceRequestRejection>["code"];
 
 export const createVendorSchema = z.object({
   organizationId: z.uuid(),
@@ -96,6 +143,7 @@ export const ownerApprovalDecisionSchema = z.object({
 
 export const recordWorkOrderCostSchema = z.object({
   organizationId: z.uuid(),
+  expectedActorId: z.uuid().optional(),
   amountMinor: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   currencyCode: z.enum(["USD", "CAD", "MXN"]),
   memo: z.string().trim().min(1).max(240).optional(),
@@ -103,6 +151,11 @@ export const recordWorkOrderCostSchema = z.object({
 
 export const workOrderCostApprovalSchema = recordWorkOrderCostSchema.extend({
   amountMinor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  expectedVersion: z.number().int().positive(),
+});
+
+export const workOrderEstimateApprovalSchema = recordWorkOrderCostSchema.extend({
+  memo: z.string().trim().min(3).max(240),
   expectedVersion: z.number().int().positive(),
 });
 

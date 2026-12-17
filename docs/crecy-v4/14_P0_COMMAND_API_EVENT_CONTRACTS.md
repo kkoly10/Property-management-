@@ -276,18 +276,21 @@ interface ActivateExistingLeaseRequest {
     startDate:string; endDate?:string;
     rentAmountMinor:number; currencyCode:'USD'|'CAD'|'MXN';
     rentFrequency:'weekly'|'biweekly'|'monthly'|'quarterly'|'semiannual'|'annual'|'custom';
-    signedDocumentId:string;
+    signedDocumentId:string; signedDocumentVersionId:string;
   };
   openingBalanceMinor?: number;
   firstChargeDueDate?: string;
 }
 interface ActivateExistingLeaseResponse {
   householdId:string; leaseId:string; tenancyId:string; receivableAccountId:string; chargeScheduleId:string;
+  possessionStatus:'active'|'scheduled'; signedDocumentVersionId:string;
 }
 ```
 
-Permission: property-scoped `lease.manage`; `finance.manage` required when opening balance is nonzero.  
-Rules: one primary contact; no overlapping active tenancy; currency equals property book; signed document is active/scanned; opening balance posts balanced journal; operator-supplied disclaimer retained.  
+The selected workspace and property-scoped `lease.manage` authorize activation. Direct recorders also need property document read or management access. A nonzero opening balance requires `finance.manage`.
+
+The operator reviews the latest scanned-clean signed PDF for the property and unit. The same transaction pins its exact version to the lease and returns it in the receipt. A replacement uploaded before activation requires a new review. One primary contact is required, possession intervals may not overlap, and currency must match the accounting book. Opening balances post balanced journals.
+
 Events: `lease.recorded`, `tenancy.activated`, `charge_schedule.created`, optionally `opening_balance.posted`.
 
 #### Exact tenancy closeout
@@ -339,6 +342,11 @@ To schedule, submit the current lease ID, renewed end date, confirmed first
 charge date or null for zero rent, and the clean signed document version with
 explicit confirmation. To apply or cancel, submit the scheduled renewal ID.
 An unchanged retry returns the same receipt.
+
+For an externally signed rent change, scheduling also sends
+`amendedRent.amountMinor` and `amendedRent.expectedRevision`. Applying or
+canceling that record requires its exact `approvalRevision`. The verified
+workspace owner uses MFA to record each transition.
 
 Events are `tenancy.renewal_scheduled`, `tenancy.renewal_effective`, and
 `tenancy.renewal_canceled`. The [renewal contract](TENANCY_RENEWAL_CONTRACT.md)
@@ -396,6 +404,12 @@ Permission: `organization.manage` + step-up/MFA.
 Rules: Stripe-hosted onboarding; full Dashboard/Standard-equivalent configuration; direct-charge SaaS posture; no client-supplied provider account ID.  
 Errors: `PROVIDER_REQUIREMENTS_DUE`, `SERVICE_UNAVAILABLE`.  
 Events: `payment_connection.created`, `payment_connection.onboarding_link_created`.
+
+### Refresh an existing Stripe connection
+
+`POST /api/v1/payment-connections/stripe/refresh` accepts `organizationId` and `operatingEntityId`. The operator explicitly requests the refresh from payment settings after MFA in the selected workspace. The server resolves the registered Standard account and retrieves its provider status. The hosted onboarding return opens payment settings. Stripe documents the redirect as an exit from the onboarding flow and provides account retrieval to check outstanding requirements. [Standard connected accounts](https://docs.stripe.com/connect/standard-accounts#return_url)
+
+The service rechecks `organization.manage` and the exact registered account before writing. It refuses a stale refresh if a newer change has made the retrieved state obsolete. An identical snapshot leaves the connection, audit and outbox records unchanged. A changed snapshot records `payment_connection.status_refreshed` in audit and outbox and returns the connection ID, eligibility status and charge and payout flags. The operation creates no account, onboarding link or payment.
 
 ### 4.10 CreateResidentPaymentSession
 
@@ -461,9 +475,36 @@ interface RecordManualPaymentRequest {
 interface RecordManualPaymentResponse { paymentId:string; publicReference:string; receiptDocumentId:string; reconciliationStatus:'unreconciled'; }
 ```
 
+The operator form captures the verified actor, selected workspace, payment
+body, and UUID idempotency key at review. It sends the actor with
+`x-crecy-expected-actor-id` and the key with `Idempotency-Key`. With the review
+header present, the route checks the authenticated actor and canonical active
+workspace before calling the payment command. A mismatch returns HTTP 409
+with `REVIEW_SCOPE_CHANGED`. An unconfirmed submission keeps the same actor,
+key, and payment body to recover the original receipt. Authorized callers can
+also use the existing explicit-organization request without the review header.
+
 Permission: property-scoped `finance.manage`.  
 Rules: allocations sum equals payment; required reason; evidence required above configurable threshold; duplicate external reference warning/conflict; balanced journal; immutable audit.  
 Events: `manual_payment.recorded`, `payment.allocated`, `receipt.generated`, `reconciliation_exception.created`.
+
+#### Write off a receivable
+
+`POST /api/v1/receivable-write-offs` accepts the organization, tenancy, one
+to 100 distinct charge IDs, and a reason. The command requires current
+property-scoped `finance.manage` and rechecks the exact charges, remaining
+balances, accounting book, receivable, and payment reservations. It records
+the outstanding amount in a balanced journal and returns the tenancy,
+receivable, journal, amount, currency, and exact charge IDs. Its existing
+audit and outbox event are `receivable.written_off`.
+
+The operator form submits the reviewed actor with `x-crecy-expected-actor-id`
+and a UUID `Idempotency-Key`. The route checks the verified actor and active
+workspace before posting and returns HTTP 409 with `REVIEW_SCOPE_CHANGED`
+when either differs. The form keeps the original request and key after an
+unconfirmed result and checks the returned receipt against the reviewed
+tenancy and charge set. Authorized callers can also use the existing
+explicit-organization request without the review header.
 
 ### 4.13 SubmitMaintenanceRequest
 
@@ -530,11 +571,28 @@ Rules: explicit state machine; completion requires summary and evidence when con
 
 Events: `work_order.status_changed`, `work_order.completed`, `owner_approval.responded`.
 
+#### CloseUnassignedMaintenanceRequest
+
+`close_unassigned_maintenance_request` accepts the selected workspace, exact request, expected request version, operation UUID, disposition, 3–500 character internal reason, and explicit confirmation. Current property `maintenance.manage` can close records in `new` or `triaged` with no work-order history. The command returns request ID, closed status, new version, disposition and recorded time. Reusing the operation UUID with identical input and current authority returns the same receipt. A competing work-order insert serializes on the request row. The audit event is `maintenance_request.closed_without_work_order`. The outbox omits the disposition and both events omit the internal reason. The resident projection retains the original report with status `closed`. [Workspace closure boundary](WORKSPACE_CLOSURE_BOUNDARY.md)
+
+#### RequestWorkOrderEstimateApproval
+
+`POST /api/v1/work-orders/{id}/estimate-approval` accepts the selected workspace, work-order version, positive estimate in the accounting book currency, revision reason, and idempotency key. Before work starts, scoped `maintenance.manage` can submit the same or a revised estimate for the exact current owners. A new round supersedes the prior decision for eligibility and retains its history. Current owner responses apply only to that round. The receipt identifies the work order, version, round, status, amount and currency. A stale version fails with HTTP 409. Review records `work_order.estimate_revised` and `owner_approval.estimate_requested`. Cost posting is governed by the actual-cost workflow. [Maintenance cost approval](../implementation/MAINTENANCE_COST_APPROVAL.md)
+
 #### RequestWorkOrderCostApproval
 
 `POST /api/v1/work-orders/{id}/cost-approval`
 
 The request carries `organizationId`, `expectedVersion`, `currencyCode`, optional `amountMinor` and `memo`, and an idempotency key. The receipt includes `workOrderId`, `version`, `approvalStatus`, `approvalRound`, `amountMinor`, and `currencyCode`. Property-scoped finance can request review for completed and closed orders. Property-scoped maintenance can request a replacement while completion is awaiting approval. The cost posting endpoint returns `WORK_ORDER_COST_APPROVAL_REQUIRED` with HTTP 422 if the amount still needs approval. [Maintenance cost approval operations](../implementation/MAINTENANCE_COST_APPROVAL.md)
+
+### Acquisition intent and book setup
+
+Pricing intent records a validated plan, country and interval for the verified signup actor. Claiming it during organization creation preserves the current trial and exact legal acceptance. Professional book setup saves an organization-bound draft with an expected revision, then completes through the existing entity and book command with a durable completion receipt. Current `organization.manage` authority and exact selected workspace are required. The operator can proceed to first property setup or to validation of an import.
+
+### Operational follow-up
+
+`RecordOperationalFollowUp` records a responsible membership, next date, and optional waiting reason for an exact open work order, owner/resident conversation, or verified prospect inquiry or tour. The command binds organization, subject, expected follow-up revision and operation ID, locks the canonical case, and rechecks property and assignee authority. Repeating an identical operation returns its existing receipt. It records `operational_follow_up.recorded` in audit and outbox without case content. The follow-up creates no access entitlement and closes with the canonical case for queue purposes. An expired or revoked assignee is visible as unassigned. A self-managing workspace can default to its sole eligible owner before its first explicit assignment. `GetOperationalAttentionPage` returns independently counted, scoped cases and a bounded keyset page. Operator projections convey only case labels, property, staff display label, date and a waiting code.
+
 
 ### 4.16 FinalizeOwnerStatementSnapshot
 
@@ -544,10 +602,10 @@ The request carries `organizationId`, `expectedVersion`, `currencyCode`, optiona
 interface FinalizeOwnerStatementRequest {
   organizationId:string; accountingBookId:string; ownerEntityId:string; propertyId:string;
   periodStart:string; periodEnd:string;
-  expectedCalculationHash:string;
+  expectedCalculationHash:string; correctionReason?:string;
 }
 interface FinalizeOwnerStatementResponse {
-  statementSnapshotId:string; currencyCode:string;
+  statementSnapshotId:string; statementSeriesId:string; versionNumber:number; currencyCode:string;
   incomeMinor:number; expenseMinor:number; managementFeeMinor:number; netOwnerPositionMinor:number;
   sha256Hex:string;
 }
@@ -557,6 +615,20 @@ Permission: `owner.manage` + `finance.manage`.
 Rules: only posted entries; one currency/book; period stable; snapshot append-only; no payout transmission.  
 Events: `owner_statement.finalized`, `notification.requested`.
 
+The operator form sends the verified review actor using
+`x-crecy-expected-actor-id` and a UUID `idempotency-key`. The route checks
+the current actor and selected workspace before posting. A retry of an
+unconfirmed outcome carries the original book, period, owner, property,
+calculation hash, correction reason and key. The form confirms a receipt
+with the original calculation hash and currency. Explicit API calls without
+the review header continue to use the existing database authority checks.
+
+#### Review executed management agreement evidence
+
+`get_management_agreement_evidence` queries bounded review history for a selected workspace, property and owner. Current property owner, finance and document read scope is required. `record_management_agreement_evidence` requires current property owner and finance management, document access, and AAL2. It checks the record revision, current book and parties, exact ownership interest, dates and the latest clean private PDF version and SHA-256. Recording, replacing and withdrawing append a revision, an audit action and a transactional outbox event named `management_agreement.evidence_recorded`, `management_agreement.evidence_replaced` or `management_agreement.evidence_withdrawn`. The domain payload carries only the record ID, revision and action. Identical authorized retries return the original receipt. Historical reads continue during closure. The governed export includes a sanitized dataset and applies the existing exact-file checks. Fee and statement calculation continue to use posted entries. [Management agreement evidence](../implementation/MANAGEMENT_AGREEMENT_EVIDENCE.md)
+
+The operator owner directory and detail use authenticated projections for the selected workspace and require unscoped `owner.manage`. The document recipient projection returns the owner ID, label and email-availability flag for an active relationship. The existing document command still verifies the recipient against the exact property and document. [Operator owner projections](../../supabase/migrations/20261204021690_project_operator_owner_workspace.sql)
+
 
 ### 4.17 GenerateRecurringCharges
 
@@ -565,12 +637,27 @@ Events: `owner_statement.finalized`, `notification.requested`.
 Request: `{ runDate:string; scheduleIds?:string[]; workerRunId:string }`.
 Authorization: internal worker identity only. Each generated charge uses idempotency key `charge:{scheduleId}:{dueDate}:{chargeType}`. The command locks the schedule, verifies active tenancy/book currency, creates one charge and balanced journal, advances `next_run_on`, and emits `charge.posted`. Duplicate execution returns prior charge IDs.
 
+#### Candidate scheduled workspace batches
+
+`list_due_workspace_charge_batches` and `generate_workspace_recurring_charges` are
+internal service-role RPCs for the hourly scheduled worker. The planner derives dates in each
+property's configured time zone and interleaves ranked workspace schedules within the existing
+500-schedule cap per zone. Each batch identifies one workspace, time zone, and local date,
+with a key that binds the exact schedule IDs and their due periods.
+
+The executor locks and rechecks that exact scope and period before calling the existing
+`generate_recurring_charges` command under the workspace closure fence. Busy or stale
+batches defer without posting or advancing schedules. An unchanged batch can retry its
+original key. An exact committed replay returns the original receipt. The existing posting
+rules, audit and outbox event, legacy planner, and explicit-date manual command remain in
+effect. [Scheduled worker and cutover](../implementation/RUNTIME_WORKER_RECOVERY.md#candidate-workspace-isolated-recurring-charges)
+
 ### 4.18 RefundPayment
 
 `POST /api/v1/payments/{id}/refunds`
 
 ```ts
-interface RefundPaymentRequest { amountMinor:number; reason:string; expectedStatus:string; expectedVersion:number; idempotencyKey:string; }
+interface RefundPaymentRequest { amountMinor:number; reason:string; expectedStatus:string; expectedVersion:number; idempotencyKey:string; organizationId?:string; expectedActorId?:string; }
 interface RefundPaymentResponse {
   paymentId:string;
   refundId:string;                   // public.payment_refunds.id, persisted before provider call
@@ -580,6 +667,15 @@ interface RefundPaymentResponse {
 }
 ```
 Permission: property-scoped `finance.manage`. The transaction first inserts `public.payment_refunds` and the outbox/audit record under the idempotency key. Provider refunds execute in connected-account context; manual payments use a correction workflow. On provider success, update the refund status and create the corrective journal atomically. The sum of nonfailed refunds may not exceed the original payment. Never mutate the original journal or allocation rows. Events: `payment.refund_requested`, then `payment.refunded` or `payment.refund_failed`.
+
+The operator form binds the reviewed request to the active workspace, actor and payment. An uncertain response keeps the original request available for retry while the form remains open. A recorded pending or terminal outcome is returned without another provider submission. An unresolved reservation that reaches the provider's 24-hour key window, or whose age cannot be verified, requires reconciliation from its recorded history. [Stripe idempotency](https://docs.stripe.com/error-low-level#idempotency)
+
+Operational cleanup retains the original request mapping while its exact refund is requested or pending. Once that refund reaches a terminal outcome, the original expiration rule applies. A mapping deleted before this protection was introduced requires reconciliation by recorded refund ID.
+
+#### CheckRecordedProviderRefund
+
+`POST /api/v1/payments/{paymentId}/refunds/{refundId}/reconcile` takes `{ organizationId, expectedActorId }`.
+The initiating actor must have current `finance.manage` for the payment's actual property in the selected workspace. A terminal local result returns its recorded receipt. For an unresolved refund, the server reads the registered Stripe account and charge and verifies a unique refund by Crecy metadata, charge, amount and currency. A matching result enters the established refund completion transaction after authority is rechecked. A confirmed pending result returns HTTP 202, and a terminal receipt returns HTTP 200. A missing, ambiguous or mismatched provider result keeps the reservation unresolved.
 
 ### 4.19 ReverseOrCorrectPayment
 
@@ -598,6 +694,8 @@ Permission: `organization.manage`; role/scope changes use expected version, acti
 `POST /api/v1/owner-remittances`
 
 Request includes owner, property, optional statement version, amount/currency, paid date, external reference, evidence document, and idempotency key. Permission: property-scoped `owner.manage` + `finance.manage`. P0 records funds paid outside Crecy; it does not transmit funds.
+
+After owner-feature access ends, authorized operators can review and export an existing finalized statement. A new external settlement requires AAL2, the exact current version, and an external payment reference. The record still uses the existing property evidence, ownership on the paid date, currency, and available-payable checks. Statement finalization and remittance share a book write boundary so the final checks use the current statement and amounts. An exact authorized retry keeps its original receipt. [Accounting and billing continuity](../implementation/PROFESSIONAL_ACCOUNTING_AND_AUTOPAY_DECISIONS.md#existing-owner-payables-after-a-plan-change)
 
 ### 4.22 SendConversationMessage
 
@@ -625,11 +723,15 @@ Request type is access, correction, deletion, export, restriction, objection, wi
 
 #### Review organization closure readiness
 
-`/settings/organization-closure` calls `get_organization_closure_readiness(p_organization_id)` with the current selected workspace and its authenticated session. The query requires MFA (AAL2) and unscoped `organization.manage`. It returns the workspace identifier, recorded status, check time, and counts of tracked obligations. Occupancy and signing counts use current statuses and expiry. Resident and owner ledger positions are counted separately by accounting book and underlying account dimensions, so unrelated debits and credits cannot hide a balance. A recorded privacy hold is a case with at least one job blocked by hold. External obligations and holds require independent review even when every count is zero. The query grants no additional access to source records and remains available to authorized managers of closed workspaces. Actual closure, exports, retention and deletion remain separate policy-controlled operations.
+`/settings/organization-closure` calls `get_organization_closure_readiness(p_organization_id)` with the current selected workspace and its authenticated session. The query requires MFA (AAL2) and unscoped `organization.manage`. It returns the workspace identifier, recorded status, check time, and counts of tracked obligations. Occupancy and signing counts use current statuses and expiry. Resident and owner ledger positions are counted separately by accounting book and underlying account dimensions, so unrelated debits and credits cannot hide a balance. A recorded privacy hold is a case with at least one job blocked by hold. External obligations and holds require independent review even when every count is zero. Open operations include maintenance intake without a work order, unfinished import jobs, listings marked published, open verified inquiries and applications, and verified tours that still require action. A saved review made before these counts were added keeps the original values and can be refreshed for current coverage. The query grants no additional access to source records and remains available to authorized managers of closed workspaces. Actual closure, exports, retention and deletion remain separate policy-controlled operations.
 
 `get_workspace_closure_review` and `record_workspace_closure_action` require an active, unscoped workspace owner and AAL2 in the exact selected workspace. An owner can request a review, record or refresh the current tracked readiness snapshot, and cancel the review. Each action retains its versioned receipt and writes `organization_closure.action_recorded` to the audit trail and outbox. The command binds the expected case and version to the action idempotency key. The latest reviewed snapshot remains accessible on the current case after cancellation. Actual closure requires a database write boundary that distinguishes new operational work from historical access and outstanding settlement or retention obligations.
 
+`get_workspace_intake_control` and `record_workspace_intake_action` add an owner-MFA pause and resume for tracked intake. Pause pins the latest reviewed case and exact control version. Under the workspace and admission locks it rereads occupancy, rent schedules, and signature commitments before changing the workspace to `closing`. Resume pins the pause version and restores the prior `trial` or `active` status. Exact repeats read the existing receipt. Audit and outbox record the action once. [Workspace closure boundary](WORKSPACE_CLOSURE_BOUNDARY.md#reversible-intake-pause)
+
 The external deposit count includes a tenancy once when effective receipts exceed effective dispositions or its latest recorded obligation exceeds effective receipts. Corrected receipts and dispositions are excluded. A fully received and disposed deposit clears from the count. This calculation reflects the register, including historical tenancies, and does not infer a legal due date or release funds.
+
+Worker readiness counts include workspace-assigned notification and scan jobs that are waiting or claimed, failed notifications and dead-lettered jobs requiring review, and unresolved provider events assigned to the workspace. The projection contains counts only. Recorded reviews retain the counts available at the time of review. Provider events awaiting workspace assignment require separate operational review. [Worker recovery](../implementation/RUNTIME_WORKER_RECOVERY.md)
 
 `/settings/privacy?view=personal` lists cases submitted by the authenticated requester. The selected workspace projection limits review to one current organization. The exact receipt at `/settings/privacy/{id}` requires the original verified requester and AAL2. The receipt describes the recorded case and persists after command idempotency records expire. [Privacy request continuity](../implementation/PRIVACY_REQUEST_CONTINUITY.md)
 
@@ -779,11 +881,24 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 - `SaveRentalListing(organizationId, unitId, expectedVersion, details, idempotencyKey)` is self-managing-only, property-scoped, version checked and durably idempotent. It snapshots only approved advertising fields and exact clean photo versions. Saving changes to a live listing returns that record to `draft`; a closed historical listing is never edited, and a later relisting starts a new record. Event: `rental_listing.saved`.
 - `details.applicationRequirements` accepts bounded public criteria, selected evidence types, and accepted alternatives. An omitted field preserves a previous snapshot. An explicit null clears it. A substantive change gets a new server-generated version and the listing audit records the saved snapshot.
-- `SetRentalListingStatus(organizationId, listingId, expectedVersion, status, idempotencyKey)` permits `published`, `paused`, or terminal `closed`. Publish refuses discoverable visibility and requires a description plus scanner-clean media. Event: `rental_listing.status_changed`.
+- `SetRentalListingStatus(organizationId, listingId, expectedVersion, status, idempotencyKey)` permits `published`, `paused`, or terminal `closed`. Publish requires shareable visibility, a description, scanner-clean media and an available advertised date. An overlapping recorded tenancy pauses the listing with `rental_listing.status_changed`. The same date check guards public listing reads and new prospect submissions. Release or handback leaves paused listings ready for operator review and republication.
+- The editor binds its publish request to the verified actor and selected workspace. A retry can recover the original publication receipt after another transaction advances the listing. Before offering sharing, the editor reads the current listing by workspace, property, unit and listing ID under the existing authenticated scope. A confirmed receipt remains recorded while the editor retries an unavailable current read. A newer current version requires reloading the exact editor before making changes.
 - `RotateRentalListingLink(organizationId, listingId, expectedVersion, idempotencyKey)` replaces the public UUID without changing the private listing id. Event: `rental_listing.link_rotated`.
 - `GetPublicRentalListing(publicId)` is service-role-only. It returns a sanitized published advertising DTO for explicitly public `unlisted|discoverable` listings; the server converts only its explicitly selected scanner-clean photo paths to short-lived signed URLs.
 - The published DTO includes the optional application requirements and their version. It excludes applicant evidence and responses.
 - `rental_listing_photo` is advertising media. It may not enter `document_deliveries`.
+
+### Rental activity history
+
+`get_rental_unit_activity_page` reads the exact self-managing rental in the
+selected workspace. For a page, it returns up to 15 authorized events and
+the total before applying the cursor. It orders by the stored timestamp
+and internal event identity. The same scoped reader opens one historical
+entry with its derived event key and existing canonical record link. Keys
+identify events without disclosing audit or outbox identifiers or payloads.
+An invalid or out-of-scope selection reveals no other history. The
+original `get_rental_unit_activity` keeps its latest 15 entries and live
+next action for existing callers.
 
 
 ## Homeowner B2 — verified rental inquiries (September 26, 2026)
@@ -811,6 +926,39 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 
 - `SetRentalListingVisibility(organizationId, listingId, expectedVersion, visibility, idempotencyKey)` is an authenticated self-managing operator command. `discoverable` requires the exact listing to already be published with a meaningful description and at least one scanner-clean approved photo. Event: `rental_listing.visibility_changed`.
 - `SearchPublicRentalListings(filters, cursor, limit)` is service-role-only. It returns only `published + discoverable` sanitized listing snapshots, one approved clean hero image, and a bounded `(discovered_at,id)` keyset cursor.
+
+### Rooms and whole-home inventory
+
+A self-managing property supports room rentals or a whole-home rental.
+The database refuses a new combination of these two declared unit types
+on the same property and serializes changes at that exact property. The
+check uses the selected property ID and current unit records. An archived
+or retired sibling still counts while it has a live tenancy. Separate
+properties, multiple rooms and professional inventory use their existing
+rules.
+
+For previously recorded mixed inventory, public listings and prospect
+admission remain unavailable. Fresh publication, reservation and handover
+commands return `MIXED_HOME_INVENTORY_UNSUPPORTED` to the authorized
+operator. `get_rental_inventory_blocker` returns that availability flag to
+operators with the existing property or lease management scope. Scheduled
+starts skip the affected inventory and keep processing eligible rentals.
+Existing terms, receipts, handback and authorized cancellation remain
+available. The restriction creates no new charge or possession record.
+
+### Scheduled reservation release
+
+- `release_unstarted_tenancy_reservation(organizationId, tenancyId, expectedMoveInVersion, operationId, evidenceReference, confirmed)` records an organization owner's authorized external cancellation decision before handover. The owner needs current property lease authority and MFA. The command releases the unit reservation, ends future charge schedules and retains lease dates, signed evidence and history. Charge, payment, ledger, or external deposit records require a settlement review, including settled activity. Exact retries replay the original receipt and `tenancy.reservation_released` is recorded once.
+- `get_tenancy_reservation_release(organizationId, tenancyId)` exposes blocker categories for the exact scheduled tenancy to an eligible releasing owner with property finance access. The move-in review links to that tenancy's accounting and deposit records. The release command rechecks those same categories in its transaction.
+- Move-in, deposit and opening-balance activity refreshes the scheduled tenancy revision held by release. A stale transaction must reload. If a reservation was released after import validation, the opening-balance commit fails atomically with `OPENING_BALANCE_RESERVATION_RELEASED`. [Reservation release evidence](../implementation/RESERVATION_RELEASE_FINANCIAL_EVIDENCE.md)
+
+### Condition inspections
+
+- `list_tenancy_condition_inspections` and `get_tenancy_condition_inspection` return the exact episode's operator observations to authorized property lease readers. History uses the creation timestamp and stable ID as its cursor.
+- `save_tenancy_condition_inspection` records an observed date, purpose, checklist and notes with current property lease management access, an expected version and an operation ID. A saved draft can be finalized as a read-only observation record. Finalization emits `tenancy.condition_inspection_finalized` once. Use the document workflow for signed reports and photos.
+- `save_condition_checklist_template` copies the ordered checklist labels from an exact saved inspection revision into a named professional property template. `list_condition_checklist_templates` returns active names and item counts to current lease managers for the same property. A property supports up to 25 active names. `archive_condition_checklist_template` removes a template from future choices and retains the recorded history.
+- `apply_condition_checklist_template` takes an exact tenancy, template, new inspection UUID, operation UUID, purpose and observed date. The normal inspection writer creates version one as an editable draft with each item marked `not_assessed` and empty notes. Exact retries return the original receipt. Finalization, delivery, repairs, financial entries and scheduling use their respective explicit workflows.
+- `create_condition_inspection_repair` opens one unit-scoped maintenance request for an actionable finding on an exact finalized report. It requires property maintenance management and lease read or manage access. The operator form binds the submission to the verified actor, selected workspace, episode, report, item index, trimmed title and trimmed description. An unconfirmed submission can be retried with those same fields while the form is open. The command returns the original request ID for matching fields. The form confirms the result by checking that ID and finding in `list_condition_inspection_repairs` before linking to the maintenance request.
 - Discovery filters are country, region, locality, rent range, minimum bedrooms, space type and available-by date. B5 has no relevance scoring, paid placement or applicant ranking.
 - Editing a live listing saves it back as `draft + unlisted`; pausing or closing also clears discovery. Republishing does not restore discovery without a fresh explicit visibility command.
 - Search-result CTAs reuse `/l/:publicId` and the existing B2/B3/B4 inquiry, tour and application paths.
@@ -835,3 +983,13 @@ upload recovery and recipient-only signed-version handoff. Preserve existing eng
 ## Account session revocation
 
 `/settings/security/sessions` provides a signed-in action on the operator, resident, and owner portals. An explicit confirmation must match the current provider-verified session ID. The JWT must report AAL2 and a successful authenticator code within five minutes. Supabase Auth applies the `others` sign-out scope to the same verified JWT and records the sign-out in its Auth audit logs. The release keeps the current session and only reports success after provider acknowledgment. Revoked refresh sessions cannot renew. Previously issued access JWTs can remain valid until their configured expiration. The repository's local Auth configuration sets a 3,600-second JWT lifetime. Verify the hosted JWT lifetime separately when assessing the residual window. [Supabase sign-out behavior](https://supabase.com/docs/guides/auth/signout) · [Auth audit events](https://supabase.com/docs/guides/auth/audit-logs)
+
+## Governed portfolio export
+
+An unscoped workspace owner at AAL2 can prepare an allowlisted cross-domain snapshot in the selected workspace and download its checksum archive. The request uses exact-version Storage reads and final user-session reauthorization. When the recorder is available, the application server records `portfolio_export.archive_generated` with the exact prepared snapshot audit ID, manifest digest, record count and original count before streaming. The event confirms archive generation. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
+
+`record_workspace_archive_review` accepts a confirmed manifest checksum from its originating owner at AAL2 for the exact selected workspace, current reviewed case and active pause. It records a durable reviewed archive reference and `workspace_archive.review_recorded`. An identical operation replays its original receipt under current owner authority. The receipt records the owner's archive and checksum review. [Portfolio export contract](PORTFOLIO_EXPORT_CONTRACT.md)
+
+## Assisted implementation assessment
+
+The marketing-origin intake records a minimized request and stable receipt through a service-only command. The authenticated platform console assigns the case, records contact, and lets an administrator accept it for validation. An authorized reviewer records the validation handoff. These commands persist the assessment and its audit trail without creating an organization or changing permissions, imports or billing. [Assessment command and evidence contract](ENTERPRISE_ASSESSMENT_INTAKE_CONTRACT.md)

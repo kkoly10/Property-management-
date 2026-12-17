@@ -1,3 +1,5 @@
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { safeRedirectPath } from "@/lib/auth/redirect";
 import type { LinkAudience } from "@/lib/runtime/host";
 
 /**
@@ -18,3 +20,11 @@ export const NOTIFICATION_PREFERENCE_PATH: Record<LinkAudience, string> = {
   resident: "/more/preferences",
   owner: "/owner/preferences",
 };
+
+export function operatorNotificationPreferencesHref(locale: AuthEntryLocale, returnTo?: string) {
+  const query = new URLSearchParams();
+  const destination = safeRedirectPath(returnTo, "");
+  if (destination) query.set("returnTo", destination);
+  if (locale === "es-MX") query.set("lang", locale);
+  return query.size ? `${NOTIFICATION_PREFERENCE_PATH.operator}?${query}` : NOTIFICATION_PREFERENCE_PATH.operator;
+}

@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, join, normalize, resolve } from "node:path";
 import { promisify } from "node:util";
 
-const [binArgument, dependencyArgument, scratchArgument] = process.argv.slice(2);
+const [binArgument, dependencyArgument, scratchArgument, ...options] = process.argv.slice(2);
 assert(binArgument && dependencyArgument && scratchArgument,
-  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent>");
+  "Use: node scripts/validate-local-restore.mjs <PostgreSQL 17 bin> <directory with pg installed> <scratch parent> [--upgrade] [--archive-postgres]");
+assert(options.every((option) => option === "--upgrade" || option === "--archive-postgres")
+  && new Set(options).size === options.length, "Invalid or repeated restore option");
+const upgrade = options.includes("--upgrade");
+const archivePostgres = options.includes("--archive-postgres");
 const bins = await realpath(binArgument);
 const dependencies = await realpath(dependencyArgument);
 const scratch = await realpath(scratchArgument);
@@ -27,11 +31,17 @@ const samePath = (left, right) => {
 };
 const binary = (program) => join(bins, program + (process.platform === "win32" ? ".exe" : ""));
 const pg = (program, args) => run(binary(program), args, { windowsHide: true, timeout: 90_000 });
+const tar = (args) => run("tar", args, { windowsHide: true, timeout: 90_000 });
 const control = (args) => new Promise((accept, reject) => {
   const child = spawn(binary("pg_ctl"), args, { windowsHide: true, stdio: "ignore" });
   child.once("error", reject);
   child.once("exit", (code) => code === 0 ? accept() : reject(new Error("pg_ctl exited with status " + code)));
 });
+
+if (archivePostgres) {
+  const { stdout } = await tar(["--version"]);
+  assert.match(stdout, /GNU tar/, "The compressed restore mode requires GNU tar");
+}
 
 const portProbe = createServer();
 await new Promise((accept, reject) => portProbe.once("error", reject).listen(port, host, accept));
@@ -68,6 +78,19 @@ async function stop() {
   startedDirectory = undefined;
 }
 
+async function archiveStoppedDatabase(directory, name) {
+  assert([source, restored].includes(directory) && samePath(await realpath(directory), directory), "Unexpected archive source");
+  await assert.rejects(access(join(directory, "postmaster.pid")), { code: "ENOENT" });
+  const file = `${name}.tar.gz`;
+  const destination = join(rehearsal, file);
+  await tar(["--create", "--gzip", "--sparse", "--format=pax", "--file", destination,
+    "--directory", rehearsal, basename(directory)]);
+  await tar(["--compare", "--gzip", "--file", destination, "--directory", rehearsal]);
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(destination)) hash.update(chunk);
+  return { file, memberRoot: basename(directory), sizeBytes: (await stat(destination)).size, sha256: hash.digest("hex") };
+}
+
 async function connected(name, directory, inspect) {
   const db = clientFor(name);
   try {
@@ -85,7 +108,7 @@ async function connected(name, directory, inspect) {
   }
 }
 
-async function applyMigrations(db, revision) {
+async function applyMigrations(db, revision, beforeUpgrade) {
   const testSuite = await readFile(join(repository, "scripts", "validate-schema.mjs"), "utf8");
   const prelude = testSuite.match(/async function prepareSupabasePrelude\(db\) \{\s*await db\.exec\(`([\s\S]*?)`\);/)?.[1];
   assert(prelude, "The embedded Supabase fixture prelude changed");
@@ -93,19 +116,36 @@ async function applyMigrations(db, revision) {
   await db.query(prelude);
   const fingerprint = createHash("sha256");
   const counts = {};
+  const manifest = [];
   for (const directory of ["migrations", "migrations-contract"]) {
     const path = join(repository, "supabase", directory);
     const files = (await readdir(path)).filter((file) => file.endsWith(".sql")).sort();
     for (const name of files) {
       const sql = (await readFile(join(path, name), "utf8")).replaceAll("\r\n", "\n");
       fingerprint.update(directory + "/" + name + "\n" + sql + "\n");
-      await db.query(sql).catch((error) => { throw new Error(directory + "/" + name + ": " + error.message, { cause: error }); });
+      manifest.push({ directory, name, sql });
     }
     counts[directory] = files.length;
   }
   const identity = { revision, counts, sha256: fingerprint.digest("hex") };
-  await db.query("create table private.local_restore_fixture_identity (manifest jsonb not null, recorded_at timestamptz not null default now())");
+  const upgradeFrom = "20261122072808_enforce_staff_and_property_ownership_invariants.sql";
+  if (beforeUpgrade) {
+    assert(manifest.some((item) => item.directory === "migrations" && item.name === upgradeFrom),
+      `Missing populated upgrade boundary: ${upgradeFrom}`);
+  }
+  for (const { directory, name, sql } of manifest) {
+    if (beforeUpgrade && directory === "migrations" && name === upgradeFrom) {
+      await createFixtureManifest(db);
+      await beforeUpgrade(identity, upgradeFrom);
+    }
+    await db.query(sql).catch((error) => { throw new Error(directory + "/" + name + ": " + error.message, { cause: error }); });
+  }
+  if (!beforeUpgrade) await createFixtureManifest(db);
   return identity;
+}
+
+async function createFixtureManifest(db) {
+  await db.query("create table private.local_restore_fixture_identity (manifest jsonb not null, recorded_at timestamptz not null default now())");
 }
 
 const objectFixtures = ["signed_lease", "payment_evidence"].map((type) => {
@@ -228,22 +268,38 @@ try {
   await writeFile(passwordFile, password + "\n", { flag: "wx", mode: 0o600 });
   await pg("initdb", ["-D", source, "--encoding=UTF8", "--locale=C", "--auth=scram-sha-256", "--username=postgres", "--pwfile=" + passwordFile]);
   await rm(passwordFile);
-  await writeFile(join(source, "postgresql.auto.conf"), `listen_addresses = '${host}'\nport = ${port}\nshared_buffers = '32MB'\nmax_connections = 10\nlog_min_messages = 'warning'\n`);
+  await writeFile(join(source, "postgresql.auto.conf"), `listen_addresses = '${host}'\nunix_socket_directories = ''\nport = ${port}\nshared_buffers = '32MB'\nmax_connections = 10\nlog_min_messages = 'warning'\n`);
   await start(source);
   await connected("postgres", source, (db) => db.query("create database " + database));
   const before = await connected(database, source, async (db, server) => {
-    const identity = await applyMigrations(db, revision.trim());
-    const fixture = await seed(db, identity);
-    return { identity, fixture, server, checks: await inspectFixture(db, fixture, identity) };
+    let fixture, preUpgrade, upgradeFrom;
+    const identity = await applyMigrations(db, revision.trim(), upgrade ? async (suiteIdentity, boundary) => {
+      fixture = await seed(db, suiteIdentity);
+      preUpgrade = await inspectFixture(db, fixture, suiteIdentity);
+      upgradeFrom = boundary;
+    } : undefined);
+    fixture ??= await seed(db, identity);
+    const checks = await inspectFixture(db, fixture, identity);
+    if (preUpgrade) assert.deepEqual(checks, preUpgrade, "Populated migration changed the existing fixture records");
+    return { identity, fixture, server, checks, upgradeFrom };
   });
   await stop();
   const snapshotCutoff = new Date().toISOString();
-  await copy(source, backup);
-  await copy(sourceStorage, backupStorage);
   const controlDigest = sha256(await readFile(join(source, "global", "pg_control")));
-  assert.equal(sha256(await readFile(join(backup, "global", "pg_control"))), controlDigest);
+  const snapshotArchive = archivePostgres ? await archiveStoppedDatabase(source, "snapshot-pg") : null;
+  if (!snapshotArchive) {
+    await copy(source, backup);
+    assert.equal(sha256(await readFile(join(backup, "global", "pg_control"))), controlDigest);
+  }
+  await copy(sourceStorage, backupStorage);
   const restoreStartedAt = new Date().toISOString();
-  await copy(backup, restored);
+  if (snapshotArchive) {
+    await mkdir(restored, { mode: 0o700 });
+    await tar(["--extract", "--gzip", "--same-permissions", "--strip-components=1", "--file",
+      join(rehearsal, snapshotArchive.file), "--directory", restored]);
+  } else {
+    await copy(backup, restored);
+  }
   await copy(backupStorage, restoredStorage);
   assert.equal(sha256(await readFile(join(restored, "global", "pg_control"))), controlDigest);
   await start(restored);
@@ -267,13 +323,20 @@ try {
   await assert.rejects(verifyObject(mismatch, object), /Storage SHA-256 mismatch/);
   await assert.rejects(verifyObject(join(rehearsal, "absent.fixture"), object), { code: "ENOENT" });
   await stop();
+  const restoredArchive = snapshotArchive ? await archiveStoppedDatabase(restored, "restored-pg") : null;
   const endedAt = new Date().toISOString();
   const report = { snapshot: basename(rehearsal), engine: before.server.version.split(" on ")[0], host, port,
     systemIdentifier: before.server.system_identifier, checkout: before.identity, controlDigest,
     startedAt, snapshotCutoff, restoreStartedAt, restoreVerifiedAt, endedAt,
+    ...(before.upgradeFrom && { populatedUpgradeFrom: before.upgradeFrom, fixturePreservedAcrossUpgrade: true }),
+    ...(snapshotArchive && { postgresArchives: { snapshot: snapshotArchive, restored: restoredArchive } }),
     lastFixtureWriteAt: before.fixture.recordedAt, recoveryTimeMs: Date.parse(restoreVerifiedAt) - Date.parse(restoreStartedAt),
     fixtureWritesLost: 0, checks: after, sameSizeCorruptionDetected: true, missingObjectDetected: true };
   await writeFile(join(rehearsal, "result.json"), JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
+  if (restoredArchive) {
+    await rm(source, { recursive: true });
+    await rm(restored, { recursive: true });
+  }
   console.log(JSON.stringify(report));
 } finally {
   if (startedDirectory && await access(join(startedDirectory, "postmaster.pid")).then(() => true, () => false)) await stop();

@@ -43,13 +43,13 @@ export function TeamManager({
           </div>
         </CardHeader>
         <CardContent className="pt-6">
-          <StaffInviteForm
+          {organization.canInviteStaff === false ? <p className="text-sm text-muted-foreground">This workspace is closed to staff invitations.</p> : <StaffInviteForm
             organizationId={organization.organizationId}
             roles={roles}
             properties={properties}
             authenticatorLevel={authenticatorLevel}
             disabled={disabled || !seatsAvailable}
-          />
+          />}
         </CardContent>
       </Card>
       {pending.length > 0 && (

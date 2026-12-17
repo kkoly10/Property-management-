@@ -110,7 +110,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/app/rentals/${UNIT}/applications`);
     await expect(page.getByRole("heading", { name: "Rental", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No verified applications yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No applications in progress" })).toBeVisible();
     await expect(page.getByText(/does not screen, rank, recommend/i)).toBeVisible();
     expect(await page.evaluate(() =>
       document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
@@ -148,7 +148,7 @@ test("applicant status never renders another application's response", async ({ p
       email: "other@example.com", desiredMoveInOn: "2026-12-01",
       leaseTermText: "", applicantNote: "", status: "submitted",
       listingTitle: "Other person's home", rentAmountMinor: 120000, currencyCode: "USD",
-      listingAvailableOn: "2026-11-01", version: 2,
+      listingAvailableOn: "2026-11-01", version: 2, evidenceAvailable: false,
     }) });
   });
   await page.goto("/applications?ref=APP-1234ABCD5678", { waitUntil: "domcontentloaded" });

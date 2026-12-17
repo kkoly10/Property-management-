@@ -58,6 +58,7 @@ export type StaffWorkspace = {
     organizationId: string;
     organizationName: string;
     planCode: string;
+    canInviteStaff?: boolean;
   } | null;
   staffSeatCount: number;
   staffSeatLimit: number | null;
@@ -163,6 +164,7 @@ export async function getStaffWorkspace(organizationId: string | null): Promise<
         organizationId: String(organization.organizationId),
         organizationName: String(organization.organizationName),
         planCode: String(organization.planCode),
+        ...(typeof organization.canInviteStaff === "boolean" ? { canInviteStaff: organization.canInviteStaff } : {}),
       } : null,
       staffSeatCount: Number(root.staffSeatCount),
       staffSeatLimit: root.staffSeatLimit === null ? null : Number(root.staffSeatLimit),
@@ -208,5 +210,27 @@ export async function getStaffWorkspace(organizationId: string | null): Promise<
       staffSeatLimit: null,
       requestId: crypto.randomUUID(),
     };
+  }
+}
+
+export async function getFirstTeamSetup(organizationId: string): Promise<"available" | "unavailable" | "none"> {
+  const team = await getStaffWorkspace(organizationId);
+  if (team.mode === "error") return "unavailable";
+  if (team.mode !== "ready" || team.organization?.organizationId !== organizationId
+    || team.organization.canInviteStaff !== true || !team.properties.length) return "none";
+
+  // The initiating owner or administrator already occupies one seat.
+  if (team.staffSeatCount !== 1 || team.invitations.some((invitation) => invitation.status === "pending")) return "none";
+  if (team.staffSeatLimit !== null) return team.staffSeatCount < team.staffSeatLimit ? "available" : "none";
+
+  // The team read returns a null seat limit both for an unlimited plan and for a missing entitlement.
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("plan_entitlements").select("plan_code")
+      .eq("plan_code", team.organization.planCode).eq("feature_code", "core.staff").eq("enabled", true).maybeSingle();
+    if (error) return "unavailable";
+    return data ? "available" : "none";
+  } catch {
+    return "unavailable";
   }
 }

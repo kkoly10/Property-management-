@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { workOrderReviewContextMatches } from "@/lib/api/work-order-review-context";
 import { createClient } from "@/lib/supabase/server";
 import { workOrderCostApprovalSchema } from "@/lib/validation/maintenance";
 
@@ -11,6 +12,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
   const { data: auth, error: authError } = await supabase.auth.getUser();
   if (authError || !auth.user) return NextResponse.json({ error: "Sign in to request owner approval." }, { status: 401 });
   const input = parsed.data;
+  if (!await workOrderReviewContextMatches(input, auth.user.id)) {
+    return NextResponse.json({ error: "The signed-in account or workspace changed. Reopen this work order before continuing." }, { status: 409 });
+  }
   const { data, error } = await supabase.rpc("request_work_order_cost_approval", {
     p_organization_id: input.organizationId,
     p_work_order_id: workOrderId,
@@ -25,7 +29,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
   const code = error?.message ?? "";
   if (code.includes("PROPERTY_SCOPE_DENIED")) return NextResponse.json({ error: "You do not have approval request access for this property." }, { status: 403 });
   if (code.includes("WORK_ORDER_NOT_FOUND")) return NextResponse.json({ error: "That work order was not found." }, { status: 404 });
-  if (code.includes("WORK_ORDER_VERSION_CONFLICT") || code.includes("IDEMPOTENCY_CONFLICT") || code.includes("COMMAND_IN_PROGRESS")) {
+  if (code.includes("COMMAND_IN_PROGRESS")) return NextResponse.json({
+    code: "COMMAND_IN_PROGRESS", error: "The cost review is being requested. Try again in a moment.",
+  }, { status: 409 });
+  if (code.includes("WORK_ORDER_VERSION_CONFLICT") || code.includes("IDEMPOTENCY_CONFLICT")) {
     return NextResponse.json({ error: "The cost review changed. Refresh and try again." }, { status: 409 });
   }
   if (code.includes("OWNER_APPROVER_NOT_CONFIGURED")) return NextResponse.json({ error: "Add an active owner interest for this property and request approval again." }, { status: 422 });

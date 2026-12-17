@@ -1,72 +1,137 @@
 import "server-only";
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { importSourceMimeTypes } from "@/lib/imports/source-mime";
+import { type ImportType, validateImportSchema } from "@/lib/validation/imports";
 
 export type ImportTotals = { rows: number; valid: number; warnings: number; errors: number; creates: number; updates: number; skips: number };
 export type ImportError = { row: number; field?: string; code: string; message: string };
-export type ImportJobListItem = {
-  id: string; importType: string; status: string; sourceDocumentId: string; sourceTitle: string;
-  createdAt: string; committedAt: string | null; totals: ImportTotals;
-};
-export type ImportSourceDocument = { id: string; title: string; filename: string };
-export type ImportCenterState = {
+export const importRegisterViews = ["all", "completed", "attention"] as const;
+export type ImportRegisterView = (typeof importRegisterViews)[number];
+const importRowCount = z.int().nonnegative().catch(0);
+const importJobPage = z.object({
+  summary: z.object({ total: z.int().nonnegative(), completed: z.int().nonnegative(), attention: z.int().nonnegative() }),
+  items: z.array(z.object({
+    id: z.uuid(), status: z.string(), sourceTitle: z.string().nullable().transform((title) => title ?? "Portfolio source"),
+    totals: z.object({ rows: importRowCount, creates: importRowCount, errors: importRowCount }),
+  })),
+  nextId: z.uuid().nullable(), invalidCursor: z.boolean(),
+});
+const importSourceDocument = z.object({
+  id: z.uuid(), title: z.string(), filename: z.string(), versionId: z.uuid(), versionNumber: z.int().positive(),
+});
+const importSourcePage = z.object({ items: z.array(importSourceDocument), nextId: z.uuid().nullable(), invalidCursor: z.boolean() });
+const combinedImportColumns = z.record(z.string(), z.string());
+export type ImportSourceDocument = z.infer<typeof importSourceDocument>;
+export type ImportSourcePage = z.infer<typeof importSourcePage> & {
   mode: "setup" | "ready" | "error"; organizationId: string | null;
-  jobs: ImportJobListItem[]; sourceDocuments: ImportSourceDocument[]; requestId?: string;
 };
+export type ImportCenterState = z.infer<typeof importJobPage> & { mode: "setup" | "ready" | "error"; requestId?: string };
+export type FirstPortfolioImportResume =
+  | { mode: "exact"; jobId: string }
+  | { mode: "none" | "multiple" | "unavailable" };
 export type ImportJobDetail = {
   id: string; organizationId: string; importType: string; status: string; sourceDocumentId: string;
+  sourceDocumentVersionId: string | null;
   sourceTitle: string; sourceHeaders: string[]; mapping: { columns?: Record<string, string>; options?: { dedupeMode: "strict" | "review"; dateLocale: string } };
   summary: { totals?: ImportTotals; errors?: ImportError[]; validationHash?: string; commitResponse?: { committed: Record<string, number>; reportDocumentId: string } };
   validationHash: string | null; errorMessage: string | null; createdAt: string; committedAt: string | null;
   rows: Array<{ row: number; source: Record<string, string>; errors: ImportError[]; action: string | null }>;
 };
 
-const emptyTotals: ImportTotals = { rows: 0, valid: 0, warnings: 0, errors: 0, creates: 0, updates: 0, skips: 0 };
+const previewOrganizationId = "20000000-0000-4000-8000-000000000002";
+const previewImportSource = {
+  id: "91000000-0000-4000-8000-000000000001", title: "Portfolio template — July", filename: "portfolio-july.csv",
+  versionId: "91000000-0000-4000-8000-000000000002", versionNumber: 1,
+};
 
-export async function getImportCenterState(organizationId: string | null): Promise<ImportCenterState> {
+const readyImportIds = z.array(z.object({ id: z.uuid() })).max(2);
+
+export async function getFirstPortfolioImportResume(organizationId: string): Promise<FirstPortfolioImportResume> {
+  if (!getPublicSupabaseConfig()) return { mode: "unavailable" };
+  try {
+    const supabase = await createClient();
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user) return { mode: "unavailable" };
+
+    const { data, error } = await supabase.from("import_jobs").select("id")
+      .eq("organization_id", organizationId).eq("created_by", auth.user.id).eq("import_type", "portfolio").eq("status", "ready")
+      .not("validation_hash", "is", null).not("validated_at", "is", null).is("committed_at", null).limit(2);
+    const result = readyImportIds.safeParse(data);
+    if (error || !result.success) return { mode: "unavailable" };
+    if (result.data.length === 0) return { mode: "none" };
+    if (result.data.length === 2) return { mode: "multiple" };
+    return { mode: "exact", jobId: result.data[0].id };
+  } catch {
+    return { mode: "unavailable" };
+  }
+}
+
+export async function getImportSourcePage(
+  organizationId: string | null, afterId: string | null, documentId: string | null,
+): Promise<ImportSourcePage> {
   if (!getPublicSupabaseConfig()) return {
-    mode: "setup", organizationId: "20000000-0000-4000-8000-000000000002",
-    sourceDocuments: [{ id: "91000000-0000-4000-8000-000000000001", title: "Portfolio template — July", filename: "portfolio-july.csv" }],
-    jobs: [{ id: "preview-import", importType: "portfolio", status: "mapping", sourceDocumentId: "preview-source", sourceTitle: "Portfolio template — July", createdAt: new Date().toISOString(), committedAt: null, totals: { rows: 100, valid: 98, warnings: 0, errors: 2, creates: 126, updates: 0, skips: 0 } }],
+    mode: "setup", organizationId: previewOrganizationId,
+    items: afterId || (documentId && documentId !== previewImportSource.id) ? [] : [previewImportSource],
+    nextId: null, invalidCursor: Boolean(afterId),
   };
-  // No context, no data. This fetcher already scoped its queries, but it PICKED the organization
-  // itself with `order(created_at).limit(1)`; the active context now decides, so the page's offer and
-  // its action always name the same tenant.
-  if (!organizationId) return { mode: "error", organizationId: null, jobs: [], sourceDocuments: [] };
+  const unavailable: ImportSourcePage = { mode: "error", organizationId: null, items: [], nextId: null, invalidCursor: false };
+  if (!organizationId) return unavailable;
 
   try {
     const supabase = await createClient();
-
-    const [{ data: jobs, error: jobError }, { data: documents, error: documentError }] = await Promise.all([
-      supabase.from("import_jobs").select("id,import_type,status,source_document_id,summary,created_at,committed_at")
-        .eq("organization_id", organizationId).order("created_at", { ascending: false }),
-      supabase.from("documents").select("id,title,property_id")
-        .eq("organization_id", organizationId).is("property_id", null).order("created_at", { ascending: false }),
-    ]);
-    if (jobError || documentError) throw jobError ?? documentError;
-    const documentIds = (documents ?? []).map((document) => document.id);
-    const versions = documentIds.length
-      ? await supabase.from("document_versions").select("document_id,original_filename,upload_status,mime_type,version_number").in("document_id", documentIds).eq("upload_status", "clean").in("mime_type", [...importSourceMimeTypes]).order("version_number", { ascending: false })
-      : { data: [], error: null };
-    if (versions.error) throw versions.error;
-    const cleanVersionByDocument = new Map<string, NonNullable<typeof versions.data>[number]>();
-    for (const version of versions.data ?? []) if (!cleanVersionByDocument.has(version.document_id)) cleanVersionByDocument.set(version.document_id, version);
-    const titles = new Map((documents ?? []).map((document) => [document.id, document.title]));
-    return {
-      mode: "ready", organizationId,
-      sourceDocuments: (documents ?? []).flatMap((document) => {
-        const version = cleanVersionByDocument.get(document.id);
-        return version ? [{ id: document.id, title: document.title, filename: version.original_filename }] : [];
-      }),
-      jobs: (jobs ?? []).map((job) => ({
-        id: job.id, importType: job.import_type, status: job.status, sourceDocumentId: job.source_document_id,
-        sourceTitle: titles.get(job.source_document_id) ?? "Portfolio source", createdAt: job.created_at,
-        committedAt: job.committed_at, totals: (job.summary as { totals?: ImportTotals } | null)?.totals ?? emptyTotals,
-      })),
-    };
+    const { data, error } = await supabase.rpc("get_operator_import_source_page", {
+      p_organization_id: organizationId, p_after_id: afterId, p_document_id: documentId, p_limit: 25,
+    });
+    if (error) return unavailable;
+    const sourcePage = importSourcePage.safeParse(data);
+    return sourcePage.success ? { mode: "ready", organizationId, ...sourcePage.data } : unavailable;
   } catch {
-    return { mode: "error", organizationId: null, jobs: [], sourceDocuments: [], requestId: crypto.randomUUID() };
+    return unavailable;
+  }
+}
+
+async function getDownloadableImportSourceVersion(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  job: Pick<ImportJobDetail, "id" | "organizationId" | "sourceDocumentId">,
+) {
+  // The job detail RPC has already authorized the read. Use the same authenticated client and RLS
+  // for the immutable version binding and its current download availability.
+  const { data: stored, error: storedError } = await supabase.from("import_jobs").select("source_document_version_id")
+    .eq("id", job.id).eq("organization_id", job.organizationId).eq("source_document_id", job.sourceDocumentId).maybeSingle();
+  const versionId = z.uuid().safeParse(stored?.source_document_version_id);
+  if (storedError || !versionId.success) return null;
+
+  const { data: version, error: versionError } = await supabase.from("document_versions").select("id")
+    .eq("id", versionId.data).eq("organization_id", job.organizationId).eq("document_id", job.sourceDocumentId)
+    .eq("upload_status", "clean").maybeSingle();
+  return !versionError && version?.id === versionId.data ? versionId.data : null;
+}
+
+export async function getImportCenterState(
+  organizationId: string | null, view: ImportRegisterView, afterId: string | null,
+): Promise<ImportCenterState> {
+  if (!getPublicSupabaseConfig()) return {
+    mode: "setup", summary: { total: 1, completed: 0, attention: 1 },
+    items: afterId || view === "completed" ? [] : [{ id: "preview-import", status: "mapping",
+      sourceTitle: previewImportSource.title, totals: { rows: 100, errors: 2, creates: 126 } }],
+    nextId: null, invalidCursor: Boolean(afterId),
+  };
+
+  const unavailable: ImportCenterState = {
+    mode: "error", summary: { total: 0, completed: 0, attention: 0 }, items: [], nextId: null, invalidCursor: false,
+  };
+  if (!organizationId) return unavailable;
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_import_job_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
+    if (error) throw error;
+    return { mode: "ready", ...importJobPage.parse(data) };
+  } catch {
+    return { ...unavailable, requestId: crypto.randomUUID() };
   }
 }
 
@@ -75,7 +140,7 @@ export async function getImportJobDetail(organizationId: string | null, importJo
     mode: "setup",
     job: {
       id: importJobId, organizationId: "20000000-0000-4000-8000-000000000002", importType: "portfolio", status: "mapping",
-      sourceDocumentId: "preview-source", sourceTitle: "Portfolio template — July",
+      sourceDocumentId: "preview-source", sourceDocumentVersionId: null, sourceTitle: "Portfolio template — July",
       sourceHeaders: ["Property Name","Property Type","Address","City","State","Postal","Country","Time Zone","Unit","Unit Type","Beds","Baths","Sq Ft"],
       mapping: {}, summary: { totals: { rows: 3, valid: 0, warnings: 0, errors: 0, creates: 0, updates: 0, skips: 0 } },
       validationHash: null, errorMessage: null, createdAt: new Date().toISOString(), committedAt: null,
@@ -92,13 +157,41 @@ export async function getImportJobDetail(organizationId: string | null, importJo
       ? await supabase.rpc("get_import_job_detail", { p_organization_id: organizationId, p_import_job_id: importJobId })
       : await supabase.rpc("get_import_job_detail", { p_import_job_id: importJobId });
     if (detail.error || !detail.data) return { mode: "ready", job: null };
-    const raw = detail.data as Omit<ImportJobDetail, "sourceTitle" | "sourceHeaders">;
-    const { data: source } = await supabase.from("documents").select("title").eq("id", raw.sourceDocumentId).maybeSingle();
+    const raw = detail.data as Omit<ImportJobDetail, "importType" | "mapping" | "sourceTitle" | "sourceHeaders" | "sourceDocumentVersionId" | "summary"> & {
+      summary: ImportJobDetail["summary"] & { sourceHeaders?: string[]; options?: unknown };
+    } & ({ importType: "combined"; mapping: unknown } | { importType: Exclude<ImportType, "combined">; mapping: ImportJobDetail["mapping"] });
+    const [{ data: source }, sourceDocumentVersionId] = await Promise.all([
+      supabase.from("documents").select("title").eq("id", raw.sourceDocumentId).eq("organization_id", raw.organizationId).maybeSingle(),
+      getDownloadableImportSourceVersion(supabase, raw),
+    ]);
+    // Combined jobs store flat columns and keep their validation options in the summary.
+    const mapping = raw.importType === "combined" ? {
+      columns: combinedImportColumns.safeParse(raw.mapping).data,
+      options: validateImportSchema.shape.options.safeParse(raw.summary.options).data,
+    } : raw.mapping;
     return {
       mode: "ready",
-      job: { ...raw, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: (raw.summary as { sourceHeaders?: string[] }).sourceHeaders ?? [] },
+      job: { ...raw, mapping, sourceDocumentVersionId, sourceTitle: source?.title ?? "Portfolio source", sourceHeaders: raw.summary.sourceHeaders ?? [] },
     };
   } catch {
     return { mode: "error", job: null, requestId: crypto.randomUUID() };
+  }
+}
+
+const importCancellation = z.object({
+  status: z.string(), assisted: z.boolean(), canceledAt: z.iso.datetime({ offset: true }).nullable(),
+  revision: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+});
+
+export async function getImportCancellation(organizationId: string, importJobId: string) {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_import_job_cancellation", {
+      p_organization_id: organizationId, p_import_job_id: importJobId,
+    });
+    if (error?.message === "MFA_REQUIRED") return { mode: "mfa" } as const;
+    const result = importCancellation.safeParse(data);
+    return !error && result.success ? { mode: "ready", review: result.data } as const : null;
+  } catch {
+    return null;
   }
 }

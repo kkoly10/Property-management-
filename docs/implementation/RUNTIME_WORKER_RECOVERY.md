@@ -8,12 +8,233 @@ Cron routes retain the existing credential checks. Both the scheduled and manual
 |---|---|---|
 | Notification worker | `complete_notification_attempt`, `fail_notification_attempt` | Service role only. Locks the notification job and checks the current claim ID. Preserves the existing attempt result, next retry, terminal audit, provider receipt and token scrubbing in the existing notification tables and triggers. |
 | Document scan worker | `complete_document_scan_attempt`, `fail_document_scan_attempt` | Service role only. Locks the scan job and checks the current claim ID before the existing digest, document and queue transitions. The existing operator command can retry a terminal scanner failure. |
-| Four scheduled routes | `record_runtime_heartbeat` | Service role only. Private latest-run records preserve invocation outcome and completion time, including successful ticks with no work due. An older invocation cannot replace a newer record. |
+| Four scheduled routes | `record_runtime_heartbeat`, `record_runtime_deployment_heartbeat` | Service role only. Private latest-run records preserve invocation outcome, completion time and available deployment identity, including successful ticks with no work due. Only a later-started invocation replaces a recorded tick. |
 | Platform overview | `platform_business_overview_with_runtime` | Inherits the existing platform administrator and AAL2 checks and audit. Returns worker freshness and the oldest ready queue entries, without exposing recipients or document metadata. |
 
 Automatic recovery re-queues stale claims under the existing delay and attempt limits. An attempt that loses its claim can no longer record a result for a subsequent claim through the fenced commands. A malformed or missing mail acknowledgement is retryable with the original message idempotency key. The provider's idempotency window is finite, so externally ambiguous sends still require reconciliation. An accepted receipt is evidence of provider acknowledgment. Recipient mail-server delivery requires separate provider evidence.
 
 A scheduled notification tick claims six messages and sends up to three at once. Two waves of 15-second relay timeouts plus reserved DB time fit inside the 60-second function budget. Monitor queue age after deployment. The scan relay uses the scanner-specific status mapping where 402 is recoverable within the existing retry bound. Apply the same mapping when integrating the homeowner branch's Cloudmersive adapter.
+
+An interrupted document scan is recorded as a retryable failure for its exact claim. Other jobs in the same wave and later waves still settle. The ordinary relay and Cloudmersive scans allow eight seconds for Storage download and 12 seconds for the provider call. A stalled download returns a retryable failure before any bytes are sent to the provider. When a settlement response is lost, the worker counts the attempt as unsettled and leaves it for claim recovery. The scan scheduler waits for both ordinary and restricted scan work before logging the heartbeat. Tests simulate interrupted and stalled Storage downloads, a lost settlement response and a rejected scan worker. [Dispatch cases](../../src/lib/runtime/scan-dispatch.test.ts) · [Scheduler cases](../../src/app/api/internal/cron/document-scans/route.test.ts)
+
+At `690732b`, the dispatcher also recognizes a status-zero response returned by the installed
+Supabase SDK during an interrupted settlement. It leaves the affected claim for normal recovery.
+The regression uses that SDK with synthetic responses and checks that a healthy sibling settles
+and an explicitly rejected checksum still records its existing nonretryable failure.
+[SDK settlement regression](../../src/lib/runtime/scan-dispatch.test.ts)
+
+## Disposable PostgreSQL verification
+
+Run `node scripts/validate-worker-cutover-postgres.mjs` with PostgreSQL 17 on `PATH`. Set
+`CRECY_TEST_POSTGRES_BIN` to the binary directory when needed. The fixture creates a private Unix
+socket and replays the checked-in migrations. It provisions two synthetic organizations and
+uses staff invitations and document finalization to enqueue work. It injects only synthetic mail
+receipts and scan verdicts, and advances claim and backoff timestamps in the disposable database.
+
+The fixture passed at application and schema revision `9de47f4fb94da48911e3b09d68ad57775f0a7393`
+with PostgreSQL 17.12 and 178 expand and seven contract migrations. The ordered schema SHA-256
+was `a435a8f61f4c1f2a3062054372bd1886abb30569ff27ac28a9791e94e71377f8`. The earlier
+`97cc021d7b735c4ad915f6084d8b7581554cba1e` baseline also passed with 168 expand and seven
+contract migrations.
+
+- Before the worker contract, two claims settled normally and two expired claims returned to their
+  queues. Zero claims remained in flight when the real contract revoked all four old worker grants.
+- The fenced workers rejected stale settlement and an empty notification receipt. A timed-out
+  notification honored backoff and eventually recorded one accepted receipt, including after replay.
+  The staff workspace showed the resulting state, and the terminal job cleared invitation credentials.
+- Four scanner timeouts exhausted the recovered scan's budget. Scoped support diagnostics showed
+  the dead letter. The audited operator retry preserved quarantine, and the next fenced claim
+  attached a single clean verdict to that exact synthetic version.
+- Two overlapping PostgreSQL claim tests exercised one ready job from each organization. In each
+  queue, the second worker claimed the other organization's job while the first claim remained
+  uncommitted. The run ended with four notifications and four scans settled, no pending fixture jobs,
+  and the newer of two recorded heartbeats preserved.
+
+The overlapping claim tests establish disjoint work under this contention case. Per-organization
+fairness under sustained backlog and production-volume queue age require separate measurement.
+
+The same worker cutover fixture exited successfully on PostgreSQL 17.12 using the `2132e03`
+checkpoint with 220 expand and seven contract migrations. It drained four legacy claims, removed
+the four old grants, settled four notifications and four scans, observed two disjoint claim races and
+left no fixture work pending. The ordered migration SHA-256 was
+`4db7a28140778b40d5c7b58fc6d4e3e4c2cbf68404f970b7cd83a3c9bfa2b85c`. The Cloud outcome and
+manifest remain in `crecy-pg/t27-worker-cutover-220.we4TRl` under the scratch directory.
+
+The same fixture passed on exact `962c712` with 232 expand and seven contract migrations and ordered
+SHA-256 `a7941b13edc1c7fb7812a1eeb76e99ec71c0903f6224d23cf0d52596f9ff80b1`. PostgreSQL 17.12 drained
+four legacy claims, retired four grants, and observed two disjoint claim races. Four synthetic scan
+timeouts preceded successful recovery. All eight synthetic notification and scan jobs settled and
+none remained pending. A newer deployment heartbeat survived an older competing tick. The fixture
+ran on its own private Unix socket and the cluster stopped after the run.
+[Native fixture](../../scripts/validate-worker-cutover-postgres.mjs)
+
+## Checked-in scheduler configuration
+
+At the same revision, `vercel.json` registers four `GET` cron routes. Each checks a cron credential
+and wraps its runner with a runtime heartbeat.
+
+| Route under `/api/internal/cron` | UTC cadence |
+|---|---|
+| `recurring-charges` | Hourly at minute zero |
+| `notifications` | Every ten minutes |
+| `document-scans` | Every ten minutes |
+| `operational-sweep` | Daily at 04:17 |
+
+The manual notification and document-scan routes use the same fenced dispatch implementations
+as their scheduled routes. The rental fast-mail path also calls the shared notification runner.
+The document cron runs a separate rental-evidence scan alongside ordinary document dispatch.
+The PostgreSQL fixture covers ordinary notification and document queue settlement. The deployed
+scheduler, live caller inventory and drain, provider delivery and attestations, payment recovery,
+alert delivery, and representative queue load require separate release evidence.
+
+## Candidate workspace-isolated recurring charges
+
+The candidate keeps the hourly recurring-charge route and its credential check. Each tick
+starts due homeowner tenancies before planning charges from the same evaluation instant.
+`list_due_workspace_charge_batches` and `generate_workspace_recurring_charges` are
+service-role RPCs for scheduled work. The planner keeps the 500-schedule cap per time zone
+and ranks due rows within each workspace by due date and schedule ID. It interleaves the
+workspace ranks before applying the cap, so one workspace can use the full cap when it is
+the only workspace with due work. Each planned batch is for one workspace, time zone,
+and property-local date and pins each schedule to its exact due period.
+
+The local candidate uses a 60-second route limit, a 44-second work deadline including tenancy
+start and planning, and an eight-second maximum wait per RPC. It runs at most four workspace
+workers, with one batch in flight per workspace. The posting RPC uses a 750 ms PostgreSQL
+`lock_timeout`. Busy or stale work is deferred. An unchanged scope can retry using the same
+key. A changed due period requires a fresh plan. An uncertain response defers further batches
+for that workspace for the rest of the tick. Reconcile the worker run ID against
+`private.charge_generation_runs` after its transaction settles. An exact retry returns the
+original committed receipt. When work remains due the next tick plans it again. The existing posting command and workspace
+closure fence still govern charges, journals, schedule advancement, audit, and outbox. Both
+the legacy scheduled planner and the explicitly dated manual generator remain available.
+
+### Expand, deploy, drain, and roll back
+
+1. Apply the approved additive migration first. Verify the ledger, exact RPC grants, and
+   compatibility of the legacy scheduled and manual callers against the expanded catalog.
+2. Verify the new code and caller settings on the intended deployment before promoting it.
+   Keep the legacy deployment available for rollback.
+3. Stop admitting legacy scheduled invocations, including manual triggers of that cron
+   route. Wait for all in-flight legacy invocations and their database transactions to finish
+   or reconcile their outcomes. Then switch the same hourly caller to the workspace planner.
+4. Verify that successive heartbeats belong to the intended deployment and started after
+   the switch. Observe per-workspace due age and backlog, generated and deferred work,
+   RPC and route duration, lock waits, and timeout outcomes. Measure the hosted execution
+   budget and capacity under representative load before setting hosted operating limits.
+5. To roll back, stop admitting workspace-planner invocations and wait for in-flight work
+   to finish or reconcile exact outcomes. Then re-enable the legacy caller against the
+   expanded schema and verify its deployment identity and due progress. Keep the additive
+   RPCs installed during rollback. Follow the approved release record for any later contract.
+
+The drain matters in both directions because the two planners use different batch keys.
+Period uniqueness protects a single posting, and overlapping plans can advance separate
+overdue periods in the same tick. [Deploy order and approvals](./LAUNCH_RUNBOOK.md#2-deploy-order)
+
+## Identify the running deployment
+
+The scheduler captures the runtime values of `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID` when supplied by the host. The service-role RPC accepts validated identifiers and stores them with the same invocation result. The AAL2 platform overview returns both fields and shows a shortened build identifier. The legacy RPC remains available during a rolling deploy. A newer legacy invocation clears provenance so a previous build is never credited with the later job. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables) · [Heartbeat migration](../../supabase/migrations/20261204021980_bind_runtime_heartbeats_to_deployment.sql)
+
+A scheduled run allows four seconds to confirm its heartbeat write. A timeout
+records an unconfirmed telemetry outcome and preserves the worker response
+or original error. The recorder attempts the heartbeat once, so an
+acknowledgement lost after insertion does not trigger a duplicate write.
+The connected local check exercised all four deployment-pinned routes and
+the installed-client test exercised a stalled heartbeat response body.
+[Scheduler and timeout evidence](./CONNECTED_E2E_VERIFICATION_REPORT.md#bilingual-portal-and-scheduler-qualification-on-december-13-2026)
+
+After cutover, compare the recorded identifiers for all four jobs to the expected deployment from the release record and verify every tick started after the alias switch. Confirm caller drain, queue progress and provider outcomes independently. A fresh heartbeat records invocation completion, including when no work was due. [Schema inventory preflight](./SCHEMA_INVENTORY_PREFLIGHT.md)
+
+With an AAL2 platform administrator session, use **Download runtime observations** in Platform → Operations. The download contains the scheduler heartbeats and a capture time taken on the database clock after reading them. The offline checker compares the four observations with the expected release revision, deployment ID and cutover time. [Observations endpoint](../../src/app/api/v1/platform/runtime-observations/route.ts) · [Reconciliation runbook](./RUNTIME_HEARTBEAT_RECONCILIATION.md)
+
+A read-only hosted observation at 17:16 UTC on December 10, 2026 found HTTP 200 on all four
+latest recorded invocations. The recurring charge job finished at 17:00:31 UTC, document scans
+at 17:10:18 UTC, notifications at 17:10:40 UTC and the daily sweep at 04:17:04 UTC. The production
+aliases resolved to `2255ceed`. These times establish recent runtime invocation evidence for that
+baseline. Configured provider delivery, scanning and payment acceptance require separate evidence.
+[Hosted baseline](./MIGRATION_LEDGER_PREFLIGHT.md#hosted-baseline-observed-on-december-10-2026)
+
+On `962c712`, Playwright invoked all four existing routes on a disposable local build. Requests
+without the synthetic credential returned 401 and left the heartbeat record unchanged. Two
+authorized invocations recorded the exact local test deployment and build revision for each job.
+Recurring charges generated one balanced fixture charge and the second invocation retained that
+record. The daily sweep expired only the selected stale grant and left the current control issued.
+The two intentionally unconfigured mail and scan routes recorded HTTP 503 and retained the queued
+notification jobs. All five provider counters stayed at zero.
+[Connected route test](../../e2e-local/scheduled-runtime.spec.ts)
+
+## Preserve unresolved refunds during cleanup
+
+The operational sweep retains the original request mapping for an exact
+refund in `requested` or `pending`. A same-key retry keeps the original
+refund and connected-account reference. Terminal refunds and other expired
+mappings remain eligible for the normal sweep. An expired provider retry
+window still requires reconciliation against the recorded refund.
+
+At `cf567e8`, PostgreSQL 17.12 reproduced the old purge of both unresolved
+mappings and rolled it back on a private copy of the sealed 282 database.
+After applying the 283rd expand migration, the sweep retained both mappings,
+purged six unrelated or mismatched mappings, and continued to expire terminal
+ones. Exact retries returned the original refunds and rejected changed request
+parameters. The retries left the financial, audit, and outbox records intact.
+A separate synthetic $25 refund posted one balanced correction and preserved
+the original receipt and journal. The clean and upgraded catalogs matched,
+with only the sweeper body changed and routine identities and grants preserved.
+Both disposable clusters stopped. The native evidence seal is
+`2112bb7a9969f145b51dd99c4167ce83f9462a07f55c0ae02f11e8f1951852f0`.
+The embedded schema check and 29 focused unit tests also passed. Their
+evidence seal is `c45f003069f37dcdccd4b633c7a246a9d32358098aa38f6ce3c003710da1df07`.
+[Migration](../../supabase/migrations/20261214085300_retain_unresolved_provider_refund_operations.sql) · [Native fixture](../../scripts/validate-provider-refund-retention-postgres.mjs)
+
+### Check the recorded refund after a reload
+
+Payment history offers **Check Stripe status** for an exact unresolved
+refund to its initiating operator while they retain finance management
+access to the property. The check uses the recorded refund ID and current
+workspace. The Stripe adapter reads refunds under the registered connected
+account and charge, then verifies the refund's Crecy references, amount and
+currency. An unconfirmed result leaves the recorded refund available for
+reconciliation.
+An exact match enters the established refund completion transaction after
+another scope check.
+
+At `e0351e9`, a mocked Stripe SDK run recovered an older partial refund from
+the scope and refund IDs alone. It returned the same receipt on the next
+check with one provider read and one completion. Real PostgreSQL 17.12
+verified that an initiating operator could recover the recorded refund after
+handback even with the full payment reserved. The replay refused conflicting
+provider bindings. A finalization attempt waited for staff revocation and
+was denied after the revoke committed. The authorized path posted one
+balanced $25 corrective journal, preserved the original payment posting and
+replayed the receipt. A later synthetic `refund.updated` event was ignored
+because the refund was already terminal.
+
+The independent 284-expand clean replay matched the populated upgrade. The
+upgrade reopened the sealed 282 archive and matched the verified 283 catalog
+before applying 284. Both disposable clusters stopped. The native
+evidence seal is `5b61be6bd61452cb7a29b8756e366e0118920b6e56c2a74bbb9d6f00c05fc430`.
+All 2,410 unit tests passed, along with the embedded schema check, TypeScript
+and lint for the changed files. The static evidence seal is
+`2d0c88d11f0470f982eb211854fd46eb80f0038102d781ac3e78c6572eebf5ec`.
+[Request and authority contract](../crecy-v4/14_P0_COMMAND_API_EVENT_CONTRACTS.md#checkrecordedproviderrefund) · [Native fixture](../../scripts/validate-provider-refund-reconciliation-postgres.mjs)
+
+The `4b1fdd7` connected run reopened the pending refund after reload, then
+checked it from the original operator's stale page after one local terminal
+event. The route returned the recorded receipt and its single corrective
+journal. An accountant with finance access to the same property could read
+the refund history and was denied the check. The former resident saw the
+same original $100 receipt and the $25 posted adjustment. Native readback
+confirmed that the browser check changed no financial records and made no
+Stripe requests. Sandbox provider acceptance remains open.
+[Connected refund verification](./CONNECTED_E2E_VERIFICATION_REPORT.md#recorded-refund-recovery-after-reload)
+
+## Restricted evidence queue
+
+Platform Operations reports restricted rental evidence separately from the ordinary document queue. The count includes files in an editable packet with an enabled policy and an admitting workspace when their next scan is due or their current lease has expired. Due files with exhausted attempts still need a worker to record their terminal result. The oldest ready time uses next scan time for quarantined work and lease expiry for expired claims. A file leaves the ready count when a worker takes its claim. Paused workspaces, inactive packets, future backoff and live leases do not add to the ready count.
+
+An item ready for more than 25 minutes changes the dashboard's health to **Needs attention**. If the database has yet to return the measurement, the dashboard shows it as unavailable. The existing MFA-protected download includes the same count and oldest ready time with the database capture time. Those fields contain no file, renter or workspace identifiers. [Queue observation migration](../../supabase/migrations/20261204022400_observe_restricted_evidence_queue.sql) · [Native queue fixture](../../scripts/validate-platform-restricted-evidence-queue-postgres.mjs)
+
+Exact revision `68865831d5b644b057139b0fd6957fc8deea26ad` passed the fixture on PostgreSQL 17.12 with 206 expand and seven contract migrations. The ordered migration SHA-256 was `8d6b913c28c3e6cccbf83a2ffbab0523599e81257cec295997b6497e579bca04`. The fixture measured due work across two active workspaces, including an exhausted attempt awaiting a result. A live claim remained outside the ready count, then the real worker claim and clean settlement removed the oldest eligible file. The platform-role and AAL2 checks held. The observation and rendering tests verified aggregate fields, delayed status and older responses with no measurement. No scanner provider ran.
 
 ## Deployment order
 
@@ -22,3 +243,27 @@ A scheduled notification tick claims six messages and sends up to three at once.
 3. Apply `20261122144145_retire_unfenced_queue_settlement.sql` from the contract directory after every worker caller has switched. The fenced wrappers still use the legacy transition definitions through their owners. Run the same checks immediately after the grant change.
 
 Before contraction, an app rollback can use the old workers against the expanded schema. After contraction, only builds using fenced settlement are compatible. Investigate with a compatible forward fix if the new workers fail. Confirm the deployed scheduler, provider receipts, delivery to a controlled inbox and duties under production volume separately.
+
+
+The exact `46beadc` native replay on 235 expand and seven contract migrations exercised two
+concurrent disjoint claim cases, drained four legacy claims and retired four legacy grants.
+The disposable fixture settled four notification jobs and four document scans and left zero
+pending jobs. It checked both deployment-pinned and legacy heartbeat behavior.
+[Native cutover fixture](../../scripts/validate-worker-cutover-postgres.mjs)
+
+
+The configured notification cron regression uses a synthetic relay and controlled time. A
+response can return HTTP success headers before its body finishes. A deadline during that body
+read records `RELAY_TIMEOUT`, while a completed malformed acknowledgment records
+`RELAY_RECEIPT_MISSING`. Both retain retry eligibility and the original delivery key. The test
+checks partial success at HTTP 207 and successful recovery under a fresh claim at HTTP 200.
+[Cron regression](../../src/app/api/internal/cron/notifications/route.test.ts) · [Fetch cancellation behavior](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#canceling_a_request)
+
+
+The relay and Cloudmersive scanner adapters now record `SCANNER_TIMEOUT` when a deadline
+interrupts an incomplete verdict body. A completed malformed body records
+`UNREADABLE_SCAN_VERDICT`. The controlled dispatch test kept the stalled file in quarantine,
+settled a healthy sibling, and retried the same bytes and SHA-256 under a fresh claim. The
+separate `6c9b572` native cutover verified persisted attempts, audited recovery and an empty
+pending queue on PostgreSQL 17.12.
+[Scanner adapter tests](../../src/lib/documents/scanner.test.ts) · [Controlled dispatch test](../../src/lib/runtime/scan-dispatch.test.ts) · [Native cutover fixture](../../scripts/validate-worker-cutover-postgres.mjs)

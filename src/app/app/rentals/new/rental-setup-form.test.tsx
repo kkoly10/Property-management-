@@ -5,6 +5,7 @@ import { rentalFixture } from "@/lib/validation/homeowner-rental.fixture";
 import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
 const { replace, refresh } = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh }) }));
+vi.mock("./draft-action", () => ({ saveRentalSetupDraft: vi.fn() }));
 const key = "b1000000-0000-4000-8000-000000000001";
 const workspace: RentalWorkspace = { mode: "ready", actorId: "actor-a",
   organization: { organizationId: rentalFixture.organizationId, displayName: "Home rental", slug: "home", roleCode: "org_owner", customerPath: "self_managing", defaultTimeZone: "America/New_York", headquartersCountryCode: "US" },
@@ -68,6 +69,56 @@ describe("guided homeowner setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume pending setup" }));
     fireEvent.click(screen.getByRole("button", { name: "Retry the same request" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Edit details" })).toBeEnabled());
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("labels and associates a Spanish field error without changing Canadian geography defaults", () => {
+    render(<RentalSetupForm locale="es-MX" workspace={{ ...workspace, organization: {
+      ...workspace.organization!, headquartersCountryCode: "CA", defaultTimeZone: "America/Toronto",
+    } }} />);
+    expect(screen.getByLabelText("País")).toHaveValue("CA");
+    expect(screen.getByLabelText("Zona horaria de la propiedad")).toHaveValue("America/Toronto");
+    fireEvent.click(screen.getByRole("button", { name: "Revisa la configuración de la renta" }));
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByLabelText("Calle y número")).toHaveAccessibleDescription("Revisa el campo «Calle y número».");
+    expect(screen.getByLabelText("Calle y número")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it.each([
+    ["existing_renter", "Abre la configuración para agregar al inquilino que ya tienes.", "/setup?lang=es-MX"],
+    ["find_renter", "Abre el editor para preparar el anuncio.", "/listing?lang=es-MX"],
+    ["later", "Abre el registro privado de la renta.", "?lang=es-MX"],
+    [undefined, "Abre el registro privado de la renta.", "?lang=es-MX"],
+  ] as const)("shows the actual Spanish next step for %s and keeps the same replay key", async (firstAction, nextLabel, route) => {
+    const attempt = { key, payload: rentalFixture, firstAction, draftRevision: 3 };
+    sessionStorage.setItem(storageKey, JSON.stringify(attempt));
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ unitId: key }) });
+    vi.stubGlobal("fetch", fetcher);
+    render(<RentalSetupForm workspace={workspace} locale="es-MX" />);
+    fireEvent.click(screen.getByRole("button", { name: "Retoma la configuración pendiente" }));
+    expect(screen.getByText(nextLabel)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Falta confirmar el resultado de un envío anterior.");
+    expect(screen.getByRole("link", { name: "Consulta mis rentas" })).toHaveAttribute("href", "/app/rentals?lang=es-MX");
+    fireEvent.click(screen.getByRole("button", { name: "Reintenta la misma solicitud" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(`/app/rentals/${key}${route}`));
+    const request = fetcher.mock.calls[0][1];
+    expect(JSON.parse(request.body)).toEqual(rentalFixture);
+    expect(request.headers["idempotency-key"]).toBe(key);
+    expect(request.headers["x-crecy-setup-revision"]).toBe("3");
+    expect(request.headers["x-crecy-first-action"]).toBe(firstAction);
+  });
+
+  it("localizes a terminal rejection while retaining the existing unlock behavior", async () => {
+    sessionStorage.setItem(storageKey, JSON.stringify({ key, payload: rentalFixture }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 422,
+      json: async () => ({ error: "Your plan cannot add another active rental. No setup records were created." }),
+    }));
+    render(<RentalSetupForm workspace={workspace} locale="es-MX" />);
+    fireEvent.click(screen.getByRole("button", { name: "Retoma la configuración pendiente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reintenta la misma solicitud" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Tu plan llegó al límite de rentas activas."));
+    expect(screen.getByRole("button", { name: "Edita los datos" })).toBeEnabled();
     expect(sessionStorage.getItem(storageKey)).toBeNull();
     expect(replace).not.toHaveBeenCalled();
   });

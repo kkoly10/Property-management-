@@ -1,4 +1,5 @@
 import { RentalOverview } from "@/components/app/rental-overview";
+import { WorkspaceSetupNotice } from "@/components/app/workspace-setup-notice";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import Link from "next/link";
 import {
@@ -6,8 +7,11 @@ import {
   Building2,
   CircleAlert,
   CircleCheckBig,
+  CreditCard,
   Filter,
+  Landmark,
   Settings2,
+  UsersRound,
 } from "lucide-react";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
@@ -20,9 +24,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { parseDashboardFilters, type DashboardFilters } from "@/lib/dashboard-filters";
 import { getDashboardState, type DashboardState } from "@/lib/data/dashboard";
+import { getFirstPortfolioImportResume } from "@/lib/data/imports";
+import { getFirstPropertyOwnershipSetup } from "@/lib/data/ownership-setup";
+import { getProfessionalPaymentSetup } from "@/lib/data/payment-setup";
+import { getFirstTeamSetup } from "@/lib/data/staff";
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
+import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
+import { paymentSetupHref } from "@/lib/organization/payment-setup";
+import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
+import { getWorkspaceSetup } from "@/lib/organization/setup";
 
 export const dynamic = "force-dynamic";
 
@@ -30,20 +44,20 @@ type DashboardPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-const money = (amountMinor: number, currencyCode: string) => new Intl.NumberFormat("en-US", {
+const money = (amountMinor: number, currencyCode: string, locale: AuthEntryLocale) => new Intl.NumberFormat(locale, {
   style: "currency",
   currency: currencyCode,
   maximumFractionDigits: 0,
 }).format(amountMinor / 100);
 
-const day = (value: string) => new Intl.DateTimeFormat("en-US", {
+const day = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
   year: "numeric",
   timeZone: "UTC",
 }).format(new Date(`${value}T12:00:00.000Z`));
 
-const timestamp = (value: string) => new Intl.DateTimeFormat("en-US", {
+const timestamp = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
   hour: "numeric",
@@ -57,144 +71,271 @@ const titleCase = (value: string) => value
   .replaceAll("_", " ")
   .replace(/\b\w/g, (character) => character.toUpperCase());
 
-function workspaceHref(path: string, filters: DashboardFilters) {
-  const query = new URLSearchParams({ from: filters.fromDate, to: filters.toDate });
-  if (filters.propertyId) query.set("propertyId", filters.propertyId);
-  if (filters.accountingBookId) query.set("bookId", filters.accountingBookId);
-  return `${path}?${query}`;
+function recordedTenancyDates(totalUnits: number | null, unitsWithinDates: number | null, copy: DashboardCopy) {
+  if (totalUnits === null || unitsWithinDates === null) return { value: copy.restricted, detail: null };
+  if (totalUnits === 0) return { value: copy.noUnits, detail: null };
+  return {
+    value: `${Math.round((unitsWithinDates / totalUnits) * 100)}%`,
+    detail: copy.recordedUnits(unitsWithinDates, totalUnits),
+  };
+}
+
+function workspaceSetupRetryHref(filters: DashboardFilters, locale: AuthEntryLocale) {
+  const params = new URLSearchParams({ from: filters.fromDate, to: filters.toDate });
+  if (locale === "es-MX") params.set("lang", locale);
+  if (filters.propertyId) params.set("propertyId", filters.propertyId);
+  if (filters.accountingBookId) params.set("bookId", filters.accountingBookId);
+  return `/app?${params.toString()}`;
+}
+
+function paymentSetupBook(dashboard: DashboardState) {
+  const { accountingBookId, propertyId, propertyCount } = dashboard.scope;
+  const { properties, books } = dashboard.filters;
+  if (propertyId) {
+    const book = properties.find((property) => property.propertyId === propertyId)?.accountingBookId;
+    return book && (!accountingBookId || accountingBookId === book) ? book : null;
+  }
+  if (accountingBookId) return books.some((book) => book.accountingBookId === accountingBookId) ? accountingBookId : null;
+  if (propertyCount === 0 || properties.length !== propertyCount) return null;
+  const portfolioBooks = new Set(properties.map((property) => property.accountingBookId));
+  return portfolioBooks.size === 1 ? properties[0].accountingBookId : null;
 }
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
-  const context = await getOrganizationContext();
+  const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
+  const locale = authEntryLocale(params.lang);
   if (context.state === "active" && context.active.customerPath === "self_managing") {
-    return <RentalOverview workspace={await getRentalWorkspace()} />;
+    return <RentalOverview workspace={await getRentalWorkspace()} locale={locale} />;
   }
-  const parsed = parseDashboardFilters(await searchParams);
+  const copy = DASHBOARD_COPY[locale];
+  const parsed = parseDashboardFilters(params);
   const organizationId = await getActiveOrganizationId();
-  const dashboard = await getDashboardState(organizationId, parsed.filters);
+  const [dashboard, setup] = await Promise.all([
+    getDashboardState(organizationId, parsed.filters),
+    context.state === "active" && ["org_owner", "org_admin"].includes(context.active.roleCode)
+      ? getWorkspaceSetup(context.active.organizationId, false)
+      : null,
+  ]);
+  const importResume = context.active?.customerPath === "property_manager" && setup?.mode === "ready" && setup.hasBook && !setup.hasInventory
+    ? await getFirstPortfolioImportResume(context.active.organizationId) : undefined;
+  const scopedProperty = dashboard.scope.propertyId;
+  const scopedBook = dashboard.scope.accountingBookId;
+  const setupScopeMatches = (params.propertyId === undefined || (typeof params.propertyId === "string"
+    && Boolean(scopedProperty && parsed.filters.propertyId?.toLowerCase() === scopedProperty.toLowerCase())))
+    && (params.bookId === undefined || (typeof params.bookId === "string"
+      && Boolean(scopedBook && parsed.filters.accountingBookId?.toLowerCase() === scopedBook.toLowerCase())));
+  const canUseOwnershipScope = setupScopeMatches && (Boolean(scopedProperty) || !scopedBook);
+  const paymentBookId = setupScopeMatches ? paymentSetupBook(dashboard) : null;
+  const [teamSetup, ownershipSetup, paymentSetup] = organizationId && context.active?.organizationId === organizationId
+    && context.active.customerPath === "property_manager" && dashboard.mode === "ready"
+    && dashboard.scope.organizationId === organizationId && setup?.mode === "ready" && setup.hasBook && setup.hasInventory
+    ? await Promise.all([
+      getFirstTeamSetup(organizationId),
+      canUseOwnershipScope ? getFirstPropertyOwnershipSetup(organizationId, scopedProperty) : null,
+      paymentBookId ? getProfessionalPaymentSetup(organizationId, paymentBookId) : null,
+    ]) : ["none", null, null] as const;
+  const teamSettingsParams = new URLSearchParams({ workspace: organizationId ?? "", ...(locale === "es-MX" ? { lang: locale } : {}) });
   const filters = {
     ...parsed.filters,
     propertyId: dashboard.scope.propertyId ?? parsed.filters.propertyId,
     accountingBookId: dashboard.scope.accountingBookId ?? parsed.filters.accountingBookId,
   };
-  const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt) : "Not connected";
-  const occupancy = dashboard.metrics.totalUnits > 0
-    ? Math.round((dashboard.metrics.occupiedUnits / dashboard.metrics.totalUnits) * 100)
-    : null;
+  const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt, locale) : copy.disconnected;
+  const { portfolio, maintenance } = dashboard.domains;
+  const wholePortfolio = !filters.propertyId && !filters.accountingBookId;
+  const tenancyDates = recordedTenancyDates(portfolio ? dashboard.metrics.totalUnits : null,
+    portfolio ? dashboard.metrics.occupiedUnits : null, copy);
 
   const metrics: MetricStripItem[] = [
     {
-      label: "Occupancy",
-      value: dashboard.domains.portfolio ? (occupancy == null ? "—" : `${occupancy}%`) : "Restricted",
-      detail: dashboard.domains.portfolio
-        ? `${dashboard.metrics.occupiedUnits} of ${dashboard.metrics.totalUnits} rentable units`
-        : "Portfolio access required",
-      href: workspaceHref("/app/properties", filters),
+      label: copy.tenancyDates,
+      value: tenancyDates.value,
+      detail: portfolio ? tenancyDates.detail : copy.portfolioAccess,
+      href: portfolio && wholePortfolio ? "/app/properties" : undefined,
     },
     {
-      label: "Open work orders",
-      value: dashboard.domains.maintenance ? dashboard.metrics.openWorkOrders : "Restricted",
-      detail: "Active work across the selected scope",
-      href: workspaceHref("/app/maintenance", filters),
+      label: copy.workOrders,
+      value: maintenance ? dashboard.metrics.openWorkOrders : copy.restricted,
+      detail: maintenance ? copy.activeWork : copy.maintenanceAccess,
+      href: maintenance && wholePortfolio ? "/app/maintenance" : undefined,
       emphasis: dashboard.metrics.openWorkOrders > 0 ? "warning" : "default",
     },
     {
-      label: "Leases expiring",
-      value: dashboard.domains.portfolio ? dashboard.metrics.expiringLeases : "Restricted",
-      detail: "Active leases ending within 90 days",
-      href: workspaceHref("/app/leases", filters),
+      label: copy.expiringLeases,
+      value: dashboard.domains.portfolio ? dashboard.metrics.expiringLeases : copy.restricted,
+      detail: copy.expirationWindow,
     },
     {
-      label: "Owner approvals",
-      value: dashboard.domains.owners ? dashboard.metrics.pendingOwnerApprovals : "Restricted",
-      detail: dashboard.domains.finance
-        ? `${dashboard.metrics.openReconciliationExceptions} reconciliation exception${dashboard.metrics.openReconciliationExceptions === 1 ? "" : "s"}`
-        : "Owner access required",
-      href: workspaceHref("/app/maintenance", filters),
+      label: copy.ownerApprovals,
+      value: dashboard.domains.owners ? dashboard.metrics.pendingOwnerApprovals : copy.restricted,
+      detail: dashboard.domains.owners ? <>
+        {copy.pendingApprovals}
+        {dashboard.domains.ownerApprovalQueue ? <Link href="/app/owner-approvals?view=open"
+          className="mt-1 flex min-h-11 w-fit items-center font-semibold text-primary underline underline-offset-4 sm:min-h-7">{copy.approvalQueue}</Link> : null}
+      </> : copy.approvalAccess,
       emphasis: dashboard.metrics.pendingOwnerApprovals > 0 ? "brand" : "default",
     },
   ];
 
   return (
-    <div className="mx-auto max-w-[1480px] space-y-7">
+    <div lang={locale} className="mx-auto max-w-[1480px] space-y-7">
       <PageHeader
         context={dashboard.organizationName}
-        title="Command center"
-        description="See what needs attention, what moved financially, and where the portfolio is drifting—without leaving the operating view."
+        title={copy.title}
+        description={copy.description}
         meta={
           <span>
-            Operational cutoff <span className="font-medium text-foreground">{cutoff}</span>
+            {copy.cutoff} <span className="font-medium text-foreground">{cutoff}</span>
             <span aria-hidden="true"> · </span>
-            Payment period {day(filters.fromDate)} – {day(filters.toDate)}
+            {copy.period} {day(filters.fromDate, locale)} – {day(filters.toDate, locale)}
           </span>
         }
       />
 
+      {setup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.setupProgressUnavailable}</AlertTitle>
+          <AlertDescription>
+            {/* A full navigation retries the read even when the filtered URL stays the same. */}
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retrySetupProgress}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : setup?.mode === "ready" && !setup.hasInventory ? (
+        <WorkspaceSetupNotice hasBook={setup.hasBook} pricing={setup.pricing} locale={locale} importResume={importResume} />
+      ) : null}
+
+      {teamSetup === "available" ? (
+        <Alert variant="info">
+          <UsersRound aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.teamSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.teamSetupHelp}</p>
+            <a href={`/settings/team?${teamSettingsParams}`} hrefLang="en" className="font-semibold underline underline-offset-4">
+              {copy.teamSetupLink}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : teamSetup === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.teamSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryTeamSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {ownershipSetup?.mode === "ready" ? (
+        <Alert variant="info">
+          <Landmark aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.ownershipSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.ownershipSetupHelp(ownershipSetup.target.propertyName)}</p>
+            <a href={ownershipSetupHref("/app/owners", ownershipSetup.target, locale)} hrefLang="en"
+              className="font-semibold underline underline-offset-4">{copy.ownershipSetupLink}</a>
+          </AlertDescription>
+        </Alert>
+      ) : ownershipSetup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.ownershipSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryOwnershipSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {paymentSetup?.mode === "ready" ? (
+        <Alert variant="info">
+          <CreditCard aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.paymentSetup}</AlertTitle>
+          <AlertDescription>
+            <p>{copy.paymentSetupStatus(paymentSetup.target.entityDisplayName, paymentSetup.target.status)}</p>
+            {!paymentSetup.target.stripeConfigured ? <p>{copy.paymentSetupConfiguration}</p> : null}
+            <a href={paymentSetupHref(paymentSetup.target, locale)} className="font-semibold underline underline-offset-4">
+              {copy.paymentSetupLink}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : paymentSetup?.mode === "unavailable" ? (
+        <Alert variant="warning">
+          <CircleAlert aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{copy.paymentSetupUnavailable}</AlertTitle>
+          <AlertDescription>
+            <a href={workspaceSetupRetryHref(filters, locale)} className="font-semibold underline underline-offset-4">
+              {copy.retryPaymentSetup}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {dashboard.mode === "setup" ? (
         <Alert variant="warning">
           <Settings2 aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Connect Supabase to activate this workspace</AlertTitle>
-          <AlertDescription>Add the project URL and publishable key, then apply the reviewed migrations.</AlertDescription>
+          <AlertTitle>{copy.setup}</AlertTitle>
+          <AlertDescription>{copy.setupHelp}</AlertDescription>
         </Alert>
       ) : null}
 
       {dashboard.mode === "error" ? (
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Command center unavailable</AlertTitle>
-          <AlertDescription>Refresh and try again. Request {dashboard.requestId}.</AlertDescription>
+          <AlertTitle>{copy.unavailable}</AlertTitle>
+          <AlertDescription>{copy.retry} {dashboard.requestId ? `${copy.request} ${dashboard.requestId}.` : null}</AlertDescription>
         </Alert>
       ) : null}
 
       {parsed.invalid ? (
         <Alert variant="warning">
           <Filter aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Invalid filters were cleared</AlertTitle>
-          <AlertDescription>The command center returned to the most recent 30-day period.</AlertDescription>
+          <AlertTitle>{copy.invalidFilters}</AlertTitle>
+          <AlertDescription>{copy.defaultPeriod}</AlertDescription>
         </Alert>
       ) : null}
 
-      <DashboardScopeBar dashboard={dashboard} filters={filters} />
+      <DashboardScopeBar dashboard={dashboard} filters={filters} locale={locale} />
 
       <MetricStrip items={metrics} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(330px,.75fr)]">
-        <FinancePulse dashboard={dashboard} filters={filters} />
+        <FinancePulse dashboard={dashboard} locale={locale} />
         <WorkspacePanel
-          title="Needs attention"
-          description="Highest-impact unresolved work in your authorized scope."
-          actions={
-            <Badge variant={dashboard.attention.length ? "warning" : "success"}>
-              {dashboard.attention.length} open
-            </Badge>
-          }
+          title={copy.attention}
+          description={copy.attentionHelp}
+          actions={<>
+            {dashboard.attention.length ? <Badge variant="warning">{copy.shown(dashboard.attention.length)}</Badge> : null}
+            {context.state === "active" ? <Button asChild variant="outline" size="sm"><Link href="/app/follow-ups">{copy.followUps}</Link></Button> : null}
+          </>}
           bodyClassName="px-4 sm:px-5"
         >
           {dashboard.attention.length ? (
             <OperatorAttentionRail
               items={dashboard.attention.map((item) => ({
-                title: item.title,
+                title: <span lang="en-US">{item.title}</span>,
                 meta: (
                   <>
-                    {item.description}
+                    <span lang="en-US">{item.description}</span>
                     <span aria-hidden="true"> · </span>
-                    {timestamp(item.occurredAt)}
+                    {timestamp(item.occurredAt, locale)}
                     {item.amountMinor != null && item.currencyCode
-                      ? <><span aria-hidden="true"> · </span>{money(item.amountMinor, item.currencyCode)}</>
+                      ? <><span aria-hidden="true"> · </span>{money(item.amountMinor, item.currencyCode, locale)}</>
                       : null}
                   </>
                 ),
-                href: item.href,
-                status: <Badge variant="neutral">{titleCase(item.kind)}</Badge>,
+                href: item.href ?? undefined,
+                status: <Badge variant="neutral"><span lang="en-US">{titleCase(item.kind)}</span></Badge>,
               }))}
             />
           ) : (
             <EmptyState
-              icon={CircleCheckBig}
-              title={dashboard.mode === "ready" ? "Queue is clear" : "No live queue yet"}
-              description={dashboard.mode === "ready"
-                ? "No overdue balances, pending owner approvals, reconciliation exceptions, or draft work orders need attention."
-                : "Operational items will appear here when the workspace is connected."}
+              title={dashboard.mode === "ready" ? copy.noAlerts : copy.noLiveAlerts}
               className="py-10"
             />
           )}
@@ -202,8 +343,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
-        <PropertyPerformance dashboard={dashboard} filters={filters} />
-        <ActivityTimeline dashboard={dashboard} />
+        <PropertyPerformance dashboard={dashboard} locale={locale} />
+        <ActivityTimeline dashboard={dashboard} locale={locale} />
       </div>
     </div>
   );
@@ -212,17 +353,21 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 function DashboardScopeBar({
   dashboard,
   filters,
+  locale,
 }: {
   dashboard: DashboardState;
+  locale: AuthEntryLocale;
   filters: DashboardFilters;
 }) {
+  const copy = DASHBOARD_COPY[locale];
   return (
-    <section aria-label="Dashboard scope" className="border-y bg-card/45 py-3">
+    <section aria-label={copy.scope} className="border-y bg-card/45 py-3">
       <form action="/app" method="get" className="grid gap-3 px-1 sm:grid-cols-2 xl:grid-cols-[minmax(190px,1.25fr)_minmax(190px,1.1fr)_150px_150px_auto_auto] xl:items-end">
+        {locale === "es-MX" ? <input type="hidden" name="lang" value={locale} /> : null}
         <div className="space-y-1.5">
-          <Label htmlFor="dashboard-property" className="text-xs text-muted-foreground">Property</Label>
+          <Label htmlFor="dashboard-property" className="text-xs text-muted-foreground">{copy.property}</Label>
           <NativeSelect id="dashboard-property" name="propertyId" defaultValue={filters.propertyId ?? ""} className="h-11 bg-card sm:h-9">
-            <option value="">All accessible properties</option>
+            <option value="">{copy.allProperties}</option>
             {dashboard.filters.properties.map((property) => (
               <option key={property.propertyId} value={property.propertyId}>
                 {property.name} · {property.currencyCode}
@@ -232,9 +377,9 @@ function DashboardScopeBar({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="dashboard-book" className="text-xs text-muted-foreground">Book / currency</Label>
+          <Label htmlFor="dashboard-book" className="text-xs text-muted-foreground">{copy.book}</Label>
           <NativeSelect id="dashboard-book" name="bookId" defaultValue={filters.accountingBookId ?? ""} className="h-11 bg-card sm:h-9">
-            <option value="">All accessible books</option>
+            <option value="">{copy.allBooks}</option>
             {dashboard.filters.books.map((book) => (
               <option key={book.accountingBookId} value={book.accountingBookId}>
                 {book.name} · {book.currencyCode}
@@ -244,12 +389,12 @@ function DashboardScopeBar({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="dashboard-from" className="text-xs text-muted-foreground">From</Label>
+          <Label htmlFor="dashboard-from" className="text-xs text-muted-foreground">{copy.from}</Label>
           <Input id="dashboard-from" name="from" type="date" max={filters.toDate} defaultValue={filters.fromDate} className="h-11 bg-card sm:h-9" />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="dashboard-to" className="text-xs text-muted-foreground">To</Label>
+          <Label htmlFor="dashboard-to" className="text-xs text-muted-foreground">{copy.to}</Label>
           <Input
             id="dashboard-to"
             name="to"
@@ -262,39 +407,34 @@ function DashboardScopeBar({
         </div>
 
         <div className="flex gap-2 sm:col-span-2 xl:col-span-1">
-          <Button type="submit" size="sm">Apply</Button>
-          <Button asChild type="button" variant="ghost" size="sm"><Link href="/app">Reset</Link></Button>
+          <Button type="submit" size="sm">{copy.apply}</Button>
+          <Button asChild type="button" variant="ghost" size="sm"><Link href={workspaceHomePath(locale)}>{copy.reset}</Link></Button>
         </div>
 
         <div className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-1 xl:text-right">
-          {dashboard.scope.propertyCount} propert{dashboard.scope.propertyCount === 1 ? "y" : "ies"} in scope
+          {copy.propertyCount(dashboard.scope.propertyCount)}
         </div>
       </form>
     </section>
   );
 }
 
-function FinancePulse({
-  dashboard,
-  filters,
-}: {
-  dashboard: DashboardState;
-  filters: DashboardFilters;
-}) {
+function FinancePulse({ dashboard, locale }: { dashboard: DashboardState; locale: AuthEntryLocale }) {
+  const copy = DASHBOARD_COPY[locale];
   return (
     <WorkspacePanel
-      title="Payments & reconciliation"
-      description="Collection and overdue exposure stay separated by accounting-book currency."
+      title={copy.finance}
+      description={copy.financeHelp}
       actions={
         <div className="flex items-center gap-2">
           {dashboard.domains.finance ? (
             <Badge variant={dashboard.metrics.openReconciliationExceptions ? "warning" : "success"}>
-              {dashboard.metrics.openReconciliationExceptions} exception{dashboard.metrics.openReconciliationExceptions === 1 ? "" : "s"}
+              {copy.exceptionCount(dashboard.metrics.openReconciliationExceptions)}
             </Badge>
           ) : null}
           <Button asChild variant="ghost" size="sm">
-            <Link href={workspaceHref("/app/payments", filters)}>
-              Open payments <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            <Link href="/app/payments">
+              {copy.payments} <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </Button>
         </div>
@@ -307,87 +447,66 @@ function FinancePulse({
             {dashboard.metrics.currency.map((metric, index) => (
               <div
                 key={metric.currencyCode}
-                className="grid gap-5 px-5 py-5 sm:grid-cols-[minmax(0,1.25fr)_minmax(160px,.75fr)_auto] sm:items-end sm:px-6"
+                className="grid gap-5 px-5 py-5 sm:grid-cols-[minmax(0,1.25fr)_minmax(160px,.75fr)] sm:items-end sm:px-6"
               >
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-muted-foreground">{metric.currencyCode}</span>
-                    {index === 0 ? <span className="text-xs text-muted-foreground">Selected period</span> : null}
+                    {index === 0 ? <span className="text-xs text-muted-foreground">{copy.selectedPeriod}</span> : null}
                   </div>
                   <p data-financial-value className="mt-2 text-[2.2rem] font-semibold leading-none tracking-[-0.045em] text-foreground">
-                    {money(metric.collectedMinor, metric.currencyCode)}
+                    {money(metric.collectedMinor, metric.currencyCode, locale)}
                   </p>
-                  <p className="mt-2 text-xs text-muted-foreground">Rent collected</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{copy.rentCollected}</p>
                 </div>
 
                 <div className="sm:border-l sm:pl-5">
                   <p data-financial-value className={`text-xl font-semibold tracking-[-0.025em] ${metric.overdueMinor > 0 ? "text-warning" : "text-foreground"}`}>
-                    {money(metric.overdueMinor, metric.currencyCode)}
+                    {money(metric.overdueMinor, metric.currencyCode, locale)}
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">Overdue now</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{copy.overdue}</p>
                 </div>
 
-                <Link
-                  href={workspaceHref("/app/payments", filters)}
-                  className="text-sm font-semibold text-primary hover:underline"
-                >
-                  Review ledger
-                </Link>
               </div>
             ))}
           </div>
         ) : (
           <EmptyState
-            title="No finance books in this scope"
-            description="Choose another property or accounting book to see collection and overdue exposure."
-            action={<Button asChild variant="outline" size="sm"><Link href="/app">Reset scope</Link></Button>}
+            title={copy.noBooks}
+            description={copy.noBooksHelp}
+            action={<Button asChild variant="outline" size="sm"><Link href={workspaceHomePath(locale)}>{copy.resetScope}</Link></Button>}
           />
         )
       ) : (
         <EmptyState
-          title="Financial metrics are outside your role"
-          description="Collection and overdue totals appear only when your role includes finance access to the selected property scope."
+          title={copy.noFinanceRole}
+          description={copy.noFinanceHelp}
         />
       )}
     </WorkspacePanel>
   );
 }
 
-function PropertyPerformance({
-  dashboard,
-  filters,
-}: {
-  dashboard: DashboardState;
-  filters: DashboardFilters;
-}) {
+function PropertyPerformance({ dashboard, locale }: { dashboard: DashboardState; locale: AuthEntryLocale }) {
+  const copy = DASHBOARD_COPY[locale];
   return (
     <WorkspacePanel
-      title="Portfolio performance"
-      description="Property health in the selected scope, using only domains your role can read."
+      title={copy.performance}
+      description={copy.performanceHelp}
       actions={
         <Button asChild variant="ghost" size="sm">
-          <Link href={workspaceHref("/app/properties", filters)}>
-            All properties <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          <Link href="/app/properties">
+            {copy.browseProperties} <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>
         </Button>
       }
       bodyClassName="p-0"
     >
       {dashboard.propertyPerformance.length ? (
-        /* Overdue is the number this table exists for, so it is the one that stays when the
-           container narrows; occupancy and open work fold under the property name. Preview data
-           happens not to populate this table, so nothing in the demo harness exercises it — which is
-           exactly why it is fixed alongside the registers that do, rather than left to be discovered
-           by the first operator with real portfolio data and a phone. */
         <div role="region" aria-label="Property performance" tabIndex={0} className="@container overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40">
           <div className="divide-y @xl:hidden">
             {dashboard.propertyPerformance.map((property) => {
-              const totalUnits = property.totalUnits;
-              const occupiedUnits = property.occupiedUnits;
-              const propertyRestricted = totalUnits == null || occupiedUnits == null;
-              const propertyOccupancy = totalUnits != null && occupiedUnits != null && totalUnits > 0
-                ? Math.round((occupiedUnits / totalUnits) * 100)
-                : null;
+              const tenancyDates = recordedTenancyDates(property.totalUnits, property.occupiedUnits, copy);
 
               return (
                 <Link
@@ -406,20 +525,21 @@ function PropertyPerformance({
 
                   <dl className="mt-4 grid grid-cols-3 gap-3 border-t pt-3 text-xs">
                     <div>
-                      <dt className="text-muted-foreground">Occupancy</dt>
+                      <dt className="text-muted-foreground">{copy.tenancyDates}</dt>
                       <dd className="mt-1 font-semibold">
-                        {propertyRestricted || propertyOccupancy == null ? "Restricted" : String(propertyOccupancy) + "%"}
+                        {tenancyDates.value}
+                        {tenancyDates.detail && <span className="mt-1 block font-normal text-muted-foreground">{tenancyDates.detail}</span>}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Overdue</dt>
+                      <dt className="text-muted-foreground">{copy.overdueColumn}</dt>
                       <dd data-financial-value className={property.overdueMinor && property.overdueMinor > 0 ? "mt-1 font-semibold text-warning" : "mt-1 font-semibold"}>
-                        {property.overdueMinor == null ? "Restricted" : money(property.overdueMinor, property.currencyCode)}
+                        {property.overdueMinor == null ? copy.restricted : money(property.overdueMinor, property.currencyCode, locale)}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Open work</dt>
-                      <dd className="mt-1 font-semibold">{property.openWorkOrders == null ? "Restricted" : property.openWorkOrders}</dd>
+                      <dt className="text-muted-foreground">{copy.openWork}</dt>
+                      <dd className="mt-1 font-semibold">{property.openWorkOrders == null ? copy.restricted : property.openWorkOrders}</dd>
                     </div>
                   </dl>
                 </Link>
@@ -430,21 +550,16 @@ function PropertyPerformance({
           <table className="hidden w-full border-collapse text-left text-sm @xl:table @xl:min-w-[680px]">
             <thead className="border-b bg-[var(--surface-subtle)]/70 text-xs font-medium text-muted-foreground">
               <tr>
-                <th scope="col" className="px-5 py-3 sm:px-6">Property</th>
-                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Occupancy</th>
-                <th scope="col" className="px-4 py-3">Overdue</th>
-                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">Open work</th>
-                <th scope="col" className="w-12 px-4 py-3"><span className="sr-only">Open</span></th>
+                <th scope="col" className="px-5 py-3 sm:px-6">{copy.property}</th>
+                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">{copy.tenancyDates}</th>
+                <th scope="col" className="px-4 py-3">{copy.overdueColumn}</th>
+                <th scope="col" className="hidden px-4 py-3 @xl:table-cell">{copy.openWork}</th>
+                <th scope="col" className="w-12 px-4 py-3"><span className="sr-only">{copy.open}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {dashboard.propertyPerformance.map((property) => {
-                const totalUnits = property.totalUnits;
-                const occupiedUnits = property.occupiedUnits;
-                const propertyRestricted = totalUnits == null || occupiedUnits == null;
-                const propertyOccupancy = totalUnits != null && occupiedUnits != null && totalUnits > 0
-                  ? Math.round((occupiedUnits / totalUnits) * 100)
-                  : null;
+                const tenancyDates = recordedTenancyDates(property.totalUnits, property.occupiedUnits, copy);
 
                 return (
                   <tr key={property.propertyId} className="group transition-colors hover:bg-[var(--brand-subtle)]">
@@ -453,41 +568,27 @@ function PropertyPerformance({
                         {property.propertyName}
                       </Link>
                       <div className="mt-1 text-xs text-muted-foreground">{property.currencyCode}</div>
-                      <div className="mt-1 text-xs text-muted-foreground @xl:hidden">
-                        {propertyRestricted || propertyOccupancy == null ? "Occupancy restricted" : `${propertyOccupancy}% occupied`}
-                        {property.openWorkOrders == null ? "" : ` · ${property.openWorkOrders} open`}
-                      </div>
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
-                      {propertyRestricted ? (
-                        <span className="text-muted-foreground">Restricted</span>
-                      ) : totalUnits === 0 ? (
-                        <span className="text-muted-foreground">—</span>
-                      ) : (
-                        <span>
-                          <span className="font-semibold">{propertyOccupancy}%</span>
-                          <span className="ml-1.5 text-xs text-muted-foreground">
-                            {occupiedUnits}/{totalUnits}
-                          </span>
-                        </span>
-                      )}
+                      <span className={tenancyDates.detail ? "font-semibold" : "text-muted-foreground"}>{tenancyDates.value}</span>
+                      {tenancyDates.detail && <span className="mt-1 block text-xs text-muted-foreground">{tenancyDates.detail}</span>}
                     </td>
                     <td className="px-4 py-4">
                       {property.overdueMinor == null ? (
-                        <span className="text-muted-foreground">Restricted</span>
+                        <span className="text-muted-foreground">{copy.restricted}</span>
                       ) : (
                         <span data-financial-value className={property.overdueMinor > 0 ? "font-semibold text-warning" : "font-medium"}>
-                          {money(property.overdueMinor, property.currencyCode)}
+                          {money(property.overdueMinor, property.currencyCode, locale)}
                         </span>
                       )}
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
                       {property.openWorkOrders == null
-                        ? <span className="text-muted-foreground">Restricted</span>
+                        ? <span className="text-muted-foreground">{copy.restricted}</span>
                         : <span className="font-medium">{property.openWorkOrders}</span>}
                     </td>
                     <td className="px-4 py-4 text-right">
-                      <Link href={`/app/properties/${property.propertyId}`} aria-label={`Open ${property.propertyName}`} className="inline-flex text-muted-foreground transition-colors hover:text-primary">
+                      <Link href={`/app/properties/${property.propertyId}`} aria-label={copy.openProperty(property.propertyName)} className="inline-flex text-muted-foreground transition-colors hover:text-primary">
                         <ArrowRight aria-hidden="true" className="h-4 w-4" />
                       </Link>
                     </td>
@@ -500,53 +601,53 @@ function PropertyPerformance({
       ) : (
         <EmptyState
           icon={Building2}
-          title="No properties in this scope"
-          description="Reset the filters or add a property to begin tracking portfolio performance."
-          action={<Button asChild variant="outline" size="sm"><Link href="/app/properties">Open properties</Link></Button>}
+          title={copy.noProperties}
+          description={copy.noPropertiesHelp}
+          action={<Button asChild variant="outline" size="sm"><Link href="/app/properties">{copy.openProperties}</Link></Button>}
         />
       )}
     </WorkspacePanel>
   );
 }
 
-function ActivityTimeline({ dashboard }: { dashboard: DashboardState }) {
+function ActivityTimeline({ dashboard, locale }: { dashboard: DashboardState; locale: AuthEntryLocale }) {
+  const copy = DASHBOARD_COPY[locale];
   return (
     <WorkspacePanel
-      title="Recent activity"
-      description="Latest auditable changes across the properties you can see."
+      title={copy.activity}
+      description={copy.activityHelp}
       bodyClassName="px-5 py-1 sm:px-6"
     >
       {dashboard.activity.length ? (
         <ol className="relative">
-          {dashboard.activity.slice(0, 10).map((item, index) => (
-            <li key={`${item.resourceType}:${item.resourceId}:${item.occurredAt}:${index}`} className="relative grid grid-cols-[14px_minmax(0,1fr)] gap-3 py-4">
+          {dashboard.activity.slice(0, 10).map((item, index) => {
+            const content = (
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tracking-[-0.01em] group-hover:text-primary"><span lang="en-US">{titleCase(item.actionCode)}</span></p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {item.propertyName} · <span lang="en-US">{titleCase(item.resourceType)} · {titleCase(item.actorType)}</span>
+                  </p>
+                </div>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt, locale)}</span>
+              </div>
+            );
+            return <li key={`${item.resourceType}:${item.resourceId}:${item.occurredAt}:${index}`} className="relative grid grid-cols-[14px_minmax(0,1fr)] gap-3 py-4">
               {index < Math.min(dashboard.activity.length, 10) - 1 ? (
                 <span aria-hidden="true" className="absolute top-7 bottom-[-1rem] left-[5px] w-px bg-border" />
               ) : null}
               <span aria-hidden="true" className="mt-1.5 h-[11px] w-[11px] rounded-full border-2 border-card bg-primary ring-1 ring-primary/25" />
-              <Link href={item.href} className="group min-w-0">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold tracking-[-0.01em] group-hover:text-primary">
-                      {titleCase(item.actionCode)}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                      {item.propertyName} · {titleCase(item.resourceType)} · {titleCase(item.actorType)}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt)}</span>
-                </div>
-              </Link>
-            </li>
-          ))}
+              {item.href ? <Link href={item.href} className="group min-w-0">{content}</Link> : <div className="min-w-0">{content}</div>}
+            </li>;
+          })}
         </ol>
       ) : (
         <EmptyState
           icon={CircleCheckBig}
-          title={dashboard.mode === "ready" ? "No recent activity" : "Activity will appear here"}
+          title={dashboard.mode === "ready" ? copy.noActivity : copy.activityPending}
           description={dashboard.mode === "ready"
-            ? "Auditable property, payment, tenancy, maintenance, and approval changes will appear as they occur."
-            : "Connect the workspace to populate the audit timeline."}
+            ? copy.activityRecorded
+            : copy.activityDisconnected}
           className="py-10"
         />
       )}

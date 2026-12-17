@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { mixedHomeInventoryCode, mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 export const leaseReply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 export async function leaseRequestClient(organizationId: string) {
   const supabase = await createClient();
@@ -8,12 +9,13 @@ export async function leaseRequestClient(organizationId: string) {
   if (error || !data.user) return { error: leaseReply({ error: "Sign in to continue this rental." }, 401) };
   const context = await getOrganizationContext();
   if (context.state !== "active" || context.active.organizationId !== organizationId)
-    return { error: leaseReply({ error: "Your workspace changed. Return to My rentals and select it again." }, 409) };
-  if (context.active.customerPath !== "self_managing") return { error: leaseReply({ error: "Open your self-managing workspace." }, 403) };
-  return { supabase };
+    return { error: leaseReply({ error: "Your workspace changed. Reopen this lease in its own workspace." }, 409) };
+  return { supabase, actorId: data.user.id };
 }
 export function leaseDatabaseError(error: { code?: string; message?: string }) {
   const code = error.message ?? "";
+  if (code === mixedHomeInventoryCode) return leaseReply({ error: mixedHomeInventoryCopy["en-US"], code }, 422);
+  if (code === "WORKSPACE_NEW_WORK_UNAVAILABLE") return leaseReply({ error: "This workspace has stopped accepting new lease setups and tenancies.", code }, 409);
   if (error.code === "42501") return leaseReply({ error: "You no longer have the required lease, document or financial permission for this rental." }, 403);
   if (/REVISION_CONFLICT|IDEMPOTENCY_CONFLICT|ALREADY_ACTIVATED|SETUP_DRAFT_ALREADY_EXISTS/.test(code)) return leaseReply({ error: "This setup changed in another tab or a draft already exists. Reload the saved setup before continuing.", code }, 409);
   if (/AGREEMENT_SIGNING_ADDRESS_CHANGED/.test(code)) return leaseReply({ error: "A renter’s verified email has changed since signing. Issue a new signing request before activating the tenancy.", code }, 409);

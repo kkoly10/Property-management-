@@ -56,11 +56,13 @@ export function evidenceError(error?: { message?: string; code?: string } | null
 const worklistSchema = z.array(z.object({ applicationId: z.uuid(), reviewer: z.boolean(),
   status: z.enum(["draft", "submitted", "changes_requested", "selected", "declined", "closed"]) }));
 
-export async function rentalEvidenceWorklist(organizationId: string | null, unitId: string) {
-  if (!organizationId) return new Map<string, z.infer<typeof worklistSchema>[number]>();
+export async function rentalEvidenceWorklist(organizationId: string | null, unitId: string, applicationIds: string[]) {
+  if (!organizationId || !applicationIds.length) return new Map<string, z.infer<typeof worklistSchema>[number]>();
   try {
     const supabase = await createClient();
-    const result = await supabase.rpc("get_rental_application_evidence_worklist", { p_organization_id: organizationId, p_unit_id: unitId });
+    const result = await supabase.rpc("get_rental_application_evidence_page", {
+      p_organization_id: organizationId, p_unit_id: unitId, p_application_ids: applicationIds,
+    });
     const list = worklistSchema.safeParse(result.data);
     return !result.error && list.success ? new Map(list.data.map((item) => [item.applicationId, item])) : null;
   } catch { return null; }

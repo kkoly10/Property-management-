@@ -146,7 +146,7 @@ describe("the Resend relay", () => {
     vi.stubEnv("CRECY_MAIL_REPLY_TO_OPERATOR", "support@crecyos.com");
     const templateCode = "message_rental_inquiry_received";
     const unitId = "b4b58943-a1cf-412f-a949-a89a375ddd9a";
-    const workspace = `https://app.crecyos.com/app/rentals/${unitId}/inquiries#inquiry-INQ-1234ABCDEF90`;
+    const workspace = `https://app.crecyos.com/app/rentals/${unitId}/inquiries?ref=INQ-1234ABCDEF90`;
     const rendered = renderNotification({
       templateCode,
       locale: "en-US",

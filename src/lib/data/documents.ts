@@ -1,24 +1,27 @@
 import "server-only";
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { isDocumentDeliveryAvailable } from "@/lib/documents/signing";
+import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 
-export type DocumentCenterItem = {
-  id: string;
-  versionId: string;
-  title: string;
-  documentType: string;
-  propertyName: string | null;
-  propertyId: string | null;
-  source: string;
-  status: string;
-  createdAt: string;
-  versionNumber: number;
-  originalFilename: string;
-  mimeType: string;
-  sizeBytes: number;
-  uploadStatus: string;
-};
+const registerRowSchema = z.object({
+  id: z.uuid(), versionId: z.uuid(), title: z.string(), documentType: z.string(), propertyId: z.uuid().nullable(),
+  source: z.string(), status: z.string(), createdAt: z.string(), versionNumber: z.number().int().positive(),
+  originalFilename: z.string(), mimeType: z.string(), sizeBytes: z.number().int().nonnegative(),
+  uploadStatus: z.enum(["quarantined", "scanning", "clean", "rejected", "deleted"]), canManage: z.boolean(),
+  scanFailure: z.object({ reasonCode: z.string().nullable(), retryJobId: z.uuid().nullable() }).nullish(),
+});
+
+const count = z.number().int().nonnegative();
+const registerPageSchema = z.object({
+  items: z.array(registerRowSchema), nextId: z.uuid().nullable(), invalidCursor: z.boolean(),
+  summary: z.object({ stored: count, clean: count, pending: count, rejected: count }),
+});
+
+export const documentRegisterViews = ["all", "clean", "pending", "rejected"] as const;
+type DocumentRegisterView = typeof documentRegisterViews[number];
+export type DocumentCenterItem = z.infer<typeof registerRowSchema> & { propertyName: string | null };
 
 /**
  * Someone an operator can deliver a document to. Delivery is gated on an ACTIVE user_relationship
@@ -40,6 +43,9 @@ export type DocumentCenterState = {
   organizationId: string | null;
   properties: Array<{ id: string; name: string }>;
   documents: DocumentCenterItem[];
+  summary: z.infer<typeof registerPageSchema>["summary"];
+  nextId: string | null;
+  invalidCursor: boolean;
   recipients: DeliveryRecipient[];
   requestId?: string;
 };
@@ -60,21 +66,56 @@ export type RecipientDocumentDelivery = {
   signature: { signatureId: string; verificationCode: string; signedAt: string } | null;
 };
 
+const recipientDeliveryPageSchema = z.object({
+  items: z.array(z.object({
+    deliveryId: z.uuid(),
+    organizationId: z.uuid(),
+    deliveredAt: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    status: z.string(),
+    signatureRequested: z.boolean(),
+    activeRelationship: z.boolean(),
+    title: z.string(),
+    documentType: z.string(),
+    documentStatus: z.string().nullable(),
+    versionNumber: z.number().int().positive().nullable(),
+    sha256Hex: z.string().nullable(),
+    uploadStatus: z.string().nullable(),
+    acknowledgements: z.array(z.object({ type: z.string(), acknowledgedAt: z.string() })),
+    signature: z.object({ signatureId: z.uuid(), verificationCode: z.string(), signedAt: z.string() }).nullable(),
+  })),
+  total: count.nullable(),
+  nextId: z.uuid().nullable(),
+  invalidCursor: z.boolean(),
+});
+
 export type RecipientDocumentDeliveriesState = {
   mode: "setup" | "ready" | "error";
   items: RecipientDocumentDelivery[];
+  total: number | null;
+  afterId: string | null;
+  nextId: string | null;
+  isExact: boolean;
+  invalidCursor: boolean;
   requestId?: string;
 };
 
-function firstOf<T>(value: T | T[] | null | undefined): T | null {
-  if (Array.isArray(value)) return value[0] ?? null;
-  return value ?? null;
-}
+export async function getRecipientDocumentDeliveries(
+  relationshipType: DeliveryRecipient["relationshipType"],
+  query: { after?: string | string[]; delivery?: string | string[] } = {},
+): Promise<RecipientDocumentDeliveriesState> {
+  const isExact = query.delivery !== undefined;
+  const afterId = queueCursorId(query.after, relationshipType);
+  const deliveryId = queueRecordId(query.delivery);
+  const invalidCursor = query.after !== undefined && (!afterId || isExact);
+  const empty = { items: [], total: null, afterId, nextId: null, isExact, invalidCursor };
 
-export async function getRecipientDocumentDeliveries(relationshipType: DeliveryRecipient["relationshipType"]): Promise<RecipientDocumentDeliveriesState> {
   if (!getPublicSupabaseConfig()) {
+    if (isExact || invalidCursor || afterId) return { ...empty, mode: "setup", invalidCursor: invalidCursor || Boolean(afterId) };
     return {
+      ...empty,
       mode: "setup",
+      total: 1,
       items: [{
         deliveryId: "preview-delivery", organizationId: "20000000-0000-4000-8000-000000000002",
         downloadable: false, signatureRequested: true, signable: true,
@@ -84,65 +125,38 @@ export async function getRecipientDocumentDeliveries(relationshipType: DeliveryR
       }],
     };
   }
+  if (invalidCursor || (isExact && !deliveryId)) return { ...empty, mode: "ready" };
 
   try {
     const supabase = await createClient();
     const { data: auth, error: authError } = await supabase.auth.getUser();
-    if (authError || !auth.user) return { mode: "ready", items: [] };
-    const [deliveries, relationships] = await Promise.all([supabase
-      .from("document_deliveries")
-      // document_versions has two FKs to documents (a single-column document_id FK and a
-      // composite organization_id+document_id FK), so the embed must name the FK explicitly
-      // or PostgREST returns PGRST201 ("more than one relationship was found").
-      .select("id,organization_id,recipient_relationship_id,delivered_at,status,expires_at,signature_requested_at,document_version_id,document_versions(version_number,sha256_hex,upload_status,documents!document_versions_document_id_fkey(title,document_type,status)),document_acknowledgements(acknowledgement_type,acknowledged_at),document_signatures(id,verification_code,signed_at)")
-      .eq("recipient_user_id", auth.user.id)
-      .eq("recipient_relationship_type", relationshipType)
-      .order("delivered_at", { ascending: false }), supabase
-      .from("user_relationships")
-      .select("organization_id,relationship_id")
-      .eq("user_id", auth.user.id)
-      .eq("relationship_type", relationshipType)
-      .eq("status", "active")]);
-    const { data, error } = deliveries;
-    if (error) throw error;
-    const activeRelationshipKeys = new Set((relationships.data ?? []).map(
-      (relationship) => `${relationship.organization_id}:${relationship.relationship_id}`,
-    ));
+    if (authError) throw authError;
+    if (!auth.user) return { ...empty, mode: "ready", total: isExact ? null : 0 };
 
-    const items: RecipientDocumentDelivery[] = (data ?? []).map((delivery) => {
-      const version = firstOf(delivery.document_versions as never);
-      const document = version ? firstOf((version as { documents?: unknown }).documents as never) : null;
-      const acknowledgements = (Array.isArray(delivery.document_acknowledgements) ? delivery.document_acknowledgements : [])
-        .map((ack: { acknowledgement_type: string; acknowledged_at: string }) => ({ type: ack.acknowledgement_type, acknowledgedAt: ack.acknowledged_at }));
-      const signatureRow = firstOf(delivery.document_signatures as never) as { id?: string; verification_code?: string; signed_at?: string } | null;
-      const signature = signatureRow?.id
-        ? { signatureId: signatureRow.id, verificationCode: signatureRow.verification_code ?? "", signedAt: signatureRow.signed_at ?? "" }
-        : null;
-      const isClean = (version as { upload_status?: string } | null)?.upload_status === "clean";
-      const downloadableDelivery = isDocumentDeliveryAvailable(delivery.status, delivery.expires_at);
-      const activeRelationship = activeRelationshipKeys.has(`${delivery.organization_id}:${delivery.recipient_relationship_id}`);
-      const signatureRequested = Boolean(delivery.signature_requested_at);
+    const { data, error } = await supabase.rpc("get_recipient_document_delivery_page", {
+      p_relationship_type: relationshipType,
+      p_after_id: afterId,
+      p_delivery_id: deliveryId,
+      p_limit: 25,
+    });
+    if (error) throw error;
+
+    const page = recipientDeliveryPageSchema.parse(data);
+    const items = page.items.map(({
+      expiresAt, activeRelationship, documentStatus, uploadStatus, ...item
+    }): RecipientDocumentDelivery => {
+      const isClean = uploadStatus === "clean";
+      const available = isDocumentDeliveryAvailable(item.status, expiresAt);
       return {
-        deliveryId: delivery.id as string,
-        organizationId: delivery.organization_id as string,
-        downloadable: isClean && (downloadableDelivery || Boolean(signature)),
-        signatureRequested,
-        signable: signatureRequested && downloadableDelivery && isClean && !signature && activeRelationship
-          && (document as { status?: string } | null)?.status === "active"
-          && !acknowledgements.some((ack) => ack.type === "declined"),
-        title: (document as { title?: string } | null)?.title ?? "Delivered document",
-        documentType: (document as { document_type?: string } | null)?.document_type ?? "document",
-        versionNumber: (version as { version_number?: number } | null)?.version_number ?? null,
-        sha256Hex: (version as { sha256_hex?: string } | null)?.sha256_hex ?? null,
-        deliveredAt: (delivery.delivered_at as string | null) ?? null,
-        status: delivery.status as string,
-        acknowledgements,
-        signature,
+        ...item,
+        downloadable: isClean && (available || Boolean(item.signature)),
+        signable: item.signatureRequested && available && isClean && !item.signature && activeRelationship
+          && documentStatus === "active" && !item.acknowledgements.some((ack) => ack.type === "declined"),
       };
     });
-    return { mode: "ready", items };
+    return { ...empty, ...page, mode: "ready", items };
   } catch {
-    return { mode: "error", items: [], requestId: crypto.randomUUID() };
+    return { ...empty, mode: "error", requestId: crypto.randomUUID() };
   }
 }
 
@@ -154,23 +168,30 @@ export async function getRecipientDocumentDeliveries(relationshipType: DeliveryR
  * merged document list attached to an upload form bound to only one of them. The organization is now
  * supplied by the caller and every query is filtered by it.
  */
-export async function getDocumentCenterState(organizationId: string | null): Promise<DocumentCenterState> {
+export async function getDocumentCenterState(
+  organizationId: string | null,
+  view: DocumentRegisterView,
+  afterId: string | null,
+  documentId: string | null,
+): Promise<DocumentCenterState> {
   if (!getPublicSupabaseConfig()) {
-    return {
-      mode: "setup",
-      organizationId: "20000000-0000-4000-8000-000000000002",
-      properties: [{ id: "30000000-0000-4000-8000-000000000003", name: "Maple Court" }],
-      documents: [{
+    const documents: DocumentCenterItem[] = [{
         id: "preview-document-clean", versionId: "preview-version-clean", title: "Resident pet policy", documentType: "policy",
         propertyName: "Maple Court", propertyId: "30000000-0000-4000-8000-000000000003", source: "operator_supplied", status: "active",
         createdAt: new Date().toISOString(), versionNumber: 1, originalFilename: "pet-policy.pdf",
-        mimeType: "application/pdf", sizeBytes: 116_820, uploadStatus: "clean",
+        mimeType: "application/pdf", sizeBytes: 116_820, uploadStatus: "clean", canManage: true,
       }, {
         id: "preview-document", versionId: "preview-version", title: "Maple Court signed lease", documentType: "signed_lease",
         propertyName: "Maple Court", propertyId: "30000000-0000-4000-8000-000000000003", source: "operator_supplied", status: "active",
         createdAt: new Date().toISOString(), versionNumber: 1, originalFilename: "maple-court-lease.pdf",
-        mimeType: "application/pdf", sizeBytes: 482_310, uploadStatus: "quarantined",
-      }],
+        mimeType: "application/pdf", sizeBytes: 482_310, uploadStatus: "quarantined", canManage: true,
+      }];
+    return {
+      mode: "setup", organizationId: "20000000-0000-4000-8000-000000000002",
+      properties: [{ id: "30000000-0000-4000-8000-000000000003", name: "Maple Court" }],
+      documents: afterId || documentId ? [] : documents.filter(({ uploadStatus }) => view === "all"
+        || uploadStatus === view || (view === "pending" && uploadStatus === "quarantined")),
+      summary: { stored: 2, clean: 1, pending: 1, rejected: 0 }, nextId: null, invalidCursor: Boolean(afterId),
       recipients: [
         { relationshipType: "resident_person", relationshipId: "preview-resident-1", label: "Jordan Rivera", kind: "Resident", hasEmail: true },
         { relationshipType: "owner_entity", relationshipId: "preview-owner-1", label: "Maple Court Holdings LLC", kind: "Owner", hasEmail: true },
@@ -178,30 +199,24 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
     };
   }
 
-  // No context, no data. Guessing an organization here is the defect this parameter removes.
-  if (!organizationId) return { mode: "error", organizationId: null, properties: [], documents: [], recipients: [] };
+  const unavailable = (requestId?: string): DocumentCenterState => ({
+    mode: "error", organizationId: null, properties: [], documents: [], recipients: [],
+    summary: { stored: 0, clean: 0, pending: 0, rejected: 0 }, nextId: null, invalidCursor: false, requestId,
+  });
+  if (!organizationId) return unavailable();
 
   try {
     const supabase = await createClient();
-    const [{ data: properties, error: propertyError }, { data: documents, error: documentError }] = await Promise.all([
+    const [propertyResult, registerResult] = await Promise.all([
       supabase.from("properties").select("id,name").eq("organization_id", organizationId).order("name"),
-      // Rental listing photos are advertising media, not operational documents. Keeping them out
-      // of this register also keeps the document-delivery affordance from presenting them as deliverable.
-      supabase.from("documents").select("id,title,document_type,property_id,source,status,created_at")
-        .eq("organization_id", organizationId).neq("document_type", "rental_listing_photo")
-        .order("created_at", { ascending: false }),
+      supabase.rpc("get_operator_document_register_page", {
+        p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_document_id: documentId, p_limit: 25,
+      }),
     ]);
-    if (propertyError || documentError) throw propertyError ?? documentError;
-
-    const documentIds = (documents ?? []).map((document) => document.id);
-    const versionResult = documentIds.length
-      ? await supabase.from("document_versions").select("id,document_id,version_number,original_filename,mime_type,size_bytes,upload_status").in("document_id", documentIds).order("version_number", { ascending: false })
-      : { data: [], error: null };
-    if (versionResult.error) throw versionResult.error;
-
-    const propertyNames = new Map((properties ?? []).map((property) => [property.id, property.name]));
-    const latestVersions = new Map<string, NonNullable<typeof versionResult.data>[number]>();
-    for (const version of versionResult.data ?? []) if (!latestVersions.has(version.document_id)) latestVersions.set(version.document_id, version);
+    if (propertyResult.error || registerResult.error) throw propertyResult.error ?? registerResult.error;
+    const register = registerPageSchema.parse(registerResult.data);
+    const properties = propertyResult.data ?? [];
+    const propertyNames = new Map(properties.map((property) => [property.id, property.name]));
 
     // Recipients an operator can deliver to: everyone with an ACTIVE portal relationship. A resident who
     // was invited but has not accepted has no active row here, so cannot yet be delivered to.
@@ -219,11 +234,11 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
       : { data: [], error: null };
     if (peopleResult.error) throw peopleResult.error;
     const ownerResult = ownerIds.length
-      ? await supabase.from("owner_entities").select("id,display_name,email").in("id", ownerIds)
+      ? await supabase.rpc("get_operator_owner_document_recipients", { p_organization_id: organizationId })
       : { data: [], error: null };
     if (ownerResult.error) throw ownerResult.error;
     const peopleById = new Map((peopleResult.data ?? []).map((person) => [person.id, person]));
-    const ownersById = new Map((ownerResult.data ?? []).map((owner) => [owner.id, owner]));
+    const ownersById = new Map(((ownerResult.data ?? []) as { id: string; display_name: string; has_email: boolean }[]).map((owner) => [owner.id, owner]));
     const recipients: DeliveryRecipient[] = [];
     const seenRecipients = new Set<string>();
     for (const relationship of relationships.data ?? []) {
@@ -237,7 +252,7 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
       } else {
         const owner = ownersById.get(relationship.relationship_id);
         if (!owner) continue;
-        recipients.push({ relationshipType: "owner_entity", relationshipId: relationship.relationship_id, label: owner.display_name, kind: "Owner", hasEmail: Boolean(owner.email) });
+        recipients.push({ relationshipType: "owner_entity", relationshipId: relationship.relationship_id, label: owner.display_name, kind: "Owner", hasEmail: owner.has_email });
       }
     }
     recipients.sort((left, right) => left.label.localeCompare(right.label));
@@ -245,22 +260,14 @@ export async function getDocumentCenterState(organizationId: string | null): Pro
     return {
       mode: "ready",
       organizationId,
-      properties: properties ?? [],
+      properties,
       recipients,
-      documents: (documents ?? []).flatMap((document) => {
-        const version = latestVersions.get(document.id);
-        if (!version) return [];
-        return [{
-          id: document.id, versionId: version.id, title: document.title, documentType: document.document_type,
-          propertyName: document.property_id ? propertyNames.get(document.property_id) ?? "Property" : null,
-          propertyId: document.property_id ?? null,
-          source: document.source, status: document.status, createdAt: document.created_at,
-          versionNumber: version.version_number, originalFilename: version.original_filename,
-          mimeType: version.mime_type, sizeBytes: version.size_bytes, uploadStatus: version.upload_status,
-        }];
-      }),
+      summary: register.summary, nextId: register.nextId, invalidCursor: register.invalidCursor,
+      documents: register.items.map((document) => ({
+        ...document, propertyName: document.propertyId ? propertyNames.get(document.propertyId) ?? "Property" : null,
+      })),
     };
   } catch {
-    return { mode: "error", organizationId: null, properties: [], documents: [], recipients: [], requestId: crypto.randomUUID() };
+    return unavailable(crypto.randomUUID());
   }
 }

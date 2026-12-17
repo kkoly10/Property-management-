@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
-import { ACTIVE_ORGANIZATION_COOKIE, normalizeOperatorOrganizations } from "@/lib/organization/context";
+import { ACTIVE_ORGANIZATION_COOKIE, normalizeOperatorOrganizations, type OperatorOrganization } from "@/lib/organization/context";
 
 /**
  * Establish an organization as the active one.
@@ -16,14 +16,21 @@ import { ACTIVE_ORGANIZATION_COOKIE, normalizeOperatorOrganizations } from "@/li
  * Returns whether the selection was accepted, so a caller that needs to know (onboarding, which must
  * not continue into the wrong tenant) can act on the answer instead of assuming.
  */
-export async function setActiveOrganization(organizationId: string): Promise<boolean> {
+export async function setActiveOrganization(organizationId: string, customerPath?: NonNullable<OperatorOrganization["customerPath"]>): Promise<boolean> {
   if (!organizationId) return false;
   if (!getPublicSupabaseConfig()) return false;
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("list_operator_organizations");
-  if (error) return false;
-  const permitted = normalizeOperatorOrganizations(data).some((o) => o.organizationId === organizationId);
+  let membership;
+  try {
+    const supabase = await createClient();
+    membership = await supabase.rpc("list_operator_organizations");
+  } catch (error) {
+    if (customerPath === undefined) throw error;
+    return false;
+  }
+  if (membership.error) return false;
+  const permitted = normalizeOperatorOrganizations(membership.data).some((organization) => organization.organizationId === organizationId
+    && (customerPath === undefined || organization.customerPath === customerPath));
   if (!permitted) return false;
 
   const store = await cookies();

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import type { DataMode } from "@/lib/data/maintenance";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -23,6 +24,7 @@ export type OwnershipInterest = {
   effectiveTo: string | null;
 };
 export type OwnerProperty = { propertyId: string; propertyName: string };
+export type OperatorOwnerView = "all" | "active" | "history";
 
 const previewOwners: Owner[] = [
   { ownerEntityId: "b0000000-0000-4000-8000-000000000001", displayName: "Rivera Family Trust", entityType: "trust", email: "owner@example.com", phoneE164: "+14045550111", status: "active", propertyCount: 1 },
@@ -34,36 +36,35 @@ const entityType = (value: unknown): OwnerEntityType => {
   return (["person", "company", "trust", "partnership", "other"] as const).includes(candidate as OwnerEntityType) ? candidate as OwnerEntityType : "other";
 };
 const nullableString = (value: unknown) => value === null || value === undefined ? null : String(value);
+const mapOwner = (row: Record<string, unknown>): Owner => ({
+  ownerEntityId: String(row.owner_entity_id), displayName: String(row.display_name), entityType: entityType(row.entity_type),
+  email: nullableString(row.email), phoneE164: nullableString(row.phone_e164), status: String(row.status), propertyCount: Number(row.property_count),
+});
+const directoryPageSchema = z.object({
+  summary: z.object({ all: z.int().nonnegative(), active: z.int().nonnegative(), history: z.int().nonnegative() }),
+  items: z.array(z.object({ owner_entity_id: z.uuid(), display_name: z.string(), entity_type: z.string(),
+    email: z.string().nullable(), phone_e164: z.string().nullable(), status: z.string(), property_count: z.int().nonnegative() })),
+  nextId: z.uuid().nullable(),
+});
+const emptyDirectory = { owners: [], summary: { all: 0, active: 0, history: 0 }, nextId: null };
 
-export async function getOperatorOwnerDirectory(organizationId: string | null): Promise<{ mode: DataMode; owners: Owner[]; requestId?: string }> {
-  if (!getPublicSupabaseConfig() || !organizationId) return { mode: "setup", owners: previewOwners };
+export async function getOperatorOwnerDirectory(organizationId: string | null, view: OperatorOwnerView, afterId: string | null): Promise<{
+  mode: DataMode; owners: Owner[]; summary: Record<OperatorOwnerView, number>; nextId: string | null; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig() || !organizationId) return {
+    ...emptyDirectory, mode: "setup", owners: afterId || view === "history" ? [] : previewOwners,
+    summary: { all: previewOwners.length, active: previewOwners.length, history: 0 },
+  };
   try {
     const supabase = await createClient();
-    // Scoped table reads, as this codebase does for directory pages. RLS restricts owner_entities to an
-    // operator with owner.manage, and ownership_interests to the properties they can see.
-    const [ownersResult, interestsResult] = await Promise.all([
-      supabase.from("owner_entities").select("id,display_name,entity_type,email,phone_e164,status").eq("organization_id", organizationId).order("display_name"),
-      supabase.from("ownership_interests").select("owner_entity_id,property_id").eq("organization_id", organizationId),
-    ]);
-    if (ownersResult.error) throw ownersResult.error;
-    const propertyCount = new Map<string, Set<string>>();
-    for (const row of interestsResult.data ?? []) {
-      const ownerId = String(row.owner_entity_id);
-      if (!propertyCount.has(ownerId)) propertyCount.set(ownerId, new Set());
-      propertyCount.get(ownerId)!.add(String(row.property_id));
-    }
-    const owners: Owner[] = (ownersResult.data ?? []).map((row) => ({
-      ownerEntityId: String(row.id),
-      displayName: String(row.display_name),
-      entityType: entityType(row.entity_type),
-      email: nullableString(row.email),
-      phoneE164: nullableString(row.phone_e164),
-      status: String(row.status),
-      propertyCount: propertyCount.get(String(row.id))?.size ?? 0,
-    }));
-    return { mode: "ready", owners };
+    const { data, error } = await supabase.rpc("get_operator_owner_directory_page", {
+      p_organization_id: organizationId, p_view: view, p_after_id: afterId, p_limit: 25,
+    });
+    if (error) throw error;
+    const page = directoryPageSchema.parse(data);
+    return { mode: "ready", owners: page.items.map(mapOwner), summary: page.summary, nextId: page.nextId };
   } catch {
-    return { mode: "error", owners: [], requestId: crypto.randomUUID() };
+    return { ...emptyDirectory, mode: "error", requestId: crypto.randomUUID() };
   }
 }
 
@@ -75,31 +76,22 @@ export async function getOperatorOwnerDetail(organizationId: string | null, owne
   try {
     const supabase = await createClient();
     const [ownerResult, interestsResult, propertiesResult] = await Promise.all([
-      supabase.from("owner_entities").select("id,display_name,entity_type,email,phone_e164,status").eq("organization_id", organizationId).eq("id", ownerEntityId).maybeSingle(),
-      supabase.from("ownership_interests").select("id,property_id,ownership_fraction,effective_from,effective_to").eq("organization_id", organizationId).eq("owner_entity_id", ownerEntityId).order("effective_from", { ascending: false }),
+      supabase.rpc("get_operator_owner_directory", { p_organization_id: organizationId, p_owner_id: ownerEntityId }).maybeSingle(),
+      supabase.rpc("get_operator_owner_interests", { p_organization_id: organizationId, p_owner_id: ownerEntityId }),
       supabase.from("properties").select("id,name").eq("organization_id", organizationId).neq("status", "archived").order("name"),
     ]);
-    if (ownerResult.error) throw ownerResult.error;
+    if (ownerResult.error || interestsResult.error || propertiesResult.error) throw ownerResult.error ?? interestsResult.error ?? propertiesResult.error;
     if (!ownerResult.data) return { mode: "ready", owner: null, interests: [], properties: [] };
     const properties: OwnerProperty[] = (propertiesResult.data ?? []).map((row) => ({ propertyId: String(row.id), propertyName: String(row.name) }));
-    const propertyName = new Map(properties.map((property) => [property.propertyId, property.propertyName]));
-    const interests: OwnershipInterest[] = (interestsResult.data ?? []).map((row) => ({
-      ownershipInterestId: String(row.id),
+    const interests: OwnershipInterest[] = ((interestsResult.data ?? []) as Record<string, unknown>[]).map((row) => ({
+      ownershipInterestId: String(row.ownership_interest_id),
       propertyId: String(row.property_id),
-      propertyName: propertyName.get(String(row.property_id)) ?? "Unknown property",
+      propertyName: String(row.property_name),
       ownershipFraction: Number(row.ownership_fraction),
       effectiveFrom: String(row.effective_from),
       effectiveTo: row.effective_to ? String(row.effective_to) : null,
     }));
-    const owner: Owner = {
-      ownerEntityId: String(ownerResult.data.id),
-      displayName: String(ownerResult.data.display_name),
-      entityType: entityType(ownerResult.data.entity_type),
-      email: nullableString(ownerResult.data.email),
-      phoneE164: nullableString(ownerResult.data.phone_e164),
-      status: String(ownerResult.data.status),
-      propertyCount: new Set(interests.map((interest) => interest.propertyId)).size,
-    };
+    const owner = mapOwner(ownerResult.data as Record<string, unknown>);
     return { mode: "ready", owner, interests, properties };
   } catch {
     return { mode: "error", owner: null, interests: [], properties: [], requestId: crypto.randomUUID() };

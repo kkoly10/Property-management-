@@ -65,6 +65,32 @@ describe("Stripe Connect webhook verification", () => {
     expect(() => verifyStripeWebhook(payload.replace("50000", "50001"), signature, endpointSecret)).toThrow();
   });
 
+  it("keeps completion and unpaid status separate for asynchronous Checkout failures", () => {
+    const { payload, signature } = signedEvent({
+      type: "checkout.session.async_payment_failed",
+      data: { object: {
+        id: "cs_test_FinanceContinuity",
+        status: "complete",
+        payment_status: "unpaid",
+        payment_intent: "pi_FinanceContinuity",
+        amount_total: 25000,
+        currency: "usd",
+        customer_details: { email: "resident@example.com" },
+      } },
+    });
+
+    const event = sanitizeStripeWebhookEvent(verifyStripeWebhook(payload, signature, endpointSecret));
+    expect(event).toMatchObject({
+      checkoutSessionId: "cs_test_FinanceContinuity",
+      paymentIntentId: "pi_FinanceContinuity",
+      providerStatus: "complete",
+      checkoutPaymentStatus: "unpaid",
+      amountMinor: 25000,
+      currencyCode: "USD",
+    });
+    expect(JSON.stringify(event)).not.toContain("resident@example.com");
+  });
+
   it("sanitizes refund events to provider state and Crecy metadata", () => {
     const event = {
       type: "refund.updated",

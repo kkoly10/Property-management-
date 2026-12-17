@@ -60,9 +60,15 @@ export const rentalLifecycleCopy = {
   },
   rental_agreement_signing_requested: {
     destination: "agreementInvite",
-    en: ["Your lease is ready to review and sign", "Your landlord sent you a lease. Use the link below and sign in with the email you used for the application."],
-    es: ["Tu contrato está listo para revisar y firmar", "Tu propietario te envió un contrato. Usa el enlace e inicia sesión con el correo de tu solicitud."],
-    fr: ["Votre bail est prêt à examiner et à signer", "Votre propriétaire vous a transmis un bail. Ouvrez le lien et connectez-vous avec le courriel de votre demande."],
+    en: ["Your lease is ready to review and sign", "Your landlord sent you a lease. Open the link below and verify the email address that received this invitation."],
+    es: ["Tu contrato está listo para revisar y firmar", "Tu propietario te envió un contrato. Abre el enlace y verifica el correo que recibió esta invitación."],
+    fr: ["Votre bail est prêt à examiner et à signer", "Votre propriétaire vous a transmis un bail. Ouvrez le lien et vérifiez l’adresse qui a reçu cette invitation."],
+  },
+  rental_agreement_co_lessee_requested: {
+    destination: "agreementRenter",
+    en: ["An agreement is ready for your signature", "You are named as a renter on this lease. Sign in with your verified account to review and sign the agreement."],
+    es: ["Hay un contrato listo para tu firma", "Figuras como arrendatario en este contrato. Inicia sesión con tu cuenta verificada para revisarlo y firmarlo."],
+    fr: ["Une entente est prête pour votre signature", "Vous êtes désigné comme locataire dans ce bail. Connectez-vous à votre compte vérifié pour l’examiner et le signer."],
   },
   rental_agreement_signature_required: {
     destination: "agreementOperator",

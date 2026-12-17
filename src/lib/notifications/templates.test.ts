@@ -216,6 +216,16 @@ describe("invitation activation links", () => {
     expect(rendered?.body).toContain("/invitations/accept?token=abc-DEF_123");
   });
 
+  it("carries Spanish through direct activation links on each recipient's host", () => {
+    stubOrigins();
+    const payload = { invitationToken: "abc-DEF_123" };
+    const render = (templateCode: string, locale: string) => renderNotification({ templateCode, locale, payload })?.ctaUrl;
+    expect(render("resident_invitation", "es-MX")).toBe("https://crecyliving.com/invitations/accept?token=abc-DEF_123&lang=es-MX");
+    expect(render("resident_invitation", "en-US")).toBe("https://crecyliving.com/invitations/accept?token=abc-DEF_123");
+    expect(render("owner_invitation", "es-MX")).toBe("https://owner.crecyos.com/invitations/accept?token=abc-DEF_123&lang=es-MX");
+    expect(render("staff_invitation", "es-MX")).toBe("https://app.crecyos.com/settings/team/accept?token=abc-DEF_123&lang=es-MX");
+  });
+
   it("carries the token for owner and staff invitations too", () => {
     const owner = renderNotification({
       templateCode: "owner_invitation", locale: "en-US", payload: { invitationToken: "tok_owner-1" },

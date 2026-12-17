@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -6,19 +7,24 @@ import {
   StripeConnectConfigurationError,
   StripeRefundDefinitiveError,
 } from "@/lib/stripe/connect";
-import { refundPaymentSchema } from "@/lib/validation/finance";
+import { providerRefundReceiptSchema, refundPaymentSchema } from "@/lib/validation/finance";
+import type { z } from "zod";
 
 const errorResponse = (code: string, message: string, status: number) =>
   NextResponse.json({ error: message, code }, { status });
 
-type RefundResult = {
-  paymentId: string;
-  refundId: string;
-  refundStatus: "requested" | "pending" | "succeeded" | "failed";
-  paymentStatus: string;
-  correctiveJournalTransactionId: string | null;
-  failureCode?: string;
-};
+type RefundResult = z.infer<typeof providerRefundReceiptSchema>;
+
+function confirmedRefund(result: RefundResult, message = "Stripe could not complete this refund.", fallbackCode = "PROVIDER_REFUND_FAILED") {
+  if (result.refundStatus === "failed" || result.refundStatus === "canceled") {
+    return NextResponse.json({ code: result.failureCode ?? fallbackCode, error: message,
+      paymentId: result.paymentId, refundId: result.refundId, refundStatus: result.refundStatus }, { status: 422 });
+  }
+  return NextResponse.json(result, { status: result.refundStatus === "pending" ? 202 : 200 });
+}
+
+const unconfirmedRefund = () => errorResponse("REFUND_CONFIRMATION_PENDING", "Crecy has not confirmed the refund outcome. Retry with the same request.", 503);
+const providerKeyWindowMs = 24 * 60 * 60 * 1000;
 
 type RefundContext = {
   refundId: string;
@@ -27,6 +33,7 @@ type RefundContext = {
   amountMinor: number;
   providerAccountId: string;
   providerChargeId: string;
+  providerRefundId: string | null;
   idempotencyKey: string;
 };
 
@@ -51,6 +58,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
   if (authError || !auth.user) return errorResponse("AUTHENTICATION_REQUIRED", "Sign in to refund a payment.", 401);
 
   const refund = parsed.data;
+  if (refund.expectedActorId && refund.organizationId) {
+    if (refund.expectedActorId !== auth.user.id || refund.organizationId !== await getActiveOrganizationId()) {
+      return errorResponse("REVIEW_SCOPE_CHANGED", "The signed-in account or workspace changed. Reopen this payment before continuing.", 409);
+    }
+    const detail = await supabase.rpc("get_payment_detail", { p_organization_id: refund.organizationId, p_payment_id: paymentId });
+    if (detail.error || !detail.data) {
+      if (detail.error && ["42501", "P0002"].includes(detail.error.code)) return requestDatabaseError("PAYMENT_NOT_FOUND");
+      return unconfirmedRefund();
+    }
+    const viewedPayment = detail.data as { paymentId?: string; organizationId?: string };
+    if (viewedPayment.paymentId !== paymentId || viewedPayment.organizationId !== refund.organizationId) {
+      return requestDatabaseError("PAYMENT_NOT_FOUND");
+    }
+  }
   const requested = await supabase.rpc("request_provider_refund", {
     p_payment_id: paymentId,
     p_amount_minor: refund.amountMinor,
@@ -61,9 +82,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
   });
   if (requested.error || !requested.data) return requestDatabaseError(requested.error?.message ?? "REFUND_UNAVAILABLE");
 
-  const reserved = requested.data as RefundResult;
-  if (reserved.refundStatus === "succeeded") return NextResponse.json(reserved, { status: 200 });
-  if (reserved.refundStatus === "failed") return errorResponse(reserved.failureCode ?? "PROVIDER_REFUND_FAILED", "Stripe could not complete this refund.", 422);
+  const reservedReceipt = providerRefundReceiptSchema.safeParse(requested.data);
+  if (!reservedReceipt.success || reservedReceipt.data.paymentId !== paymentId) return unconfirmedRefund();
+  const reserved = reservedReceipt.data;
+  if (reserved.refundStatus !== "requested") return confirmedRefund(reserved);
 
   const admin = createAdminClient();
   const contextResult = await admin.rpc("get_provider_refund_context", {
@@ -74,6 +96,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
     return errorResponse("REFUND_UNAVAILABLE", "The reserved refund could not be sent to Stripe.", 503);
   }
   const context = contextResult.data as RefundContext;
+  if (context.refundId !== reserved.refundId || context.paymentId !== paymentId || context.amountMinor !== refund.amountMinor
+    || (refund.organizationId && context.organizationId !== refund.organizationId)) return unconfirmedRefund();
+  // A concurrent completion already attached a Stripe refund to this request.
+  if (context.providerRefundId) return unconfirmedRefund();
+
+  const reservation = await supabase.from("payment_refunds").select("requested_at")
+    .eq("organization_id", context.organizationId).eq("payment_id", paymentId)
+    .eq("id", context.refundId).eq("created_by", auth.user.id).maybeSingle();
+  const requestedAt = Date.parse(reservation.data?.requested_at ?? "");
+  const age = Date.now() - requestedAt;
+  // An unresolved request may already exist at Stripe. Its key might no longer be retained.
+  if (reservation.error || !Number.isFinite(age) || age < 0 || age >= providerKeyWindowMs) {
+    return NextResponse.json({ code: "REFUND_RECONCILIATION_REQUIRED", paymentId, refundId: context.refundId,
+      error: "Review the recorded refund and reconcile its Stripe status before taking further action." }, { status: 409 });
+  }
+
+  const matchingCompletion = (data: unknown) => {
+    const result = providerRefundReceiptSchema.safeParse(data);
+    return result.success && result.data.paymentId === paymentId && result.data.refundId === context.refundId
+      && result.data.refundStatus !== "requested" ? result.data : null;
+  };
 
   try {
     const provider = await createDirectChargeRefund({
@@ -93,12 +136,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
       p_failure_detail: provider.failureDetail,
       p_provider_created_at: provider.providerCreatedAt,
     });
-    if (completed.error || !completed.data) {
-      return errorResponse("REFUND_CONFIRMATION_PENDING", "Stripe accepted the request, but Crecy has not confirmed its final state yet.", 503);
-    }
-    const result = completed.data as RefundResult;
-    if (result.refundStatus === "failed") return errorResponse(result.failureCode ?? "PROVIDER_REFUND_FAILED", "Stripe could not complete this refund.", 422);
-    return NextResponse.json(result, { status: result.refundStatus === "pending" ? 202 : 200 });
+    const result = completed.error ? null : matchingCompletion(completed.data);
+    return result ? confirmedRefund(result) : unconfirmedRefund();
   } catch (error) {
     if (error instanceof StripeRefundDefinitiveError) {
       const failed = await admin.rpc("complete_provider_refund", {
@@ -108,9 +147,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
         p_failure_code: error.code,
         p_failure_detail: error.message,
         p_provider_created_at: new Date().toISOString(),
-      });
-      const result = failed.data as RefundResult | null;
-      return errorResponse(result?.failureCode ?? error.code, "Stripe rejected this refund before any financial history was changed.", 422);
+      }).then((response) => response, () => null);
+      const result = failed && !failed.error ? matchingCompletion(failed.data) : null;
+      return result ? confirmedRefund(result, "Stripe rejected this refund.", error.code) : unconfirmedRefund();
     }
     const message = error instanceof StripeConnectConfigurationError
       ? "Stripe is not configured for this environment."

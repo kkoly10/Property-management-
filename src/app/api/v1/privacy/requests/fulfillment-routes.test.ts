@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./[privacyRequestId]/account-export/route";
+import { POST as cancel } from "./[privacyRequestId]/cancel/route";
 import { POST } from "./[privacyRequestId]/outcome/route";
 
 const bindings = vi.hoisted(() => ({
@@ -69,5 +70,18 @@ describe("privacy fulfillment routes", () => {
     expect(bindings.rpc).not.toHaveBeenCalled();
     bindings.rpc.mockResolvedValueOnce({ data: null, error: { message: "PRIVACY_FULL_FULFILLMENT_UNAVAILABLE" } });
     expect((await submit({ outcome: "fulfilled" })).status).toBe(409);
+  });
+
+  it("reports processing work as a retryable cancellation conflict", async () => {
+    bindings.rpc.mockResolvedValueOnce({ data: null, error: { message: "PRIVACY_COMMAND_IN_PROGRESS" } });
+    const response = await cancel(new Request(url + "/cancel", {
+      method: "POST", body: JSON.stringify({ expectedVersion: 1, reason: "Fixture cancellation" }),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": "request-cancel-test" },
+    }), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PRIVACY_COMMAND_IN_PROGRESS" });
+    expect(bindings.rpc).toHaveBeenCalledWith("cancel_privacy_request", {
+      p_privacy_request_id: id, p_expected_version: 1, p_reason: "Fixture cancellation", p_idempotency_key: "request-cancel-test",
+    });
   });
 });

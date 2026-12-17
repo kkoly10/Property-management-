@@ -25,14 +25,16 @@ export function OwnerFinancialBand({
   metrics,
   period,
   className,
+  label = "Owner financial summary",
 }: {
   metrics: OwnerFinancialMetric[];
   period?: ReactNode;
   className?: string;
+  label?: string;
 }) {
   return (
     <section
-      aria-label="Owner financial summary"
+      aria-label={label}
       className={cn(
         "relative overflow-hidden rounded-[1rem] border bg-card",
         "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-[var(--finance-accent)]",

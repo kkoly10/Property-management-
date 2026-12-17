@@ -32,7 +32,8 @@ export function StaffInviteForm({
   const [mfaRequired, setMfaRequired] = useState(Boolean(roles[0]?.sensitive));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [success, setSuccess] = useState<{ message: string; activationUrl: string }>();
+  const [success, setSuccess] = useState<{ message: string; activationUrl?: string }>();
+  const activationUrl = success?.activationUrl;
   const role = roles.find((item) => item.code === roleCode);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -41,7 +42,8 @@ export function StaffInviteForm({
     setBusy(true);
     setError(undefined);
     setSuccess(undefined);
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const localStart = String(form.get("startsAt") ?? "");
     const localEnd = String(form.get("endsAt") ?? "");
     try {
@@ -64,7 +66,13 @@ export function StaffInviteForm({
         error?: string;
         activationUrl?: string;
         deliveryState?: string;
+        workspaceClosed?: boolean;
       };
+      if (response.ok && result.workspaceClosed) {
+        setSuccess({ message: "The invitation receipt is retained in this closed workspace." });
+        router.refresh();
+        return;
+      }
       if (!response.ok || !result.activationUrl) throw new Error(result.error ?? "The invitation could not be created.");
       // "Queued", not "sent". The route hands the invitation to the notification worker; only the
       // worker, after a mail transport accepts the message, can make it sent. This used to read "The
@@ -76,7 +84,7 @@ export function StaffInviteForm({
           : "The invitation is recorded. Share the activation link with the recipient.",
         activationUrl: result.activationUrl,
       });
-      event.currentTarget.reset();
+      formElement.reset();
       setPropertyIds([]);
       router.refresh();
     } catch (cause) {
@@ -121,7 +129,7 @@ export function StaffInviteForm({
           <Label htmlFor="staff-locale">Invitation language</Label>
           <NativeSelect id="staff-locale" name="locale" defaultValue="en-US" disabled={disabled || busy}>
             <option value="en-US">English (United States)</option>
-            <option value="es-MX">Español (México)</option>
+            <option value="es-MX" lang="es-MX">Español (México)</option>
             <option value="en-CA">English (Canada)</option>
             <option value="fr-CA">Français (Canada)</option>
           </NativeSelect>
@@ -166,11 +174,11 @@ export function StaffInviteForm({
           <CheckCircle2 className="h-5 w-5" />
           <AlertDescription>
             <p>{success.message}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(success.activationUrl)}>
+            {activationUrl ? <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(activationUrl)}>
                 <Copy className="h-4 w-4" />Copy activation link
               </Button>
-            </div>
+            </div> : null}
           </AlertDescription>
         </Alert>
       ) : null}

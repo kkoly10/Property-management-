@@ -3,24 +3,30 @@ import { ArrowLeft, CircleAlert, ShieldCheck, UsersRound } from "lucide-react";
 import { TeamManager } from "@/app/settings/team/team-manager";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getStaffWorkspace } from "@/lib/data/staff";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { redirect } from "next/navigation";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamSettingsPage() {
-  const organizationId = await getActiveOrganizationId();
+export default async function TeamSettingsPage({ searchParams }: {
+  searchParams: Promise<{ workspace?: string | string[]; lang?: string | string[] }>;
+}) {
+  const [organizationId, params] = await Promise.all([getActiveOrganizationId(), searchParams]);
+  const dashboardPath = workspaceHomePath(authEntryLocale(params.lang));
+  if (params.workspace !== undefined && params.workspace !== organizationId) redirect(dashboardPath);
   // These routes sit outside the operator layout, so they carry no switcher and no context notice.
   // Without a selection there is nothing to show and no way to choose from here — send the operator to
   // the shell, which is where the picker lives. (Preview mode has no context and renders sample data.)
-  if (!organizationId && getPublicSupabaseConfig()) redirect("/app");
+  if (!organizationId && getPublicSupabaseConfig()) redirect(dashboardPath);
   const workspace = await getStaffWorkspace(organizationId);
   return (
-    <main className="min-h-screen gutter-5 py-5 lg:gutter-8 lg:py-10">
+    <main lang="en-US" className="min-h-screen gutter-5 py-5 lg:gutter-8 lg:py-10">
       <div className="mx-auto max-w-5xl space-y-6">
-        <Button variant="ghost" asChild><Link href="/app"><ArrowLeft className="h-4 w-4" />Back to command center</Link></Button>
+        <Button variant="ghost" asChild><Link href={dashboardPath}><ArrowLeft className="h-4 w-4" />Back to command center</Link></Button>
         <div className="flex items-start gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground"><UsersRound className="h-6 w-6" /></span>
           <div>

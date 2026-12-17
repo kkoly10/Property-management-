@@ -4,36 +4,36 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { sessionCopy } from "../security-copy";
 import { revokeOtherSessionsAction } from "./actions";
 
-export function RevokeSessionsForm({ sessionId, verificationHref }: { sessionId: string; verificationHref: string }) {
+export function RevokeSessionsForm({ sessionId, verificationHref, locale }: {
+  sessionId: string; verificationHref: string; locale: AuthEntryLocale;
+}) {
+  const copy = sessionCopy[locale];
   const [state, submit, pending] = useActionState(revokeOtherSessionsAction, "idle");
   if (state === "revoked") return <Alert variant="success">
-    <AlertTitle>Other sessions revoked</AlertTitle>
-    <AlertDescription>This browser is still signed in.</AlertDescription>
+    <AlertTitle>{copy.revoked}</AlertTitle>
+    <AlertDescription>{copy.retained}</AlertDescription>
   </Alert>;
 
   if (state === "verification_required") return <div className="space-y-3">
-    <p className="text-sm text-muted-foreground">Your security check expired. Verify again to continue.</p>
-    <Button asChild><Link href={verificationHref}>Verify with your authenticator</Link></Button>
+    <p role="status" className="text-sm text-muted-foreground">{copy.expired}</p>
+    <Button asChild><Link href={verificationHref}>{copy.verify}</Link></Button>
   </div>;
 
-  const message = {
-    confirmation_required: "Confirm that you want to sign out of the other sessions.",
-    session_changed: "This browser session changed. Refresh before confirming.",
-    signed_out: "Your session expired. Sign in again to continue.",
-    unavailable: "Crecy could not confirm revocation. Try again.",
-  } as Record<string, string>;
+  const message = Object.hasOwn(copy.errors, state) ? copy.errors[state as keyof typeof copy.errors] : undefined;
 
   return <form action={submit} className="space-y-4">
     <input type="hidden" name="sessionId" value={sessionId} />
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" name="confirmation" value="revoke" required disabled={pending} className="mt-1" />
-      Sign out other browsers and devices for my account.
+      {copy.confirm}
     </label>
-    {Object.hasOwn(message, state) && <Alert variant="destructive"><AlertDescription>{message[state]}</AlertDescription></Alert>}
+    {message && <Alert variant="destructive"><AlertDescription>{message}</AlertDescription></Alert>}
     <Button variant="destructive" type="submit" disabled={pending}>
-      {pending ? "Signing out other sessions…" : "Sign out other sessions"}
+      {pending ? copy.submitting : copy.submit}
     </Button>
   </form>;
 }

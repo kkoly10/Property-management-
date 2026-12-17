@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { portalHref } from "@/lib/portal-href";
 import { NOTIFICATION_PREFERENCE_PATH } from "@/lib/notifications/preference-routes";
 import type { LinkAudience } from "@/lib/runtime/host";
 import type {
@@ -26,6 +28,13 @@ import {
   type NotificationChannelMatrix,
 } from "@/lib/validation/notification-preferences";
 import { cn } from "@/lib/utils";
+import {
+  notificationCategoryLabels,
+  notificationChannelLabels,
+  notificationPreferencesCopy,
+  spanishDeliveryStatuses,
+  spanishPreferenceErrors,
+} from "./notification-preferences-copy";
 
 /**
  * The five categories are `private.notification_template_category`'s five non-NULL values, taken from
@@ -37,42 +46,7 @@ import { cn } from "@/lib/utils";
  * also an owner is editing one set of preferences through two doors, and both doors must name the same
  * thing recognizably.
  */
-const categoryLabels: Record<LinkAudience, Record<NotificationCategory, string>> = {
-  resident: {
-    payments: "Payments and receipts",
-    maintenance: "Maintenance updates",
-    messages: "New messages",
-    documents: "Documents and acknowledgements",
-    announcements: "Property announcements",
-  },
-  operator: {
-    payments: "Payments and receipts",
-    maintenance: "Maintenance and work orders",
-    messages: "New messages",
-    documents: "Documents and statements",
-    announcements: "Announcements",
-  },
-  owner: {
-    payments: "Payments and distributions",
-    maintenance: "Maintenance approvals",
-    messages: "New messages",
-    documents: "Statements and documents",
-    announcements: "Announcements",
-  },
-};
-const channelLabels: Record<NotificationChannel, string> = {
-  email: "Email",
-  sms: "SMS",
-  whatsapp: "WhatsApp",
-  push: "Push",
-};
-const deliverySummaryLabels: Array<[keyof NotificationDeliverySummary, string]> = [
-  ["queued", "Queued"],
-  ["processing", "Processing"],
-  ["sent", "Sent"],
-  ["failed", "Failed"],
-  ["deadLetter", "Needs review"],
-];
+const summaryKeys = ["queued", "processing", "sent", "failed", "deadLetter"] as const;
 
 function PreferenceSection({ presentation, children }: { presentation: "default" | "owner"; children: ReactNode }) {
   if (presentation === "owner") {
@@ -93,6 +67,8 @@ export function NotificationPreferencesForm({
   recentDeliveries,
   disabled,
   presentation = "default",
+  locale = "en-US",
+  privacyReturnTo,
 }: {
   /** Which surface is rendering this. Changes the wording and return path, never the record. */
   audience: LinkAudience;
@@ -102,9 +78,17 @@ export function NotificationPreferencesForm({
   recentDeliveries: RecentNotificationDelivery[];
   disabled: boolean;
   presentation?: "default" | "owner";
+  locale?: AuthEntryLocale;
+  privacyReturnTo?: string;
 }) {
   const router = useRouter();
-  const labels = categoryLabels[audience];
+  const copy = notificationPreferencesCopy[locale];
+  const labels = notificationCategoryLabels[locale][audience];
+  const channelLabels = notificationChannelLabels[locale];
+  const preferencePath = NOTIFICATION_PREFERENCE_PATH[audience];
+  const privacyHref = privacyReturnTo || locale === "es-MX"
+    ? `/settings/privacy?${new URLSearchParams({ returnTo: privacyReturnTo ?? portalHref(preferencePath, locale) })}`
+    : `/settings/privacy?returnTo=${preferencePath}`;
   const [channels, setChannels] = useState(initialChannels);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -141,24 +125,33 @@ export function NotificationPreferencesForm({
         }),
       });
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error ?? "The notification preferences could not be saved.");
-      setSuccess("Your notification and accessibility preferences were saved.");
+      if (!response.ok) {
+        const code = result?.code;
+        const localizedError = typeof code === "string" && Object.hasOwn(spanishPreferenceErrors, code)
+          ? spanishPreferenceErrors[code] : copy.saveFailed;
+        const message = locale === "es-MX"
+          ? localizedError
+          : typeof result?.error === "string" ? result.error : copy.saveFailed;
+        setError(message);
+        return;
+      }
+      setSuccess(copy.saved);
       router.refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The notification preferences could not be saved.");
+    } catch {
+      setError(copy.saveFailed);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form className="space-y-6" onSubmit={save}>
+    <form lang={locale} className="space-y-6" onSubmit={save}>
       <div className={cn(presentation === "owner" && "divide-y overflow-hidden border-y bg-card sm:rounded-xl sm:border")}>
       <PreferenceSection presentation={presentation}>
         <CardHeader>
-          <CardTitle>Transactional notifications</CardTitle>
+          <CardTitle>{copy.notifications}</CardTitle>
           <CardDescription>
-            Choose where Crecy may send operational updates. In-app notices and security alerts remain available even when an external channel is off.
+            {copy.notificationsDetail}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -203,7 +196,7 @@ export function NotificationPreferencesForm({
             <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr>
-                  <th className="border-b py-3 pr-4 text-left font-medium text-muted-foreground">Update type</th>
+                  <th className="border-b py-3 pr-4 text-left font-medium text-muted-foreground">{copy.updateType}</th>
                   {notificationChannels.map((channel) => (
                     <th key={channel} className="border-b px-3 py-3 text-center font-medium text-muted-foreground">
                       {channelLabels[channel]}
@@ -222,7 +215,7 @@ export function NotificationPreferencesForm({
                         <td key={channel} className="border-b px-3 py-4 text-center">
                           <input
                             type="checkbox"
-                            aria-label={`${labels[category]} by ${channelLabels[channel]}`}
+                            aria-label={copy.via(labels[category], channelLabels[channel])}
                             checked={channels[channel][category]}
                             disabled={disabled || busy || unavailable}
                             onChange={() => toggle(channel, category)}
@@ -239,47 +232,47 @@ export function NotificationPreferencesForm({
           {!profile.hasPhone ? (
             <Alert variant="info">
               <BellRing className="h-5 w-5" />
-              <AlertDescription>Add a verified phone number to your profile before enabling SMS or WhatsApp.</AlertDescription>
+              <AlertDescription>{copy.phone}</AlertDescription>
             </Alert>
           ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
-            Preferences are saved independently of provider availability. A channel is used only when the operator and Crecy have configured a compliant delivery provider.
+            {copy.availability}
           </p>
         </CardContent>
       </PreferenceSection>
 
       <PreferenceSection presentation={presentation}>
         <CardHeader>
-          <CardTitle>Language and accessibility</CardTitle>
-          <CardDescription>These choices follow your account across resident, owner, and operator surfaces.</CardDescription>
+          <CardTitle>{copy.accessibility}</CardTitle>
+          <CardDescription>{copy.accessibilityDetail}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="preference-locale">Language and region</Label>
+              <Label htmlFor="preference-locale">{copy.region}</Label>
               <NativeSelect id="preference-locale" name="locale" defaultValue={profile.locale} disabled={disabled || busy}>
-                <option value="en-US">English (United States)</option>
-                <option value="es-MX">Español (México)</option>
-                <option value="en-CA">English (Canada)</option>
-                <option value="fr-CA">Français (Canada)</option>
+                <option value="en-US" lang="en-US">English (United States)</option>
+                <option value="es-MX" lang="es-MX">Español (México)</option>
+                <option value="en-CA" lang="en-CA">English (Canada)</option>
+                <option value="fr-CA" lang="fr-CA">Français (Canada)</option>
               </NativeSelect>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="preference-text-scale">Text size</Label>
+              <Label htmlFor="preference-text-scale">{copy.textSize}</Label>
               <NativeSelect id="preference-text-scale" name="textScale" defaultValue={profile.textScale} disabled={disabled || busy}>
-                <option value="standard">Standard</option>
-                <option value="large">Large</option>
+                <option value="standard">{copy.standard}</option>
+                <option value="large">{copy.large}</option>
               </NativeSelect>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className={cn("flex items-start gap-3 border p-4", presentation !== "owner" && "rounded-xl")}>
               <input type="checkbox" name="reduceMotion" defaultChecked={profile.reduceMotion} disabled={disabled || busy} className="mt-0.5 h-4 w-4 rounded border-input accent-primary" />
-              <span><span className="block text-sm font-medium">Reduce motion</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Minimize nonessential animation and movement.</span></span>
+              <span><span className="block text-sm font-medium">{copy.reduceMotion}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{copy.reduceMotionDetail}</span></span>
             </label>
             <label className={cn("flex items-start gap-3 border p-4", presentation !== "owner" && "rounded-xl")}>
               <input type="checkbox" name="highContrast" defaultChecked={profile.highContrast} disabled={disabled || busy} className="mt-0.5 h-4 w-4 rounded border-input accent-primary" />
-              <span><span className="block text-sm font-medium">Higher contrast</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Use stronger visual separation where supported.</span></span>
+              <span><span className="block text-sm font-medium">{copy.higherContrast}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{copy.higherContrastDetail}</span></span>
             </label>
           </div>
         </CardContent>
@@ -287,46 +280,54 @@ export function NotificationPreferencesForm({
 
       <PreferenceSection presentation={presentation}>
         <CardHeader>
-          <CardTitle>Marketing communications</CardTitle>
-          <CardDescription>Marketing consent is separate from operational notifications.</CardDescription>
+          <CardTitle>{copy.marketing}</CardTitle>
+          <CardDescription>{copy.marketingDetail}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className={cn("flex flex-wrap items-center justify-between gap-4 border bg-muted/30 p-4", presentation !== "owner" && "rounded-xl")}>
-            <div><p className="text-sm font-medium">Email and SMS marketing</p><p className="mt-1 text-xs text-muted-foreground">No marketing consent is recorded through this screen.</p></div>
-            <Badge variant="neutral">Off</Badge>
+            <div><p className="text-sm font-medium">{copy.emailMarketing}</p><p className="mt-1 text-xs text-muted-foreground">{copy.emailMarketingDetail}</p></div>
+            <Badge variant="neutral">{copy.off}</Badge>
           </div>
         </CardContent>
       </PreferenceSection>
 
       <PreferenceSection presentation={presentation}>
         <CardHeader>
-          <CardTitle>Delivery diagnostics</CardTitle>
-          <CardDescription>Last 30 days. Addresses, provider identifiers, and message payloads are never shown here.</CardDescription>
+          <CardTitle>{copy.diagnostics}</CardTitle>
+          <CardDescription>{copy.diagnosticsDetail}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className={cn("grid grid-cols-2 sm:grid-cols-5", presentation === "owner" ? "overflow-hidden border" : "gap-3")}>
-            {deliverySummaryLabels.map(([key, label]) => (
+            {summaryKeys.map((key) => (
               <div key={key} className={cn("bg-muted/20 p-3", presentation === "owner" ? "border-r border-b last:border-r-0 sm:border-b-0" : "rounded-xl border")}>
                 <p className="font-mono text-xl font-semibold">{deliverySummary[key]}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{label}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{copy[key]}</p>
               </div>
             ))}
           </div>
           {recentDeliveries.length ? (
             <div className={cn("divide-y border", presentation !== "owner" && "rounded-xl")}>
-              {recentDeliveries.map((item) => (
-                <div key={item.notificationJobId} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-medium">{item.templateCode.replaceAll("_", " ")}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleString()} · {item.channel} · {item.attempts} attempts</p>
+              {recentDeliveries.map((item) => {
+                const status = item.latestDeliveryStatus ?? item.status;
+                const statusLabel = locale === "es-MX" && Object.hasOwn(spanishDeliveryStatuses, status)
+                  ? spanishDeliveryStatuses[status] : item.latestDeliveryStatus ?? item.status.replaceAll("_", " ");
+                const date = new Date(item.createdAt).toLocaleString(locale === "es-MX" ? locale : undefined);
+                return (
+                  <div key={item.notificationJobId} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p lang="en-US" className="text-sm font-medium">{item.templateCode.replaceAll("_", " ")}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {date} · {locale === "es-MX" ? channelLabels[item.channel] : item.channel} · {copy.attempts(item.attempts)}
+                      </p>
+                    </div>
+                    <Badge variant={item.status === "sent" ? "success" : item.status === "failed" || item.status === "dead_letter" ? "warning" : "info"}>
+                      {statusLabel}
+                    </Badge>
                   </div>
-                  <Badge variant={item.status === "sent" ? "success" : item.status === "failed" || item.status === "dead_letter" ? "warning" : "info"}>
-                    {item.latestDeliveryStatus ?? item.status.replaceAll("_", " ")}
-                  </Badge>
-                </div>
-              ))}
+                );
+              })}
             </div>
-          ) : <p className={cn("border bg-muted/20 p-6 text-center text-sm text-muted-foreground", presentation !== "owner" && "rounded-xl")}>No recent delivery activity.</p>}
+          ) : <p className={cn("border bg-muted/20 p-6 text-center text-sm text-muted-foreground", presentation !== "owner" && "rounded-xl")}>{copy.noActivity}</p>}
         </CardContent>
       </PreferenceSection>
       </div>
@@ -336,9 +337,9 @@ export function NotificationPreferencesForm({
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <Button type="submit" className="w-full sm:w-auto" disabled={disabled || busy}>
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
-          {busy ? "Saving…" : "Save preferences"}
+          {busy ? copy.saving : copy.save}
         </Button>
-        <Button variant="ghost" asChild className="w-full sm:w-auto"><Link href={`/settings/privacy?returnTo=${NOTIFICATION_PREFERENCE_PATH[audience]}`}><FileLock2 className="h-4 w-4" />Privacy requests</Link></Button>
+        <Button variant="ghost" asChild className="w-full sm:w-auto"><Link href={privacyHref}><FileLock2 className="h-4 w-4" />{copy.privacy}</Link></Button>
       </div>
     </form>
   );

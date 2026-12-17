@@ -32,6 +32,9 @@ export const createUploadGrantSchema = z.object({
   if (value.documentType === "deposit_evidence" && value.parent.type !== "property") {
     context.addIssue({ code: "custom", path: ["parent"], message: "Deposit evidence must be attached to the property." });
   }
+  if (value.documentType === "management_agreement" && (value.parent.type !== "property" || value.mimeType !== "application/pdf")) {
+    context.addIssue({ code: "custom", path: ["parent"], message: "Attach the signed management agreement PDF to its property." });
+  }
   if (value.parent.type === "tenancy") {
     if (value.documentType !== "maintenance_evidence") context.addIssue({ code: "custom", path: ["documentType"], message: "Tenancy uploads must be maintenance evidence." });
     if (value.mimeType !== "image/png" && value.mimeType !== "image/jpeg") context.addIssue({ code: "custom", path: ["mimeType"], message: "Maintenance evidence must be a PNG or JPEG image." });
@@ -84,6 +87,18 @@ export const acknowledgeDocumentDeliverySchema = z.object({
   legalDocumentVersion: z.string().trim().min(1).max(200).optional(),
 });
 export type AcknowledgeDocumentDeliveryInput = z.infer<typeof acknowledgeDocumentDeliverySchema>;
+
+export const documentReceiptSchema = z.object({
+  acknowledgementId: z.uuid(), documentDeliveryId: z.uuid(),
+  acknowledgementType: z.literal("received"), acknowledgedAt: z.iso.datetime({ offset: true }),
+});
+
+export const documentAcknowledgementRejectionSchema = z.object({
+  error: z.string().min(1),
+  code: z.enum(["INVALID_ACKNOWLEDGEMENT", "AUTHENTICATION_REQUIRED", "DOCUMENT_DELIVERY_FORBIDDEN", "DOCUMENT_DELIVERY_NOT_FOUND",
+    "DOCUMENT_DELIVERY_ALREADY_ACKNOWLEDGED", "DOCUMENT_ALREADY_SIGNED", "IDEMPOTENCY_CONFLICT", "COMMAND_IN_PROGRESS"]),
+});
+export type DocumentAcknowledgementErrorCode = z.infer<typeof documentAcknowledgementRejectionSchema>["code"];
 
 /** The signer confirms the displayed disclosure and the precise version offered for review. */
 export const signDocumentSchema = z.object({

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, CheckCircle2, CircleX, LoaderCircle, PlayCircle, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { deviceVisitWindow } from "@/lib/operations/work-order-visits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -136,6 +137,11 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   }
 
   async function run(transition: Transition, extra: Record<string, unknown> = {}) {
+    const window = transition === "schedule" ? deviceVisitWindow(scheduledStart, scheduledEnd) : null;
+    if (transition === "schedule" && !window) {
+      setError("Choose a visit end after the start.");
+      return;
+    }
     if (transition === "complete" && actualCost.trim() && toMinor(actualCost) === null) {
       setError("Enter a valid actual cost.");
       return;
@@ -148,7 +154,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
       const evidenceDocumentIds = transition === "complete" ? clean.map((item) => item.documentId) : undefined;
       const response = await fetch(`/api/v1/work-orders/${workOrderId}/transitions`, {
         method: "POST", headers: { "content-type": "application/json", "idempotency-key": idempotencyKey.current },
-        body: JSON.stringify({ expectedVersion: version, transition, evidenceDocumentIds, ...extra }),
+        body: JSON.stringify({ expectedVersion: version, transition, evidenceDocumentIds, ...extra, ...window }),
       });
       const body = await response.json() as Result & { error?: string };
       if (!response.ok) { idempotencyKey.current = null; throw new Error(body.error ?? "That update could not be completed."); }
@@ -176,7 +182,11 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
     bodyClassName="space-y-4 p-5 sm:p-6"
   >
     {error ? <Alert variant="destructive"><AlertTitle>Not updated</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-    {primary === "schedule" ? <div className="grid gap-3 rounded-lg border p-4"><div className="space-y-2"><Label htmlFor="wo-start">Visit start</Label><Input id="wo-start" type="datetime-local" value={scheduledStart} disabled={busy} onChange={(event) => { setScheduledStart(event.target.value); changed(); }} /></div><div className="space-y-2"><Label htmlFor="wo-end">Visit end</Label><Input id="wo-end" type="datetime-local" value={scheduledEnd} disabled={busy} onChange={(event) => { setScheduledEnd(event.target.value); changed(); }} /></div></div> : null}
+    {primary === "schedule" ? <fieldset className="grid gap-3 rounded-lg border p-4" disabled={busy}>
+      <legend className="px-1 text-sm text-muted-foreground">Visit window in this device’s time zone</legend>
+      <div className="space-y-2"><Label htmlFor="wo-start">Visit start</Label><Input id="wo-start" type="datetime-local" value={scheduledStart} onChange={(event) => { setScheduledStart(event.target.value); changed(); }} /></div>
+      <div className="space-y-2"><Label htmlFor="wo-end">Visit end</Label><Input id="wo-end" type="datetime-local" value={scheduledEnd} onChange={(event) => { setScheduledEnd(event.target.value); changed(); }} /></div>
+    </fieldset> : null}
     {primary === "complete" ? <div className="space-y-4 rounded-lg border p-4">
       <div className="space-y-2"><Label htmlFor="wo-summary">Completion notes</Label><Textarea id="wo-summary" required minLength={3} maxLength={4000} placeholder="Replaced the trap and tightened the supply line." value={completionSummary} disabled={busy} onChange={(event) => { setCompletionSummary(event.target.value); changed(); }} /></div>
       <div className="space-y-2"><Label htmlFor="wo-actual-cost">Actual cost (optional)</Label><Input id="wo-actual-cost" inputMode="decimal" placeholder="0.00" value={actualCost} disabled={busy} onChange={(event) => { setActualCost(event.target.value); changed(); }} /></div>
@@ -206,7 +216,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
         {rejected.length > 0 ? <Alert variant="destructive"><ShieldAlert className="h-5 w-5" /><AlertTitle>Rejected evidence must be replaced</AlertTitle><AlertDescription>Remove the rejected {rejected.length === 1 ? "file" : "files"} and upload a replacement before completing.</AlertDescription></Alert> : null}
       </div>
     </div> : null}
-    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "schedule" ? { scheduledStart: new Date(scheduledStart).toISOString(), scheduledEnd: new Date(scheduledEnd).toISOString() } : primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{actionLabel[primary]}</Button> : null}
+    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{actionLabel[primary]}</Button> : null}
     {canCancel ? showCancel ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4"><div className="space-y-2"><Label htmlFor="wo-cancel-reason">Cancellation reason</Label><Input id="wo-cancel-reason" required minLength={3} maxLength={1000} value={cancelReason} disabled={busy} onChange={(event) => { setCancelReason(event.target.value); changed(); }} /></div><Button variant="destructive" className="w-full" disabled={busy || !cancelReason.trim()} onClick={() => run("cancel", { reason: cancelReason })}>{pending === "cancel" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CircleX className="h-4 w-4" />}Confirm cancellation</Button></div> : <Button variant="ghost" className="w-full text-destructive" disabled={disabled} onClick={() => setShowCancel(true)}><RotateCcw className="h-4 w-4" />Cancel this work order</Button> : null}
   </WorkspacePanel>;
 }

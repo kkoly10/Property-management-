@@ -56,5 +56,8 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() =>
       document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )).toBeLessThanOrEqual(1);
+    await page.getByRole("link", { name: "History", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "No tour history" })).toBeVisible();
+    await expect(page.getByText("Jamie Visitor")).toHaveCount(0);
   });
 }

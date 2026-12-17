@@ -4,6 +4,10 @@ import { z } from "zod";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { scopedOptionPageSize } from "@/lib/validation/scoped-options";
+import { parseStandaloneAgreementOptionsPage, type StandaloneAgreementOptionKind, type StandaloneAgreementOptionsInput,
+  type StandaloneAgreementOptionsPage,
+} from "@/lib/validation/standalone-agreement-options";
 
 export type AgreementSurface = "operator" | "participant";
 
@@ -27,6 +31,22 @@ const summarySchema = z.object({
 });
 
 export type AgreementSummary = z.infer<typeof summarySchema>;
+
+const operatorQueueView = z.enum(["open", "history"]);
+const operatorAgreementPage = z.object({
+  organizationId: z.uuid(),
+  view: operatorQueueView,
+  openTotal: z.number().int().nonnegative(),
+  historyTotal: z.number().int().nonnegative(),
+  items: z.array(summarySchema).max(20),
+  nextId: z.uuid().nullable(),
+});
+const participantAgreementPage = z.object({
+  items: z.array(summarySchema.extend({ myCapacity: z.enum(["landlord", "lessee"]) })).max(20),
+  nextId: z.uuid().nullable(),
+});
+
+export type OperatorAgreementQueueInput = { view: z.infer<typeof operatorQueueView>; afterId: string | null };
 
 export const agreementArtifactsSchema = z.object({
   source: z.object({
@@ -59,13 +79,48 @@ export async function getAgreementSession(surface: AgreementSurface) {
   return { mode: "ready", supabase, organizationId, user: data.user } as const;
 }
 
-export async function listRentalAgreements(surface: AgreementSurface) {
-  const session = await getAgreementSession(surface);
+export async function listParticipantRentalAgreements(afterId: string | null) {
+  const session = await getAgreementSession("participant");
   if (session.mode !== "ready") return session;
+  const { data, error } = await session.supabase.rpc("get_participant_rental_agreement_page", { p_after_agreement_id: afterId });
+  if (error?.code === "PGRST202") {
+    if (afterId) return { mode: "cursorUnavailable" } as const;
+    const recent = await readLegacyAgreementList(session);
+    return recent.mode === "ready" ? { ...recent, page: null } : recent;
+  }
+  if (error?.code === "P0002" && error.message === "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE") return { mode: "cursorUnavailable" } as const;
+
+  const page = participantAgreementPage.safeParse(data);
+  if (error || !page.success || (page.data.nextId && page.data.nextId !== page.data.items.at(-1)?.agreementId)) {
+    return { mode: "error" } as const;
+  }
+  return { mode: "ready", agreements: page.data.items, organizationId: null, page: page.data } as const;
+}
+
+async function readLegacyAgreementList(session: Extract<Awaited<ReturnType<typeof getAgreementSession>>, { mode: "ready" }>) {
   const { data, error } = await session.supabase.rpc("list_rental_agreements", { p_organization_id: session.organizationId });
   const agreements = z.array(summarySchema).safeParse(data);
   if (error || !agreements.success) return { mode: "error" } as const;
   return { mode: "ready", agreements: agreements.data, organizationId: session.organizationId } as const;
+}
+
+export async function listOperatorRentalAgreements(input: OperatorAgreementQueueInput) {
+  const session = await getAgreementSession("operator");
+  if (session.mode !== "ready") return session;
+  const { organizationId, user } = session;
+  const { data, error } = await session.supabase.rpc("get_operator_rental_agreement_page", {
+    p_organization_id: organizationId, p_view: input.view, p_after_agreement_id: input.afterId,
+  });
+  if (error?.code === "PGRST202") {
+    const recent = await readLegacyAgreementList(session);
+    return recent.mode === "ready" ? { ...recent, actorId: user.id, queue: null } : recent;
+  }
+  if (error?.code === "P0002" && error.message === "AGREEMENT_QUEUE_CURSOR_UNAVAILABLE") return { mode: "cursorUnavailable" } as const;
+
+  const queue = operatorAgreementPage.safeParse(data);
+  if (error || !queue.success || queue.data.organizationId !== organizationId || queue.data.view !== input.view
+    || (queue.data.nextId && queue.data.nextId !== queue.data.items.at(-1)?.agreementId)) return { mode: "error" } as const;
+  return { mode: "ready", agreements: queue.data.items, organizationId, actorId: user.id, queue: queue.data } as const;
 }
 
 export async function getRentalAgreement(surface: AgreementSurface, agreementId: string) {
@@ -77,8 +132,8 @@ export async function getRentalAgreement(surface: AgreementSurface, agreementId:
   });
   const agreement = summarySchema.safeParse(data);
   if (error?.code === "42501" || error?.code === "P0002") return { mode: "missing" } as const;
-  if (error || !agreement.success) return { mode: "error" } as const;
-  return { mode: "ready", agreement: agreement.data, organizationId: session.organizationId } as const;
+  if (error || !agreement.success || agreement.data.agreementId !== agreementId) return { mode: "error" } as const;
+  return { mode: "ready", agreement: agreement.data, organizationId: session.organizationId, actorId: session.user.id } as const;
 }
 
 const filingSchema = z.object({
@@ -100,11 +155,18 @@ export async function getAgreementFiling(organizationId: string, agreementId: st
   return !error && filing.success ? filing.data : null;
 }
 
+const invitationStateSchema = z.enum(["queued", "accepted", "delivered", "delayed", "failed"]).nullable();
 const invitationDeliverySchema = z.object({
   agreementId: z.uuid(),
-  state: z.enum(["queued", "accepted", "delivered", "delayed", "failed"]).nullable(),
+  state: invitationStateSchema,
   reissue: z.object({ unitId: z.uuid(), applicationId: z.uuid() }).nullable(),
   resendEligible: z.boolean().optional(),
+  additional: z.array(z.object({
+    slotId: z.uuid(),
+    email: z.email(),
+    state: invitationStateSchema,
+    resendEligible: z.boolean(),
+  })).max(7).optional(),
 });
 
 export async function getAgreementInvitationDelivery(organizationId: string, agreementId: string) {
@@ -128,6 +190,7 @@ const applicationSigningSetupSchema = z.object({
   unitId: z.uuid(),
   name: z.string(),
   email: z.string(),
+  requiredRenterEmails: z.array(z.string()).max(12).optional(),
   agreementId: z.uuid().nullable(),
   terms: z.object({
     startDate: z.string(), endDate: z.string(), rentAmount: z.string(), rentFrequency: z.string(),
@@ -146,43 +209,60 @@ export async function getRentalApplicationSigningSetup(applicationId: string, un
   const setup = applicationSigningSetupSchema.safeParse(data);
   if (error || !setup.success) return { mode: "error" } as const;
   if (setup.data.unitId !== unitId) return { mode: "missing" } as const;
-  return { mode: "ready", setup: setup.data, organizationId: session.organizationId } as const;
+  return { mode: "ready", setup: setup.data, organizationId: session.organizationId, actorId: session.user.id } as const;
 }
 
-export async function getAgreementIssueOptions(organizationId: string) {
-  const supabase = await createClient();
-  const [propertyResult, unitResult, documentResult, versionResult, assurance] = await Promise.all([
-    supabase.from("properties").select("id,name").eq("organization_id", organizationId).neq("status", "archived").order("name"),
-    supabase.from("units").select("id,property_id,unit_code").eq("organization_id", organizationId).eq("operational_status", "active").order("unit_code"),
-    supabase.from("documents").select("id,property_id,unit_id,title").eq("organization_id", organizationId)
-      .eq("document_type", "rental_agreement_source").eq("status", "active").is("tenancy_id", null).order("title"),
-    supabase.from("document_versions").select("id,document_id,version_number,original_filename,storage_bucket,upload_status,mime_type").eq("organization_id", organizationId)
-      .order("version_number", { ascending: false }),
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-  ]);
-  if (propertyResult.error || unitResult.error || documentResult.error || versionResult.error) return null;
+const applicationAgreementSourcesSchema = z.object({
+  unit: z.object({ id: z.uuid(), code: z.string(), propertyId: z.uuid(), property: z.string() }),
+  documents: z.array(z.object({ id: z.uuid(), propertyId: z.uuid(), unitId: z.uuid().nullable(),
+    documentId: z.uuid().optional(), title: z.string(), version: z.number().int().positive(), filename: z.string() })),
+});
 
-  const properties = new Map(propertyResult.data.map((property) => [property.id, property.name]));
-  const sources = new Map(documentResult.data.map((document) => [document.id, document]));
-  const units = unitResult.data.flatMap((unit) => {
-    const property = properties.get(unit.property_id);
-    return property ? [{ id: unit.id as string, code: unit.unit_code as string, propertyId: unit.property_id as string, property: property as string }] : [];
-  });
-  const seen = new Set<string>();
-  const documents = versionResult.data.flatMap((version) => {
-    const source = sources.get(version.document_id);
-    if (!source?.property_id) return [];
-    if (seen.has(source.id)) return [];
-    seen.add(source.id);
-    if (version.storage_bucket !== "private-documents" || version.upload_status !== "clean" || version.mime_type !== "application/pdf") return [];
-    return [{
-      id: version.id as string,
-      propertyId: source.property_id as string,
-      unitId: source.unit_id as string | null,
-      title: source.title as string,
-      version: version.version_number as number,
-      filename: version.original_filename as string,
-    }];
-  });
-  return { units, documents, mfaVerified: !assurance.error && assurance.data.currentLevel === "aal2" };
+export async function getRentalApplicationAgreementSources(organizationId: string, applicationId: string, unitId: string) {
+  const client = await createClient();
+  const [sources, assurance] = await Promise.all([
+    client.rpc("get_rental_application_agreement_sources", { p_organization_id: organizationId, p_application_id: applicationId }),
+    client.auth.mfa.getAuthenticatorAssuranceLevel(),
+  ]);
+  const parsed = applicationAgreementSourcesSchema.safeParse(sources.data);
+  if (sources.error || !parsed.success || parsed.data.unit.id !== unitId) return null;
+  return { units: [parsed.data.unit], documents: parsed.data.documents, mfaVerified: !assurance.error && assurance.data.currentLevel === "aal2" };
+}
+
+export type StandaloneAgreementIssueOptionsResult<K extends StandaloneAgreementOptionKind> =
+  | ({ mode: "ready" } & StandaloneAgreementOptionsPage<K>)
+  | { mode: "setup" | "signedOut" | "workspaceChanged" | "mfaRequired" | "forbidden" }
+  | { mode: "error"; requestId: string };
+
+export async function getStandaloneAgreementIssueOptionsPage<K extends StandaloneAgreementOptionKind>(
+  organizationId: string, input: StandaloneAgreementOptionsInput<K>,
+): Promise<StandaloneAgreementIssueOptionsResult<K>> {
+  try {
+    const session = await getAgreementSession("operator");
+    if (session.mode === "setup" || session.mode === "signedOut") return { mode: session.mode };
+    if (session.mode !== "ready" || session.organizationId !== organizationId) return { mode: "workspaceChanged" };
+
+    const { data, error } = await session.supabase.rpc("get_standalone_agreement_issue_options_page", {
+      p_organization_id: session.organizationId, p_kind: input.kind, p_property_id: input.propertyId ?? null,
+      p_unit_id: input.unitId ?? null, p_query: input.query?.trim() || null, p_after_id: input.afterId ?? null,
+      p_selected_id: input.selectedId ?? null, p_limit: scopedOptionPageSize,
+    });
+    if (error?.code === "42501" || error?.code === "28000") {
+      if (error.message === "MFA_REQUIRED") return { mode: "mfaRequired" };
+      return { mode: error.message === "ORGANIZATION_SCOPE_DENIED" ? "workspaceChanged" : "forbidden" };
+    }
+    if (!error) {
+      const result = parseStandaloneAgreementOptionsPage(input.kind, data);
+      if (result && result.total >= result.items.length && (!result.nextId || result.nextId === result.items.at(-1)?.id)
+        && (!result.selected || result.selected.id === input.selectedId)) {
+        const options = result.selected ? [...result.items, result.selected] : result.items;
+        const recordsInScope = options.every((option) => !("propertyId" in option) ||
+          (option.propertyId === input.propertyId && (!("unitId" in option) || option.unitId === null || option.unitId === input.unitId)));
+        if (recordsInScope && (!result.scopeUnavailable || !options.length)) return { mode: "ready", ...result };
+      }
+    }
+  } catch {
+    // A failed read must not return partial options from another scope.
+  }
+  return { mode: "error", requestId: crypto.randomUUID() };
 }

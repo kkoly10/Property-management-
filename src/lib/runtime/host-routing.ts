@@ -25,6 +25,7 @@ const APP_SURFACE_PREFIXES = [
   "/app", "/onboarding", "/settings", "/platform", "/login", "/signup", "/auth", "/invitations",
   "/forgot-password", "/reset-password",
 ];
+const ENTERPRISE_ASSESSMENT_API = "/api/v1/enterprise-assessments";
 const RENTAL_PUBLIC_PREFIXES = ["/search", "/l", "/inquiries/verify", "/inquiries/conversation", "/tours/verify", "/applications"];
 // Application capability endpoints must not be issued on an operator, owner,
 // resident or marketing origin. Operator decisions belong on the app host.
@@ -91,9 +92,17 @@ export function routeForHost(rawHost: string | null | undefined, pathname: strin
   if (underPrefix(pathname, ["/app/agreements"]) && ["living-root", "living-community", "owner"].includes(classification.kind)) {
     return { type: "redirect", location: `https://${hostConfig().app}${pathname}${search}`, permanent: false };
   }
-  if (underPrefix(pathname, ["/settings/billing", "/settings/organization-closure", "/api/v1/billing", "/api/internal/providers/stripe-billing"])) {
+  if (underPrefix(pathname, ["/settings/billing", "/settings/organization-closure", "/settings/assisted-implementation", "/api/v1/billing", "/api/v1/portfolio-export", "/api/internal/providers/stripe-billing"])) {
     return classification.kind === "app" || classification.kind === "development"
       ? { type: "continue" } : { type: "reject" };
+  }
+  if (underPrefix(pathname, [ENTERPRISE_ASSESSMENT_API])) {
+    return classification.kind === "marketing" || classification.kind === "development"
+      ? { type: "continue" } : { type: "reject" };
+  }
+  if (underPrefix(pathname, ["/platform/assessments"]) && classification.kind !== "app"
+    && classification.kind !== "development" && classification.kind !== "marketing" && classification.kind !== "rentals") {
+    return { type: "reject" };
   }
   // All other infrastructure paths remain host-agnostic for webhooks/crawlers.
   if (pathname.startsWith("/api/") || pathname === "/robots.txt" || pathname === "/sitemap.xml") {
@@ -200,6 +209,7 @@ export function isSessionIndependentPublicRequest(
 ): boolean {
   const kind = classifyHost(rawHost).kind;
   if (isCacheablePublicRequest(rawHost, pathname)) return true;
+  if (pathname === ENTERPRISE_ASSESSMENT_API && (kind === "marketing" || kind === "development")) return true;
   if ((kind === "rentals" || kind === "development") && underPrefix(pathname, RENTAL_PUBLIC_PREFIXES)) {
     return true;
   }

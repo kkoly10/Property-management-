@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
+import { getRentalQueue, type RentalQueueInput } from "@/lib/data/rental-queues";
 
 export type RentalTourPreference = {
   position: number;
@@ -23,6 +23,7 @@ export type RentalTourItem = {
   confirmedPreferencePosition: number | null;
   confirmedStartAt: string | null;
   appointmentStarted: boolean;
+  appointmentEnded: boolean;
   renterChangePending: boolean;
   confirmedMeetingLocation: string | null;
   createdAt: string;
@@ -37,6 +38,8 @@ export type RentalTourWorkspace = {
   unitName: string;
   meetingLocationDefault: string;
   items: RentalTourItem[];
+  total: number; nextId: string | null;
+  invalidCursor: boolean;
 };
 
 const PREVIEW_UNIT = "80000000-0000-4000-8000-000000000008";
@@ -56,6 +59,7 @@ function previewItem(): RentalTourItem {
     confirmedPreferencePosition: null,
     confirmedStartAt: null,
     appointmentStarted: false,
+    appointmentEnded: false,
     renterChangePending: false,
     confirmedMeetingLocation: null,
     createdAt: "2026-10-07T11:55:00Z",
@@ -67,51 +71,32 @@ function previewItem(): RentalTourItem {
   };
 }
 
-export async function getRentalTourWorkspace(unitId: string): Promise<RentalTourWorkspace> {
-  const rental = await getRentalWorkspace();
+export async function getRentalTourWorkspace(
+  unitId: string, input: RentalQueueInput = { view: "open", afterId: null, reference: null },
+): Promise<RentalTourWorkspace> {
+  const loadedAt = Date.now();
+  const queue = await getRentalQueue(unitId, "rental_tour_requests",
+    "id,public_reference,listing_id,unit_id,first_name,last_name,email,property_time_zone,status,verified_at,confirmed_preference_position,confirmed_start_at,confirmed_end_at,confirmed_meeting_location,renter_change_pending,cancelled_at,created_at,version", input, loadedAt);
   const base = {
-    organizationId: rental.organization?.organizationId ?? null,
-    unitId,
-    unitName: "Rental",
-    meetingLocationDefault: "",
-    items: [] as RentalTourItem[],
+    mode: queue.mode, organizationId: queue.organizationId, unitId, unitName: queue.unitName,
+    total: queue.total, nextId: queue.nextId, invalidCursor: queue.invalidCursor,
   };
-  if (rental.mode === "setup") {
+  if (queue.mode === "setup") {
+    const visible = unitId === PREVIEW_UNIT && input.view === "open"
+      && (!input.reference || input.reference === previewItem().publicReference);
     return {
-      ...base,
-      mode: "setup",
-      unitName: "Sample basement apartment",
+      ...base, unitName: "Sample basement apartment",
       meetingLocationDefault: "123 Example Street, Example City, VA 22000",
-      items: unitId === PREVIEW_UNIT ? [previewItem()] : [],
+      items: visible ? [previewItem()] : [],
     };
   }
-  if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
-  if (rental.mode === "error") return { ...base, mode: "error" };
-  const unit = rental.units.find((item) => item.id === unitId);
-  if (!unit || !rental.organization) return { ...base, mode: "not_found" };
-  const property = rental.properties.find((item) => item.id === unit.property_id);
-  if (!property) return { ...base, mode: "not_found" };
-  const meetingLocationDefault = [
-    property.address_line1,
-    [property.locality, property.subdivision_code].filter(Boolean).join(", "),
-    property.postal_code,
-  ].filter(Boolean).join(" ");
-
+  if (queue.mode !== "ready") return { ...base, meetingLocationDefault: "", items: [] };
+  const { address_line1, locality, subdivision_code, postal_code } = queue.property;
+  const meetingLocationDefault = [address_line1, [locality, subdivision_code].filter(Boolean).join(", "), postal_code].filter(Boolean).join(" ");
+  const rows = queue.rows;
   try {
     const supabase = await createClient();
-    const organizationId = rental.organization.organizationId;
-    const toursResult = await supabase.from("rental_tour_requests")
-      .select("id,public_reference,listing_id,unit_id,first_name,last_name,email,property_time_zone,status,verified_at,confirmed_preference_position,confirmed_start_at,confirmed_meeting_location,renter_change_pending,cancelled_at,created_at,version")
-      .eq("organization_id", organizationId)
-      .eq("unit_id", unitId)
-      .in("status", ["requested", "confirmed"])
-      .order("created_at", { ascending: false })
-      .limit(100);
-    if (toursResult.error) {
-      return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
-    }
-    const rows = toursResult.data ?? [];
-    const loadedAt = Date.now();
+    const organizationId = queue.organizationId;
     const tourIds = rows.map((row) => String(row.id));
     const prefsResult = tourIds.length
       ? await supabase.from("rental_tour_preferences")
@@ -121,7 +106,7 @@ export async function getRentalTourWorkspace(unitId: string): Promise<RentalTour
         .order("position")
       : { data: [], error: null };
     if (prefsResult.error) {
-      return { ...base, organizationId, unitName: unit.unit_code, mode: "error" };
+      return { ...base, meetingLocationDefault, items: [], mode: "error" };
     }
 
     const preferences = new Map<string, RentalTourPreference[]>();
@@ -138,10 +123,7 @@ export async function getRentalTourWorkspace(unitId: string): Promise<RentalTour
     }
 
     return {
-      mode: "ready",
-      organizationId,
-      unitId,
-      unitName: unit.unit_code,
+      ...base,
       meetingLocationDefault,
       items: rows.map((row) => ({
         id: String(row.id),
@@ -157,6 +139,7 @@ export async function getRentalTourWorkspace(unitId: string): Promise<RentalTour
         confirmedPreferencePosition: row.confirmed_preference_position == null ? null : Number(row.confirmed_preference_position),
         confirmedStartAt: row.confirmed_start_at == null ? null : String(row.confirmed_start_at),
         appointmentStarted: row.confirmed_start_at != null && Date.parse(String(row.confirmed_start_at)) <= loadedAt,
+        appointmentEnded: row.confirmed_end_at != null && Date.parse(String(row.confirmed_end_at)) <= loadedAt,
         renterChangePending: row.renter_change_pending === true,
         confirmedMeetingLocation: row.confirmed_meeting_location == null ? null : String(row.confirmed_meeting_location),
         createdAt: String(row.created_at),
@@ -165,12 +148,6 @@ export async function getRentalTourWorkspace(unitId: string): Promise<RentalTour
       })),
     };
   } catch {
-    return {
-      ...base,
-      organizationId: rental.organization.organizationId,
-      unitName: unit.unit_code,
-      meetingLocationDefault,
-      mode: "error",
-    };
+    return { ...base, meetingLocationDefault, items: [], mode: "error" };
   }
 }

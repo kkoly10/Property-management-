@@ -1,8 +1,20 @@
 import { randomUUID } from "node:crypto";
 
-// Executable positive B4 lifecycle coverage on the existing isolated PGlite schema.
-// This is not PostgreSQL concurrency or full lease-conversion certification.
-export async function validateRentalApplicationLifecycle(db, { assert, expectDatabaseError, runFullPostgresRaces, runFullPostgresActivationRace }) {
+// The incremental PGlite replay still exercises the B4 compatibility surface.
+// Native qualification exercises the same journey with the contracted schema.
+export async function validateRentalApplicationLifecycle(db, {
+  assert, expectDatabaseError, useCurrentSchema = false, runFullPostgresRaces, runFullPostgresActivationRace,
+}) {
+  const activate = (application, setupId, revision) => useCurrentSchema
+    ? db.query("select public.activate_homeowner_lease_episode($1,$2,$3,$4,true,true) result",
+      [application.organization_id, application.unit_id, setupId, revision])
+    : db.query("select public.activate_homeowner_lease_setup($1,$2,$3,true,true) result",
+      [application.organization_id, application.unit_id, revision]);
+  const save = (application, setupId, revision, draft) => useCurrentSchema
+    ? db.query("select public.save_homeowner_lease_episode($1,$2,$3,$4,$5::jsonb,$6) result",
+      [application.organization_id, application.unit_id, setupId, revision, JSON.stringify(draft), randomUUID()])
+    : db.query("select public.save_homeowner_lease_setup($1,$2,$3,$4::jsonb,$5) result",
+      [application.organization_id, application.unit_id, revision, JSON.stringify(draft), randomUUID()]);
   await db.exec("reset role");
   const listing = (await db.query(`
     select id, public_id from public.rental_listings
@@ -253,123 +265,8 @@ export async function validateRentalApplicationLifecycle(db, { assert, expectDat
   assert(withdrawnStatus === null, "Withdrawal during preparation left applicant access usable.");
   await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${owner}'`);
   await expectDatabaseError(
-    () => db.query(
-      "select public.activate_homeowner_lease_setup($1,$2,$3,true,true)",
-      [withdrawingApp.organization_id, withdrawingApp.unit_id, withdrawingPrepared.setupRevision],
-    ),
+    () => activate(withdrawingApp, withdrawingPrepared.setupId, withdrawingPrepared.setupRevision),
     "SETUP_NOT_FOUND",
-  );
-  await db.exec("reset role");
-  // The selected applicant must become the real signed-tenancy primary contact.
-  const conversionArgs = [...args];
-  conversionArgs[3] = "b4-conversion-applicant@example.test";
-  conversionArgs[9] = randomUUID();
-  await db.exec("set role service_role");
-  assert((await submit(conversionArgs)).accepted, "Conversion application submission failed.");
-  await db.exec("reset role");
-  const conversionApp = (await db.query(
-    "select id,organization_id,unit_id,version from public.rental_applications where email=$1",
-    [conversionArgs[3]],
-  )).rows[0];
-  const conversionJob = (await db.query(
-    "select payload from private.notification_jobs where idempotency_key=$1",
-    [`rental-application-verification:${conversionApp.id}`],
-  )).rows[0];
-  await db.exec("set role service_role");
-  const conversionVerified = (await db.query(
-    "select public.verify_public_rental_application($1) result",
-    [conversionJob.payload.verificationToken],
-  )).rows[0].result;
-  assert(conversionVerified.verified && conversionVerified.accessToken,
-    "Conversion candidate did not receive verified applicant access.");
-  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${owner}'`);
-  const conversionPrepared = (await db.query(
-    "select public.prepare_rental_application_lease($1,$2,$3,$4) result",
-    [conversionApp.organization_id, conversionApp.id, conversionApp.version + 1, randomUUID()],
-  )).rows[0].result;
-  assert(conversionPrepared.setupId, "Conversion candidate did not receive a linked lease setup.");
-  const grant = (await db.query(
-    "select public.create_document_upload_grant($1,'unit',$2,'signed_lease','B4 signed agreement','b4-agreement.pdf','application/pdf',2048,$3) result",
-    [conversionApp.organization_id, conversionApp.unit_id, randomUUID()],
-  )).rows[0].result;
-  await db.exec("reset role; set role service_role");
-  const checksum = "d".repeat(64);
-  const finalized = (await db.query(
-    "select public.finalize_document($1,$2,$3,$4) result",
-    [owner, grant.grantId, checksum, randomUUID()],
-  )).rows[0].result;
-  const scanJobs = (await db.query(
-    "select public.claim_document_scan_jobs(100,$1) result", ["b4-conversion-test-scan"],
-  )).rows[0].result;
-  const scan = scanJobs.jobs.find((item) => item.documentVersionId === finalized.versionId);
-  assert(scan, "Signed B4 fixture document was not queued for scanning.");
-  await db.query(
-    "select public.complete_document_scan($1,'clean',$2,'b4-fixture-scanner',$3)",
-    [scan.documentScanJobId, checksum, randomUUID()],
-  );
-  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${owner}'`);
-  const leaseState = (await db.query(
-    "select public.get_homeowner_lease_setup($1,$2) result",
-    [conversionApp.organization_id, conversionApp.unit_id],
-  )).rows[0].result;
-  const signedDraft = { ...leaseState.draft, documentVersionId: finalized.versionId };
-  const wrongDraft = {
-    ...signedDraft,
-    members: [{ ...signedDraft.members[0], firstName: "Wrong" }],
-  };
-  const wrongSaved = (await db.query(
-    "select public.save_homeowner_lease_setup($1,$2,$3,$4::jsonb,$5) result",
-    [conversionApp.organization_id, conversionApp.unit_id, leaseState.revision, JSON.stringify(wrongDraft), randomUUID()],
-  )).rows[0].result;
-  await expectDatabaseError(
-    () => db.query(
-      "select public.activate_homeowner_lease_setup($1,$2,$3,true,true)",
-      [conversionApp.organization_id, conversionApp.unit_id, wrongSaved.revision],
-    ),
-    "APPLICATION_PRIMARY_CONTACT_MISMATCH",
-  );
-  const corrected = (await db.query(
-    "select public.save_homeowner_lease_setup($1,$2,$3,$4::jsonb,$5) result",
-    [conversionApp.organization_id, conversionApp.unit_id, wrongSaved.revision, JSON.stringify(signedDraft), randomUUID()],
-  )).rows[0].result;
-  const activated = runFullPostgresActivationRace
-    ? await runFullPostgresActivationRace({ db, application: {
-      ...conversionApp, version: corrected.applicationVersion ?? conversionPrepared.applicationVersion,
-    }, setupRevision: corrected.revision })
-    : (await db.query(
-      "select public.activate_homeowner_lease_setup($1,$2,$3,true,true) result",
-      [conversionApp.organization_id, conversionApp.unit_id, corrected.revision],
-    )).rows[0].result;
-  await db.exec("reset role");
-  const converted = (await db.query(
-    "select status,converted_tenancy_id,converted_household_id from public.rental_applications where id=$1",
-    [conversionApp.id],
-  )).rows[0];
-  assert(converted.status === "converted" &&
-    converted.converted_tenancy_id === activated.tenancyId &&
-    converted.converted_household_id === activated.householdId,
-  "The signed tenancy did not atomically convert the selected application.");
-  // Once a real tenancy is activated, neither an operator nor a holder of
-  // the old applicant capability may reverse the rental application state.
-  const convertedCurrentVersion = (await db.query(
-    "select version from public.rental_applications where id=$1",
-    [conversionApp.id],
-  )).rows[0].version;
-  await db.exec(`set role authenticated; set request.jwt.claim.sub='${owner}'`);
-  await expectDatabaseError(
-    () => db.query(
-      "select public.close_rental_application($1,$2,$3,$4)",
-      [conversionApp.organization_id, conversionApp.id, convertedCurrentVersion, randomUUID()],
-    ),
-    "APPLICATION_NOT_CLOSABLE",
-  );
-  await db.exec("reset role; set role service_role");
-  await expectDatabaseError(
-    () => db.query(
-      "select public.withdraw_public_rental_application($1,$2)",
-      [conversionVerified.accessToken, randomUUID()],
-    ),
-    "APPLICATION_NOT_WITHDRAWABLE",
   );
   await db.exec("reset role");
   // Repeated distinct requests for the same email are counted even when an
@@ -418,6 +315,111 @@ export async function validateRentalApplicationLifecycle(db, { assert, expectDat
     && remainingAttemptIds.includes(retainedAttempt),
   "B4 attempt retention pruned an in-budget row or retained an expired hash.");
 
+  await db.exec("reset role");
+  // The selected applicant must become the real signed-tenancy primary contact.
+  const conversionArgs = [...args];
+  conversionArgs[3] = "b4-conversion-applicant@example.test";
+  conversionArgs[9] = randomUUID();
+  await db.exec("set role service_role");
+  assert((await submit(conversionArgs)).accepted, "Conversion application submission failed.");
+  await db.exec("reset role");
+  const conversionApp = (await db.query(
+    "select id,organization_id,unit_id,version from public.rental_applications where email=$1",
+    [conversionArgs[3]],
+  )).rows[0];
+  const conversionJob = (await db.query(
+    "select payload from private.notification_jobs where idempotency_key=$1",
+    [`rental-application-verification:${conversionApp.id}`],
+  )).rows[0];
+  await db.exec("set role service_role");
+  const conversionVerified = (await db.query(
+    "select public.verify_public_rental_application($1) result",
+    [conversionJob.payload.verificationToken],
+  )).rows[0].result;
+  assert(conversionVerified.verified && conversionVerified.accessToken,
+    "Conversion candidate did not receive verified applicant access.");
+  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${owner}'`);
+  const conversionPrepared = (await db.query(
+    "select public.prepare_rental_application_lease($1,$2,$3,$4) result",
+    [conversionApp.organization_id, conversionApp.id, conversionApp.version + 1, randomUUID()],
+  )).rows[0].result;
+  assert(conversionPrepared.setupId, "Conversion candidate did not receive a linked lease setup.");
+  const grant = (await db.query(
+    "select public.create_document_upload_grant($1,'unit',$2,'signed_lease','B4 signed agreement','b4-agreement.pdf','application/pdf',2048,$3) result",
+    [conversionApp.organization_id, conversionApp.unit_id, randomUUID()],
+  )).rows[0].result;
+  await db.exec("reset role; set role service_role");
+  const checksum = "d".repeat(64);
+  const finalized = (await db.query(
+    "select public.finalize_document($1,$2,$3,$4) result",
+    [owner, grant.grantId, checksum, randomUUID()],
+  )).rows[0].result;
+  const workerRun = "b4-conversion-test-scan";
+  const scanJobs = (await db.query(
+    "select public.claim_document_scan_jobs(100,$1) result", [workerRun],
+  )).rows[0].result;
+  const scan = scanJobs.jobs.find((item) => item.documentVersionId === finalized.versionId);
+  assert(scan, "Signed B4 fixture document was not queued for scanning.");
+  if (useCurrentSchema) {
+    await db.query("select public.complete_document_scan_attempt($1,$2,'clean',$3,'b4-fixture-scanner',$4)",
+      [scan.documentScanJobId, workerRun, checksum, randomUUID()]);
+  } else {
+    await db.query("select public.complete_document_scan($1,'clean',$2,'b4-fixture-scanner',$3)",
+      [scan.documentScanJobId, checksum, randomUUID()]);
+  }
+  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${owner}'`);
+  const leaseState = (await db.query(
+    "select public.get_homeowner_lease_setup($1,$2) result",
+    [conversionApp.organization_id, conversionApp.unit_id],
+  )).rows[0].result;
+  const signedDraft = { ...leaseState.draft, documentVersionId: finalized.versionId };
+  const wrongDraft = {
+    ...signedDraft,
+    members: [{ ...signedDraft.members[0], firstName: "Wrong" }],
+  };
+  const wrongSaved = (await save(conversionApp, conversionPrepared.setupId, leaseState.revision, wrongDraft)).rows[0].result;
+  await expectDatabaseError(
+    () => activate(conversionApp, conversionPrepared.setupId, wrongSaved.revision),
+    "APPLICATION_PRIMARY_CONTACT_MISMATCH",
+  );
+  const corrected = (await save(conversionApp, conversionPrepared.setupId, wrongSaved.revision, signedDraft)).rows[0].result;
+  const activated = runFullPostgresActivationRace
+    ? await runFullPostgresActivationRace({ db, application: {
+      ...conversionApp, version: corrected.applicationVersion ?? conversionPrepared.applicationVersion,
+    }, setupId: conversionPrepared.setupId, setupRevision: corrected.revision })
+    : (await activate(conversionApp, conversionPrepared.setupId, corrected.revision)).rows[0].result;
+  await db.exec("reset role");
+  const converted = (await db.query(
+    "select status,converted_tenancy_id,converted_household_id from public.rental_applications where id=$1",
+    [conversionApp.id],
+  )).rows[0];
+  assert(converted.status === "converted" &&
+    converted.converted_tenancy_id === activated.tenancyId &&
+    converted.converted_household_id === activated.householdId,
+  "The signed tenancy did not atomically convert the selected application.");
+  // Once a real tenancy is activated, neither an operator nor a holder of
+  // the old applicant capability may reverse the rental application state.
+  const convertedCurrentVersion = (await db.query(
+    "select version from public.rental_applications where id=$1",
+    [conversionApp.id],
+  )).rows[0].version;
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='${owner}'`);
+  await expectDatabaseError(
+    () => db.query(
+      "select public.close_rental_application($1,$2,$3,$4)",
+      [conversionApp.organization_id, conversionApp.id, convertedCurrentVersion, randomUUID()],
+    ),
+    "APPLICATION_NOT_CLOSABLE",
+  );
+  await db.exec("reset role; set role service_role");
+  await expectDatabaseError(
+    () => db.query(
+      "select public.withdraw_public_rental_application($1,$2)",
+      [conversionVerified.accessToken, randomUUID()],
+    ),
+    "APPLICATION_NOT_WITHDRAWABLE",
+  );
+  await db.exec("reset role");
   return { submission: true, replay: true, verification: true, status: true,
     withdrawal: true, revokedOnWithdrawal: true, outsiderPreparationDenied: true,
     pendingHiddenFromLandlord: true, wrongPropertyStaffDenied: true,

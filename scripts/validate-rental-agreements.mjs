@@ -4,7 +4,8 @@ import { validateApplicantAgreements } from "./validate-applicant-agreements.mjs
 
 const disclosure = "esign_consent@1.0.0#260463bcf84a7827";
 
-export async function validateRentalAgreements(db, { assert, expectDatabaseError, migrationsApplied = false }) {
+export async function validateRentalAgreements(db, { assert, expectDatabaseError, migrationsApplied = false,
+  standaloneOnly = false, fixtureNamespace = "" }) {
   await db.exec("reset role");
   if (!migrationsApplied) {
     await db.exec(await readFile(new URL("../supabase/migrations/20261122145424_native_rental_agreement_envelopes.sql", import.meta.url), "utf8"));
@@ -12,7 +13,8 @@ export async function validateRentalAgreements(db, { assert, expectDatabaseError
   }
 
   const [owner, renterOne, renterTwo, outsider, unverified, documentId, versionId, quarantineDoc, quarantineId, agreementId] = Array.from({ length: 10 }, () => randomUUID());
-  const emails = ["one@agreement.example", "two@agreement.example"];
+  const email = (name) => `${fixtureNamespace}${name}@agreement.example`;
+  const emails = [email("one"), email("two")];
   const sourceHash = "a".repeat(64);
   const rpc = async (sql, values = []) => (await db.query("select public." + sql + " as result", values)).rows[0].result;
   const auth = async (id, level = "aal1") => {
@@ -20,16 +22,16 @@ export async function validateRentalAgreements(db, { assert, expectDatabaseError
     await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.aal',$2,false),set_config('request.jwt.claims','',false)", [id, level]);
   };
   const service = () => db.exec("reset role; set role service_role");
-  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'owner@agreement.example',now()),($2,$3,now()),($4,$5,now()),($6,'outsider@agreement.example',now()),($7,'unverified@agreement.example',null)",
-    [owner, renterOne, emails[0], renterTwo, emails[1], outsider, unverified]);
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now()),($3,$4,now()),($5,$6,now()),($7,$8,now()),($9,$10,null)",
+    [owner, email("owner"), renterOne, emails[0], renterTwo, emails[1], outsider, email("outsider"), unverified, email("unverified")]);
 
   await service();
   const makeOrganization = (actor, slug) => rpc(
     "create_organization_as_actor($1,'Agreement Fixture',$2,'self_managing','US','en-US','America/New_York','operator_terms@0.1.0-draft+privacy_notice@0.1.0-draft#0123456789abcdef',$3)",
     [actor, slug, randomUUID()],
   );
-  const { organizationId } = await makeOrganization(owner, "agreements-fixture");
-  const secondOrg = (await makeOrganization(outsider, "agreements-outsider")).organizationId;
+  const { organizationId } = await makeOrganization(owner, fixtureNamespace + "agreements-fixture");
+  const secondOrg = (await makeOrganization(outsider, fixtureNamespace + "agreements-outsider")).organizationId;
   await auth(owner, "aal2");
   const rental = await rpc("create_homeowner_rental($1,$2::jsonb,$3)", [organizationId, JSON.stringify({
     property: { kind: "new", accountingBookId: null, legalName: "Fixture Landlord", entityType: "individual",
@@ -62,7 +64,7 @@ export async function validateRentalAgreements(db, { assert, expectDatabaseError
   await expectDatabaseError(() => issue(), "MFA_REQUIRED");
   await auth(owner, "aal2");
   await expectDatabaseError(() => issue(randomUUID(), quarantineId), "AGREEMENT_SOURCE_UNAVAILABLE");
-  await expectDatabaseError(() => issue(randomUUID(), versionId, ["unverified@agreement.example"]), "AGREEMENT_SIGNERS_UNAVAILABLE");
+  await expectDatabaseError(() => issue(randomUUID(), versionId, [email("unverified")]), "AGREEMENT_SIGNERS_UNAVAILABLE");
   assert((await issue()).status === "open", "An authorized owner did not issue the envelope.");
   await expectDatabaseError(() => file(), "AGREEMENT_EXECUTION_REQUIRED");
   assert((await issue(agreementId, versionId, [...emails].reverse())).replayed, "Issue did not replay for identical parties.");
@@ -161,7 +163,9 @@ export async function validateRentalAgreements(db, { assert, expectDatabaseError
   await auth(renterOne);
   assert((await artifacts()).evidenceSha256 === completed.evidenceSha256, "Filing or activation changed the retained evidence.");
   await db.exec("reset role");
+  const summary = { filedIntoExactTenancy: true, rejectedSubstitutedRenter: true, rejectedChangedAddress: true, exactSource: true, exactDisclosure: true, multiPartyExecution: true, idempotent: true, scopeIsolated: true, tenantAccessUnchanged: true, executedEvidenceVerified: true, closeAndExpire: true };
+  if (standaloneOnly) return summary;
   const applicantHandoff = await validateApplicantAgreements(db, { assert, expectDatabaseError, organizationId,
     owner, renterOne, renterTwo, outsider, emails, wrongUnitVersion: versionId, migrationsApplied });
-  return { filedIntoExactTenancy: true, rejectedSubstitutedRenter: true, rejectedChangedAddress: true, exactSource: true, exactDisclosure: true, multiPartyExecution: true, idempotent: true, scopeIsolated: true, tenantAccessUnchanged: true, executedEvidenceVerified: true, closeAndExpire: true, applicantHandoff };
+  return { ...summary, applicantHandoff };
 }

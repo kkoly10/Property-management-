@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import type { DataMode } from "@/lib/data/maintenance";
@@ -44,6 +45,16 @@ type ConversationWorkspace = {
   items: ConversationSummary[];
   requestId?: string;
 };
+
+export const operatorConversationView = z.enum(["all", "open", "history"]);
+export const operatorConversationCursor = z.object({ conversationId: z.uuid(), updatedAt: z.iso.datetime({ offset: true }) });
+type OperatorConversationView = z.infer<typeof operatorConversationView>;
+type OperatorConversationCursor = z.infer<typeof operatorConversationCursor>;
+const operatorConversationPage = z.object({
+  summary: z.object({ all: z.number().int().nonnegative(), open: z.number().int().nonnegative(), history: z.number().int().nonnegative() }),
+  items: z.array(z.object({ conversationId: z.uuid() }).passthrough()).max(30),
+  nextCursor: operatorConversationCursor.nullable(),
+});
 
 const previewConversationId = "f0000000-0000-4000-8000-000000000001";
 const previewSummary: ConversationSummary = {
@@ -149,8 +160,9 @@ function normalizeDetail(value: unknown): ConversationDetail {
  * The old shared form answered both questions at once, and its operator half was organization-wide —
  * so an operator could union organizations just by calling it directly.
  */
-export async function getConversationWorkspace(organizationId: string | null = null): Promise<ConversationWorkspace> {
+export async function getConversationWorkspace(organizationId?: string | null): Promise<ConversationWorkspace> {
   if (!getPublicSupabaseConfig()) return { mode: "setup", items: [previewSummary] };
+  if (organizationId === null) return { mode: "error", items: [], requestId: crypto.randomUUID() };
   try {
     const supabase = await createClient();
     const { data, error } = organizationId
@@ -164,15 +176,41 @@ export async function getConversationWorkspace(organizationId: string | null = n
   }
 }
 
-export async function getConversationDetail(conversationId: string): Promise<{ mode: DataMode; item?: ConversationDetail; requestId?: string }> {
+export async function getOperatorConversationPage(organizationId: string | null, view: OperatorConversationView, cursor: OperatorConversationCursor | null) {
+  if (!getPublicSupabaseConfig()) {
+    if (cursor) return { mode: "invalid_cursor" } as const;
+    return { mode: "setup", items: view === "history" ? [] : [previewSummary],
+      summary: { all: 1, open: 1, history: 0 }, nextCursor: null } as const;
+  }
+  if (!organizationId) return { mode: "no_workspace" } as const;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("get_operator_conversation_page", {
+      p_organization_id: organizationId, p_view: view,
+      p_after_id: cursor?.conversationId ?? null, p_after_updated_at: cursor?.updatedAt ?? null,
+    });
+    if (error?.code === "22023" && error.message === "INVALID_CONVERSATION_CURSOR") return { mode: "invalid_cursor" } as const;
+    const page = operatorConversationPage.safeParse(data);
+    if (error || !page.success) throw error ?? new Error("Messages are unavailable.");
+    return { mode: "ready", ...page.data, items: page.data.items.map(normalizeSummary) } as const;
+  } catch {
+    return { mode: "error", requestId: crypto.randomUUID() } as const;
+  }
+}
+
+export async function getConversationDetail(conversationId: string, organizationId?: string | null): Promise<{ mode: DataMode; item?: ConversationDetail; requestId?: string }> {
   if (!getPublicSupabaseConfig()) {
     return conversationId === previewConversationId
       ? { mode: "setup", item: previewDetail }
       : { mode: "setup" };
   }
+  if (organizationId === null) return { mode: "error", requestId: crypto.randomUUID() };
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("get_conversation_detail", { p_conversation_id: conversationId });
+    const { data, error } = await supabase.rpc("get_conversation_detail", {
+      p_conversation_id: conversationId,
+      ...(organizationId ? { p_organization_id: organizationId } : {}),
+    });
     if (error || !data) throw error ?? new Error("Conversation unavailable.");
     return { mode: "ready", item: normalizeDetail(data) };
   } catch {

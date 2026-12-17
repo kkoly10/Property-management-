@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { organizationConsentReview } from "./consent-review";
 
 /**
  * The consent gate in the organization-creation action.
@@ -13,15 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const rpc = vi.fn();
 const getUser = vi.fn();
+const getSignupPricingIntent = vi.fn();
 const setActiveOrganization = vi.fn();
-const redirect = vi.fn();
+const redirect = vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); });
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/organization/actions", () => ({ setActiveOrganization }));
+vi.mock("@/lib/organization/setup", () => ({ getSignupPricingIntent }));
 vi.mock("next/navigation", () => ({ redirect }));
 
-const { createOrganizationAction } = await import("./actions");
+const { createOrganizationAction, resumeClaimedOrganizationAction } = await import("./actions");
 const { buildConsentBinding, listArchivedLegalDocuments, resolveOrganizationConsent } = await import("@/lib/legal/registry");
 
 const formWith = (consentVersion: string) => {
@@ -54,21 +57,85 @@ beforeEach(() => {
   delete process.env.VERCEL_ENV;
   getUser.mockResolvedValue({ data: { user: { id: "8ac1a6f0-6d5a-4c3a-9a8b-1d2e3f4a5b6c" } }, error: null });
   rpc.mockResolvedValue({ data: { organizationId: "b2c3d4e5-6f70-4812-9a3b-4c5d6e7f8091" }, error: null });
+  getSignupPricingIntent.mockResolvedValue(null);
+  setActiveOrganization.mockResolvedValue(true);
 });
 afterEach(() => {
   process.env = { ...saved };
   vi.clearAllMocks();
 });
 
+describe("resumeClaimedOrganizationAction", () => {
+  const intentId = "20000000-0000-4000-8000-000000000001";
+  const organizationId = "40000000-0000-4000-8000-000000000001";
+  function request(locale = "es-MX") {
+    const form = new FormData();
+    form.set("lang", locale);
+    form.set("intent", intentId);
+    return form;
+  }
+
+  it.each([["en-US", "/app"], ["es-MX", "/app?lang=es-MX"]])("selects only the verified claim before redirecting %s to readiness", async (locale, next) => {
+    getSignupPricingIntent.mockResolvedValue({ organizationId });
+    const form = request(locale);
+    form.set("organizationId", "40000000-0000-4000-8000-000000000002");
+    await expect(resumeClaimedOrganizationAction({ status: "idle" }, form)).rejects.toThrow(`REDIRECT:${next}`);
+    expect(getSignupPricingIntent).toHaveBeenCalledExactlyOnceWith(intentId);
+    expect(setActiveOrganization).toHaveBeenCalledExactlyOnceWith(organizationId);
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(next);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([null, { organizationId: null }])("retains the selected workspace when the actor has no usable claim", async (claim) => {
+    getSignupPricingIntent.mockResolvedValue(claim);
+    expect(await resumeClaimedOrganizationAction({ status: "idle" }, request())).toEqual({
+      status: "error", message: "El espacio de trabajo creado no está disponible",
+    });
+    expect(setActiveOrganization).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects loss of membership between reading the claim and selecting its workspace", async () => {
+    getSignupPricingIntent.mockResolvedValue({ organizationId });
+    setActiveOrganization.mockResolvedValue(false);
+    expect(await resumeClaimedOrganizationAction({ status: "idle" }, request("en-US"))).toEqual({
+      status: "error", message: "The created workspace is unavailable",
+    });
+    expect(setActiveOrganization).toHaveBeenCalledExactlyOnceWith(organizationId);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("denies ambiguous and malformed intents before consulting membership", async () => {
+    const form = request();
+    form.append("intent", "20000000-0000-4000-8000-000000000002");
+    expect((await resumeClaimedOrganizationAction({ status: "idle" }, form)).status).toBe("error");
+    form.set("intent", "unverified");
+    expect((await resumeClaimedOrganizationAction({ status: "idle" }, form)).status).toBe("error");
+    expect(getSignupPricingIntent).not.toHaveBeenCalled();
+    expect(setActiveOrganization).not.toHaveBeenCalled();
+  });
+});
+
 describe("createOrganizationAction consent binding", () => {
-  it("refuses a binding from the superseded artifacts and never reaches the database", async () => {
+  it("offers the current legal review for a superseded binding without reaching the database", async () => {
     const stale = buildConsentBinding(listArchivedLegalDocuments()).version;
     expect(stale, "the archived binding is not distinguishable from the current one").not.toBe(currentBinding());
+    const current = resolveOrganizationConsent({ requirePublished: true });
+    if (!current.ok) throw new Error("Published consent did not resolve.");
 
-    const state = await createOrganizationAction({ status: "idle" }, formWith(stale));
+    const state = await createOrganizationAction({ status: "idle", revision: 2 }, formWith(stale));
 
-    expect(state.status).toBe("error");
+    expect(state.status).toBe("consent_changed");
     expect(state.message).toMatch(/changed while you were on this page/i);
+    expect(state.revision).toBe(2);
+    expect(state.consentReview).toEqual(organizationConsentReview(current.binding));
+    expect(state.consentReview?.documents).toHaveLength(2);
+    for (const document of state.consentReview?.documents ?? []) {
+      expect(document).toMatchObject({ locale: "en-US", state: "published" });
+      expect(document).not.toHaveProperty("body");
+    }
     // Decisive: the refusal happens before any write, so a stale acceptance cannot create a workspace
     // and then be noticed afterwards.
     expect(rpc).not.toHaveBeenCalled();
@@ -77,7 +144,7 @@ describe("createOrganizationAction consent binding", () => {
   });
 
   it("records the binding the server resolved for itself, not one supplied by the browser", async () => {
-    await createOrganizationAction({ status: "idle" }, formWith(currentBinding()));
+    await expect(createOrganizationAction({ status: "idle" }, formWith(currentBinding()))).rejects.toThrow("REDIRECT:/onboarding/entity");
 
     expect(rpc).toHaveBeenCalledTimes(1);
     const [command, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
@@ -96,8 +163,46 @@ describe("createOrganizationAction consent binding", () => {
     const forged = currentBinding().replace(/#[0-9a-f]{16}$/, "#0123456789abcdef");
     const state = await createOrganizationAction({ status: "idle" }, formWith(forged));
 
-    expect(state.status).toBe("error");
+    expect(state.status).toBe("consent_changed");
     expect(state.message).toMatch(/changed while you were on this page/i);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires fresh acceptance after Spanish review while preserving the selected workspace geography", async () => {
+    const form = formWith(buildConsentBinding(listArchivedLegalDocuments()).version);
+    form.set("lang", "es-MX");
+    form.set("headquartersCountryCode", "CA");
+    form.set("defaultLocale", "fr-CA");
+    form.set("defaultTimeZone", "America/Toronto");
+    const stale = await createOrganizationAction({ status: "idle" }, form);
+    expect(stale).toMatchObject({
+      status: "consent_changed",
+      message: "Los Términos o el Aviso de Privacidad cambiaron. Revisa y acepta los documentos vigentes antes de continuar.",
+      consentReview: { version: currentBinding() },
+    });
+
+    form.set("consentVersion", currentBinding());
+    form.delete("acceptedTerms");
+    expect(await createOrganizationAction(stale, form)).toMatchObject({
+      status: "error", message: "Revisa los campos marcados.",
+      fieldErrors: { acceptedTerms: ["Acepta los documentos legales enlazados para continuar."] },
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    form.set("acceptedTerms", "on");
+    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/onboarding/entity?lang=es-MX");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
+      p_terms_version: currentBinding(), p_headquarters_country_code: "CA", p_default_locale: "fr-CA", p_default_time_zone: "America/Toronto",
+    }));
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty("lang");
+  });
+
+  it("carries Spanish to the private rental form without changing the self-managing workspace command", async () => {
+    const form = formWith(currentBinding());
+    form.set("lang", "es-MX");
+    form.set("customerPath", "self_managing");
+    await expect(createOrganizationAction({ status: "idle" }, form)).rejects.toThrow("REDIRECT:/app/rentals/new?lang=es-MX");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
+      p_customer_path: "self_managing", p_default_locale: "en-US", p_terms_version: currentBinding(),
+    }));
   });
 });

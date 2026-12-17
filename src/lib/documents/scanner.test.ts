@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCAN_RELAY_TIMEOUT_MS } from "@/lib/runtime/budget";
 import {
   MAXIMUM_SCANNABLE_BYTES,
   getCloudmersiveScannerConfig,
@@ -253,5 +254,47 @@ describe("Cloudmersive scanner adapter", () => {
       errorCode: "UNREADABLE_SCAN_VERDICT",
       retryable: true,
     });
+  });
+});
+
+describe("scanner verdict response deadlines", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each(["relay", "cloudmersive"])("distinguishes a stalled %s verdict body from malformed JSON", async (provider) => {
+    const url = `https://${provider}.example.invalid/scan`;
+    vi.stubEnv("CRECY_DOCUMENT_SCAN_RELAY_URL", provider === "relay" ? url : "");
+    vi.stubEnv("CRECY_DOCUMENT_SCAN_RELAY_SECRET", "synthetic-scanner-relay-secret");
+    vi.stubEnv("CLOUDMERSIVE_API_KEY", provider === "cloudmersive" ? "synthetic-cloudmersive-scan-key" : "");
+    vi.stubEnv("CRECY_CLOUDMERSIVE_SCAN_URL", url);
+    const fetch = vi.fn(async (destination: string, request: RequestInit) => {
+      expect(destination).toBe(url);
+      expect(request.method).toBe("POST");
+      return new Response("invalid JSON", { status: 200 });
+    });
+    fetch.mockImplementationOnce(async (destination, request) => {
+      expect(destination).toBe(url);
+      const signal = request.signal;
+      if (!signal) throw new Error("Missing scanner deadline signal.");
+      const body = new ReadableStream({ start(stream) {
+        signal.addEventListener("abort", () => stream.error(signal.reason), { once: true });
+      } });
+      return new Response(body, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+
+    const scanner = getDocumentScanner();
+    expect(scanner?.providerCode).toBe(provider);
+    const source = sourceOf(Buffer.from("synthetic scan evidence"));
+    const stalled = scanner!.scan(target, source);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(SCAN_RELAY_TIMEOUT_MS);
+    await expect(stalled).resolves.toEqual({ ok: false, errorCode: "SCANNER_TIMEOUT", retryable: true });
+    await expect(scanner!.scan(target, source)).resolves.toEqual({ ok: false, errorCode: "UNREADABLE_SCAN_VERDICT", retryable: true });
   });
 });

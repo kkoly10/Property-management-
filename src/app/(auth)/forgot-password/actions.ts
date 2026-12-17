@@ -5,6 +5,8 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/actions/state";
+import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
+import { authEntryLocale, authEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { passwordRecoveryCookieOptions, readPasswordRecovery } from "@/lib/auth/password-recovery";
 import { sendAuthLink } from "@/lib/auth/send-auth-link";
@@ -12,20 +14,22 @@ import { authSurfaceFor } from "@/lib/auth/surface-copy";
 import { classifyHost } from "@/lib/runtime/host";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requirePublicSupabaseConfig } from "@/lib/supabase/config";
-import { passwordRecoveryRequestSchema, passwordResetSchema } from "@/lib/validation/auth";
+import { authEntrySchemas } from "@/lib/validation/auth";
 
 function rateKey(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
 export async function requestPasswordRecovery(_state: ActionState, formData: FormData): Promise<ActionState> {
-  const result = passwordRecoveryRequestSchema.safeParse({ email: formData.get("email") });
+  const locale = authEntryLocale(formData.get("lang"));
+  const copy = AUTH_ENTRY_COPY[locale];
+  const result = authEntrySchemas[locale].passwordRecoveryRequestSchema.safeParse({ email: formData.get("email") });
   if (!result.success) {
-    return { status: "error", message: "Check the email address.", fieldErrors: result.error.flatten().fieldErrors };
+    return { status: "error", message: copy.checkEmailAddress, fieldErrors: result.error.flatten().fieldErrors };
   }
   const neutral: ActionState = {
     status: "success",
-    message: "If that address has a Crecy account, we’ll send a password reset link. If you don’t receive one, you can request another link.",
+    message: copy.resetLinkNeutral,
   };
 
   try {
@@ -46,7 +50,11 @@ export async function requestPasswordRecovery(_state: ActionState, formData: For
     const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
     const tokenHash = data?.properties?.hashed_token;
     if (!error && data?.user?.id && isPlausibleTokenHash(tokenHash)) {
-      await sendAuthLink({ actionType: "recovery", audience: authSurfaceFor(host), email, tokenHash });
+      const next = recoverySetupPath(formData.getAll("next"), host.kind);
+      await sendAuthLink({ actionType: "recovery", audience: authSurfaceFor(host), email, tokenHash,
+        ...(locale === "es-MX" ? { locale } : {}),
+        ...(next ? { next } : {}),
+      });
     }
   } catch {
     // Provider and account outcomes stay indistinguishable at the public request boundary.
@@ -55,20 +63,22 @@ export async function requestPasswordRecovery(_state: ActionState, formData: For
 }
 
 export async function resetPassword(_state: ActionState, formData: FormData): Promise<ActionState> {
-  const result = passwordResetSchema.safeParse({
+  const locale = authEntryLocale(formData.get("lang"));
+  const copy = AUTH_ENTRY_COPY[locale];
+  const result = authEntrySchemas[locale].passwordResetSchema.safeParse({
     flowId: formData.get("flowId"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
   });
   if (!result.success) {
-    return { status: "error", message: "Check the highlighted fields.", fieldErrors: result.error.flatten().fieldErrors };
+    return { status: "error", message: copy.checkFields, fieldErrors: result.error.flatten().fieldErrors };
   }
 
   const store = await cookies();
   const challenge = readPasswordRecovery(store);
   const expired: ActionState = {
     status: "error",
-    message: "This reset link has expired, been used, or changed. Request a new link and try again.",
+    message: copy.resetLinkExpired,
   };
   if (!challenge || challenge.flowId !== result.data.flowId) return expired;
   store.set(challenge.name, "", { ...passwordRecoveryCookieOptions(challenge.name), maxAge: 0 });
@@ -87,13 +97,15 @@ export async function resetPassword(_state: ActionState, formData: FormData): Pr
     const saved = await supabase.auth.updateUser({ password: result.data.password });
     if (saved.error) {
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
-      return { status: "error", message: "The password could not be saved. Request a new link and choose a different password." };
+      return { status: "error", message: copy.resetNotSaved };
     }
     const logout = await supabase.auth.signOut({ scope: "global" }).catch(() => null);
     endedOtherSessions = logout !== null && !logout.error;
   } catch {
-    return { status: "error", message: "We could not confirm the password change. Try signing in or request a new reset link." };
+    return { status: "error", message: copy.resetUnconfirmed };
   }
 
-  redirect(endedOtherSessions ? "/login?password_reset=1" : "/login?password_reset=1&session_notice=1");
+  const host = classifyHost((await headers()).get("host"));
+  const next = recoverySetupPath(formData.getAll("next"), host.kind);
+  redirect(authEntryPath("/login", locale, { next, password_reset: "1", session_notice: endedOtherSessions ? undefined : "1" }));
 }

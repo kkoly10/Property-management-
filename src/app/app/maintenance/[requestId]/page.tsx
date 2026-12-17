@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   Camera,
@@ -10,14 +10,26 @@ import {
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
+import { WorkOrderVisitPanel } from "@/components/operations/work-order-visit-panel";
+import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, workOrderAssignee } from "@/lib/data/maintenance";
+import { Button } from "@/components/ui/button";
+import { getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
+import { getMaintenanceWorkOrderHistory } from "@/lib/data/maintenance-work-order-history";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { historicalWorkOrderHref, historicalWorkOrderStatus } from "@/lib/operations/work-order-history-path";
+import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
+import { createClient } from "@/lib/supabase/server";
+import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
 import { AssignVendorForm } from "./assign-vendor-form";
+import { CloseUnassignedMaintenanceForm } from "./close-unassigned-maintenance-form";
 import { RecordCostForm } from "./record-cost-form";
+import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
+import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { WorkOrderActions } from "./work-order-actions";
+import { WorkOrderApprovalPanel } from "./work-order-approval-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -34,23 +46,24 @@ function priorityEmphasis(priority: string): MetricStripItem["emphasis"] {
 }
 
 export default async function OperatorMaintenanceDetailPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ requestId: string }>;
+  searchParams: Promise<{ after?: string; visitBefore?: string; workOrder?: string | string[] }>;
 }) {
   const organizationId = await getActiveOrganizationId();
-  const { requestId } = await params;
-  const [detail, directory, approvalWorkspace] = await Promise.all([
+  const [{ requestId: pathRequestId }, query] = await Promise.all([params, searchParams]);
+  const hasExactWorkOrder = query.workOrder !== undefined;
+  const exactWorkOrderId = queueRecordId(query.workOrder)?.toLowerCase();
+  const requestId = hasExactWorkOrder ? queueRecordId(pathRequestId)?.toLowerCase() : pathRequestId;
+  if (!requestId || (hasExactWorkOrder && (!organizationId || !exactWorkOrderId))) notFound();
+  const [detail, directory] = await Promise.all([
     getOperatorWorkOrderDetail(organizationId, requestId),
     getOperatorVendorDirectory(organizationId),
-    getOperatorOwnerApprovalWorkspace(organizationId),
   ]);
 
   if (detail.mode === "ready" && !detail.item) notFound();
   const item = detail.item;
-  const approvals = item?.workOrder
-    ? approvalWorkspace.items.filter((approval) => approval.workOrderId === item.workOrder?.workOrderId)
-    : [];
 
   if (detail.mode === "error" || !item) {
     return (
@@ -69,6 +82,39 @@ export default async function OperatorMaintenanceDetailPage({
   }
 
   const workOrder = item.workOrder;
+  if (exactWorkOrderId) {
+    if (detail.mode !== "ready" || item.maintenanceRequestId !== requestId || item.organizationId !== organizationId) notFound();
+    if (workOrder?.workOrderId !== exactWorkOrderId || historicalWorkOrderStatus.safeParse(workOrder.status).success) {
+      const history = await getMaintenanceWorkOrderHistory(organizationId, requestId, { kind: "detail", workOrderId: exactWorkOrderId });
+      if (history.mode === "unavailable") {
+        return <Alert variant="destructive">
+          <AlertTitle>Work order history unavailable</AlertTitle>
+          <AlertDescription>Refresh and try again.</AlertDescription>
+        </Alert>;
+      }
+      const historyHref = history.mode === "detail" && history.order.id === exactWorkOrderId
+        ? historicalWorkOrderHref(requestId, exactWorkOrderId, history.order.status) : null;
+      if (!historyHref) notFound();
+      redirect(historyHref);
+    }
+  }
+  const canAssign = item.status === "new" || item.status === "triaged"
+    || (item.status === "canceled" && item.canAssignWorkOrder !== false);
+  const disposition = detail.mode === "ready" && organizationId && !workOrder
+    ? await getUnassignedMaintenanceDisposition(organizationId, item.maintenanceRequestId)
+    : null;
+  const visitCursor = Number(query.visitBefore);
+  const visitBefore = typeof query.visitBefore === "string" && Number.isInteger(visitCursor)
+    && visitCursor >= 2 && visitCursor <= 2147483647 ? visitCursor : null;
+  const afterApprovalId = queueCursorId(query.after, "approvals");
+  const showEstimate = workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
+  const showCost = workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
+  const [approvalWorkspace, reviewAuth] = await Promise.all([
+    workOrder ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
+    detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign))
+      ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
+  ]);
+  const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const assignment = workOrderAssignee(workOrder);
   const costAmount = workOrder?.cost?.amountMinor
     ?? workOrder?.actualCostMinor
@@ -119,6 +165,9 @@ export default async function OperatorMaintenanceDetailPage({
         meta={`Reported ${new Date(item.createdAt).toLocaleString()}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            {detail.mode === "ready" ? <Button asChild variant="outline" size="sm">
+              <Link href={`/app/maintenance/${item.maintenanceRequestId}/work-orders`}>Work order history</Link>
+            </Button> : null}
             <Badge variant={item.status === "new" ? "warning" : "info"}>{label(item.status)}</Badge>
             <Badge variant="neutral">Priority · {label(item.officialPriority)}</Badge>
           </div>
@@ -181,9 +230,11 @@ export default async function OperatorMaintenanceDetailPage({
                 <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
                   <dt className="text-xs font-medium text-muted-foreground">Schedule</dt>
                   <dd className="text-sm">
-                    {workOrder.scheduledStart
-                      ? `${new Date(workOrder.scheduledStart).toLocaleString()} – ${workOrder.scheduledEnd ? new Date(workOrder.scheduledEnd).toLocaleString() : "open-ended"}`
-                      : "Not scheduled"}
+                    {workOrder.scheduledStart ? <>
+                      <time dateTime={workOrder.scheduledStart}>{formatWorkOrderVisitTime(workOrder.scheduledStart, item.propertyTimeZone)}</time>
+                      {" – "}
+                      {workOrder.scheduledEnd ? <time dateTime={workOrder.scheduledEnd}>{formatWorkOrderVisitTime(workOrder.scheduledEnd, item.propertyTimeZone)}</time> : "open-ended"}
+                    </> : "Not scheduled"}
                   </dd>
                 </div>
                 <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
@@ -219,35 +270,7 @@ export default async function OperatorMaintenanceDetailPage({
             </WorkspacePanel>
           ) : null}
 
-          {approvals.length ? (
-            <WorkspacePanel
-              title="Owner approvals"
-              description="Review the requested amounts and each owner's decision."
-              bodyClassName="p-0"
-            >
-              <div className="divide-y">
-                {approvals.map((approval) => (
-                  <div key={approval.approvalRequestId} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-6">
-                    <div>
-                      <p className="font-semibold">{approval.ownerName}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {label(approval.approvalType)}
-                        {approval.amountMinor !== null && approval.currencyCode ? ` · ${money(approval.amountMinor, approval.currencyCode)}` : ""}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Requested {new Date(approval.requestedAt).toLocaleString()}
-                        {approval.decidedAt ? ` · Decided ${new Date(approval.decidedAt).toLocaleString()}` : ""}
-                      </p>
-                      {approval.reason ? <p className="mt-2 text-sm text-muted-foreground">{approval.reason}</p> : null}
-                    </div>
-                    <Badge variant={approval.status === "approved" ? "success" : approval.status === "rejected" ? "neutral" : "warning"}>
-                      {label(approval.status)}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            </WorkspacePanel>
-          ) : null}
+          <WorkOrderApprovalPanel requestId={requestId} afterId={afterApprovalId} workspace={approvalWorkspace} />
         </div>
 
         <aside aria-label="Maintenance actions" className="order-first space-y-6 xl:order-none xl:sticky xl:top-28 xl:self-start">
@@ -261,26 +284,67 @@ export default async function OperatorMaintenanceDetailPage({
                 version={workOrder.version}
                 disabled={detail.mode !== "ready"}
               />
-              {["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost ? (
+              {detail.mode === "ready" && organizationId ? (
+                <FollowUpPanel organizationId={organizationId} kind="work_order" resourceId={workOrder.workOrderId}
+                  requestId={item.maintenanceRequestId} />
+              ) : null}
+              {detail.mode === "ready" && organizationId ? (
+                <WorkOrderVisitPanel organizationId={organizationId} workOrderId={workOrder.workOrderId}
+                  requestId={item.maintenanceRequestId} beforeVersion={visitBefore} propertyTimeZone={item.propertyTimeZone} />
+              ) : null}
+              {detail.mode === "ready" && organizationId && workOrder.cost ? (
+                <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />
+              ) : null}
+              {showEstimate ? (
+                <RecordCostForm
+                  key={`${workOrder.workOrderId}:estimate:${workOrder.version}`}
+                  workOrderId={workOrder.workOrderId}
+                  organizationId={item.organizationId}
+                  actorId={reviewActorId}
+                  version={workOrder.version}
+                  mode="estimate"
+                  defaultCurrencyCode={workOrder.currencyCode}
+                  suggestedAmountMinor={workOrder.estimatedCostMinor}
+                  disabled={detail.mode !== "ready"}
+                />
+              ) : null}
+              {showCost ? (
                 <RecordCostForm
                   workOrderId={workOrder.workOrderId}
                   organizationId={item.organizationId}
+                  actorId={reviewActorId}
                   version={workOrder.version}
-                  approvalOnly={workOrder.status === "awaiting_approval"}
+                  mode={workOrder.status === "awaiting_approval" ? "cost-approval" : "cost"}
                   defaultCurrencyCode={workOrder.currencyCode}
                   suggestedAmountMinor={workOrder.actualCostMinor ?? workOrder.estimatedCostMinor}
                   disabled={detail.mode !== "ready"}
                 />
               ) : null}
             </>
-          ) : (
+          ) : canAssign ? (
             <AssignVendorForm
               maintenanceRequestId={item.maintenanceRequestId}
               organizationId={item.organizationId}
+              actorId={reviewActorId}
               vendors={directory.vendors}
               disabled={detail.mode !== "ready"}
             />
-          )}
+          ) : null}
+          {disposition?.canClose && organizationId ? <CloseUnassignedMaintenanceForm
+            key={disposition.version}
+            organizationId={organizationId}
+            requestId={item.maintenanceRequestId}
+            version={disposition.version}
+            operationKey={crypto.randomUUID()}
+          /> : null}
+          {disposition?.receipt ? <WorkspacePanel
+            title="Closed without a work order"
+            description={`Recorded ${new Date(disposition.receipt.recordedAt).toLocaleString()}`}
+            bodyClassName="space-y-2 p-5"
+          >
+            <p className="text-sm font-semibold">{unassignedDispositionLabels[disposition.receipt.disposition]}</p>
+            {disposition.receipt.reason ? <p className="whitespace-pre-wrap break-words text-sm">{disposition.receipt.reason}</p> : null}
+          </WorkspacePanel> : null}
         </aside>
       </div>
     </div>

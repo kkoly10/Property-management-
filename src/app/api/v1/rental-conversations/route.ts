@@ -3,7 +3,8 @@ import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { scheduleCriticalRentalMail } from "@/lib/notifications/rental-fast-mail";
-import { conversationMessageInput, conversationReference, conversationState, conversationToken,
+import { mixedHomeInventoryCode } from "@/lib/tenancies/rental-inventory";
+import { conversationHistoryPage, conversationMessageInput, conversationReference, conversationState, conversationToken,
   prospectTourReference, prospectTourState } from "@/lib/rental-conversation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rentalTourLocalTimeSchema } from "@/lib/validation/rental-tour";
@@ -32,6 +33,16 @@ export async function GET(request: NextRequest) {
   if (reference && !reference.success) return unavailable();
   try {
     const client = createAdminClient();
+    const before = request.nextUrl.searchParams.get("before");
+    if (before !== null) {
+      if (!reference?.success || !z.uuid().safeParse(before).success) return unavailable();
+      const { data, error } = await client.rpc("get_rental_prospect_conversation_history", {
+        p_session: session.data, p_expected_reference: reference.data, p_before_id: before,
+      });
+      const page = conversationHistoryPage.safeParse(data);
+      if (error) return response({ error: "Older replies are temporarily unavailable." }, 503);
+      return page.success ? response(page.data) : unavailable();
+    }
     const { data } = await client.rpc("access_rental_conversation", {
       p_session: session.data, ...(reference?.success ? { p_expected_reference: reference.data } : {}),
     });
@@ -90,6 +101,9 @@ export async function POST(request: NextRequest) {
         p_action: input.action === "tour-cancel" ? "cancel" : "reschedule", p_operation: input.operation,
         ...(input.action === "tour-reschedule" ? { p_preferences: input.preferences } : {}),
       });
+      if (error?.message === "WORKSPACE_NEW_WORK_UNAVAILABLE" || error?.message === mixedHomeInventoryCode) {
+        return response({ error: "This tour is no longer open for new times." }, 409);
+      }
       if (error?.message === "TOUR_CHANGE_WAIT") return response({ error: "Wait a moment before proposing new times again." }, 409);
       if (error?.code === "40001" || error?.code === "23505") return response({ error: "This tour changed. Reload it and try again." }, 409);
       if (error?.code === "23514") return response({ error: "This tour can no longer be changed this way." }, 409);

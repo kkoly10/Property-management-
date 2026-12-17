@@ -62,6 +62,28 @@ export const rentalListingStatusSchema = z.object({
   status: z.enum(["published", "paused", "closed"]),
 }).strict();
 
+export const rentalListingPublishActorHeader = "x-crecy-expected-actor";
+export const rentalListingPublishReceiptHeader = "x-crecy-listing-publication-receipt";
+export const rentalListingPublishRejectionHeader = "x-crecy-listing-publication-rejected";
+export const rentalListingStatusReceiptSchema = z.object({
+  listingId: z.uuid(), publicId: z.uuid(),
+  status: z.enum(["draft", "published", "paused", "closed"]),
+  visibility: z.enum(["unlisted", "discoverable"]), version: z.number().int().positive(),
+});
+export const rentalListingPublicationReceiptSchema = rentalListingStatusReceiptSchema.extend({
+  status: z.literal("published"), visibility: z.literal("unlisted"),
+});
+export type RentalListingPublicationReceipt = z.infer<typeof rentalListingPublicationReceiptSchema>;
+export const rentalListingPublicationTargetSchema = z.object({
+  organizationId: z.uuid(), unitId: z.uuid(), listingId: z.uuid(), actorId: z.uuid(),
+}).strict();
+export type RentalListingPublicationTarget = z.infer<typeof rentalListingPublicationTargetSchema>;
+export const rentalListingPublicationStateSchema = rentalListingStatusReceiptSchema.extend({
+  availableOn: z.iso.date(),
+  inventoryBlocked: z.boolean().optional(),
+});
+export type RentalListingPublicationState = z.infer<typeof rentalListingPublicationStateSchema>;
+
 export const rotateRentalListingSchema = z.object({
   organizationId: z.uuid(),
   listingId: z.uuid(),

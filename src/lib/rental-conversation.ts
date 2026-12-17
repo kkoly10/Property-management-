@@ -20,14 +20,23 @@ export const prospectTourState = z.object({
 });
 export type ProspectTourState = z.infer<typeof prospectTourState>;
 
+const messageSchema = z.object({
+  id: z.uuid(), author: z.enum(["landlord", "renter"]), body: z.string(), createdAt: z.string(),
+});
+
+export const conversationHistoryPage = z.object({
+  messages: z.array(messageSchema).max(40),
+  nextId: z.uuid().nullable(),
+});
+
 export const conversationState = z.object({
   reference: conversationReference,
   canReply: z.boolean(),
   originalQuestion: z.string().nullable(),
   tour: prospectTourState.optional(),
-  messages: z.array(z.object({
-    id: z.uuid(), author: z.enum(["landlord", "renter"]), body: z.string(), createdAt: z.string(),
-  })).max(100),
+  messages: z.array(messageSchema).max(100),
+  total: z.number().int().nonnegative(),
+  nextId: z.uuid().nullable(),
 });
 
 export type RentalConversationState = z.infer<typeof conversationState>;

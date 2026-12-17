@@ -1,25 +1,24 @@
 import Link from "next/link";
 import { ArrowRight, MessageSquareText } from "lucide-react";
+import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ConversationSummary } from "@/lib/data/messaging";
+import { portalHref } from "@/lib/portal-href";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-
-const timestamp = (value: string) => new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-}).format(new Date(value));
+import { conversationStatus, conversationTimestamp } from "./living-message-copy";
 
 export function ConversationList({
   items,
   routeBase,
   presentation = "default",
+  readLocale = "en-US",
 }: {
   items: ConversationSummary[];
   routeBase: string;
   presentation?: "default" | "living" | "owner";
+  readLocale?: AuthEntryLocale;
 }) {
+  const spanish = readLocale === "es-MX";
   if (!items.length) {
     if (presentation === "owner") {
       return (
@@ -35,8 +34,10 @@ export function ConversationList({
       return (
         <div className="rounded-[1.05rem] border bg-card px-6 py-12 text-center">
           <MessageSquareText aria-hidden="true" className="mx-auto h-7 w-7 text-primary" />
-          <h2 className="mt-4 font-semibold">No conversations yet</h2>
-          <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">Messages from your property team will appear here when a conversation is connected to your home.</p>
+          <h2 className="mt-4 font-semibold">{spanish ? "Aún no hay conversaciones" : "No conversations yet"}</h2>
+          <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{spanish
+            ? "Aquí aparecerán los mensajes del equipo que administra tu vivienda."
+            : "Messages from your property team will appear here when a conversation is connected to your home."}</p>
         </div>
       );
     }
@@ -81,7 +82,7 @@ export function ConversationList({
               </div>
               <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">{item.latestMessage?.bodyText ?? "No messages recorded"}</p>
               <div className="flex items-center justify-between gap-3 md:justify-end">
-                <time className="text-xs text-muted-foreground">{timestamp(item.updatedAt)}</time>
+                <time className="text-xs text-muted-foreground">{conversationTimestamp(item.updatedAt)}</time>
                 <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
               </div>
             </Link>
@@ -98,16 +99,16 @@ export function ConversationList({
           {items.map((item) => (
             <Link
               key={item.conversationId}
-              href={`${routeBase}/${item.conversationId}`}
+              href={portalHref(`${routeBase}/${item.conversationId}`, readLocale)}
               className="group grid gap-3 px-5 py-5 transition-colors hover:bg-[var(--brand-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-6"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate font-semibold tracking-[-0.01em] group-hover:text-primary">{item.audienceLabel}</h2>
-                  {item.status !== "open" ? <Badge variant="neutral">{item.status}</Badge> : null}
+                  {item.status !== "open" ? <Badge variant="neutral">{conversationStatus(item.status, readLocale)}</Badge> : null}
                 </div>
-                <p className="mt-1 truncate text-sm text-foreground/80">{item.latestMessage?.bodyText ?? "No messages yet"}</p>
-                <p className="mt-2 text-xs text-muted-foreground">{item.propertyName ?? item.subject} · {timestamp(item.updatedAt)}</p>
+                <p className="mt-1 truncate text-sm text-foreground/80">{item.latestMessage?.bodyText ?? (spanish ? "Aún no hay mensajes" : "No messages yet")}</p>
+                <p className="mt-2 text-xs text-muted-foreground">{item.propertyName ?? item.subject} · {conversationTimestamp(item.updatedAt, readLocale)}</p>
               </div>
               <ArrowRight aria-hidden="true" className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
             </Link>
@@ -142,7 +143,7 @@ export function ConversationList({
                   {item.latestMessage?.bodyText ?? "No messages yet"}
                 </p>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {item.propertyName ?? item.subject} · {timestamp(item.updatedAt)}
+                  {item.propertyName ?? item.subject} · {conversationTimestamp(item.updatedAt)}
                 </p>
               </div>
               <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />

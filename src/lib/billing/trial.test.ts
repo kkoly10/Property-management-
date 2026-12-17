@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { GROWTH_TRIAL_DAYS, growthTrialLabel } from "./trial";
 
 describe("the Growth trial length", () => {
@@ -26,10 +27,8 @@ describe("the Growth trial length", () => {
     expect(Number(declared![1])).toBe(GROWTH_TRIAL_DAYS);
   });
 
-  it("is not advertised as a hardcoded number anywhere in the onboarding surface", () => {
-    // Copy that hardcodes the number is how the two drifted in the first place.
-    const page = readFileSync(resolve(__dirname, "../../app/onboarding/organization/page.tsx"), "utf8");
-    expect(page).not.toMatch(/14 days/);
-    expect(page).toContain("growthTrialLabel");
+  it("displays the provisioned trial length in both workspace setup languages", () => {
+    expect(WORKSPACE_SETUP_COPY["en-US"].trialBadge).toBe(`Growth trial · ${growthTrialLabel}`);
+    expect(WORKSPACE_SETUP_COPY["es-MX"].trialBadge).toBe(`Prueba de Growth · ${GROWTH_TRIAL_DAYS} días`);
   });
 });

@@ -87,6 +87,7 @@ export function PrivateRentalConversation({ initialReference }: { initialReferen
             }).catch(() => {});
           }} /> : null}
           <RentalConversationThread key={thread.reference} state={thread} showQuestion
+            loadEarlier={(before) => conversationRequest(`${endpoint}?${new URLSearchParams({ ref: thread.reference, before })}`)}
             onReply={async (body, operation) => {
               const updated = await conversationRequest(endpoint, { action: "reply", body, operation, reference: thread.reference });
               if (!readHash() && new URLSearchParams(window.location.search).get("ref") === thread.reference) receive(updated);
