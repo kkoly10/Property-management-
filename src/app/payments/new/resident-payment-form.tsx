@@ -15,6 +15,22 @@ type Method = "card" | "bank";
 type SessionResponse = { checkoutUrl?: string; error?: string; code?: string };
 const toMinor = (value: string) => { const number = Number(value); return Number.isFinite(number) && Number.isSafeInteger(Math.round(number * 100)) ? Math.round(number * 100) : null; };
 const toMajor = (amountMinor: number) => (amountMinor / 100).toFixed(2);
+const balanceOf = (option?: ResidentPaymentSessionOption) => option?.charges.reduce((total, charge) => total + charge.remainingMinor, 0) ?? 0;
+
+/**
+ * Spread a payment across open charges oldest-due first, never past a charge's remaining amount.
+ * Any amount left over stays unallocated, so an overpayment is caught before checkout instead of
+ * being silently dropped.
+ */
+function oldestFirst(option: ResidentPaymentSessionOption | undefined, amountMinor: number | null) {
+  let left = amountMinor && amountMinor > 0 ? amountMinor : 0;
+  const ordered = [...(option?.charges ?? [])].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return Object.fromEntries(ordered.flatMap((charge) => {
+    const applied = Math.min(left, charge.remainingMinor);
+    left -= applied;
+    return applied > 0 ? [[charge.chargeId, toMajor(applied)]] : [];
+  }));
+}
 
 function PaymentStep({
   number,
@@ -63,8 +79,13 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
   const initialMethod = retry && initialOption?.availableMethods.includes(retry.method) ? retry.method : initialOption?.availableMethods[0] ?? "card";
   const [tenancyId, setTenancyId] = useState(initialOption?.tenancyId ?? "");
   const selected = options.find((option) => option.tenancyId === tenancyId);
-  const [amount, setAmount] = useState(initialAmountMinor > 0 ? toMajor(initialAmountMinor) : "");
-  const [allocations, setAllocations] = useState<Record<string, string>>(initialAllocations);
+  const initialBalanceMinor = balanceOf(initialOption);
+  const [amount, setAmount] = useState(initialAmountMinor > 0 ? toMajor(initialAmountMinor)
+    : initialBalanceMinor > 0 ? toMajor(initialBalanceMinor) : "");
+  // A retry restores the exact split the resident chose last time; otherwise the payment is applied
+  // oldest-due first and the per-charge split is an opt-in.
+  const [customizing, setCustomizing] = useState(initialAmountMinor > 0);
+  const [customAllocations, setAllocations] = useState<Record<string, string>>(initialAllocations);
   const [method, setMethod] = useState<Method>(initialMethod);
   const [authorized, setAuthorized] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -72,6 +93,8 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
   const [error, setError] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
   const amountMinor = toMinor(amount);
+  const balanceMinor = balanceOf(selected);
+  const allocations = customizing ? customAllocations : oldestFirst(selected, amountMinor);
   const parsedAllocations = Object.entries(allocations).flatMap(([chargeId, value]) => {
     const allocationMinor = toMinor(value);
     return allocationMinor && allocationMinor > 0 ? [{ chargeId, amountMinor: allocationMinor }] : [];
@@ -86,17 +109,30 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
 
   function selectTenancy(nextTenancyId: string) {
     const next = options.find((option) => option.tenancyId === nextTenancyId);
+    const nextBalanceMinor = balanceOf(next);
     setTenancyId(nextTenancyId);
-    setAmount("");
+    setAmount(nextBalanceMinor > 0 ? toMajor(nextBalanceMinor) : "");
     setAllocations({});
+    setCustomizing(false);
     setMethod(next?.availableMethods[0] ?? "card");
     setAuthorized(false);
+    changed();
+  }
+
+  function toggleCustomizing() {
+    // Opening the split starts from the oldest-first split the resident was already looking at.
+    if (!customizing) setAllocations(oldestFirst(selected, amountMinor));
+    setCustomizing(!customizing);
     changed();
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || disabled) return;
+    if (!customizing && amountMinor && amountMinor > balanceMinor) {
+      setError(copy.overBalance(money(balanceMinor, selected.currencyCode)));
+      return;
+    }
     if (!amountMinor || amountMinor !== allocatedMinor) {
       setError(copy.allocationError);
       return;
@@ -165,7 +201,7 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
         <PaymentStep
           number="01"
           title={copy.amounts}
-          description={copy.amountsDetail}
+          description={customizing ? copy.amountsCustomDetail : copy.amountsDetail}
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -194,10 +230,17 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
                     <p className="text-sm font-semibold">{charge.description}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{copy.chargeDue(dueDate(charge.dueDate), money(charge.remainingMinor, selected.currencyCode))}</p>
                   </div>
-                  <div>
-                    <Label className="mb-2 block text-xs font-medium text-muted-foreground sm:sr-only" htmlFor={`resident-allocation-${charge.chargeId}`}>{copy.applyTo(charge.description)}</Label>
-                    <Input id={`resident-allocation-${charge.chargeId}`} inputMode="decimal" placeholder="0.00" value={allocations[charge.chargeId] ?? ""} disabled={disabled || pending} onChange={(event) => { setAllocations((current) => ({ ...current, [charge.chargeId]: event.target.value })); changed(); }} />
-                  </div>
+                  {customizing ? (
+                    <div>
+                      <Label className="mb-2 block text-xs font-medium text-muted-foreground sm:sr-only" htmlFor={`resident-allocation-${charge.chargeId}`}>{copy.applyTo(charge.description)}</Label>
+                      <Input id={`resident-allocation-${charge.chargeId}`} inputMode="decimal" placeholder="0.00" value={customAllocations[charge.chargeId] ?? ""} disabled={disabled || pending} onChange={(event) => { setAllocations((current) => ({ ...current, [charge.chargeId]: event.target.value })); changed(); }} />
+                    </div>
+                  ) : (
+                    <p className="text-sm sm:text-right">
+                      <span className="sr-only sm:hidden">{copy.applyTo(charge.description)}: </span>
+                      <span data-financial-value className="font-semibold">{money(toMinor(allocations[charge.chargeId] ?? "0") ?? 0, selected.currencyCode)}</span>
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -206,6 +249,9 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
               <span data-financial-value className="font-semibold">{money(allocatedMinor, selected?.currencyCode ?? "USD")} / {money(amountMinor ?? 0, selected?.currencyCode ?? "USD")}</span>
             </div>
           </div>
+          <Button type="button" variant="ghost" size="sm" className="mt-2 -ml-2 text-primary" disabled={disabled || pending} aria-expanded={customizing} onClick={toggleCustomizing}>
+            {customizing ? copy.useOldestFirst : copy.changeSplit}
+          </Button>
         </PaymentStep>
 
         <PaymentStep

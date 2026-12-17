@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ResidentPaymentRetryContext, ResidentPaymentSessionOption } from "@/lib/data/finance";
 import { ResidentPaymentForm } from "./resident-payment-form";
@@ -28,6 +28,37 @@ const retry: ResidentPaymentRetryContext = {
 };
 
 afterEach(cleanup);
+
+describe("ResidentPaymentForm amount", () => {
+  const twoCharges: ResidentPaymentSessionOption = { ...option, charges: [
+    { chargeId: "30000000-0000-4000-8000-000000000013", description: "December rent", dueDate: "2026-12-01", amountMinor: 135000, remainingMinor: 135000 },
+    { chargeId: "30000000-0000-4000-8000-000000000003", description: "November rent", dueDate: "2026-11-01", amountMinor: 135000, remainingMinor: 50000 },
+  ] };
+
+  it("fills in the balance and applies a smaller amount to the oldest charge first", () => {
+    render(<ResidentPaymentForm options={[twoCharges]} disabled={false} />);
+
+    const amount = screen.getByLabelText("Payment amount (USD)");
+    expect(amount).toHaveValue("1850.00");
+    expect(screen.getByText("$1,850.00 / $1,850.00")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Apply to November rent")).not.toBeInTheDocument();
+
+    fireEvent.change(amount, { target: { value: "600" } });
+    expect(screen.getByText("$600.00 / $600.00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change how it’s applied" }));
+    expect(screen.getByLabelText("Apply to November rent")).toHaveValue("500.00");
+    expect(screen.getByLabelText("Apply to December rent")).toHaveValue("100.00");
+  });
+
+  it("stops an amount larger than the balance before checkout", () => {
+    render(<ResidentPaymentForm options={[twoCharges]} disabled={false} locale="es-MX" />);
+
+    fireEvent.change(screen.getByLabelText("Importe del pago (USD)"), { target: { value: "2000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar pago" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Es más de lo que debes.");
+  });
+});
 
 describe("ResidentPaymentForm retry", () => {
   it("prefills a new attempt without exceeding the charge amount still available", () => {
