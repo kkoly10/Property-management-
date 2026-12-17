@@ -43,9 +43,9 @@ it("localizes manual, import and continue-later handoffs without changing the se
   expect(new FormData(propertyForm).get("revision")).toBe("0");
   expect(screen.getByRole("button", { name: "Guarda el borrador de la propiedad" })).toBeEnabled();
   expect(getAssistedCase).toHaveBeenCalledExactlyOnceWith(active.organizationId);
-  expect(screen.getByText(/Verifica tu autenticador/)).toBeVisible();
-  expect(screen.queryByText(/no tiene una evaluación vinculada/)).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Abre la configuración de implementación asistida" })).toHaveAttribute("href", "/settings/assisted-implementation");
+  // First-run setup never asks for an authenticator.
+  expect(screen.queryByText(/autenticador/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Implementación asistida" })).not.toBeInTheDocument();
 });
 
 it.each([
@@ -123,15 +123,22 @@ it("retains the disconnected preview without reading a workspace draft", async (
 });
 
 it.each([
-  [{ mode: "ready", workspaceCase: null }, /aún no tiene una evaluación vinculada/],
   [{ mode: "ready", workspaceCase: { acceptingValidation: true } }, /acepta validaciones de importación/],
   [{ mode: "ready", workspaceCase: { acceptingValidation: false } }, /consulta.*historial de la evaluación vinculada/],
-  [{ mode: "forbidden" }, /Un propietario del espacio de trabajo puede consultar/],
-  [{ mode: "error" }, /No pudimos consultar el estado/],
-] satisfies [unknown, RegExp][])("uses the returned assisted state without inventing an unavailable claim", async (state, message) => {
+] satisfies [unknown, RegExp][])("shows a linked assessment's status with a link to its settings", async (state, message) => {
   getAssistedCase.mockResolvedValue(state);
   render(await PropertyOnboardingPage(spanish));
   expect(screen.getByText(message)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abre la configuración de implementación asistida" })).toHaveAttribute("href", "/settings/assisted-implementation");
+});
+
+it.each([
+  { mode: "ready", workspaceCase: null }, { mode: "mfa" }, { mode: "forbidden" }, { mode: "error" },
+])("shows no assisted implementation panel when nothing is linked or it cannot be read ($mode)", async (state) => {
+  getAssistedCase.mockResolvedValue(state);
+  render(await PropertyOnboardingPage(spanish));
+  expect(screen.queryByRole("heading", { name: "Implementación asistida" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Crea la propiedad" })).toBeVisible();
 });
 
 it("keeps the exact current validation status without showing the assisted assessment or import identifiers", async () => {

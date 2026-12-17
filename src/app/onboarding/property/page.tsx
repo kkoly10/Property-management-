@@ -16,26 +16,25 @@ export const dynamic = "force-dynamic";
 type PortfolioSetupCopy = (typeof PORTFOLIO_SETUP_COPY)[keyof typeof PORTFOLIO_SETUP_COPY];
 const manualSetupAnchor = "manual-property-setup";
 
-function AssistedImplementationStatus({ state, copy }: {
-  state: Awaited<ReturnType<typeof getAssistedWorkspaceCase>>;
-  copy: PortfolioSetupCopy;
-}) {
-  const item = state.mode === "ready" ? state.workspaceCase : null;
-  const outcome = {
-    ready: item ? item.acceptingValidation ? copy.assistedCurrent : copy.assistedHistorical : copy.assistedUnlinked,
-    mfa: copy.assistedMfa,
-    forbidden: copy.assistedForbidden,
-    error: copy.assistedError,
-  }[state.mode];
+type AssistedWorkspaceCase = NonNullable<Extract<Awaited<ReturnType<typeof getAssistedWorkspaceCase>>, { mode: "ready" }>["workspaceCase"]>;
 
+/**
+ * Shown only when this workspace really has a linked implementation assessment.
+ *
+ * First-run setup must not ask for an authenticator. The status read needs MFA, and every other
+ * outcome (no assessment, MFA not verified yet, not an owner, read failed) used to put a panel here
+ * telling a brand-new operator to "verify your authenticator" for a feature most of them never use.
+ * Those operators now see nothing; the full status stays in assisted implementation settings.
+ */
+function AssistedImplementationStatus({ item, copy }: { item: AssistedWorkspaceCase; copy: PortfolioSetupCopy }) {
   return <section className="space-y-2 rounded-md border p-4" aria-labelledby="portfolio-assistance-heading">
     <h2 id="portfolio-assistance-heading" className="font-semibold">{copy.assisted}</h2>
-    <p className="text-sm text-muted-foreground">{outcome}</p>
-    {item?.latestValidation ? <p className="text-sm text-muted-foreground">
+    <p className="text-sm text-muted-foreground">{item.acceptingValidation ? copy.assistedCurrent : copy.assistedHistorical}</p>
+    {item.latestValidation ? <p className="text-sm text-muted-foreground">
       {item.latestValidation.current ? copy.validationCurrent : copy.validationChanged}
     </p> : null}
-    {state.mode !== "forbidden" ? <Link href="/settings/assisted-implementation" prefetch={false}
-      className="inline-block text-sm font-semibold text-primary underline underline-offset-4">{copy.assistedSettings}</Link> : null}
+    <Link href="/settings/assisted-implementation" prefetch={false}
+      className="inline-block text-sm font-semibold text-primary underline underline-offset-4">{copy.assistedSettings}</Link>
   </section>;
 }
 
@@ -50,7 +49,8 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
   ]);
   const draftUnavailable = active !== null && setup.mode === "ready" && draft === null;
   const professional = active?.customerPath !== "self_managing";
-  const assisted = active && professional && setup.books.length ? await getAssistedWorkspaceCase(active.organizationId) : null;
+  const assistedState = active && professional && setup.books.length ? await getAssistedWorkspaceCase(active.organizationId) : null;
+  const assisted = assistedState?.mode === "ready" ? assistedState.workspaceCase : null;
   return (
     <Card lang={locale}>
       <CardHeader className="border-b">
@@ -80,7 +80,7 @@ export default async function PropertyOnboardingPage({ searchParams }: { searchP
                 {active ? <p className="text-sm text-muted-foreground">{copy.laterDescription}</p> : null}
               </div>
             ) : null}
-            {assisted ? <AssistedImplementationStatus state={assisted} copy={copy} /> : null}
+            {assisted ? <AssistedImplementationStatus item={assisted} copy={copy} /> : null}
             <section id={manualSetupAnchor} tabIndex={-1} className="space-y-2">
               {professional ? <h2 className="font-semibold">{copy.manualHeading}</h2> : null}
               {draftUnavailable ? (
