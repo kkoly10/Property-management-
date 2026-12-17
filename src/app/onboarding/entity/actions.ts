@@ -85,9 +85,13 @@ export async function createEntityBookAction(previous: EntitySetupActionState, f
       p_operation_key: create.data.idempotencyKey,
     });
 
-    if (error) return { status: "error", revision, message: setupError(error.message, copy), requestId: crypto.randomUUID() };
-  } catch {
-    return { status: "error", revision, message: copy.unexpected, requestId: crypto.randomUUID() };
+    if (error) {
+      if (setupError(error.message, copy) === copy.unconfirmed) console.error("Entity and book setup failed", { code: error.code, message: error.message });
+      return { status: "error", revision, message: setupError(error.message, copy) };
+    }
+  } catch (error) {
+    console.error("Entity and book setup threw", error);
+    return { status: "error", revision, message: copy.unexpected };
   }
 
   redirect(locale === "es-MX" ? "/onboarding/property?lang=es-MX" : "/onboarding/property");
