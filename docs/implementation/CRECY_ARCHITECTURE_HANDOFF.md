@@ -12,6 +12,12 @@ before extending the implementation. [Agent rules](../../AGENTS.md) ·
 
 ## Evidence already available
 
+Cloud receipts use their original revision IDs. The GitHub history uses the
+account's no-reply address in place of its protected commit email, with
+identical trees and preserved ancestry. The GitHub equivalent of the
+qualified application is `27fa9f357ae30e57d55235e6c84273a23b56f542`.
+[Cloud-to-GitHub revision map](./CRECY_BUILDOUT_COMMIT_MAP.tsv)
+
 | Scope | Evidence |
 |---|---|
 | Application and connected browser | `bbab527` passed 2,641 unit tests in 355 files, TypeScript, scoped lint, migration and schedule checks, 25 required connected cases plus the focused inspection case, four PostgreSQL readbacks, and configured HTTPS at 390px and 1280px. [Connected report](./CONNECTED_E2E_VERIFICATION_REPORT.md#inspection-comparison-recovery-on-292-migrations) |
