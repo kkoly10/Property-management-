@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Mail } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { loginAction, requestSignInLinkAction } from "@/app/(auth)/login/actions";
+import { loginAction, requestSignInLinkAction, type LoginActionState } from "@/app/(auth)/login/actions";
 import { FieldError } from "@/components/forms/field-error";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/lib/actions/state";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import { authEntryPath, type AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { UNCONFIRMED_EMAIL_COPY } from "./unconfirmed-email-copy";
 
 /**
  * Two ways in, because one of them was impossible for a whole class of user.
@@ -26,8 +27,9 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
   resumeSignup?: boolean;
 }) {
   const copy = AUTH_ENTRY_COPY[locale];
+  const unconfirmed = UNCONFIRMED_EMAIL_COPY[locale];
   const [mode, setMode] = useState<"password" | "link">(resumeSignup ? "link" : "password");
-  const [state, action] = useActionState(loginAction, initialActionState);
+  const [state, action] = useActionState<LoginActionState, FormData>(loginAction, initialActionState);
   const [linkState, linkAction] = useActionState(requestSignInLinkAction, initialActionState);
   const [email, setEmail] = useState("");
   const emailInput = useRef<HTMLInputElement>(null);
@@ -97,11 +99,20 @@ export function LoginForm({ locale, next, emailLabel, showTrialLink, resumeSignu
     <form key="password" action={action} className="space-y-5" noValidate>
       <input type="hidden" name="next" value={target} />
       <input type="hidden" name="lang" value={locale} />
-      {state.status === "error" ? (
+      {state.status === "error" && state.unconfirmedEmail ? (
+        <Alert ref={feedback} tabIndex={-1} variant="warning">
+          <Mail aria-hidden="true" className="h-5 w-5" />
+          <AlertTitle>{unconfirmed.title}</AlertTitle>
+          <AlertDescription>
+            <p>{state.message}</p>
+            <button type="button" onClick={() => switchMode("link")} className="mt-2 font-semibold underline underline-offset-4">{unconfirmed.action}</button>
+          </AlertDescription>
+        </Alert>
+      ) : state.status === "error" ? (
         <Alert ref={feedback} tabIndex={-1} variant="destructive">
           <AlertCircle aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>{copy.signInFailed}</AlertTitle>
-          <AlertDescription>{state.message}{state.requestId ? ` ${copy.request} ${state.requestId}.` : ""}</AlertDescription>
+          <AlertDescription>{state.message}</AlertDescription>
         </Alert>
       ) : null}
       <div>

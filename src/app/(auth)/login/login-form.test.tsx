@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loginAction, requestSignInLinkAction } from "@/app/(auth)/login/actions";
 import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import { LoginForm } from "./login-form";
+import { UNCONFIRMED_EMAIL_COPY } from "./unconfirmed-email-copy";
 
 vi.mock("@/app/(auth)/login/actions", () => ({ loginAction: vi.fn(), requestSignInLinkAction: vi.fn() }));
 
@@ -59,6 +60,24 @@ describe("choosing a sign-in method", () => {
 
     expect(screen.getByRole("textbox", { name: "Work email" })).toHaveFocus();
     expect(screen.getByRole("alert")).toBeVisible();
+  });
+
+  it.each(["en-US", "es-MX"] as const)("offers the %s email link when the password is right but the email is unconfirmed", async (locale) => {
+    const copy = AUTH_ENTRY_COPY[locale];
+    const unconfirmed = UNCONFIRMED_EMAIL_COPY[locale];
+    vi.mocked(loginAction).mockResolvedValueOnce({ status: "error", message: unconfirmed.message, unconfirmedEmail: true });
+    render(<LoginForm locale={locale} emailLabel="Email" showTrialLink />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Email" }), { target: { value: "fixture@example.invalid" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.signIn }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(unconfirmed.title);
+    expect(alert).not.toHaveTextContent(copy.signInFailed);
+
+    fireEvent.click(screen.getByRole("button", { name: unconfirmed.action }));
+    const linkEmail = screen.getByRole("textbox", { name: copy.email });
+    expect(linkEmail).toHaveFocus();
+    expect(linkEmail).toHaveValue("fixture@example.invalid");
   });
 
   it("keeps the invite-only surface gated when switching sign-in methods", () => {
