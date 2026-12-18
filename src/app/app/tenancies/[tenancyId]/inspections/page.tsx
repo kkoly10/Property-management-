@@ -32,7 +32,7 @@ export default async function ConditionInspectionsPage({ params, searchParams }:
   const context = await getOrganizationContext();
   const path = `/app/tenancies/${tenancyId.data}/inspections`;
   const header = <header className="space-y-2">
-    <Button asChild variant="ghost"><Link href={`/app/tenancies/${tenancyId.data}/closeout`}>Back to tenancy</Link></Button>
+    <Button asChild variant="ghost"><Link href={`/app/tenancies/${tenancyId.data}`}>Back to tenancy</Link></Button>
     <h1 className="text-3xl font-semibold tracking-tight">Condition inspections</h1>
   </header>;
   if (context.state !== "active") return <div className="space-y-4">{header}<p>Open the workspace for this tenancy.</p></div>;

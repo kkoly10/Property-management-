@@ -4,7 +4,9 @@ import { ArrowLeft, CircleAlert, FileSignature } from "lucide-react";
 import { ExistingLeaseForm } from "@/app/app/leases/record/existing-lease-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { z } from "zod";
 import { getExistingLeaseOptionsPage } from "@/lib/data/leasing";
+import { getSignedAgreementRenters } from "@/lib/data/rental-agreements";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { leaseSourceRequest, resolveLeaseSources, type ReadLeaseSourcePage } from "./lease-source-state";
@@ -15,7 +17,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Record a lease" };
 
 export default async function RecordExistingLeasePage({ searchParams }: {
-  searchParams: Promise<{ propertyId?: string | string[]; unitId?: string | string[]; versionId?: string | string[] }>;
+  searchParams: Promise<{ propertyId?: string | string[]; unitId?: string | string[]; versionId?: string | string[]; agreementId?: string | string[] }>;
 }) {
   const [context, query] = await Promise.all([getOrganizationContext(), searchParams]);
   const requested = leaseSourceRequest(query);
@@ -28,6 +30,12 @@ export default async function RecordExistingLeasePage({ searchParams }: {
     const result = await getExistingLeaseOptionsPage(organizationId, input);
     return result.mode === "ready" || result.mode === "setup" ? result : null;
   };
+  const agreementId = z.uuid().safeParse(query.agreementId);
+  const signed = organizationId && options.mode === "ready" && agreementId.success
+    ? await getSignedAgreementRenters(organizationId, agreementId.data) : null;
+  // Only start from the agreement when the page is set up for that exact agreement's unit and signed PDF.
+  const signedRenters = signed && signed.propertyId === requested.propertyId && signed.unitId === requested.unitId
+    && signed.sourceVersionId === requested.versionId ? signed.lessees : undefined;
   const [initial, actorId] = await Promise.all([
     resolveLeaseSources(options.mode === "ready" || options.mode === "setup" ? options : null, requested, read),
     options.mode === "ready" ? draftActorId() : null,
@@ -45,8 +53,8 @@ export default async function RecordExistingLeasePage({ searchParams }: {
       {options.mode === "setup" ? <Alert variant="info"><CircleAlert className="h-5 w-5" /><AlertTitle>Workflow preview</AlertTitle><AlertDescription>Connect Supabase to activate the sample tenancy. Draft fields still demonstrate the complete operator flow.</AlertDescription></Alert> : null}
       {options.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>We couldn&apos;t load your properties</AlertTitle><AlertDescription>Refresh the page to try again.</AlertDescription></Alert> : null}
       {options.mode === "ready" && !options.scopeUnavailable && !options.total ? <Alert><CircleAlert className="h-5 w-5" /><AlertTitle>No property is ready for a lease yet</AlertTitle><AlertDescription>You need an active property with its books set up, and permission to manage leases there.</AlertDescription></Alert> : null}
-      <ExistingLeaseForm key={[organizationId, actorId, requested.propertyId, requested.unitId, requested.versionId].join("/")}
-        organizationId={organizationId} actorId={actorId} initial={initial} requested={requested} preview={preview} />
+      <ExistingLeaseForm key={[organizationId, actorId, requested.propertyId, requested.unitId, requested.versionId, signedRenters ? agreementId.data : ""].join("/")}
+        organizationId={organizationId} actorId={actorId} initial={initial} requested={requested} preview={preview} signedRenters={signedRenters} />
     </div>
   );
 }

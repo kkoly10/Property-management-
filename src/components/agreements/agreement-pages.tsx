@@ -224,7 +224,8 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
             <Button asChild><Link href={`/app/rentals/${filing.unitId}/setup?setupId=${filing.applicationSetupId}`}>Continue application lease setup</Link></Button>
           ) : <p className="text-sm">The original application lease setup is unavailable to this account.</p>
           : <Button asChild><Link href={{ pathname: "/app/leases/record", query: {
-            propertyId: filing.propertyId, unitId: filing.unitId, ...(!agreement.applicationLinked ? { versionId: agreement.sourceVersionId } : {}),
+            propertyId: filing.propertyId, unitId: filing.unitId,
+            ...(!agreement.applicationLinked ? { versionId: agreement.sourceVersionId, agreementId: agreement.agreementId } : {}),
           } }}>Continue to tenancy setup</Link></Button>}
         </> : <>
           <p className="text-sm text-muted-foreground"><Link className="underline" href={mfaHref}>Verify with MFA</Link> to file the agreement.</p>

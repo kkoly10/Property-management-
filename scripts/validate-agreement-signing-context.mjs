@@ -109,5 +109,21 @@ export async function validateAgreementSigningContext(db, { assert, expectDataba
   await db.exec("reset role");
   assert((await db.query("select count(*)::int as n from private.notification_jobs where payload->>'agreementId'=$1 and template_code='rental_agreement_co_lessee_requested'", [secondAgreement])).rows[0].n === 1,
     "A replayed issue queued a second signing email.");
-  return { recordedSignatures: 2, legacySignatures: 1, signingEmails: jobs.length };
+  // 20261218220000: tenancy setup starts from the signed renters (name as signed, address signed from),
+  // for the property's managers only, and only once the agreement is executed.
+  await auth(owner);
+  const lessees = await rpc("get_rental_agreement_lessees($1,$2)", [organizationId, firstAgreement]);
+  assert(JSON.stringify(lessees.lessees) === JSON.stringify([{ name: "Context Renter", email: "context-renter@agreement.example" }])
+    && lessees.sourceVersionId === versionId && lessees.unitId === rental.unitId && lessees.status === "executed",
+  "Tenancy setup cannot start from the executed agreement's signed renters: " + JSON.stringify(lessees));
+  assert((await rpc("get_rental_agreement_lessees($1,$2)", [organizationId, secondAgreement])).lessees.length === 0,
+    "An agreement still awaiting signatures named its renters for tenancy setup.");
+  await auth(renter);
+  // A renter is not a member of the landlord's workspace, so the workspace gate refuses before the agreement is read.
+  await expectDatabaseError(() => rpc("get_rental_agreement_lessees($1,$2)", [organizationId, firstAgreement]), "ORGANIZATION_SCOPE_DENIED");
+  await expectDatabaseError(() => rpc("get_rental_agreement_lessees($1,$2)", [null, firstAgreement]), "AGREEMENT_FORBIDDEN");
+  await db.exec("reset role; set role anon");
+  await expectDatabaseError(() => rpc("get_rental_agreement_lessees($1,$2)", [organizationId, firstAgreement]), "permission denied");
+  await db.exec("reset role");
+  return { recordedSignatures: 2, legacySignatures: 1, signingEmails: jobs.length, signedRenterReads: 1, renterReadRefusals: 3 };
 }

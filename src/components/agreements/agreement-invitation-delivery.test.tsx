@@ -110,7 +110,7 @@ it("carries the executed standalone agreement's exact filed version into the sco
   render(await AgreementDetail({ surface: "operator", agreementId }));
   expect(data.filing).toHaveBeenCalledExactlyOnceWith(organizationId, agreementId);
   expect(screen.getByRole("link", { name: /^Continue to tenancy setup$/ })).toHaveAttribute("href",
-    `/app/leases/record?propertyId=${propertyId}&unitId=${unitId}&versionId=${sourceVersionId}`);
+    `/app/leases/record?propertyId=${propertyId}&unitId=${unitId}&versionId=${sourceVersionId}&agreementId=${agreementId}`);
 });
 
 it.each([

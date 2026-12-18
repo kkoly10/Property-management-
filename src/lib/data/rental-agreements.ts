@@ -156,6 +156,23 @@ export async function getAgreementFiling(organizationId: string, agreementId: st
   return !error && filing.success ? filing.data : null;
 }
 
+const signedRentersSchema = z.object({
+  agreementId: z.uuid(), propertyId: z.uuid(), unitId: z.uuid(), sourceVersionId: z.uuid(), status: z.string(),
+  lessees: z.array(z.object({ name: z.string().min(1), email: z.string().min(3) })).max(8),
+});
+export type SignedRenters = z.infer<typeof signedRentersSchema>;
+
+/** The renters who signed an executed agreement, for the property's managers to start tenancy setup from.
+ * Null when the agreement is not executed, not readable by this account, or the read fails. */
+export async function getSignedAgreementRenters(organizationId: string, agreementId: string): Promise<SignedRenters | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_rental_agreement_lessees", {
+    p_organization_id: organizationId, p_agreement_id: agreementId,
+  });
+  const parsed = signedRentersSchema.safeParse(data);
+  return !error && parsed.success && parsed.data.status === "executed" && parsed.data.lessees.length ? parsed.data : null;
+}
+
 const invitationStateSchema = z.enum(["queued", "accepted", "delivered", "delayed", "failed"]).nullable();
 const invitationDeliverySchema = z.object({
   agreementId: z.uuid(),

@@ -32,6 +32,23 @@ const activationError = z.object({ error: z.string().min(1) });
 
 const emptyMember = (id: string): MemberDraft => ({ id, firstName: "", lastName: "", email: "", phoneE164: "", primaryContact: false, financiallyResponsible: false });
 
+export type SignedRenter = { name: string; email: string };
+
+/** Starts the household from the renters who signed: each one responsible for rent, the first as primary
+ * contact. A signed name splits at its last space; a one-word name leaves the last name for the operator. */
+export function householdFromSignedRenters(renters: SignedRenter[]): Pick<LeaseDraft, "householdName" | "members"> {
+  const members = renters.slice(0, 12).map((renter, index): MemberDraft => {
+    const words = renter.name.trim().split(/\s+/);
+    const lastName = words.length > 1 ? words.pop()! : "";
+    return { ...emptyMember(`signed-${index}`), firstName: words.join(" ").slice(0, 100), lastName: lastName.slice(0, 100),
+      email: renter.email, primaryContact: index === 0, financiallyResponsible: true };
+  });
+  const lastNames = new Set(members.map((member) => member.lastName));
+  const householdName = lastNames.size === 1 && members[0]?.lastName
+    ? `${members[0].lastName} household` : renters.map((renter) => renter.name.trim()).join(" & ");
+  return { householdName: householdName.slice(0, 160), members };
+}
+
 function moneyToMinor(value: string) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.round(amount * 100))) return null;
@@ -47,18 +64,21 @@ function updateSourceUrl(sources: LeaseSources) {
   window.history.replaceState(null, "", url);
 }
 
-export function ExistingLeaseForm({ organizationId, actorId, initial, requested, preview }: {
+export function ExistingLeaseForm({ organizationId, actorId, initial, requested, preview, signedRenters }: {
   organizationId: string | null;
   actorId: string | null;
   initial: Awaited<ReturnType<typeof resolveLeaseSources>>;
   requested: LeaseSourceRequest;
   preview?: { units: LeaseSourcePages["units"]; documents: Record<string, LeaseSourcePages["documents"]> };
+  signedRenters?: SignedRenter[];
 }) {
   const properties = useLeaseSource<"properties">(initial.pages.properties);
   const units = useLeaseSource<"units">(initial.pages.units);
   const documents = useLeaseSource<"documents">(initial.pages.documents);
   const [draft, setDraft] = useState<LeaseDraft>({
-    ...initial.sources, householdName: "", members: [{ ...emptyMember("primary"), primaryContact: true, financiallyResponsible: true }],
+    ...initial.sources,
+    ...(signedRenters?.length ? householdFromSignedRenters(signedRenters)
+      : { householdName: "", members: [{ ...emptyMember("primary"), primaryContact: true, financiallyResponsible: true }] }),
     source: "operator_supplied", externalReference: "", startDate: "", endDate: "", rentAmount: "", rentFrequency: "monthly",
     openingBalance: "0.00", firstChargeDueDate: "",
   });
@@ -308,6 +328,9 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
 
       <Card><CardHeader><div className="flex items-start justify-between gap-4"><div><p className="font-mono text-xs font-semibold text-primary">02 · Household</p><CardTitle className="mt-2">Resident household</CardTitle><CardDescription>Exactly one member must be the primary contact.</CardDescription></div><Button type="button" size="sm" variant="outline" disabled={pending || draft.members.length >= 12} onClick={() => update({ members: [...draft.members, emptyMember(crypto.randomUUID())] })}><Plus className="h-4 w-4" />Add member</Button></div></CardHeader><CardContent className="space-y-5">
         <div className="space-y-2"><Label htmlFor="household-name">Household display name</Label><Input id="household-name" required maxLength={160} value={draft.householdName} onChange={(event) => update({ householdName: event.target.value })} placeholder="Rivera household" /></div>
+        {signedRenters?.length ? <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+          Filled in from the signed agreement. Keep each renter&apos;s email as they signed it: the renters responsible for rent must be exactly the renters who signed.
+        </p> : null}
         {draft.members.map((member, index) => <div key={member.id} className="rounded-xl border bg-muted/20 p-4"><div className="mb-4 flex items-center justify-between"><p className="font-semibold">Member {index + 1}</p>{draft.members.length > 1 ? <Button type="button" size="icon" variant="ghost" aria-label={`Remove member ${index + 1}`} onClick={() => update({ members: draft.members.filter((candidate) => candidate.id !== member.id).map((item, memberIndex) => ({ ...item, primaryContact: item.primaryContact || (memberIndex === 0 && !draft.members.some((candidate) => candidate.id !== member.id && candidate.primaryContact)) })) })}><Trash2 className="h-4 w-4" /></Button> : null}</div><div className="grid gap-4 md:grid-cols-2"><div className="space-y-2"><Label htmlFor={`first-${member.id}`}>First name</Label><Input id={`first-${member.id}`} required value={member.firstName} onChange={(event) => updateMember(index, { firstName: event.target.value })} /></div><div className="space-y-2"><Label htmlFor={`last-${member.id}`}>Last name</Label><Input id={`last-${member.id}`} required value={member.lastName} onChange={(event) => updateMember(index, { lastName: event.target.value })} /></div><div className="space-y-2"><Label htmlFor={`email-${member.id}`}>Email</Label><Input id={`email-${member.id}`} type="email" value={member.email} onChange={(event) => updateMember(index, { email: event.target.value })} /></div><div className="space-y-2"><Label htmlFor={`phone-${member.id}`}>Phone (E.164)</Label><Input id={`phone-${member.id}`} placeholder="+12025550110" value={member.phoneE164} onChange={(event) => updateMember(index, { phoneE164: event.target.value })} /></div></div><div className="mt-4 flex flex-wrap gap-5 text-sm"><label className="flex items-center gap-2"><input type="radio" name="primary-contact" checked={member.primaryContact} onChange={() => makePrimary(index)} />Primary contact</label><label className="flex items-center gap-2"><input type="checkbox" checked={member.financiallyResponsible} onChange={(event) => updateMember(index, { financiallyResponsible: event.target.checked })} />Financially responsible</label></div></div>)}
       </CardContent></Card>
 

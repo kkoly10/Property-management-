@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ExistingLeaseForm } from "./existing-lease-form";
+import { ExistingLeaseForm, householdFromSignedRenters } from "./existing-lease-form";
 import { resolveLeaseSources } from "./lease-source-state";
 import type { LeasePropertyOption } from "@/lib/validation/existing-lease-options";
 
@@ -276,4 +276,20 @@ it.each([false, true])("does not hydrate household fields after a draft session 
   expect(screen.queryByRole("link", { name: "Download selected PDF" })).toBeNull();
   expect(fetchOptions).toHaveBeenCalledTimes(midRead ? 3 : 1);
   expect(JSON.parse(fetchOptions.mock.calls[0][1].body)).toEqual({ organizationId, expectedActorId: actorId, kind: "properties", selectedId: propertyId });
+});
+
+it("starts the household from the renters who signed the agreement", () => {
+  const shared = householdFromSignedRenters([
+    { name: "Ana María Rivera", email: "ana@example.com" },
+    { name: "Luis Rivera", email: "luis@example.com" },
+  ]);
+  expect(shared.householdName).toBe("Rivera household");
+  expect(shared.members.map(({ firstName, lastName, email, primaryContact, financiallyResponsible }) =>
+    [firstName, lastName, email, primaryContact, financiallyResponsible])).toEqual([
+    ["Ana María", "Rivera", "ana@example.com", true, true],
+    ["Luis", "Rivera", "luis@example.com", false, true],
+  ]);
+  const mixed = householdFromSignedRenters([{ name: "Prince", email: "p@example.com" }, { name: "Jo Lee", email: "jo@example.com" }]);
+  expect(mixed.householdName).toBe("Prince & Jo Lee");
+  expect(mixed.members[0]).toMatchObject({ firstName: "Prince", lastName: "" });
 });

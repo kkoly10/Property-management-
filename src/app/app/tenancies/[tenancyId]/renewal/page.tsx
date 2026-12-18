@@ -37,7 +37,10 @@ export default async function TenancyRenewalPage({ params }: { params: Promise<{
   const actorId = !auth.error && auth.data.user ? auth.data.user.id : null;
   const canBrowse = actorId && renewal.data.canSchedule && !renewal.data.renewals.some(({ state }) => state === "scheduled");
   const documents = canBrowse ? await getTenancyRenewalDocumentPage(supabase, organizationId, id.data) : null;
-  return <RenewalView key={`${actorId}/${organizationId}/${id.data}`}
-    record={renewal.data} organizationId={organizationId} actorId={actorId}
-    initialDocumentPage={documents?.mode === "ready" ? documents.page : null} />;
+  return <div className="space-y-4">
+    <Button asChild variant="ghost"><Link href={`/app/tenancies/${id.data}`}>Back to tenancy</Link></Button>
+    <RenewalView key={`${actorId}/${organizationId}/${id.data}`}
+      record={renewal.data} organizationId={organizationId} actorId={actorId}
+      initialDocumentPage={documents?.mode === "ready" ? documents.page : null} />
+  </div>;
 }

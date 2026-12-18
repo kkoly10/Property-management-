@@ -82,6 +82,8 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={ledger.tenancyStatus === "active" ? "success" : "neutral"}>{STATUS_LABELS[ledger.tenancyStatus]}</Badge>
         {ledger.tenancyStatus !== "closed" ? <Button asChild size="sm" variant="outline"><Link href={`/app/tenancies/${ledger.tenancyId}/renewal`}>Renewal</Link></Button> : null}
+        <Button asChild size="sm" variant="outline"><Link href={`/app/tenancies/${ledger.tenancyId}/move-in`}>Move-in</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href={`/app/tenancies/${ledger.tenancyId}/inspections`}>Inspections</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href={`/app/tenancies/${ledger.tenancyId}/closeout`}>Move-out and deposit</Link></Button>
       </div>
     </header>

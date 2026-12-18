@@ -96,6 +96,7 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
   // Absent until the move-out migration is applied; the panel simply stays hidden then.
   const moveOut = moveOutResult.error ? null : tenancyMoveOutSchema.safeParse(moveOutResult.data).data ?? null;
   return <div className="max-w-3xl space-y-6">
+    <Button asChild variant="ghost"><Link href={`/app/tenancies/${tenancyId.data}`}>Back to tenancy</Link></Button>
     <div className="flex flex-wrap gap-2">
       <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/move-in`}>Move-in handover</Link></Button>
       <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/inspections`}>Condition inspections</Link></Button>

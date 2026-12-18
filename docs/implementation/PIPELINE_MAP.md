@@ -206,3 +206,31 @@ application link, keyed `rental-agreement-co-lessee:<agreement>:<user>` (the co-
 emailed twice). Application-linked agreements keep their own claim-link invitation. The worker (every 10 minutes)
 re-checks `private.rental_co_lessee_notice_allowed` at claim time, so a lease signed, voided or expired first
 sends nothing. The landlord is never emailed on issue.
+
+## Tenancy setup from the signed renters (20261218220000)
+
+`public.get_rental_agreement_lessees(org, agreement)` returns each lessee's signed name and signing address
+(signing order) once the agreement is executed, empty before. It goes through
+`private.agreement_visible_to_actor`, so it needs documents.manage on the agreement's property; a renter is
+refused by the workspace gate (ORGANIZATION_SCOPE_DENIED). The executed agreement's "Continue to tenancy
+setup" link now carries `agreementId`; `/app/leases/record` prefills the household (signed name split at
+the last space, every signer responsible for rent, the first as primary contact) only when the agreement's
+property, unit and source version equal the page's. The binding trigger
+(`private.link_filed_agreement_to_tenancy`) still enforces that responsible members equal the signers.
+Self-managing workspaces are redirected to `/app/rentals/[unitId]/setup`, which has no standalone-agreement
+entry yet.
+
+## Tenancy back links
+
+Move-in and Inspections "Back to tenancy" now open `/app/tenancies/[id]` (the tenancy overview), not Close
+out; Close out and Renewal gained the same link; the overview header links Move-in and Inspections. The
+move-in review links still open Close out sections.
+
+## Announcements for people who join later (20261218230000)
+
+`private.deliver_recent_announcements_to_new_recipient` (after insert or update of status on
+`public.user_relationships`) adds `announcement_deliveries` rows ('delivered', dated now) for announcements
+published in the last 90 days that `publish_announcement`'s audience rules would have reached the person with:
+residents for organization_residents and their current tenancy's property_residents; owners for owners on a
+property they currently hold. selected_tenancies is not backfilled (the selection is not stored). No
+notification job is queued.

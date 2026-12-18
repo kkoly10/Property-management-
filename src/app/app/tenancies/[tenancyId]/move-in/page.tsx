@@ -85,7 +85,8 @@ export default async function MoveInPage({ params, searchParams }: {
   const locale = authEntryLocale(query?.lang);
   const copy = moveInCopy[locale];
   const context = await getOrganizationContext();
-  const back = "/app/tenancies/" + tenancyId.data + "/closeout";
+  const back = "/app/tenancies/" + tenancyId.data;
+  const closeout = back + "/closeout";
   const title = <h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>;
   const backButton = <Button asChild variant="ghost"><Link lang="en" href={back}>Back to tenancy</Link></Button>;
   if (context.state !== "active") return <div lang={locale} className="space-y-4">{backButton}{title}<p>{copy.workspace}</p></div>;
@@ -244,10 +245,10 @@ export default async function MoveInPage({ params, searchParams }: {
       </ul>
       <div className="flex flex-wrap gap-2">
         {financialBlockers.some((blocker) => blocker !== "deposit_records") && <Button asChild variant="outline">
-          <Link href={back + "#tenancy-accounting"}>Review tenancy accounting</Link>
+          <Link href={closeout + "#tenancy-accounting"}>Review tenancy accounting</Link>
         </Button>}
         {financialBlockers.includes("deposit_records") && <Button asChild variant="outline">
-          <Link href={back + "#tenancy-deposit"}>Review security deposit</Link>
+          <Link href={closeout + "#tenancy-deposit"}>Review security deposit</Link>
         </Button>}
       </div>
     </section> : null}
