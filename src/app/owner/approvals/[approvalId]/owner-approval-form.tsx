@@ -42,6 +42,9 @@ export function OwnerApprovalForm({ approvalRequestId, workOrderId, actorId, ver
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<OwnerApprovalDecisionReceipt | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<DecisionAttempt | null>(null);
+  // A decision is sent only after a second, explicit tap: Approve and Reject sit side by side on a
+  // phone, and a recorded decision cannot be taken back from this screen.
+  const [confirming, setConfirming] = useState<Decision | null>(null);
   const inFlight = useRef(false);
   const mayDecide = !disabled && actorId !== null;
   const retryContextMatches = unconfirmed === null || (unconfirmed.actorId === actorId
@@ -89,6 +92,7 @@ export function OwnerApprovalForm({ approvalRequestId, workOrderId, actorId, ver
   }
 
   function decide(decision: Decision) {
+    setConfirming(null);
     if (!actorId || unconfirmed) return;
     const body = JSON.stringify({ decision, reason: reason.trim() || undefined, expectedVersion: version });
     return sendDecision({ approvalRequestId, workOrderId, actorId, decision, expectedVersion: version, key: crypto.randomUUID(), body }, false);
@@ -139,26 +143,39 @@ export function OwnerApprovalForm({ approvalRequestId, workOrderId, actorId, ver
           placeholder={copy.commentHint}
           value={reason}
           disabled={!mayDecide || pending !== null}
-          readOnly={unconfirmed !== null}
+          readOnly={unconfirmed !== null || confirming !== null}
           onChange={(event) => {
-            if (unconfirmed) return;
+            if (unconfirmed || confirming) return;
             setReason(event.target.value);
             setError(null);
           }}
         />
       </div>
+      {confirming && !unconfirmed ? (
+        <Alert variant={confirming === "approved" ? "info" : "warning"}>
+          <AlertTitle>{confirming === "approved" ? copy.confirmApproveTitle : copy.confirmRejectTitle}</AlertTitle>
+          <AlertDescription>{copy.confirmDetail}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {unconfirmed ? (
           <Button size="lg" disabled={!mayDecide || !retryContextMatches || pending !== null} onClick={() => sendDecision(unconfirmed, true)}>
             {pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
             {copy.retryDecision}
           </Button>
-        ) : <>
-          <Button size="lg" disabled={!mayDecide || pending !== null} onClick={() => decide("approved")}>
+        ) : confirming ? <>
+          <Button size="lg" variant={confirming === "approved" ? "default" : "destructive"} disabled={!mayDecide || pending !== null
+            || (confirming === "rejected" && reason.trim().length < 3)} onClick={() => decide(confirming)}>
+            {confirming === "approved" ? <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> : <CircleX aria-hidden="true" className="h-4 w-4" />}
+            {confirming === "approved" ? copy.confirmApprove : copy.confirmReject}
+          </Button>
+          <Button size="lg" variant="outline" disabled={pending !== null} onClick={() => setConfirming(null)}>{copy.goBack}</Button>
+        </> : <>
+          <Button size="lg" disabled={!mayDecide || pending !== null} onClick={() => setConfirming("approved")}>
             {pending === "approved" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4" />}
             {copy.approve}
           </Button>
-          <Button size="lg" variant="destructive" disabled={!mayDecide || pending !== null || reason.trim().length < 3} onClick={() => decide("rejected")}>
+          <Button size="lg" variant="destructive" disabled={!mayDecide || pending !== null || reason.trim().length < 3} onClick={() => setConfirming("rejected")}>
             {pending === "rejected" ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CircleX aria-hidden="true" className="h-4 w-4" />}
             {copy.reject}
           </Button>
