@@ -140,6 +140,19 @@ it("keeps a coded owner authorization rejection distinct from a lost response", 
   expect(mocks.refresh).not.toHaveBeenCalled();
 });
 
+it.each([
+  { audience: "resident", lang: "en-US", needed: "Signature needed", acknowledged: "Acknowledged" },
+  { audience: "owner", lang: "es-MX", needed: "Falta tu firma", acknowledged: "Acuse registrado" },
+])("keeps asking a $audience for a signature after they only confirmed receipt", async ({ audience, lang, needed, acknowledged }) => {
+  result({ ...empty, items: [{ ...record, acknowledgements: [{ type: "received", acknowledgedAt: signedAt }] }] });
+  const query: Record<string, string> = lang === "es-MX" ? { delivery: deliveryId, lang } : { delivery: deliveryId };
+  await (audience === "owner" ? renderOwner(query) : renderResident(query));
+
+  expect(screen.getByText(needed, { exact: true })).toBeVisible();
+  expect(screen.getByText(acknowledged, { exact: true })).toBeVisible();
+  expect(screen.queryByText("Signed", { exact: true })).not.toBeInTheDocument();
+});
+
 it("keeps a signed historical owner copy and certificate without offering a new signature", async () => {
   result({ ...empty, items: [{
     ...record, activeRelationship: false, status: "revoked", expiresAt: signedAt,

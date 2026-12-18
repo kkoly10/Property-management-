@@ -9,7 +9,7 @@ const english = {
   unavailable: "Documents unavailable", refresh: "Refresh and try again.", request: (id: string) => `Request ${id}.`,
   register: "Owner document register", document: "Document", delivery: "Delivery", record: "Record state", actions: "Actions",
   version: (number: number) => `Version ${number}`, deliveryPending: "Delivery pending", signed: "Signed",
-  acknowledged: "Acknowledged", signatureRequested: "Signature requested", signingUnavailable: "Signing unavailable",
+  acknowledged: "Acknowledged", signatureRequested: "Signature needed", signingUnavailable: "Signing unavailable",
   awaitingResponse: "Awaiting response", download: "Download", certificate: "Certificate", sign: "Review & sign",
   empty: "No documents delivered", emptyDetail: "Documents your operator delivers to your exact owner relationship will appear in this register.",
 };
@@ -26,7 +26,7 @@ export const ownerDocumentCopy: Record<AuthEntryLocale, typeof english> = {
     request: (id) => `Referencia de la solicitud ${id}.`,
     register: "Registro de documentos del propietario", document: "Documento", delivery: "Entrega", record: "Estado del registro", actions: "Acciones",
     version: (number) => `Versión ${number}`, deliveryPending: "Entrega pendiente", signed: "Firmado",
-    acknowledged: "Acuse registrado", signatureRequested: "Firma solicitada", signingUnavailable: "Firma no disponible",
+    acknowledged: "Acuse registrado", signatureRequested: "Falta tu firma", signingUnavailable: "Firma no disponible",
     awaitingResponse: "En espera de respuesta", download: "Descargar documento original", certificate: "Ver certificado en inglés",
     sign: "Revisar y firmar en inglés", empty: "No hay documentos entregados",
     emptyDetail: "Aquí aparecerán los documentos que tu administrador entregue a tu cuenta de propietario.",

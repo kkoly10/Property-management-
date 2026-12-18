@@ -72,12 +72,19 @@ export default async function ResidentDocumentsPage({ searchParams }: {
                             </Link>
                           ) : item.title}
                         </h2>
+                        {/* Confirming receipt is not signing: a document that asks for a signature
+                            keeps saying so until it is actually signed. */}
                         {signed ? (
                           <Badge variant="success" className="gap-1"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />{copy.signed}</Badge>
+                        ) : item.signatureRequested ? (
+                          <>
+                            <Badge variant="warning">{item.signable ? copy.signatureRequested : copy.signingUnavailable}</Badge>
+                            {acknowledged ? <Badge variant="neutral" className="gap-1"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge> : null}
+                          </>
                         ) : acknowledged ? (
                           <Badge variant="success" className="gap-1"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge>
                         ) : (
-                          <Badge variant="warning">{item.signable ? copy.signatureRequested : item.signatureRequested ? copy.signingUnavailable : copy.awaitingResponse}</Badge>
+                          <Badge variant="warning">{copy.awaitingResponse}</Badge>
                         )}
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">

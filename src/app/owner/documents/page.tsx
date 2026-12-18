@@ -97,11 +97,18 @@ export default async function OwnerDocumentsPage({ searchParams }: {
 
                     <div>
                       <p className="mb-2 text-xs text-muted-foreground lg:hidden">{copy.record}</p>
+                      {/* Confirming receipt is not signing: a document that asks for a signature keeps
+                          saying so until it is actually signed. */}
                       {signed ? (
                         <Badge variant="success"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />{copy.signed}</Badge>
+                      ) : item.signatureRequested ? (
+                        <span className="flex flex-wrap gap-2">
+                          <Badge variant="warning">{item.signable ? copy.signatureRequested : copy.signingUnavailable}</Badge>
+                          {acknowledged ? <Badge variant="neutral"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge> : null}
+                        </span>
                       ) : acknowledged ? (
                         <Badge variant="success"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge>
-                      ) : <Badge variant="warning">{item.signable ? copy.signatureRequested : item.signatureRequested ? copy.signingUnavailable : copy.awaitingResponse}</Badge>}
+                      ) : <Badge variant="warning">{copy.awaitingResponse}</Badge>}
                     </div>
 
                     <div className="grid gap-2 sm:flex sm:flex-wrap lg:max-w-[210px] lg:justify-end">
