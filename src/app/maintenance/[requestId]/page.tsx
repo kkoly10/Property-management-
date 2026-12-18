@@ -10,6 +10,9 @@ import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import { portalHref } from "@/lib/portal-href";
 import { maintenanceCategoryLabel, maintenanceCopy, maintenanceStatuses } from "@/lib/operations/resident-maintenance-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Maintenance request", "Solicitud de mantenimiento");
 
 export const dynamic = "force-dynamic";
 

@@ -10,6 +10,9 @@ import { getImportCenterState, importRegisterViews } from "@/lib/data/imports";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { portalHref } from "@/lib/portal-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Imports", "Importaciones");
 
 export const dynamic = "force-dynamic";
 

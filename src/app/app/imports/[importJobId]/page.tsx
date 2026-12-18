@@ -16,6 +16,9 @@ import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { portalHref } from "@/lib/portal-href";
 import { importTypes } from "@/lib/validation/imports";
 import { IMPORT_COPY, SPANISH_IMPORT_HEADINGS, SPANISH_IMPORT_STATUS, SPANISH_ROW_ACTION } from "../import-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Import", "Importación");
 
 export const dynamic = "force-dynamic";
 

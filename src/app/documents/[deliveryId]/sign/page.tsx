@@ -8,6 +8,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Wordmark } from "@/components/brand/wordmark";
 import { getSignableDelivery } from "@/lib/data/signatures";
 import { SignCeremony } from "./sign-ceremony";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Sign document", "Firmar documento");
 
 export const dynamic = "force-dynamic";
 

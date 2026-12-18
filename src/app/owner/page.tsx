@@ -24,6 +24,9 @@ import { portalHref } from "@/lib/portal-href";
 import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
 import { ownerOverviewCopy } from "./owner-overview-copy";
 import { ownerStatementHref } from "./statements/statement-paths";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Owner overview", "Resumen del propietario");
 
 export const dynamic = "force-dynamic";
 

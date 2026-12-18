@@ -1,4 +1,7 @@
 import { RecipientAnnouncementExact } from "@/components/crecy/recipient-announcement-register";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Announcement", "Aviso");
 
 export const dynamic = "force-dynamic";
 

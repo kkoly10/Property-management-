@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getConversationDetail } from "@/lib/data/messaging";
 import { portalHref } from "@/lib/portal-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Conversation", "Conversación");
 
 export const dynamic = "force-dynamic";
 

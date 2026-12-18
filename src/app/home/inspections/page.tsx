@@ -10,6 +10,9 @@ import { portalHref } from "@/lib/portal-href";
 import { formatBalance } from "@/lib/tenancies/format-balance";
 import { InspectionResponseForm } from "./response-form";
 import { inspectionCopy } from "./inspection-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Condition inspections", "Inspecciones de condición");
 
 export const dynamic = "force-dynamic";
 

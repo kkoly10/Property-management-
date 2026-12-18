@@ -5,6 +5,9 @@ import { SignOutButton } from "@/components/auth/sign-out-button";
 import { LivingShell } from "@/components/living/living-shell";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { portalHref } from "@/lib/portal-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("More", "Más");
 
 const moreCopy = {
   "en-US": {

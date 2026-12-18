@@ -6,6 +6,9 @@ import { getManualPaymentOptions } from "@/lib/data/finance";
 import { ManualPaymentForm } from "./manual-payment-form";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Record a payment", "Registrar un pago");
 
 export const dynamic = "force-dynamic";
 

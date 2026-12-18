@@ -10,6 +10,9 @@ import { maintenanceCopy } from "@/lib/operations/resident-maintenance-copy";
 import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { MaintenanceRequestForm } from "./maintenance-request-form";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("New maintenance request", "Nueva solicitud de mantenimiento");
 
 export const dynamic = "force-dynamic";
 

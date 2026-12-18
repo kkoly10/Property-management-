@@ -8,6 +8,9 @@ import { announcementCursor, announcementCursorToken, getOperatorAnnouncementCom
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { AnnouncementActions, AnnouncementComposer } from "./announcement-manager";
 import { AnnouncementMetadata, announcementsPath } from "./announcement-metadata";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Announcements", "Avisos");
 
 export const dynamic = "force-dynamic";
 

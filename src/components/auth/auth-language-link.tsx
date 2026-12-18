@@ -7,7 +7,8 @@ export function AuthLanguageLink({ route, locale, options }: {
   options?: Parameters<typeof authLanguageSwitchPath>[2];
 }) {
   const alternative = locale === "es-MX" ? "en-US" : "es-MX";
-  return <Link href={authLanguageSwitchPath(route, alternative, options)} lang={alternative} hrefLang={alternative}
+  // No prefetch: choosing a language is recorded by the request the click makes (see entry-locale-cookie).
+  return <Link href={authLanguageSwitchPath(route, alternative, options)} prefetch={false} lang={alternative} hrefLang={alternative}
     className="inline-flex min-h-10 items-center text-sm font-semibold text-primary underline underline-offset-4">
     {alternative === "es-MX" ? "Español" : "English"}
   </Link>;

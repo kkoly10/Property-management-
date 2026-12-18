@@ -37,6 +37,18 @@ describe("autoMapImportColumns for the lease-bearing legs", () => {
     });
   });
 
+  it("maps a file whose headers are the mapping screen's own field names", () => {
+    const mapping = autoMapImportColumns([
+      "Primary resident first name", "Primary resident last name", "Primary resident email",
+      "Primary resident phone (E.164)", "First charge due date",
+    ]);
+    expect(mapping).toMatchObject({
+      primaryFirstName: "Primary resident first name", primaryLastName: "Primary resident last name",
+      primaryEmail: "Primary resident email", primaryPhone: "Primary resident phone (E.164)",
+      firstChargeDueDate: "First charge due date",
+    });
+  });
+
   it("maps the opening-balance columns", () => {
     const mapping = autoMapImportColumns(["Property", "Address", "Country", "Unit", "Balance", "Effective Date", "Memo"]);
     expect(mapping).toMatchObject({ openingBalanceMinor: "Balance", effectiveDate: "Effective Date", memo: "Memo" });

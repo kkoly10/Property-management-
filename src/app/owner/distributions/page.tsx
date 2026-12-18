@@ -12,6 +12,9 @@ import { portalHref } from "@/lib/portal-href";
 import { ownerOverviewCopy } from "../owner-overview-copy";
 import { ownerStatementCopy } from "../statements/statement-copy";
 import { ownerStatementHref } from "../statements/statement-paths";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Distributions", "Distribuciones");
 
 export const dynamic = "force-dynamic";
 

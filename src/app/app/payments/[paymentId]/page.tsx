@@ -12,6 +12,9 @@ import { RefundStatusCheck } from "./refund-status-check";
 import { CashApplicationForm } from "./cash-application-form";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Payment", "Pago");
 
 export const dynamic = "force-dynamic";
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);

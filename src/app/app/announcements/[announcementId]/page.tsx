@@ -7,6 +7,9 @@ import { getOperatorAnnouncementDetail, operatorAnnouncementViews } from "@/lib/
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { AnnouncementActions } from "../announcement-manager";
 import { AnnouncementMetadata, announcementsPath } from "../announcement-metadata";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Announcement", "Aviso");
 
 export const dynamic = "force-dynamic";
 

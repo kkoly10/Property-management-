@@ -7,6 +7,9 @@ import { OwnerShell } from "@/components/owner/owner-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { getConversationWorkspace } from "@/lib/data/messaging";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Messages", "Mensajes");
 
 export const dynamic = "force-dynamic";
 

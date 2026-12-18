@@ -7,6 +7,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getConversationDetail } from "@/lib/data/messaging";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Conversation", "Conversación");
 
 export const dynamic = "force-dynamic";
 

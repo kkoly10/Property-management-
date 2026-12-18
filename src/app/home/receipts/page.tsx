@@ -11,6 +11,9 @@ import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getResidentPaymentReceipts } from "@/lib/data/resident-payment-receipts";
 import { residentHomeCopy, residentHomePaymentStatus } from "../resident-home-copy";
 import { receiptCopy, receiptHistoryPath, receiptLanguageHref } from "./receipt-presentation";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Receipts", "Recibos");
 
 export const dynamic = "force-dynamic";
 

@@ -11,6 +11,9 @@ import { SESSION_SETTINGS_PATH } from "@/lib/auth/session-settings-path";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getNotificationPreferencesWorkspace } from "@/lib/data/notification-preferences";
 import { portalHref } from "@/lib/portal-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Preferences", "Preferencias");
 
 export const dynamic = "force-dynamic";
 

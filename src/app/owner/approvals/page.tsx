@@ -11,6 +11,9 @@ import { getOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { portalHref } from "@/lib/portal-href";
 import { ownerApprovalCopy, ownerApprovalStatus } from "./approval-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Approvals", "Aprobaciones");
 
 export const dynamic = "force-dynamic";
 

@@ -12,6 +12,9 @@ import { portalHref } from "@/lib/portal-href";
 import { maintenanceCategoryLabel, maintenanceCopy, maintenanceStatuses } from "@/lib/operations/resident-maintenance-copy";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { queueCursorId } from "@/lib/data/queue-cursor";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Maintenance requests", "Solicitudes de mantenimiento");
 
 export const dynamic = "force-dynamic";
 

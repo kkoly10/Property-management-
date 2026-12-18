@@ -18,6 +18,18 @@ export const metadata: Metadata = { title: "Residents" };
 
 const path = "/app/residents";
 
+/** A lease date (a calendar day, no time) as "Sep 1, 2026"; formatted in UTC so it never shifts a day. */
+function leaseDay(value: string) {
+  const day = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(day.getTime()) ? value
+    : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(day);
+}
+
+function statusLabel(status: string) {
+  const words = status.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function formatMoney(amountMinor: number, currencyCode: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: currencyCode }).format(amountMinor / 100);
 }
@@ -90,10 +102,10 @@ export default async function ResidentsPage({ searchParams }: {
             </div>
             <div>
               <p data-financial-value className="font-mono text-sm font-semibold">{formatMoney(resident.rentAmountMinor, resident.currencyCode)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{resident.leaseStart} → {resident.leaseEnd ?? "ongoing"}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{leaseDay(resident.leaseStart)} – {resident.leaseEnd ? leaseDay(resident.leaseEnd) : "no end date"}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-              <Badge variant={resident.tenancyStatus === "active" ? "success" : "neutral"}>{resident.tenancyStatus.replaceAll("_", " ")}</Badge>
+              <Badge variant={resident.tenancyStatus === "active" ? "success" : "neutral"}>{statusLabel(resident.tenancyStatus)}</Badge>
               {directory.mode === "ready" ? <Button asChild variant="outline" size="sm">
                 <Link href={`/app/tenancies/${resident.tenancyId}/closeout`}
                   aria-label={`Open tenancy for ${resident.name}, unit ${resident.unitCode}`}>Open tenancy</Link>

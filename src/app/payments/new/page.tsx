@@ -9,6 +9,9 @@ import { queueRecordId } from "@/lib/data/queue-cursor";
 import { portalHref } from "@/lib/portal-href";
 import { livingPaymentCopy } from "./payment-copy";
 import { ResidentPaymentForm } from "./resident-payment-form";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Pay rent", "Pagar renta");
 
 export const dynamic = "force-dynamic";
 

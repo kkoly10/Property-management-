@@ -1,6 +1,9 @@
 import { AgreementDetail } from "@/components/agreements/agreement-pages";
 import { LivingShell } from "@/components/living/living-shell";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Agreement", "Acuerdo");
 
 export const dynamic = "force-dynamic";
 

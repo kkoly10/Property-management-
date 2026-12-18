@@ -7,6 +7,9 @@ import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getPaymentReceipt } from "@/lib/data/finance";
 import { residentHomeCopy, residentHomePaymentStatus } from "@/app/home/resident-home-copy";
 import { receiptCopy, receiptHistoryPath, receiptLanguageHref, receiptSource } from "@/app/home/receipts/receipt-presentation";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Receipt", "Recibo");
 
 export const dynamic = "force-dynamic";
 

@@ -11,6 +11,9 @@ import { queueCursorId } from "@/lib/data/queue-cursor";
 import { ownerOverviewCopy } from "../owner-overview-copy";
 import { ownerStatementCopy } from "./statement-copy";
 import { ownerStatementHref, ownerStatementsPath } from "./statement-paths";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Statements", "Estados de cuenta");
 
 export const dynamic = "force-dynamic";
 

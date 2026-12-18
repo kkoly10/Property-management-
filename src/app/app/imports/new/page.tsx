@@ -11,6 +11,9 @@ import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { IMPORT_COPY } from "../import-copy";
 import { importStartHref } from "../import-start-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("New import", "Nueva importación");
 
 export const dynamic = "force-dynamic";
 

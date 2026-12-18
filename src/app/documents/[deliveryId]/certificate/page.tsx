@@ -7,6 +7,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Wordmark } from "@/components/brand/wordmark";
 import { getSignatureCertificate } from "@/lib/data/signatures";
 import { PrintButton } from "./print-button";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Signature certificate", "Certificado de firma");
 
 export const dynamic = "force-dynamic";
 

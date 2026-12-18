@@ -12,6 +12,9 @@ import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientDocumentDeliveries } from "@/lib/data/documents";
 import { portalHref } from "@/lib/portal-href";
 import { ownerDeliveryLabel, ownerDocumentCopy } from "./document-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Documents", "Documentos");
 
 export const dynamic = "force-dynamic";
 

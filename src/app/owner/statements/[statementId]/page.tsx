@@ -13,6 +13,9 @@ import { ownerOverviewCopy } from "../../owner-overview-copy";
 import { ownerStatementCategory, ownerStatementCopy } from "../statement-copy";
 import { ownerStatementHref } from "../statement-paths";
 import { PrintButton } from "./print-button";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Statement", "Estado de cuenta");
 
 export const dynamic = "force-dynamic";
 

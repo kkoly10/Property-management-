@@ -8,6 +8,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getConversationWorkspace } from "@/lib/data/messaging";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Messages", "Mensajes");
 
 export const dynamic = "force-dynamic";
 

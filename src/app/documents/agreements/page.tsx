@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { portalHref } from "@/lib/portal-href";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Agreements", "Acuerdos");
 
 export const dynamic = "force-dynamic";
 

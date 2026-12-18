@@ -74,17 +74,17 @@ const columnAliases: Record<string, string[]> = {
   squareFeet: ["square feet", "sq ft", "sqft"],
   // Occupied-lease and combined legs.
   householdName: ["household", "household name"],
-  primaryFirstName: ["first name", "first", "resident first name", "tenant first name"],
-  primaryLastName: ["last name", "last", "resident last name", "tenant last name"],
-  primaryEmail: ["email", "email address", "resident email", "tenant email"],
-  primaryPhone: ["phone", "phone number", "resident phone", "tenant phone"],
+  primaryFirstName: ["first name", "first", "resident first name", "tenant first name", "primary resident first name"],
+  primaryLastName: ["last name", "last", "resident last name", "tenant last name", "primary resident last name"],
+  primaryEmail: ["email", "email address", "resident email", "tenant email", "primary resident email"],
+  primaryPhone: ["phone", "phone number", "resident phone", "tenant phone", "primary resident phone", "primary resident phone (e.164)"],
   leaseStartDate: ["lease start", "lease start date", "start date", "start"],
   leaseEndDate: ["lease end", "lease end date", "end date", "end"],
   // rentAmountMinor and openingBalanceMinor are matched by money.ts, below.
   rentFrequency: ["rent frequency", "frequency", "cadence"],
   currencyCode: ["currency", "currency code"],
   externalReference: ["external reference", "reference", "lease id"],
-  firstChargeDueDate: ["first charge due", "first due date", "due date"],
+  firstChargeDueDate: ["first charge due", "first charge due date", "first due date", "due date"],
   // Residents leg uses unprefixed person columns.
   firstName: ["first name", "first"],
   lastName: ["last name", "last"],

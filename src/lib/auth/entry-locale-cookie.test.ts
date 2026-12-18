@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { describe, expect, it } from "vitest";
 import { rememberEntryLocale, rememberedEntryLocaleRedirect } from "./entry-locale-cookie";
 
-function request(path: string, { cookie, method = "GET", origin = "https://app.crecyos.com" }: { cookie?: string; method?: string; origin?: string } = {}) {
-  return new NextRequest(new URL(path, origin), { method, headers: cookie ? { cookie } : {} });
+function request(path: string, { cookie, method = "GET", origin = "https://app.crecyos.com", headers = {} }: { cookie?: string; method?: string; origin?: string; headers?: Record<string, string> } = {}) {
+  return new NextRequest(new URL(path, origin), { method, headers: cookie ? { ...headers, cookie } : headers });
 }
 
 describe("restoring the remembered language", () => {
@@ -52,6 +52,10 @@ describe("recording the language choice", () => {
       request("/pricing", { cookie: "crecy_lang=es-MX" }),
       request("/login?lang=es-MX", { method: "POST" }),
       request("/api/v1/rental-applications?lang=es-MX"),
+      // A link the visitor only saw: the router's prefetch of an "Español" link is not a choice.
+      request("/login?lang=es-MX", { headers: { "next-router-prefetch": "1", rsc: "1" } }),
+      request("/login?lang=es-MX", { headers: { "next-router-prefetch": "1", "next-router-segment-prefetch": "/_tree" } }),
+      request("/pricing?lang=en-US", { cookie: "crecy_lang=es-MX", headers: { "sec-purpose": "prefetch" } }),
     ]) {
       const response = rememberEntryLocale(unchanged, NextResponse.next());
       expect(response.headers.get("set-cookie")).toBeNull();

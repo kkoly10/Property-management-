@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { getSettlementResolutionHistory } from "@/lib/data/settlement-resolution-history";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Settlement history", "Historial de liquidación");
 
 export const dynamic = "force-dynamic";
 

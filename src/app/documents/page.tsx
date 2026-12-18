@@ -12,6 +12,9 @@ import { participantAgreementPath } from "@/lib/auth/participant-agreement-path"
 import { getRecipientDocumentDeliveries } from "@/lib/data/documents";
 import { DocumentAcknowledgeForm } from "./document-acknowledge-form";
 import { residentDocumentsCopy, residentDocumentType } from "./resident-documents-copy";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Documents", "Documentos");
 
 export const dynamic = "force-dynamic";
 

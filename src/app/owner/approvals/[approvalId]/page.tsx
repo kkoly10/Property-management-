@@ -11,6 +11,9 @@ import { getOwnerApprovalDetail } from "@/lib/data/owner-approvals";
 import { portalHref } from "@/lib/portal-href";
 import { ownerApprovalCopy, ownerApprovalStatus, ownerApprovalType, ownerApprovalWorkOrderState } from "../approval-copy";
 import { OwnerApprovalForm } from "./owner-approval-form";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Approval request", "Solicitud de aprobación");
 
 export const dynamic = "force-dynamic";
 

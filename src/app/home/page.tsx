@@ -30,6 +30,9 @@ import { portalHref } from "@/lib/portal-href";
 import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
 import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
 import { receiptHistoryPath, receiptLanguageHref } from "./receipts/receipt-presentation";
+import { localizedTitle } from "@/lib/page-title";
+
+export const generateMetadata = localizedTitle("Home", "Inicio");
 
 export const dynamic = "force-dynamic";
 
