@@ -6887,12 +6887,24 @@ async function validateRecurringCharges() {
     "20261204022740_restore_terminal_application_signing_links.sql",
     "20261217100000_owner_property_occupancy.sql",
     "20261217120000_owner_approval_evidence.sql",
+    "20261217130000_show_property_address_line2.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
   await validateOwnerPropertyOccupancy(db, {
     organizationId: organization.organizationId, propertyId: property.propertyId, admin, resident,
   });
+  {
+    // The property workspace now carries address line 2, exactly as stored.
+    const stored = (await db.query("select address_line2 from public.properties where id=$1", [property.propertyId])).rows[0].address_line2;
+    await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${admin}'; set request.jwt.claim.aal='aal1'`);
+    const workspace = (await db.query("select public.get_operator_property_workspace($1,$2,null,'current',null,10) as result",
+      [organization.organizationId, property.propertyId])).rows[0].result;
+    await db.exec("reset role");
+    assert(Object.hasOwn(workspace.property, "addressLine2") && workspace.property.addressLine2 === stored,
+      "Property workspace did not return address line 2 as stored.");
+    assert(workspace.property.addressLine1, "Property workspace lost address line 1 after the address line 2 patch.");
+  }
   const ownerApprovalEvidence = await validateOwnerApprovalEvidence(db, {
     organizationId: organization.organizationId, propertyId: property.propertyId,
     otherOrganizationId: ctxOrgB.organizationId, otherPropertyId: ctxPropertyB.propertyId,

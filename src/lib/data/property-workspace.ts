@@ -14,6 +14,8 @@ const propertyWorkspace = z.object({
   property: z.object({
     id: z.uuid(), organizationId: z.uuid(), name: z.string(), propertyType: z.string(), countryCode: z.string(),
     subdivisionCode: z.string().nullable(), locality: z.string().nullable(), addressLine1: z.string(),
+    // Optional so a page served before the database projection carries it still renders.
+    addressLine2: z.string().nullable().optional(),
     postalCode: z.string().nullable(), timeZone: z.string(), status: z.string(), bookName: z.string(),
     currencyCode: z.string(), unitCount: count,
     canManageProperty: z.boolean().default(false), canManageLeases: z.boolean().default(false),

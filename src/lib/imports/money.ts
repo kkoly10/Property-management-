@@ -221,6 +221,29 @@ export function formatImportMinor(minor: string, currencyCode: string | null | u
  * The few source cells the row review shows: the first four ordinary columns, then every money
  * column formatted back into dollars, so the operator sees $1,850.00 rather than the stored 185000.
  */
+/**
+ * A row's heading: the property and unit it describes, or else the person, read through the column
+ * mapping. The stored source row comes back with its columns in no useful order (shortest name first),
+ * so "the first column" was often the city; before a mapping exists, a "property name" / "unit" header
+ * is recognized whatever its case.
+ */
+export function importRowTitle(source: Record<string, string>, mappedColumns: Record<string, string> = {}): string | null {
+  const mapped = (field: string) => {
+    const header = mappedColumns[field];
+    return (header ? source[header]?.trim() : "") || null;
+  };
+  const named = (...names: string[]) => {
+    const header = Object.keys(source).find((key) => names.includes(key.trim().toLocaleLowerCase().replaceAll("_", " ")));
+    return (header ? source[header]?.trim() : "") || null;
+  };
+  const place = [mapped("propertyName") ?? named("property name", "property"), mapped("unitCode") ?? named("unit code", "unit")]
+    .filter(Boolean).join(" · ");
+  if (place) return place;
+  const person = [mapped("firstName") ?? mapped("primaryFirstName"), mapped("lastName") ?? mapped("primaryLastName")]
+    .filter(Boolean).join(" ");
+  return person || mapped("householdName") || mapped("addressLine1") || mapped("email") || mapped("primaryEmail");
+}
+
 export function importRowPreview(importType: string, headers: readonly string[], source: Record<string, string>, mappedColumns: Record<string, string> = {}) {
   const money = importMoneyColumns(importType, headers);
   const moneyHeaders = new Set(money.map((column) => column.header));

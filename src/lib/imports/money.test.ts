@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyImportMoneyHeader, describeImportAmountIssues, formatImportMinor, importMoneyColumns, normalizeImportMoney,
-  importRowPreview, parseImportAmount, unconvertedMoneyMapping,
+  importRowPreview, importRowTitle, parseImportAmount, unconvertedMoneyMapping,
 } from "./money";
 
 const dollars = (raw: string, allowNegative = false) => parseImportAmount(raw, { unit: "major", allowNegative });
@@ -133,6 +133,27 @@ describe("importRowPreview", () => {
     expect(importRowPreview("combined", headers, source))
       .toBe("Property Name: Maple · Unit: 101 · First: Ana · Last: Diaz · Rent: $1,850.00 USD");
     expect(importRowPreview("portfolio", headers, source)).toBe("Property Name: Maple · Unit: 101 · First: Ana · Last: Diaz");
+  });
+});
+
+describe("importRowTitle", () => {
+  // Stored rows come back shortest column name first, so the city used to lead.
+  const source = { City: "Richmond", "Unit code": "1A", "Property name": "Willow Flats", "Primary resident first name": "Morgan", "Primary resident last name": "Tester" };
+
+  it("names the property and unit through the mapping, not the first column", () => {
+    expect(importRowTitle(source, { propertyName: "Property name", unitCode: "Unit code", locality: "City" })).toBe("Willow Flats · 1A");
+  });
+
+  it("recognizes a property name header of any case before anything is mapped", () => {
+    expect(importRowTitle(source)).toBe("Willow Flats · 1A");
+  });
+
+  it("falls back to the person for a residents file", () => {
+    expect(importRowTitle({ Email: "a@b.test", First: "Ana", Last: "Diaz" }, { firstName: "First", lastName: "Last", email: "Email" })).toBe("Ana Diaz");
+  });
+
+  it("returns null when nothing identifies the row", () => {
+    expect(importRowTitle({ City: "Richmond" })).toBeNull();
   });
 });
 

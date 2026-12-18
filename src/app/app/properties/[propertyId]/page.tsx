@@ -166,7 +166,7 @@ export default async function PropertyWorkspacePage({
         description={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <MapPin aria-hidden="true" className="h-4 w-4" />
-            {property.addressLine1}, {[property.locality, property.subdivisionCode, property.postalCode].filter(Boolean).join(", ")}
+            {[property.addressLine1, property.addressLine2, [property.locality, property.subdivisionCode, property.postalCode].filter(Boolean).join(", ")].filter(Boolean).join(", ")}
           </span>
         }
         actions={property.canManageLeases ? (
@@ -237,7 +237,7 @@ export default async function PropertyWorkspacePage({
                 ["Accounting book", property.bookName, property.currencyCode],
                 ["Jurisdiction", `${property.countryCode}${property.subdivisionCode ? ` · ${property.subdivisionCode}` : ""}`, property.timeZone],
                 ["Property type", property.propertyType.replaceAll("_", " "), "Operational classification"],
-                ["Address", property.addressLine1, [property.locality, property.postalCode].filter(Boolean).join(" · ") || "Address on file"],
+                ["Address", [property.addressLine1, property.addressLine2].filter(Boolean).join(", "), [property.locality, property.postalCode].filter(Boolean).join(" · ") || "Address on file"],
               ].map(([term, value, detail], index) => (
                 <div
                   key={term}
