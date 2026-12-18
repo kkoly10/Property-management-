@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { announcementAudienceLabels, announcementsPath } from "./announcement-metadata";
+import { unitLabel } from "@/lib/format/home-label";
 
 async function post(url: string, body: unknown, idempotencyKey = crypto.randomUUID()) {
   const response = await fetch(url, {
@@ -116,7 +117,7 @@ export function AnnouncementComposer({
                 const checked = event.target.checked;
                 setSelectedTenancyIds((current) => checked ? [...current, tenancy.tenancyId] : current.filter((id) => id !== tenancy.tenancyId));
               }} />
-              <span><span className="font-medium">{tenancy.householdName}</span><span className="ml-2 text-muted-foreground">Unit {tenancy.unitCode}</span></span>
+              <span><span className="font-medium">{tenancy.householdName}</span><span className="ml-2 text-muted-foreground">{unitLabel(tenancy.unitCode)}</span></span>
             </label>) : <p className="p-3 text-sm text-muted-foreground">No eligible tenancies are available for this property.</p>}
           </div>
         </fieldset>}

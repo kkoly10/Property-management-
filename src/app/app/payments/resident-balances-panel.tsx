@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import type { OperatorReceivablePage } from "@/lib/data/finance";
 import { receivableRegisterSearch } from "@/lib/data/operator-receivable-register";
 import type { PaymentExportProperty } from "@/lib/validation/payment-exports";
+import { unitLabel } from "@/lib/format/home-label";
 
 const anchor = "/app/payments#resident-balances";
 
@@ -52,7 +53,7 @@ export function ResidentBalancesPanel({ page, properties, paymentSearch, propert
                     className="font-semibold underline-offset-4 hover:underline" href={balanceHref({ propertyId, tenancyId: item.tenancyId })}>
                     {item.propertyName}
                   </Link>}
-                  <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}{item.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{unitLabel(item.unitCode)}{item.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
                   <Link className="mt-1 inline-block text-xs font-medium underline-offset-4 hover:underline" href={`/app/tenancies/${item.tenancyId}`}>Charges and rent</Link>
                 </div>
                 <p data-financial-value className="font-semibold">{money.format(item.balanceMinor / 100)}</p>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getResidentDirectory, parseResidentDirectoryCursor, residentDirectoryViews, type ResidentDirectoryRow } from "@/lib/data/leasing";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { unitLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +112,7 @@ export default async function LeasesPage({ searchParams }: {
             </div>
             <div>
               <p className="break-words text-sm font-medium">{tenancy.propertyName}</p>
-              <p className="mt-1 break-words text-xs text-muted-foreground">Unit {tenancy.unitCode}</p>
+              <p className="mt-1 break-words text-xs text-muted-foreground">{unitLabel(tenancy.unitCode)}</p>
             </div>
             <div>
               <p data-financial-value className="font-mono text-sm font-semibold">{formatMoney(tenancy.rentAmountMinor, tenancy.currencyCode)}</p>

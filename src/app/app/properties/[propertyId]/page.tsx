@@ -27,6 +27,7 @@ import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { ScheduledReservationStart } from "./scheduled-reservation-start";
 import type { Metadata } from "next";
+import { unitLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -318,7 +319,7 @@ export default async function PropertyWorkspacePage({
                         <article key={unit.id} data-mobile-record className="px-5 py-4 sm:px-6">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <p className="font-semibold tracking-[-0.01em]">Unit {unit.unitCode}</p>
+                              <p className="font-semibold tracking-[-0.01em]">{unitLabel(unit.unitCode)}</p>
                               <p className="mt-1 text-xs leading-5 text-muted-foreground">{details}</p>
                             </div>
                             <Badge variant={unit.status === "active" ? "success" : "neutral"}>
@@ -355,7 +356,7 @@ export default async function PropertyWorkspacePage({
                         return (
                           <tr key={unit.id} className="transition-colors hover:bg-[var(--brand-subtle)]">
                             <td className="px-5 py-4 font-semibold sm:px-6">
-                              <p>Unit {unit.unitCode}</p>
+                              <p>{unitLabel(unit.unitCode)}</p>
                               {unitLeasingLink(unit)}
                               <p className="mt-1 text-xs font-normal text-muted-foreground @xl:hidden">{details}</p>
                             </td>
@@ -405,7 +406,7 @@ export default async function PropertyWorkspacePage({
                       className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-start sm:px-6">
                       <div className="min-w-0">
                         <p className="break-words font-semibold tracking-[-0.01em]">{tenancy.householdName}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">Unit {tenancy.unitCode}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{unitLabel(tenancy.unitCode)}</p>
                         <Badge className="mt-2" variant={tenancy.status === "active" ? "success" : "neutral"}>
                           {tenancy.reservationReleased ? "Reservation released" : tenancyLabels[tenancy.status]}
                         </Badge>

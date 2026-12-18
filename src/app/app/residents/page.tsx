@@ -11,6 +11,7 @@ import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { InviteResidentButton } from "./invite-resident-button";
 import { EditResidentContact } from "@/components/app/record-edits/edit-resident-contact";
+import { unitLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -98,7 +99,7 @@ export default async function ResidentsPage({ searchParams }: {
             </div>
             <div>
               <p className="break-words text-sm font-medium">{resident.propertyName}</p>
-              <p className="mt-1 break-words text-xs text-muted-foreground">Unit {resident.unitCode}</p>
+              <p className="mt-1 break-words text-xs text-muted-foreground">{unitLabel(resident.unitCode)}</p>
             </div>
             <div>
               <p data-financial-value className="font-mono text-sm font-semibold">{formatMoney(resident.rentAmountMinor, resident.currencyCode)}</p>

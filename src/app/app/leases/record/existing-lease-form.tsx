@@ -13,6 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { activateExistingLeaseSchema, readExistingLeaseActivationReceipt, type ExistingLeaseActivationReceipt } from "@/lib/validation/leasing";
 import { LeaseSourcePicker, requestLeaseSourcePage, useLeaseSource } from "./lease-source-picker";
 import { leaseSourceRequest, resolveLeaseSources, type LeaseSourcePages, type LeaseSourceRequest, type LeaseSources, type ReadLeaseSourcePage } from "./lease-source-state";
+import { unitLabel } from "@/lib/format/home-label";
 
 const memberDraft = z.object({
   id: z.string(), firstName: z.string(), lastName: z.string(), email: z.string(), phoneE164: z.string(),
@@ -280,7 +281,7 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
       <CardContent className="space-y-4">
         {resultHome ? <div className="rounded-lg border bg-white p-4">
           <p className="break-words font-semibold">{resultHome.household}</p>
-          <p className="mt-1 break-words text-sm text-muted-foreground">{[resultHome.property, resultHome.unit ? `Unit ${resultHome.unit}` : null].filter(Boolean).join(" · ")}</p>
+          <p className="mt-1 break-words text-sm text-muted-foreground">{[resultHome.property, resultHome.unit ? unitLabel(resultHome.unit) : null].filter(Boolean).join(" · ")}</p>
         </div> : null}
         <div>
           <p className="text-sm font-medium">Next, invite the residents</p>
@@ -319,7 +320,7 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
             void properties.load(organizationId, { kind: "properties", query, afterId, selectedId: draft.propertyId || undefined });
           } : undefined} />
         <LeaseSourcePicker key={draft.propertyId} id="lease-unit" label="Unit" placeholder="Select unit" source={units} value={selectedProperty ? draft.unitId : ""}
-          itemLabel={(unit) => `Unit ${unit.unitCode}`} onSelect={changeUnit} awaiting={selectedProperty ? undefined : "Choose a property to see its units."}
+          itemLabel={(unit) => unitLabel(unit.unitCode)} onSelect={changeUnit} awaiting={selectedProperty ? undefined : "Choose a property to see its units."}
           onBrowse={organizationId && selectedProperty ? (query, afterId) => {
             setReviewing(false);
             void units.load(organizationId, { kind: "units", propertyId: selectedProperty.id, query, afterId, selectedId: draft.unitId || undefined });

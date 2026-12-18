@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import type { getAssistedPossessionPropertyDetail, getAssistedPossessionReceipt } from "@/lib/data/assisted-implementation";
 import { possessionRecoveryHref } from "./possession-navigation";
+import { unitLabel } from "@/lib/format/home-label";
 
 const tenancyStatus = {
   scheduled: "Scheduled",
@@ -60,7 +61,7 @@ export function PossessionRecovery({ detail, propertyId, importJobId, after }: {
             const tenancyPath = `/app/tenancies/${item.tenancyId}`;
             return (
               <li className="space-y-1 py-2" key={item.tenancyId}>
-                <h4 className="break-words text-sm font-medium">Unit {item.unitCode}</h4>
+                <h4 className="break-words text-sm font-medium">{unitLabel(item.unitCode)}</h4>
                 <p className="text-sm">
                   {tenancyStatus[item.status]} · Recorded start <time dateTime={item.startsOn}>{item.startsOn}</time>
                   {item.stage === "held" ? " · Hold recorded" : null}

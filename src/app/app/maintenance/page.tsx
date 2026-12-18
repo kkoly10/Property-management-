@@ -21,7 +21,7 @@ import { getOperatorMaintenanceWorkspace, responsibleLabel, workOrderAssignee, t
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import type { Metadata } from "next";
-import { homeLabel } from "@/lib/format/home-label";
+import { homeLabel, unitLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -307,7 +307,7 @@ export default async function OperatorMaintenancePage({
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
                       <p className="font-medium">{item.propertyName}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{unitLabel(item.unitCode)}</p>
                     </td>
                     <td className="hidden px-4 py-4 text-muted-foreground @xl:table-cell">{item.priorityRequested ? label(item.priorityRequested) : "Not set"}</td>
                     <td className="hidden px-4 py-4 @xl:table-cell">
