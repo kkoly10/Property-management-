@@ -476,6 +476,24 @@ export async function getOperatorOwnerStatementPreparationPage(organizationId: s
   }
 }
 
+/**
+ * The owner's portal-invitation row, if this operator can invite them. Only the preparation list knows
+ * invitation state (and marks one property per owner as the place to invite), so walk it. Pilot
+ * portfolios fit in a page or two; the walk is capped so a huge book never stalls the owner page.
+ */
+export async function findOwnerPortalInvitation(organizationId: string | null, ownerEntityId: string) {
+  let after: PreparationCursor | null = null;
+  for (let pageNumber = 0; pageNumber < 8; pageNumber += 1) {
+    const page = await getOperatorOwnerStatementPreparationPage(organizationId, after);
+    if (page.mode !== "ready") return null;
+    const row = page.items.find((item) => item.ownerEntityId === ownerEntityId.toLowerCase() && item.inviteHere && !item.settlementOnly);
+    if (row) return row;
+    if (!page.next) return null;
+    after = page.next;
+  }
+  return null;
+}
+
 export async function getOperatorOwnerStatementContext(organizationId: string | null, ownerEntityId: string, propertyId: string | undefined): Promise<{
   mode: DataMode; owner?: OperatorOwnerStatementContext; requestId?: string;
 }> {

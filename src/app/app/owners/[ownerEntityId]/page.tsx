@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getOperatorOwnerDetail } from "@/lib/data/owners";
-import { getOperatorOwnerStatementContext } from "@/lib/data/owner-statements";
+import { findOwnerPortalInvitation } from "@/lib/data/owner-statements";
 import { InviteOwnerButton } from "../../owner-statements/invite-owner-button";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
@@ -30,11 +30,9 @@ export default async function OperatorOwnerDetailPage({ params, searchParams }: 
   if (setup.mode === "ineligible" && !recorded) return <OwnershipSetupNotice locale={setup.locale} />;
   if (detail.mode === "ready" && !detail.owner) notFound();
   const owner = detail.owner;
-  // Portal access belongs to the owner, not to one property, so any recorded holding gives the
-  // invitation state. Settlement-only owners never get a portal.
-  const holdingId = detail.mode === "ready" ? detail.interests[0]?.propertyId : undefined;
-  const portal = owner && holdingId ? await getOperatorOwnerStatementContext(organizationId, ownerEntityId, holdingId) : null;
-  const portalOwner = portal?.mode === "ready" && portal.owner && !portal.owner.settlementOnly ? portal.owner : null;
+  // Same invite control as Owner statements; absent for settlement-only plans and owners with no holding.
+  const portalOwner = owner && detail.mode === "ready" && detail.interests.length
+    ? await findOwnerPortalInvitation(organizationId, ownerEntityId) : null;
   const disabled = detail.mode !== "ready" || !organizationId;
   const guided = setup.mode === "ready" ? setup : null;
   const showForm = setup.mode === "ordinary" || (guided && owner?.status === "active" && !disabled);
