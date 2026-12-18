@@ -5,6 +5,7 @@ import { paymentRegisterCounts, paymentRegisterInput, paymentRegisterPage, payme
 import { receivablePageSize, receivableRegisterInput, type ReceivableRegisterQuery } from "@/lib/data/operator-receivable-register";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { tenancyPaymentRulesSchema } from "@/lib/validation/tenancy-charges";
 
 export type CurrencyCode = "USD" | "CAD" | "MXN";
 export type ReceivableSummaryItem = {
@@ -39,6 +40,8 @@ export type ResidentPaymentSessionOption = {
   tenancyStatus?: string;
   connectionStatus: string; availableMethods: ("card" | "bank")[];
   charges: { chargeId: string; description: string; dueDate: string; amountMinor: number; remainingMinor: number }[];
+  /** Per-tenancy payment rules set by staff. Absent until the rules migration is applied. */
+  onlinePaymentsAllowed?: boolean; partialPaymentsAllowed?: boolean; dueNowMinor?: number;
 };
 export type ResidentPaymentRetryContext = {
   paymentId: string; publicReference: string; tenancyId: string; amountMinor: number; currencyCode: CurrencyCode;
@@ -386,7 +389,16 @@ export async function getResidentPaymentSessionOptions(): Promise<{ mode: DataMo
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_resident_payment_session_options");
     if (error || !data) throw error ?? new Error("Payment options are unavailable.");
-    return { mode: "ready", options: normalizeResidentPaymentOptions(data) };
+    const options = normalizeResidentPaymentOptions(data);
+    // The rules only narrow checkout; the database refuses a disallowed payment either way, so a
+    // failed lookup leaves the option as it was rather than hiding the page.
+    const rules = await Promise.all(options.map((option) =>
+      supabase.rpc("get_tenancy_payment_rules", { p_tenancy_id: option.tenancyId }).then(({ data: value, error: rulesError }) =>
+        rulesError ? null : tenancyPaymentRulesSchema.safeParse(value).data ?? null, () => null)));
+    return { mode: "ready", options: options.map((option, index) => {
+      const rule = rules[index];
+      return rule ? { ...option, onlinePaymentsAllowed: rule.onlinePaymentsAllowed, partialPaymentsAllowed: rule.partialPaymentsAllowed, dueNowMinor: rule.dueNowMinor } : option;
+    }) };
   } catch { return { mode: "error", options: [], requestId: crypto.randomUUID() }; }
 }
 

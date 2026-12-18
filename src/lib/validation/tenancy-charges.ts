@@ -68,3 +68,24 @@ export const tenancyLedgerSchema = z.object({
 });
 export type TenancyLedger = z.infer<typeof tenancyLedgerSchema>;
 export type TenancyLedgerCharge = TenancyLedger["charges"][number];
+
+export const setTenancyPaymentRulesSchema = z.object({
+  organizationId: z.uuid(),
+  onlinePaymentsAllowed: z.boolean(),
+  partialPaymentsAllowed: z.boolean(),
+  reason: z.string().trim().min(3, { message: "Say why, for the audit trail." }).max(500),
+});
+export type SetTenancyPaymentRulesInput = z.infer<typeof setTenancyPaymentRulesSchema>;
+
+export const tenancyPaymentRulesSchema = z.object({
+  tenancyId: z.uuid(),
+  onlinePaymentsAllowed: z.boolean(),
+  partialPaymentsAllowed: z.boolean(),
+  dueNowMinor: z.coerce.number().int(),
+  canManage: z.boolean(),
+  updatedAt: z.string().nullable(),
+});
+export type TenancyPaymentRules = z.infer<typeof tenancyPaymentRulesSchema>;
+export const paymentRulesReceiptSchema = z.object({
+  tenancyId: z.uuid(), onlinePaymentsAllowed: z.boolean(), partialPaymentsAllowed: z.boolean(), changed: z.boolean(),
+});

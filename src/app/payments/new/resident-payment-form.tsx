@@ -100,6 +100,11 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
     return allocationMinor && allocationMinor > 0 ? [{ chargeId, amountMinor: allocationMinor }] : [];
   });
   const allocatedMinor = parsedAllocations.reduce((total, allocation) => total + allocation.amountMinor, 0);
+  // Staff can pause online payments or require everything due today in one payment for a home.
+  // The database refuses either way; these only explain it before checkout.
+  const onlinePaused = selected?.onlinePaymentsAllowed === false;
+  const methods = onlinePaused ? [] : selected?.availableMethods ?? [];
+  const minimumMinor = selected?.partialPaymentsAllowed === false ? selected.dueNowMinor ?? 0 : 0;
 
   function changed() {
     idempotencyKey.current = null;
@@ -129,6 +134,14 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || disabled) return;
+    if (onlinePaused) {
+      setError(copy.onlinePausedDetail);
+      return;
+    }
+    if (minimumMinor > 0 && (!amountMinor || amountMinor < minimumMinor)) {
+      setError(copy.fullAmountRequired(money(minimumMinor, selected.currencyCode)));
+      return;
+    }
     if (!customizing && amountMinor && amountMinor > balanceMinor) {
       setError(copy.overBalance(money(balanceMinor, selected.currencyCode)));
       return;
@@ -141,7 +154,7 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
       setError(copy.excess);
       return;
     }
-    if (!selected.availableMethods.includes(method)) {
+    if (!methods.includes(method)) {
       setError(copy.methodError);
       return;
     }
@@ -214,7 +227,8 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
             </div>
             <div className="space-y-2">
               <Label htmlFor="resident-payment-amount">{copy.amount(selected?.currencyCode ?? "")}</Label>
-              <Input id="resident-payment-amount" required inputMode="decimal" placeholder="500.00" value={amount} disabled={disabled || pending} onChange={(event) => { setAmount(event.target.value); changed(); }} />
+              <Input id="resident-payment-amount" required inputMode="decimal" placeholder="500.00" value={amount} disabled={disabled || pending} aria-describedby={minimumMinor > 0 ? "resident-payment-minimum" : undefined} onChange={(event) => { setAmount(event.target.value); changed(); }} />
+              {minimumMinor > 0 && selected ? <p id="resident-payment-minimum" className="text-xs leading-5 text-muted-foreground">{copy.fullAmountRequired(money(minimumMinor, selected.currencyCode))}</p> : null}
             </div>
           </div>
 
@@ -260,7 +274,7 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
           description={copy.methodDetail}
         >
           <div className="divide-y overflow-hidden rounded-xl border">
-            {selected?.availableMethods.map((availableMethod) => {
+            {methods.map((availableMethod) => {
               const Icon = availableMethod === "card" ? CreditCard : Landmark;
               const active = method === availableMethod;
               return (
@@ -276,7 +290,13 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
             })}
           </div>
 
-          {selected && !selected.availableMethods.length ? (
+          {selected && onlinePaused ? (
+            <Alert className="mt-4" variant="warning">
+              <Landmark aria-hidden="true" className="h-5 w-5" />
+              <AlertTitle>{copy.onlinePaused}</AlertTitle>
+              <AlertDescription>{copy.onlinePausedDetail}</AlertDescription>
+            </Alert>
+          ) : selected && !methods.length ? (
             <Alert className="mt-4" variant="warning">
               <Landmark aria-hidden="true" className="h-5 w-5" />
               <AlertTitle>{copy.onlineUnavailable}</AlertTitle>
@@ -312,7 +332,7 @@ export function ResidentPaymentForm({ options, retry, disabled, locale = "en-US"
 
       {error ? <Alert variant="destructive"><AlertTitle>{copy.stopped}</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
 
-      <Button className="w-full" size="lg" disabled={disabled || pending || !selected?.availableMethods.length}>
+      <Button className="w-full" size="lg" disabled={disabled || pending || !methods.length}>
         {pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <LockKeyhole aria-hidden="true" className="h-4 w-4" />}
         {pending ? copy.opening : reviewing ? copy.continue : copy.reviewAction}
       </Button>

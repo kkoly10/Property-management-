@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { proratedMinor, toMinor } from "@/lib/tenancies/charge-money";
-import { AddChargeForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
+import { AddChargeForm, PaymentRulesForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -69,5 +69,22 @@ describe("tenancy money forms", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change rent" }));
     await waitFor(() => expect(screen.getByText("Rent becomes $1,600.00 on Mar 1, 2027.")).toBeTruthy());
     expect(bodyOf(fetchMock)).toEqual({ organizationId: ORG, newAmountMinor: 160000, effectiveOn: "2027-03-01" });
+  });
+
+  it("saves payment rules only once something changed and a reason is given", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ tenancyId: TENANCY, onlinePaymentsAllowed: false, partialPaymentsAllowed: false, changed: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PaymentRulesForm organizationId={ORG} tenancyId={TENANCY} onlinePaymentsAllowed partialPaymentsAllowed disabled={false} />);
+    const save = screen.getByRole("button", { name: "Save payment rules" });
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Take online payments/));
+    fireEvent.click(screen.getByLabelText(/Take partial payments/));
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Why (kept in the audit trail)"), { target: { value: "  Pay-or-quit notice served " } });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByText(/New payments for this tenancy follow these rules now/)).toBeTruthy());
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(`/api/v1/tenancies/${TENANCY}/payment-rules`);
+    expect(bodyOf(fetchMock)).toEqual({ organizationId: ORG, onlinePaymentsAllowed: false, partialPaymentsAllowed: false, reason: "Pay-or-quit notice served" });
+    expect(refresh).toHaveBeenCalled();
   });
 });

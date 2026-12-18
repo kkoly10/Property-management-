@@ -87,3 +87,20 @@ describe("ResidentPaymentForm retry", () => {
     expect(screen.getByText("La autorización de pago está en inglés.")).toBeVisible();
   });
 });
+
+describe("ResidentPaymentForm payment rules", () => {
+  it("explains paused online payments and keeps checkout closed", () => {
+    render(<ResidentPaymentForm options={[{ ...option, onlinePaymentsAllowed: false, partialPaymentsAllowed: true, dueNowMinor: 30000 }]} disabled={false} />);
+    expect(screen.getByText("Online payments are paused for this home")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review payment" })).toBeDisabled();
+  });
+
+  it("refuses less than everything due today when the home takes full payments only", () => {
+    render(<ResidentPaymentForm options={[{ ...option, onlinePaymentsAllowed: true, partialPaymentsAllowed: false, dueNowMinor: 30000 }]} disabled={false} locale="es-MX" />);
+    expect(screen.getByText(/necesita todo lo que vence hoy, .*300\.00/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Importe del pago (USD)"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar pago" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("en un solo pago");
+  });
+});

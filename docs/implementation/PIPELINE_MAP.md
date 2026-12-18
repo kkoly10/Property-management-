@@ -104,3 +104,12 @@ grep -oE "^  [a-z_]+: \{" src/lib/notifications/templates.ts src/lib/notificatio
 | `change_tenancy_rent` | none: the current rent schedule ends the day before a future billing date and a new one starts on it; a second change replaces an unbilled planned one | month-to-month only (fixed-term rent changes at renewal); effective date must be an upcoming billing date |
 
 Read model: `get_operator_tenancy_ledger` → `/app/tenancies/[tenancyId]` (linked from Resident balances).
+
+## Payment rules per tenancy (20261218110000)
+
+| Rule | Where it is enforced | Who changes it |
+|---|---|---|
+| Online payments off | `enforce_tenancy_payment_rules` BEFORE INSERT on `public.payments`, for a provider payment in `created` (every resident checkout, retries included, inserts one). Stripe confirming money already moved updates an existing payment and is never refused. | `set_tenancy_payment_rules` (finance.manage, reason required, audit + `tenancy.payment_rules_changed` outbox, no email) |
+| Partial payments off | Same trigger, for checkout and every manual payment: refused when the amount is below `tenancy_due_now_minor` (open charges due today or earlier in the property's time zone, net of allocations and in-flight checkout reservations). Nothing due now means any amount is accepted. | same |
+
+Read model: `get_tenancy_payment_rules` (residents of the tenancy and its staff) feeds the resident checkout (paused notice, minimum amount) and the "Payment rules" panel on `/app/tenancies/[tenancyId]`. Refusals map to `ONLINE_PAYMENTS_DISABLED` / `PARTIAL_PAYMENT_NOT_ACCEPTED` (422) in the checkout and manual-payment routes.

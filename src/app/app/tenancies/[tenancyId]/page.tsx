@@ -8,9 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
-import { tenancyChargeTypeLabels, tenancyLedgerSchema, type TenancyLedgerCharge } from "@/lib/validation/tenancy-charges";
+import { tenancyChargeTypeLabels, tenancyLedgerSchema, tenancyPaymentRulesSchema, type TenancyLedgerCharge } from "@/lib/validation/tenancy-charges";
 import { formatDay, formatMinor } from "@/lib/tenancies/charge-money";
-import { AddChargeForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
+import { AddChargeForm, PaymentRulesForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -36,9 +36,15 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
     </section>;
   }
 
-  const { data, error } = await (await createClient()).rpc("get_operator_tenancy_ledger", {
-    p_organization_id: context.active.organizationId, p_tenancy_id: tenancyId.data, p_limit: 200,
-  });
+  const supabase = await createClient();
+  const [{ data, error }, rulesResult] = await Promise.all([
+    supabase.rpc("get_operator_tenancy_ledger", {
+      p_organization_id: context.active.organizationId, p_tenancy_id: tenancyId.data, p_limit: 200,
+    }),
+    supabase.rpc("get_tenancy_payment_rules", { p_tenancy_id: tenancyId.data }),
+  ]);
+  // Missing until the rules migration is applied; the panel simply stays hidden then.
+  const rules = rulesResult.error ? null : tenancyPaymentRulesSchema.safeParse(rulesResult.data).data ?? null;
   if (!error && data === null) notFound();
   const parsed = tenancyLedgerSchema.safeParse(data);
   if (error || !parsed.success || parsed.data.tenancyId !== tenancyId.data) {
@@ -125,6 +131,13 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
         </WorkspacePanel> : ledger.canManage && ledger.rent && !ledger.monthToMonth && ledger.tenancyStatus !== "closed" ? <WorkspacePanel title="Change the rent">
           <p className="text-sm text-muted-foreground">This lease has a fixed term, so its rent changes at renewal.</p>
           <Button asChild size="sm" variant="outline" className="mt-3"><Link href={`/app/tenancies/${ledger.tenancyId}/renewal`}>Open the renewal</Link></Button>
+        </WorkspacePanel> : null}
+        {rules && ledger.canManage && rules.canManage ? <WorkspacePanel title="Payment rules"
+          description={!rules.onlinePaymentsAllowed || !rules.partialPaymentsAllowed
+            ? `Limited: ${[!rules.onlinePaymentsAllowed ? "no online payments" : null, !rules.partialPaymentsAllowed ? "full amount only" : null].filter(Boolean).join(", ")}.`
+            : "Every payment method and amount is accepted."}>
+          <PaymentRulesForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId}
+            onlinePaymentsAllowed={rules.onlinePaymentsAllowed} partialPaymentsAllowed={rules.partialPaymentsAllowed} disabled={false} />
         </WorkspacePanel> : null}
       </aside>
     </div>

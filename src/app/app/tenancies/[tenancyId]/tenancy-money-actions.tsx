@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
-  postedChargeSchema, rentChangeReceiptSchema, tenancyChargeTypeLabels, tenancyChargeTypes, voidedChargeSchema,
+  paymentRulesReceiptSchema, postedChargeSchema, rentChangeReceiptSchema, tenancyChargeTypeLabels, tenancyChargeTypes, voidedChargeSchema,
   type TenancyChargeType,
 } from "@/lib/validation/tenancy-charges";
 import { formatDay, formatMinor, proratedMinor, toMinor } from "@/lib/tenancies/charge-money";
@@ -213,6 +213,56 @@ export function RentChangeForm({ organizationId, tenancyId, currencyCode, curren
     </p>
     <Button type="submit" variant="outline" className="w-full" disabled={disabled || command.pending || !newAmountMinor || !effectiveOn}>
       {command.pending ? "Saving…" : "Change rent"}
+    </Button>
+    <OutcomeAlert outcome={command.outcome} />
+  </form>;
+}
+
+/**
+ * Two switches staff use when a household's account needs handling with care: stop online checkout
+ * (after bounced payments, say) and refuse anything less than what is due today (after a pay-or-quit
+ * notice, where taking part of the rent can waive it). The database enforces both on every new payment.
+ */
+export function PaymentRulesForm({ organizationId, tenancyId, onlinePaymentsAllowed, partialPaymentsAllowed, disabled }: {
+  organizationId: string; tenancyId: string; onlinePaymentsAllowed: boolean; partialPaymentsAllowed: boolean; disabled: boolean;
+}) {
+  const [online, setOnline] = useState(onlinePaymentsAllowed);
+  const [partial, setPartial] = useState(partialPaymentsAllowed);
+  const [reason, setReason] = useState("");
+  const command = useCommand(paymentRulesReceiptSchema);
+  const unchanged = online === onlinePaymentsAllowed && partial === partialPaymentsAllowed;
+  const changed = () => command.reset();
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (unchanged || reason.trim().length < 3) return;
+    const saved = await command.run(`/api/v1/tenancies/${tenancyId}/payment-rules`,
+      { organizationId, onlinePaymentsAllowed: online, partialPaymentsAllowed: partial, reason: reason.trim() },
+      (result) => result.changed ? "Saved. New payments for this tenancy follow these rules now." : "Nothing changed.");
+    if (saved) setReason("");
+  }
+
+  return <form className="space-y-3" onSubmit={submit} aria-label="Payment rules">
+    <label className="flex items-start gap-2 text-sm">
+      <input className="mt-1" type="checkbox" checked={online} disabled={disabled || command.pending}
+        onChange={(event) => { setOnline(event.target.checked); changed(); }} />
+      <span><span className="font-medium">Take online payments</span>
+        <span className="block text-xs text-muted-foreground">Off: residents cannot open checkout for this home. Record payments by hand.</span></span>
+    </label>
+    <label className="flex items-start gap-2 text-sm">
+      <input className="mt-1" type="checkbox" checked={partial} disabled={disabled || command.pending}
+        onChange={(event) => { setPartial(event.target.checked); changed(); }} />
+      <span><span className="font-medium">Take partial payments</span>
+        <span className="block text-xs text-muted-foreground">Off: a payment must cover everything due today. Check local law before refusing payment.</span></span>
+    </label>
+    {!unchanged ? <div className="space-y-1.5">
+      <Label htmlFor="payment-rules-reason">Why (kept in the audit trail)</Label>
+      <Input id="payment-rules-reason" maxLength={500} value={reason} disabled={disabled || command.pending}
+        placeholder="Pay-or-quit notice served" onChange={(event) => { setReason(event.target.value); changed(); }} />
+    </div> : null}
+    <Button type="submit" size="sm" disabled={disabled || command.pending || unchanged || reason.trim().length < 3}>
+      {command.pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+      Save payment rules
     </Button>
     <OutcomeAlert outcome={command.outcome} />
   </form>;

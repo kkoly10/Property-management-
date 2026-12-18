@@ -52,6 +52,7 @@ export async function POST(request: Request) {
       if (code.includes("PAYMENT_EVIDENCE_NOT_READY")) return errorResponse("The selected evidence is unavailable or has not passed scanning.", 422);
       if (code.includes("PAYMENT_RESERVATION_CONFLICT")) return errorResponse("An online payment is pending against a selected charge. Wait for its confirmed outcome before allocating this payment.", 409);
       if (code.includes("CHARGE_OVERALLOCATED") || code.includes("ALLOCATION_CHARGE_NOT_AVAILABLE")) return errorResponse("A selected charge is already paid or cannot accept that allocation.", 422);
+      if (code.includes("PARTIAL_PAYMENT_NOT_ACCEPTED")) return errorResponse("This tenancy is set to refuse partial payments. Record the full amount due today, or change the tenancy's payment rules first.", 422);
       if (code.includes("ALLOCATION_TOTAL_MISMATCH")) return errorResponse("Allocations must equal the payment amount.", 422);
       if (code.includes("INVALID_RECEIVED_AT")) return errorResponse("The received date and time can't be in the future.", 422);
       if (error && rejectedPaymentSqlStates.has(error.code)) {

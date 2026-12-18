@@ -13,6 +13,8 @@ function databaseError(message: string) {
   if (message.includes("SESSION_PREPARATION_EXPIRED")) return errorResponse("SESSION_EXPIRED", "This checkout preparation expired. Start a new payment.", 409);
   if (message.includes("PAYMENT_CONNECTION_UNAVAILABLE")) return errorResponse("PAYMENT_CONNECTION_UNAVAILABLE", "Online payments are not available for this home yet.", 422);
   if (message.includes("PAYMENT_METHOD_UNAVAILABLE")) return errorResponse("PAYMENT_METHOD_UNAVAILABLE", "That payment method is not available for this home.", 422);
+  if (message.includes("ONLINE_PAYMENTS_DISABLED")) return errorResponse("ONLINE_PAYMENTS_DISABLED", "Your property team is not taking online payments for this home right now. Contact them to pay another way.", 422);
+  if (message.includes("PARTIAL_PAYMENT_NOT_ACCEPTED")) return errorResponse("PARTIAL_PAYMENT_NOT_ACCEPTED", "Your property team needs the full amount due today in one payment.", 422);
   if (message.includes("CURRENCY_MISMATCH")) return errorResponse("CURRENCY_MISMATCH", "The payment currency does not match this home.", 422);
   if (message.includes("ALLOCATION_TOTAL_MISMATCH")) return errorResponse("ALLOCATION_TOTAL_MISMATCH", "Allocate the full payment amount.", 422);
   if (message.includes("CHARGE_NOT_AVAILABLE") || message.includes("ALLOCATION_EXCEEDS_AVAILABLE")) return errorResponse("CHARGE_NOT_AVAILABLE", "A selected charge is already paid or reserved by another checkout.", 422);
