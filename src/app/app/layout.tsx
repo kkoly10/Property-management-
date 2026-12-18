@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
 import { OrganizationContextNotice } from "@/components/app/organization-context-notice";
 import { getOrganizationContext } from "@/lib/organization/context";
+import { readPortalLanding } from "@/lib/organization/portal-landing";
 import { readPlanBadge } from "@/lib/organization/plan-badge";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,8 +17,9 @@ export const dynamic = "force-dynamic";
 export default async function OperatorLayout({ children }: { children: React.ReactNode }) {
   const context = await getOrganizationContext();
 
-  // No membership at all: the operator has nothing to look at and belongs in onboarding.
-  if (context.state === "none") redirect("/onboarding/organization");
+  // No membership at all: a resident or owner goes to their own portal; anyone else is a new operator
+  // and belongs in onboarding.
+  if (context.state === "none") redirect((await readPortalLanding()) ?? "/onboarding/organization");
 
   const planBadge = context.state === "active" ? await readPlanBadge(context.active, createClient) : null;
   const activeLabel = context.active?.displayName
