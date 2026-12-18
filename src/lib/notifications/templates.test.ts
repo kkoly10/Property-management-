@@ -455,3 +455,15 @@ describe("operational mail", () => {
     expect(subject("closed")).toBe("Your maintenance request was closed");
   });
 });
+
+describe("one-off charge mail", () => {
+  it("names the charge in the operator's words, and keeps it inert", () => {
+    const render = (locale: string, description: string) => renderNotification({ templateCode: "payment_charge_added", locale,
+      payload: { amountMinor: 5000, currencyCode: "USD", dueDate: "2027-01-05", description, chargeType: "late_fee" } })!;
+    const en = render("en-US", "Late fee for December");
+    expect(en.subject).toBe("A new charge of $50.00 was added to your account");
+    expect(en.body).toContain("Late fee for December");
+    expect(render("es-MX", "Cargo por agua").subject).toContain("Se agregó un cargo");
+    expect(render("en-US", "<script>x</script>\nInjected").body).not.toMatch(/<script>|\n\s*Injected/);
+  });
+});

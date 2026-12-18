@@ -53,6 +53,7 @@ export function ResidentBalancesPanel({ page, properties, paymentSearch, propert
                     {item.propertyName}
                   </Link>}
                   <p className="mt-1 text-xs text-muted-foreground">Unit {item.unitCode}{item.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
+                  <Link className="mt-1 inline-block text-xs font-medium underline-offset-4 hover:underline" href={`/app/tenancies/${item.tenancyId}`}>Charges and rent</Link>
                 </div>
                 <p data-financial-value className="font-semibold">{money.format(item.balanceMinor / 100)}</p>
                 <div className="sm:text-right">

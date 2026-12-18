@@ -70,6 +70,8 @@ command (security definer)
 | `owner_statement.finalized` (+ `notification.requested owner_statement_finalized`) | ❌ | owner | email the owner |
 | `owner_remittance.recorded` (+ `notification.requested owner_remittance_recorded`) | ❌ | owner | email the owner |
 | `charge.posted` (rent due today) | ❌ | residents | email "rent due" |
+| `charge.posted` (late fee, utility, damage… from `post_tenancy_charge`) | ✅ `payment_charge_added` (20261218100000) | residents | — |
+| `charge.voided`, `tenancy.rent_changed` | audit + outbox only | — | no email by design: a void lowers what is owed, and a rent change is not legal notice (the operator serves that) |
 | (no event) rent still unpaid after the due date | ❌ | residents | daily overdue reminder |
 | `receipt.generated` | ❌ (receipt visible in app) | payer | email the receipt link |
 | `payment.failed` (bank return / async failure) | ❌ | payer, staff | email the payer |
@@ -92,3 +94,13 @@ grep -lE "after insert on private.outbox_events" supabase/migrations/*.sql
 grep -ohE "insert into private.notification_jobs" supabase/migrations/*.sql | wc -l
 grep -oE "^  [a-z_]+: \{" src/lib/notifications/templates.ts src/lib/notifications/rental-lifecycle-copy.ts
 ```
+
+## Charges outside the rent schedule (20261218100000)
+
+| Command | Journal | Guards |
+|---|---|---|
+| `post_tenancy_charge` | 1100 DR / 4000 CR (rent, e.g. prorated) or 4200 CR (other tenant income), dated today | finance.manage on the property; workspace open; receivable active; book open; due date within a year |
+| `void_tenancy_charge` | exact reverse of the charge's own income leg, dated today, `reversal_of_transaction_id` set; optional smaller replacement charge in the same transaction | charge open, nothing allocated, no online payment in flight, not an opening balance |
+| `change_tenancy_rent` | none: the current rent schedule ends the day before a future billing date and a new one starts on it; a second change replaces an unbilled planned one | month-to-month only (fixed-term rent changes at renewal); effective date must be an upcoming billing date |
+
+Read model: `get_operator_tenancy_ledger` → `/app/tenancies/[tenancyId]` (linked from Resident balances).

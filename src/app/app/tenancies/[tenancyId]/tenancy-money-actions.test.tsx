@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { proratedMinor, toMinor } from "@/lib/tenancies/charge-money";
+import { AddChargeForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
+
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+const ORG = "10000000-0000-4000-8000-000000000001";
+const TENANCY = "20000000-0000-4000-8000-000000000001";
+const CHARGE = "30000000-0000-4000-8000-000000000001";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockReset(); });
+const bodyOf = (fetchMock: ReturnType<typeof vi.fn>) => JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+
+describe("charge money helpers", () => {
+  it("reads typed dollars as cents and refuses anything ambiguous", () => {
+    expect(toMinor("1,450.5")).toBe(145050);
+    expect(toMinor("$50")).toBe(5000);
+    expect(toMinor("0")).toBeNull();
+    expect(toMinor("12.345")).toBeNull();
+    expect(toMinor("-5")).toBeNull();
+  });
+
+  it("prorates by the days in that month, inclusive of both ends", () => {
+    expect(proratedMinor(155000, "2027-01-18", "2027-01-31")).toEqual({ days: 14, daysInMonth: 31, amountMinor: 70000 });
+    expect(proratedMinor(140000, "2027-02-01", "2027-02-28")).toEqual({ days: 28, daysInMonth: 28, amountMinor: 140000 });
+    expect(proratedMinor(140000, "2027-01-30", "2027-02-02")).toBeNull();
+    expect(proratedMinor(140000, "2027-01-20", "2027-01-10")).toBeNull();
+  });
+});
+
+describe("tenancy money forms", () => {
+  it("posts a prorated rent charge with the computed amount and a description the resident can read", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ chargeId: CHARGE, tenancyId: TENANCY, amountMinor: 70000, status: "open" }, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AddChargeForm organizationId={ORG} tenancyId={TENANCY} currencyCode="USD" today="2027-01-18" monthlyRentMinor={155000} disabled={false} />);
+    fireEvent.change(screen.getByLabelText("Charge for"), { target: { value: "rent" } });
+    fireEvent.click(screen.getByLabelText(/Prorate \$1,550.00/));
+    fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2027-01-31" } });
+    expect(screen.getByText("14 of 31 days = $700.00")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add $700.00 charge" }));
+    await waitFor(() => expect(screen.getByText(/Added \$700.00/)).toBeTruthy());
+    expect(bodyOf(fetchMock)).toEqual({ organizationId: ORG, chargeType: "rent", amountMinor: 70000, dueDate: "2027-01-18",
+      description: "Prorated rent, Jan 18, 2027 to Jan 31, 2027 (14 of 31 days)" });
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("reduces a charge only to a lower amount, and says why the server refused", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "A payment is applied to this charge. Reverse that payment first, or write off what is left." }, { status: 409 })));
+    render(<VoidChargeControl organizationId={ORG} chargeId={CHARGE} description="Late fee" amountMinor={5000} currencyCode="USD" />);
+    fireEvent.click(screen.getByRole("button", { name: "Void or reduce Late fee" }));
+    fireEvent.change(screen.getByLabelText("Why"), { target: { value: "Courtesy" } });
+    fireEvent.change(screen.getByLabelText(/Reduce to/), { target: { value: "60" } });
+    expect(screen.getByText("Enter an amount below $50.00.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Reduce charge" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reduce to/), { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reduce charge" }));
+    await waitFor(() => expect(screen.getByText(/Reverse that payment first/)).toBeTruthy());
+  });
+
+  it("changes rent from a chosen upcoming date", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ tenancyId: TENANCY, newAmountMinor: 160000, effectiveOn: "2027-03-01" }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RentChangeForm organizationId={ORG} tenancyId={TENANCY} currencyCode="USD" currentMinor={155000}
+      changeDates={["2027-02-01", "2027-03-01", "2027-04-01"]} disabled={false} />);
+    expect((screen.getByLabelText("Starting with the rent due") as HTMLSelectElement).value).toBe("2027-03-01");
+    fireEvent.change(screen.getByLabelText(/New rent/), { target: { value: "1600" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change rent" }));
+    await waitFor(() => expect(screen.getByText("Rent becomes $1,600.00 on Mar 1, 2027.")).toBeTruthy());
+    expect(bodyOf(fetchMock)).toEqual({ organizationId: ORG, newAmountMinor: 160000, effectiveOn: "2027-03-01" });
+  });
+});

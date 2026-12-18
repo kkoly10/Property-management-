@@ -377,10 +377,10 @@ function idLink(prefix: string, value: unknown, audience: LinkAudience, fallback
   return link(id ? `${prefix}/${id}` : fallback, audience);
 }
 
-const DETAIL_LABELS: Record<NotificationLanguage, Record<"reference" | "category" | "priority" | "property" | "amount" | "due" | "period", string>> = {
-  en: { reference: "Reference", category: "Category", priority: "Requested priority", property: "Property", amount: "Amount", due: "Due date", period: "Period" },
-  es: { reference: "Referencia", category: "Categoría", priority: "Prioridad solicitada", property: "Propiedad", amount: "Monto", due: "Fecha de vencimiento", period: "Periodo" },
-  fr: { reference: "Référence", category: "Catégorie", priority: "Priorité demandée", property: "Propriété", amount: "Montant", due: "Échéance", period: "Période" },
+const DETAIL_LABELS: Record<NotificationLanguage, Record<"reference" | "category" | "priority" | "property" | "amount" | "due" | "period" | "item", string>> = {
+  en: { reference: "Reference", category: "Category", priority: "Requested priority", property: "Property", amount: "Amount", due: "Due date", period: "Period", item: "For" },
+  es: { reference: "Referencia", category: "Categoría", priority: "Prioridad solicitada", property: "Propiedad", amount: "Monto", due: "Fecha de vencimiento", period: "Periodo", item: "Concepto" },
+  fr: { reference: "Référence", category: "Catégorie", priority: "Priorité demandée", property: "Propriété", amount: "Montant", due: "Échéance", period: "Période", item: "Objet" },
 };
 
 const PRIORITY_LABELS: Record<NotificationLanguage, Record<string, string>> = {
@@ -589,6 +589,34 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
       heading: "Votre loyer est dû",
       paragraphs: [`Votre loyer${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} est dû${day(p.dueDate, "fr") ? ` le ${day(p.dueDate, "fr")}` : ""}. Votre solde et les modes de paiement sont dans Crecy.`],
       details: details([[DETAIL_LABELS.fr.amount, money(p, "fr")], [DETAIL_LABELS.fr.due, day(p.dueDate, "fr")]]),
+      ctaLabel: "Voir votre solde",
+      ctaUrl: link("/home", "resident"),
+    }, "fr"),
+  },
+
+  // Anything other than rent: a late fee, a utility, damages. The description is the operator's own words.
+  payment_charge_added: {
+    en: (p) => compose({
+      subject: `A new charge${money(p, "en") ? ` of ${money(p, "en")}` : ""} was added to your account`,
+      heading: "A new charge was added",
+      paragraphs: [`Your property team added a charge${text(p.description) ? ` for ${text(p.description)}` : ""}${money(p, "en") ? ` of ${money(p, "en")}` : ""}${day(p.dueDate, "en") ? `, due ${day(p.dueDate, "en")}` : ""}. Your balance and payment options are in Crecy.`],
+      details: details([[DETAIL_LABELS.en.item, text(p.description)], [DETAIL_LABELS.en.amount, money(p, "en")], [DETAIL_LABELS.en.due, day(p.dueDate, "en")]]),
+      ctaLabel: "View your balance",
+      ctaUrl: link("/home", "resident"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Se agregó un cargo${money(p, "es") ? ` de ${money(p, "es")}` : ""} a tu cuenta`,
+      heading: "Se agregó un cargo nuevo",
+      paragraphs: [`Tu equipo de administración agregó un cargo${text(p.description) ? ` por ${text(p.description)}` : ""}${money(p, "es") ? ` de ${money(p, "es")}` : ""}${day(p.dueDate, "es") ? `, con vencimiento el ${day(p.dueDate, "es")}` : ""}. Tu saldo y las formas de pago están en Crecy.`],
+      details: details([[DETAIL_LABELS.es.item, text(p.description)], [DETAIL_LABELS.es.amount, money(p, "es")], [DETAIL_LABELS.es.due, day(p.dueDate, "es")]]),
+      ctaLabel: "Ver tu saldo",
+      ctaUrl: link("/home", "resident"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Un nouveau frais${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} a été ajouté à votre compte`,
+      heading: "Un nouveau frais a été ajouté",
+      paragraphs: [`Votre équipe de gestion a ajouté un frais${text(p.description) ? ` pour « ${text(p.description)} »` : ""}${money(p, "fr") ? ` de ${money(p, "fr")}` : ""}${day(p.dueDate, "fr") ? `, dû le ${day(p.dueDate, "fr")}` : ""}. Votre solde et les modes de paiement sont dans Crecy.`],
+      details: details([[DETAIL_LABELS.fr.item, text(p.description)], [DETAIL_LABELS.fr.amount, money(p, "fr")], [DETAIL_LABELS.fr.due, day(p.dueDate, "fr")]]),
       ctaLabel: "Voir votre solde",
       ctaUrl: link("/home", "resident"),
     }, "fr"),
