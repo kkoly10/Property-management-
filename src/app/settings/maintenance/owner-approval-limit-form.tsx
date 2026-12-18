@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,14 +20,16 @@ export function parseLimit(value: string): { ok: true; minor: number | null } | 
 
 export function OwnerApprovalLimitForm({ limit, locale, disabled }: { limit: OwnerApprovalLimit; locale: OwnerApprovalLimitLocale; disabled: boolean }) {
   const copy = OWNER_APPROVAL_LIMIT_COPY[locale];
-  const router = useRouter();
   const [value, setValue] = useState(limit.thresholdMinor === null ? "" : (limit.thresholdMinor / 100).toFixed(2));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // What the workspace holds now. Kept here rather than re-read, so "Saved." stays on screen and the
+  // next change is sent against the version this save produced.
+  const [stored, setStored] = useState({ thresholdMinor: limit.thresholdMinor, version: limit.version });
   const key = useRef<string | null>(null);
   const parsed = parseLimit(value);
-  const unchanged = parsed.ok && parsed.minor === limit.thresholdMinor;
+  const unchanged = parsed.ok && parsed.minor === stored.thresholdMinor;
 
   async function save() {
     if (!parsed.ok) { setError(copy.invalid); return; }
@@ -37,13 +38,13 @@ export function OwnerApprovalLimitForm({ limit, locale, disabled }: { limit: Own
     try {
       const response = await fetch("/api/v1/settings/owner-approval-limit", {
         method: "POST", headers: { "content-type": "application/json", "idempotency-key": key.current },
-        body: JSON.stringify({ organizationId: limit.organizationId, thresholdMinor: parsed.minor, expectedVersion: limit.version }),
+        body: JSON.stringify({ organizationId: limit.organizationId, thresholdMinor: parsed.minor, expectedVersion: stored.version }),
       });
-      const body = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) { key.current = null; throw new Error(body.error ?? copy.failed); }
+      const body = await response.json().catch(() => ({})) as { error?: string; thresholdMinor?: number | null; version?: number };
+      if (!response.ok || typeof body.version !== "number") { key.current = null; throw new Error(body.error ?? copy.failed); }
       key.current = null;
+      setStored({ thresholdMinor: body.thresholdMinor ?? null, version: body.version });
       setSaved(true);
-      router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : copy.failed);
     } finally {

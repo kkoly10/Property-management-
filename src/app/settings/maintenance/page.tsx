@@ -30,7 +30,7 @@ export default async function RepairApprovalSettingsPage({ searchParams }: { sea
           </CardHeader>
           <CardContent className="space-y-5 pt-6">
             <ul className="list-disc space-y-1.5 pl-5 text-sm">{copy.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
-            <OwnerApprovalLimitForm key={`${read.limit.version}`} limit={read.limit} locale={locale} disabled={read.mode !== "ready"} />
+            <OwnerApprovalLimitForm limit={read.limit} locale={locale} disabled={read.mode !== "ready"} />
           </CardContent>
         </Card>
       ) : null}

@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { OwnerApprovalLimitForm, parseLimit } from "./owner-approval-limit-form";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const limit = { organizationId: "10000000-0000-4000-8000-000000000001", thresholdMinor: 50000, currencyCode: "USD" as const, canManage: true, version: 4 };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -14,11 +13,12 @@ it("reads amounts the way people type them, allows zero and empty, refuses the r
   expect(parseLimit("12.345")).toEqual({ ok: false });
 });
 
-it("saves a new limit with the version it was read at, and removes the limit when emptied", async () => {
-  const bodies: unknown[] = [];
+it("saves a new limit, keeps the confirmation, and sends the next change against the new version", async () => {
+  const bodies: Array<{ thresholdMinor: number | null; expectedVersion: number }> = [];
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
-    bodies.push(JSON.parse(String(init?.body)));
-    return { ok: true, json: async () => ({ changed: true }) } as Response;
+    const body = JSON.parse(String(init?.body));
+    bodies.push(body);
+    return { ok: true, json: async () => ({ thresholdMinor: body.thresholdMinor, version: body.expectedVersion + 1, changed: true }) } as Response;
   }));
   render(<OwnerApprovalLimitForm limit={limit} locale="en-US" disabled={false} />);
   expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled();
@@ -26,12 +26,13 @@ it("saves a new limit with the version it was read at, and removes the limit whe
   expect(screen.getByText("Repairs over $750.00 go to the owner first.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
   await screen.findByText("Saved.");
+  expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Limit (USD)"), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Save limit" }));
   await waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies).toEqual([
     { organizationId: limit.organizationId, thresholdMinor: 75000, expectedVersion: 4 },
-    { organizationId: limit.organizationId, thresholdMinor: null, expectedVersion: 4 },
+    { organizationId: limit.organizationId, thresholdMinor: null, expectedVersion: 5 },
   ]);
 });
 
