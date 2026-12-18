@@ -12,7 +12,9 @@ const items = {
   payments: { label: { "en-US": "Payments", "es-MX": "Pagos" }, href: "/payments/new" },
   requests: { label: { "en-US": "Requests", "es-MX": "Solicitudes" }, href: "/maintenance" },
   messages: { label: { "en-US": "Messages", "es-MX": "Mensajes" }, href: "/messages" },
-  more: { label: { "en-US": "More", "es-MX": "Más" }, href: "/more/preferences" },
+  // The More tab opens an index (documents, receipts, inspections, preferences) so everything a phone
+  // user cannot reach from the four other tabs is one tap away.
+  more: { label: { "en-US": "More", "es-MX": "Más" }, href: "/more" },
 };
 
 const livingNavigationCopy = {
@@ -25,7 +27,8 @@ function activeFor(pathname: string, href: string) {
   if (href === "/payments/new") return pathname === "/home/receipts" || pathname.startsWith("/payments") || pathname.startsWith("/receipts");
   if (href === "/maintenance") return pathname.startsWith("/maintenance");
   if (href === "/messages") return pathname.startsWith("/messages");
-  return pathname.startsWith("/more") || pathname.startsWith("/documents") || pathname.startsWith("/settings/privacy");
+  return pathname.startsWith("/more") || pathname.startsWith("/documents") || pathname.startsWith("/home/inspections")
+    || pathname.startsWith("/settings/privacy");
 }
 
 export function LivingDesktopNavigation({ locale = "en-US" }: { locale?: AuthEntryLocale }) {
