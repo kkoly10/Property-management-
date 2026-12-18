@@ -42,3 +42,17 @@ it("submits the selected invitation language with the unchanged role, property a
   expect(JSON.parse(request.body)).toEqual({ organizationId, email: recipient, roleCode: "accountant", propertyIds: [propertyId],
     mfaRequired: true, locale: "es-MX", auditReason: "Finance support fixture", startsAt: null, endsAt: null });
 });
+
+it("lets each role start from its own two-factor default and says what the role is for", () => {
+  render(<StaffInviteForm organizationId="10000000-0000-4000-8000-000000000001" authenticatorLevel="aal2" disabled={false}
+    roles={[{ code: "accountant", displayName: "Accountant", organizationWideAllowed: true, sensitive: true },
+      { code: "maintenance_technician", displayName: "Maintenance technician", organizationWideAllowed: false, sensitive: false }]}
+    properties={[]} />);
+  const mfa = screen.getByRole("checkbox", { name: "Require MFA for this user" });
+  expect(mfa).toBeChecked();
+  fireEvent.change(screen.getByRole("combobox", { name: "Role" }), { target: { value: "maintenance_technician" } });
+  // The accountant's forced box does not carry over to a technician; it can still be ticked by choice.
+  expect(mfa).not.toBeChecked();
+  expect(mfa).toBeEnabled();
+  expect(screen.getByText(/Does the repairs assigned to them/)).toBeVisible();
+});

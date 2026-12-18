@@ -111,7 +111,9 @@ export function StaffInviteForm({
             onChange={(event) => {
               const nextRole = event.target.value as StaffRole["code"];
               setRoleCode(nextRole);
-              if (roles.find((item) => item.code === nextRole)?.sensitive) setMfaRequired(true);
+              // Each role starts from its own default. The list opens on a sensitive role, whose forced
+              // two-factor box must not stay ticked for a technician chosen after it.
+              setMfaRequired(Boolean(roles.find((item) => item.code === nextRole)?.sensitive));
             }}
             disabled={disabled || busy}
           >

@@ -272,3 +272,20 @@ one `work_order_vendor_assigned` email to the vendor's address on file (`recipie
 `work-order-vendor:<workOrderId>:<vendorId>`, in the organization's default locale. Payload: organization
 name, reference, scope, property, unit, address, visit window, time zone. No link (a vendor has no account),
 nothing about the resident, estimate or owner. No email on file, or an in-house work order: nothing is queued.
+
+## Homeowner setup from a signed lease
+
+`/app/leases/record` redirects a self-managing workspace to `/app/rentals/[unitId]/setup` and keeps
+`agreementId`. The setup page reads `get_rental_agreement_lessees`; when the agreement is executed, for this
+unit, and its source version is among the setup's unbound lease documents, a new setup starts from the
+signers (signed name split at the last space, every signer financially responsible, the first as primary
+contact) with `documentVersionId` = the signed PDF. A saved draft is offered a "Use the signed lease" button
+instead of being overwritten; an activated setup redirects to `?new=1&agreementId=`. Activation is unchanged:
+`activate_homeowner_lease_episode` → `activate_existing_lease` sets the document's tenancy, and
+`private.link_filed_agreement_to_tenancy` still requires responsible members = signers' addresses.
+
+## Portfolio menu for multi-rental landlords
+
+`src/app/app/layout.tsx` counts a self-managing workspace's active, unarchived units
+(`countActiveRentals`); above one, `navigationFor(..., { portfolio: true })` adds "Your portfolio": rent roll,
+lease signing, vendors, announcements, filtered by role. Menu only; the pages were already permission-gated.
