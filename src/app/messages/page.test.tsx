@@ -6,7 +6,8 @@ import type { ConversationSummary } from "@/lib/data/messaging";
 import ResidentMessagesPage from "./page";
 import ResidentConversationPage from "./[conversationId]/page";
 
-const { workspace, detail } = vi.hoisted(() => ({ workspace: vi.fn(), detail: vi.fn() }));
+const { workspace, detail, communities } = vi.hoisted(() => ({ workspace: vi.fn(), detail: vi.fn(), communities: vi.fn() }));
+vi.mock("@/lib/data/living-community", () => ({ getResidentLivingCommunityPresentations: communities }));
 vi.mock("@/lib/data/messaging", () => ({
   getConversationWorkspace: workspace,
   getConversationDetail: detail,
@@ -34,6 +35,7 @@ const item: ConversationSummary = {
 beforeEach(() => {
   vi.resetAllMocks();
   workspace.mockResolvedValue({ mode: "ready", items: [item] });
+  communities.mockResolvedValue({ mode: "ready", items: [] });
   detail.mockResolvedValue({
     mode: "ready", item: { ...item, messages: [{ ...latestMessage, senderLabel: "Property management", status: "sent" }] },
   });
@@ -62,6 +64,25 @@ it("keeps Spanish in the Living shell and exact inbox link while preserving the 
   expect(row).toHaveTextContent(bodyText);
   expect(row).toHaveTextContent("Maple Court");
   expect(workspace).toHaveBeenCalledExactlyOnceWith();
+});
+
+it("turns an empty inbox into a way to reach the property team", async () => {
+  workspace.mockResolvedValue({ mode: "ready", items: [] });
+  communities.mockResolvedValue({ mode: "ready", items: [{ tenancyId: "t-1", subdomain: "maple", displayName: "Maple Court",
+    publicAddressText: null, headline: null, leasingEmail: "leasing@maple.example", leasingPhoneE164: "+15555550123",
+    officeHours: [], amenities: [], heroImageUrl: null, lobbyImageUrl: null, courtyardImageUrl: null, modelHomeImageUrl: null,
+    publicNoticeTitle: null, publicNoticeBody: null }] });
+  await openInbox();
+
+  expect(screen.getByText(/doesn’t have a conversation with you here yet/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "(555) 555-0123" })).toHaveAttribute("href", "tel:+15555550123");
+  expect(screen.getByRole("link", { name: "leasing@maple.example" })).toHaveAttribute("href", "mailto:leasing@maple.example");
+});
+
+it("does not look up contacts when the inbox has conversations", async () => {
+  await openInbox();
+  expect(communities).not.toHaveBeenCalled();
+  expect(screen.queryByRole("region", { name: "Contact your property team" })).not.toBeInTheDocument();
 });
 
 it("preserves the exact message anchor and reader scope on the Spanish thread and return link", async () => {
