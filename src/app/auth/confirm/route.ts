@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { keepWorkspaceChoiceOnlyForSameAccount, signedInUserBefore } from "@/lib/organization/account-switch";
 import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { authEntryPath, authEntryQueryLocale, isDirectSignupRetryPath, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
@@ -133,8 +134,10 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
+  const before = await signedInUserBefore(supabase);
+  const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) return failure;
+  await keepWorkspaceChoiceOnlyForSameAccount(before, data?.user?.id);
 
   // Built from the validated relative path and this request's ORIGIN only. The incoming query string —
   // which still holds the token hash — is deliberately not carried over.

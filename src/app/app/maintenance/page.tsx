@@ -1,3 +1,4 @@
+import { maintenanceCategories } from "@/lib/operations/resident-maintenance-copy";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -24,6 +25,7 @@ import type { Metadata } from "next";
 export const dynamic = "force-dynamic";
 
 const label = (value: string) => value.replaceAll("_", " ");
+const categoryLabel = (value: string) => (maintenanceCategories["en-US"] as Record<string, string>)[value] ?? label(value);
 
 function MissingTarget({ item }: { item: OperatorMaintenanceItem }) {
   if (item.targetAt || ["closed", "canceled", "completed"].includes(item.status)) return null;
@@ -45,7 +47,7 @@ function queueItem(item: OperatorMaintenanceItem): OperatorAttentionItem {
     priority: priority(item.officialPriority),
     meta: (
       <>
-        {item.propertyName} · Unit {item.unitCode} · {label(item.category)}
+        {item.propertyName} · Unit {item.unitCode} · {categoryLabel(item.category)}
         <span aria-hidden="true"> · </span>
         {item.description}
         <span aria-hidden="true"> · </span>
@@ -251,7 +253,7 @@ export default async function OperatorMaintenancePage({
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
                         {item.propertyName} · Unit {item.unitCode}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{item.publicReference} · {label(item.category)}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{item.publicReference} · {categoryLabel(item.category)}</p>
                     </div>
                     <ArrowRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                   </div>
@@ -296,7 +298,7 @@ export default async function OperatorMaintenancePage({
                       <Link href={`/app/maintenance/${item.maintenanceRequestId}`} className="font-semibold tracking-[-0.01em] group-hover:text-primary">
                         {item.title}
                       </Link>
-                      <p className="mt-1 text-xs text-muted-foreground">{item.publicReference} · {label(item.category)}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{item.publicReference} · {categoryLabel(item.category)}</p>
                       {/* Shown only while the Property and Official columns are collapsed, so the
                           same facts are never announced twice. */}
                       <p className="mt-1 text-xs text-muted-foreground @xl:hidden">{item.propertyName} · Unit {item.unitCode}</p>

@@ -1,3 +1,4 @@
+import { maintenanceCategories } from "@/lib/operations/resident-maintenance-copy";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -37,6 +38,7 @@ import { WorkOrderApprovalPanel } from "./work-order-approval-panel";
 export const dynamic = "force-dynamic";
 
 const label = (value: string) => value.replaceAll("_", " ");
+const categoryLabel = (value: string) => (maintenanceCategories["en-US"] as Record<string, string>)[value] ?? label(value);
 const money = (amountMinor: number, currencyCode: string) => new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: currencyCode,
@@ -173,7 +175,7 @@ export default async function OperatorMaintenanceDetailPage({
           </Link>
         }
         title={item.title}
-        description={`${item.propertyName} · Unit ${item.unitCode} · ${label(item.category)}`}
+        description={`${item.propertyName} · Unit ${item.unitCode} · ${categoryLabel(item.category)}`}
         meta={`Reported ${formatWorkOrderVisitTime(item.createdAt, item.propertyTimeZone)}`}
         actions={
           <div className="flex flex-wrap gap-2">

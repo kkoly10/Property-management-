@@ -11,6 +11,7 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
 import { AUTH_SURFACE_COPY, authSurfaceFor } from "@/lib/auth/surface-copy";
 import { renderAuthEmail } from "@/lib/notifications/auth-email";
 import { renderEmailHtml } from "@/lib/notifications/html-email";
+import { keepWorkspaceChoiceOnlyForSameAccount, signedInUserBefore } from "@/lib/organization/account-switch";
 import { sendViaResend } from "@/lib/notifications/resend";
 import { senderFor } from "@/lib/notifications/sender";
 import { classifyHost } from "@/lib/runtime/host";
@@ -52,7 +53,8 @@ export async function loginAction(_previousState: LoginActionState, formData: Fo
 
   try {
     const supabase = await createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email: result.data.email, password: result.data.password });
+    const before = await signedInUserBefore(supabase);
+    const { data, error } = await supabase.auth.signInWithPassword({ email: result.data.email, password: result.data.password });
 
     if (error) {
       // Supabase checks the password before it reports an unconfirmed address, so this branch only
@@ -62,6 +64,7 @@ export async function loginAction(_previousState: LoginActionState, formData: Fo
       }
       return { status: "error", message: copy.incorrectCredentials };
     }
+    await keepWorkspaceChoiceOnlyForSameAccount(before, data?.user?.id);
   } catch (error) {
     console.error("Password sign-in failed", error);
     return { status: "error", message: copy.unableToSignIn };

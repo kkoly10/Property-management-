@@ -26,7 +26,7 @@ export const maintenanceStatuses: Record<AuthEntryLocale, Record<string, string>
 export function maintenanceCategoryLabel(category: string, locale: AuthEntryLocale) {
   const labels: Record<string, string> = maintenanceCategories[locale];
   const plain = category.replaceAll("_", " ");
-  return locale === "es-MX" ? labels[category] ?? plain : plain;
+  return labels[category] ?? plain;
 }
 
 export const maintenanceCopy = {

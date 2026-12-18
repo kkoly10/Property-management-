@@ -307,3 +307,18 @@ property are unchanged. Test: `scripts/validate-scoped-vendor-directory.mjs`.
 (`roleOffers`), or anything but My work and search for a technician, shows "<Page> isn't part of your role"
 with a link home instead of an empty list or a form that can only fail. UI only: the commands and reads
 were already refused.
+
+## Account switch on sign-in
+
+`src/lib/organization/account-switch.ts`: the magic-link confirm route, the OAuth callback and password
+sign-in read who was signed in before the new session, then delete `crecy_active_organization` unless it
+is the same account. A different account no longer inherits the previous one's workspace choice and its
+"access was revoked" notice. Same-account sign-ins keep the choice (file 27 §5.A3 still never auto-swaps).
+
+## Invite renters before move-in (20261219040000)
+
+`invite_relationship_user` (the base overload the token and email overloads call) accepted scheduled
+tenancies but also required the household membership to have started, so every renter of a future lease
+got PROPERTY_SCOPE_DENIED right after "Invite your renters". It now also accepts a member of a scheduled
+tenancy whose membership begins by possession, the same people `get_resident_move_in_checklist` serves.
+Property scope, email and replay rules are unchanged. Test: `scripts/validate-future-renter-invite.mjs`.
