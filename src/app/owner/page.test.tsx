@@ -4,13 +4,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OwnerStatementSummary } from "@/lib/data/owner-statements";
 import OwnerHomePage from "./page";
 
-const { getStatements, getApprovals } = vi.hoisted(() => ({
+const { getStatements, getApprovals, getOccupancy } = vi.hoisted(() => ({
   getStatements: vi.fn(),
   getApprovals: vi.fn(),
+  getOccupancy: vi.fn(),
 }));
 
 vi.mock("@/lib/data/owner-statements", () => ({ getOwnerStatementWorkspace: getStatements }));
 vi.mock("@/lib/data/owner-approvals", () => ({ getOwnerApprovalWorkspace: getApprovals }));
+vi.mock("@/lib/data/owner-occupancy", () => ({ getOwnerPropertyOccupancy: getOccupancy }));
 vi.mock("@/lib/data/announcements", () => ({
   getRecipientAnnouncementPreview: async () => ({ mode: "ready", items: [], total: 0 }),
 }));
@@ -46,6 +48,24 @@ async function open(lang?: string | string[]) {
 beforeEach(() => {
   getStatements.mockReset().mockResolvedValue({ mode: "ready", items: [], remittances: [] });
   getApprovals.mockReset().mockResolvedValue({ mode: "ready", summary: { pending: 0 }, items: [] });
+  getOccupancy.mockReset().mockResolvedValue({ mode: "unavailable", items: [] });
+});
+
+it("shows how many units are rented today for each owned property", async () => {
+  getOccupancy.mockResolvedValue({ mode: "ready", items: [
+    { propertyId: statement.propertyId, propertyName: "North Court", totalUnits: 8, occupiedUnits: 7, vacantUnits: 1 },
+  ] });
+  await open("es-MX");
+
+  const list = within(screen.getByRole("list", { name: "Ocupación hoy" }));
+  expect(list.getByText("North Court")).toBeVisible();
+  expect(list.getByText("7 de 8 unidades rentadas")).toBeVisible();
+  expect(list.getByText("1 vacante")).toBeVisible();
+});
+
+it("leaves occupancy out when it cannot be read", async () => {
+  await open();
+  expect(screen.queryByRole("list", { name: "Occupancy today" })).not.toBeInTheDocument();
 });
 
 afterEach(cleanup);

@@ -61,6 +61,11 @@ const english = {
   documents: "Documents",
   messages: "Messages",
   notificationPreferences: "Notification preferences",
+  occupancy: "Occupancy today",
+  occupancyDetail: "How many units have a resident living there today.",
+  occupiedOf: (occupied: number, total: number) => `${occupied} of ${total} ${total === 1 ? "unit" : "units"} rented`,
+  vacant: (count: number) => `${count} vacant`,
+  noUnits: "No units set up yet",
 };
 
 export const ownerOverviewCopy: Record<AuthEntryLocale, typeof english> = {
@@ -126,5 +131,10 @@ export const ownerOverviewCopy: Record<AuthEntryLocale, typeof english> = {
     documents: "Documentos",
     messages: "Mensajes",
     notificationPreferences: "Preferencias de notificaciones",
+    occupancy: "Ocupación hoy",
+    occupancyDetail: "Cuántas unidades tienen residentes viviendo en ellas hoy.",
+    occupiedOf: (occupied, total) => `${occupied} de ${total} ${total === 1 ? "unidad rentada" : "unidades rentadas"}`,
+    vacant: (count) => count === 1 ? "1 vacante" : `${count} vacantes`,
+    noUnits: "Aún no hay unidades registradas",
   },
 };

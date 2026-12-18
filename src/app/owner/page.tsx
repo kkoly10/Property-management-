@@ -4,6 +4,7 @@ import {
   CircleAlert,
   CircleCheckBig,
   FileCheck2,
+  House,
   ReceiptText,
 } from "lucide-react";
 import { EmptyState } from "@/components/crecy/empty-state";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientAnnouncementPreview } from "@/lib/data/announcements";
 import { getOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
+import { getOwnerPropertyOccupancy } from "@/lib/data/owner-occupancy";
 import { getOwnerStatementWorkspace, type OwnerStatementSummary } from "@/lib/data/owner-statements";
 import { portalHref } from "@/lib/portal-href";
 import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
@@ -38,11 +40,12 @@ const period = (item: OwnerStatementSummary, locale: AuthEntryLocale) => {
 export default async function OwnerHomePage({ searchParams }: {
   searchParams: Promise<{ lang?: string | string[] }>;
 }) {
-  const [params, approvals, statements, announcements] = await Promise.all([
+  const [params, approvals, statements, announcements, occupancy] = await Promise.all([
     searchParams,
     getOwnerApprovalWorkspace("pending", null, 5),
     getOwnerStatementWorkspace(),
     getRecipientAnnouncementPreview("owner_entity", 4),
+    getOwnerPropertyOccupancy(),
   ]);
 
   const locale = authEntryLocale(params.lang);
@@ -132,6 +135,25 @@ export default async function OwnerHomePage({ searchParams }: {
             <p className="text-sm font-semibold">{copy.noStatementYet}</p>
             <p className="mt-1 text-sm text-muted-foreground">{copy.noStatementYetDetail}</p>
           </section>
+        ) : null}
+
+        {occupancy.items.length ? (
+          <WorkspacePanel title={copy.occupancy} description={copy.occupancyDetail} bodyClassName="p-0">
+            <ul aria-label={copy.occupancy} className="divide-y">
+              {occupancy.items.map((item) => (
+                <li key={item.propertyId} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <House aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <p className="truncate font-semibold">{item.propertyName}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold">{item.totalUnits ? copy.occupiedOf(item.occupiedUnits, item.totalUnits) : copy.noUnits}</p>
+                    {item.totalUnits ? <p className="text-xs text-muted-foreground">{copy.vacant(item.vacantUnits)}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </WorkspacePanel>
         ) : null}
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(330px,.65fr)]">
