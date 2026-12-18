@@ -53,3 +53,20 @@ it("keeps generic account entry on the other public pages", () => {
   }
   expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
 });
+
+it("sends residents and owners to their own portal sign-in", () => {
+  vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://app.crecyos.com");
+  vi.stubEnv("NEXT_PUBLIC_LIVING_ROOT_DOMAIN", "crecyliving.com");
+  try {
+    renderPublicAccountLinks("/product", "");
+    for (const link of screen.getAllByRole("link", { name: "Resident sign-in" })) {
+      expect(link).toHaveAttribute("href", "https://crecyliving.com/login?next=%2Fhome");
+    }
+    for (const link of screen.getAllByRole("link", { name: "Owner sign-in" })) {
+      expect(link).toHaveAttribute("href", "https://owner.crecyos.com/login?next=%2Fowner");
+    }
+    expect(screen.getAllByRole("link", { name: "Resident sign-in" })).toHaveLength(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
