@@ -168,3 +168,18 @@ One row per unit (vacant included) plus closed tenancies that still owe or hold 
 tenancy's 1100 legs; aging buckets are open charges less live allocations by days past due in the property's
 time zone; credit is the tenancy's 2010 unapplied cash; deposit held matches `get_tenancy_deposit`.
 `test:db` asserts buckets sum to the ledger balance for every fixture tenancy. No events, no email.
+
+## Management fees (20261218190000)
+
+Owner statements always read 4100 as the management fee; now something posts it. Per property, a versioned
+policy (`none` / `percent_of_income` 0.01–50% / `flat_per_period`) set with `set_management_fee_policy`.
+`post_management_fee(org, property, start, end, expectedAmount)` posts **Dr 3905 / Cr 4100** with
+`property_id` on both legs, effective on the period end; percent fees use the statement's own income figure
+(revenue and contra-revenue legs except 4100). The caller must send the amount they were shown
+(`MANAGEMENT_FEE_CHANGED` otherwise); overlapping active periods are refused under a per-property advisory
+lock; only ended periods. `reverse_management_fee` posts the mirror on the same effective date. All three need
+`finance.manage` and `owner.manage` on the property (accountant, admin, owner; not property_manager); the
+read needs `finance.read`. Events `management_fee.policy_set|posted|reversed` go to audit and outbox; no email.
+Finalizing the statement then accrues the smaller net into 2100 as before. UI: the Management fee card on
+each owner statement page. `test:db` proves statements show the fee, the co-owners' net drops by exactly the
+fee, and a reversal restores every amount.

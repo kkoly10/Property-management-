@@ -10,6 +10,8 @@ import { ownerRemittanceHistoryPath } from "@/lib/owner-statements/remittance-hi
 import { OwnerRemittanceForm } from "./owner-remittance-form";
 import { OwnerRemittanceStatementOptions } from "./owner-remittance-statement-options";
 import { OwnerStatementPreparation } from "./owner-statement-preparation";
+import { ManagementFeePanel } from "./management-fee-panel";
+import { getPropertyManagementFee } from "@/lib/data/management-fees";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 
@@ -47,6 +49,8 @@ export default async function OwnerStatementPreparationPage({
   const reviewAuth = workspace.mode === "ready" && owner && owner.organizationId === organizationId && (!owner.settlementOnly || statement)
     ? await createClient().then((client) => client.auth.getUser()).catch(() => null) : null;
   const actorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
+  const fee = owner && !owner.settlementOnly && workspace.mode !== "error"
+    ? await getPropertyManagementFee(owner.organizationId, owner.propertyId, period.start, period.end) : null;
   function settlementHref(id: string | null, cursor?: string | null) {
     const search = new URLSearchParams({ propertyId: owner?.propertyId ?? "" });
     if (id) search.set("statementId", id);
@@ -95,6 +99,9 @@ export default async function OwnerStatementPreparationPage({
     {workspace.mode === "error" || !owner ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Statement preparation unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription></Alert> : <OwnerStatementPreparation
       key={[owner.organizationId, owner.ownerEntityId, owner.propertyId, owner.accountingBookId].join(":")}
       owner={owner} actorId={actorId} defaultPeriodStart={period.start} defaultPeriodEnd={period.end} disabled={workspace.mode !== "ready"} />}
+    {owner && fee && (fee.mode === "ready" || fee.mode === "setup")
+      ? <ManagementFeePanel key={owner.propertyId} initial={fee.fee} organizationId={owner.organizationId} disabled={fee.mode !== "ready"} /> : null}
+    {fee?.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Management fee unavailable</AlertTitle><AlertDescription>Refresh and try again. Request {fee.requestId}.</AlertDescription></Alert> : null}
     {settlement}
   </div>;
 }
