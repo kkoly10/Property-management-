@@ -11,6 +11,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: depend
 vi.mock("@/lib/data/signatures", () => ({ resolveEsignConsent: () => ({ version: "test-disclosure" }) }));
 vi.mock("@/lib/notifications/rental-fast-mail", () => ({ scheduleCriticalRentalMail: dependencies.fastMail }));
 vi.mock("next/cache", () => ({ revalidatePath: dependencies.revalidate }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1", "user-agent": "FixtureBrowser/1.0" }) }));
 
 const organizationId = "10000000-0000-4000-8000-000000000001";
 const actorId = "10000000-0000-4000-8000-000000000002";
@@ -70,7 +71,8 @@ describe("final agreement signature", () => {
     dependencies.read.mockResolvedValue({ ...ready, agreement: { ...agreement, status: "executed", iSigned: true } });
     expect(await signAgreementAction(null, exact)).toMatchObject({ status: "success", agreementId, sourceVersionId: versionId, actorId, replayed: true });
     const args = { p_verified_actor_id: actorId, p_agreement_id: agreementId, p_source_version_id: versionId,
-      p_source_sha256: sha256, p_signed_name: "Fixture Renter", p_consent_version: "test-disclosure", p_agreed: true, p_intent_confirmed: true };
+      p_source_sha256: sha256, p_signed_name: "Fixture Renter", p_consent_version: "test-disclosure", p_agreed: true, p_intent_confirmed: true,
+      p_ip_address: "203.0.113.7", p_user_agent: "FixtureBrowser/1.0" };
     expect(dependencies.signingRpc.mock.calls).toEqual([["sign_rental_agreement", args], ["sign_rental_agreement", args]]);
     expect(dependencies.revalidate).toHaveBeenCalledWith(`/documents/agreements/${agreementId}`);
     expect(dependencies.getClaims).not.toHaveBeenCalled();

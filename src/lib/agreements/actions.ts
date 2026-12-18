@@ -1,6 +1,8 @@
 "use server";
 
+import { isIP } from "node:net";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import type { ActionState } from "@/lib/actions/state";
 import { hasVerifiedAal2 } from "@/lib/auth/verified-assurance";
@@ -260,6 +262,7 @@ export async function signAgreementAction(_previous: AgreementSignatureResult | 
     return agreementError("MFA_REQUIRED");
   }
 
+  const origin = await signingRequestOrigin();
   let confirmed;
   try {
     const { data, error } = await createAdminClient().rpc("sign_rental_agreement", {
@@ -271,6 +274,8 @@ export async function signAgreementAction(_previous: AgreementSignatureResult | 
       p_consent_version: request.esignConsentVersion,
       p_agreed: true,
       p_intent_confirmed: true,
+      p_ip_address: origin.ipAddress,
+      p_user_agent: origin.userAgent,
     });
     if (error) return rejectedIssueCodes.has(error.code) ? agreementError(error.message) : { status: "uncertain" };
     const receipt = signedAgreementReceiptSchema.safeParse(data);
@@ -317,4 +322,19 @@ export async function closeAgreementAction(_previous: ActionState, form: FormDat
   if (error) return agreementError(error.message);
   refreshAgreement(request.agreementId);
   return { status: "success", message: request.action === "void" ? "The signing request was voided." : "You declined the signing request." };
+}
+
+/**
+ * Where a signature came from, for the signing certificate: the client address the platform put first in
+ * x-forwarded-for (Vercel sets it; the rental application rate limit reads it the same way) and the browser.
+ * Neither is required to sign; an unreadable request records "not recorded" rather than blocking.
+ */
+async function signingRequestOrigin() {
+  try {
+    const request = await headers();
+    const forwarded = request.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
+    return { ipAddress: isIP(forwarded) ? forwarded : null, userAgent: request.get("user-agent")?.trim().slice(0, 1000) || null };
+  } catch {
+    return { ipAddress: null, userAgent: null };
+  }
 }

@@ -24,7 +24,7 @@ export function LivingShell({
   return (
     <SurfaceTheme surface="living" className="min-h-screen bg-[var(--surface-canvas)]">
       <div className="min-h-screen pb-24 md:pb-0">
-        <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/90">
+        <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/90 print:hidden">
           <div className={`mx-auto flex h-16 ${maxWidth} items-center gap-5 gutter-4 sm:gutter-6`}>
             <div className="shrink-0">
               <Wordmark product="Living" className="max-w-[7.7rem] sm:max-w-[8.7rem]" />
@@ -62,7 +62,7 @@ export function LivingShell({
           {children}
         </main>
 
-        <LivingMobileNavigation locale={locale} />
+        <div className="print:hidden"><LivingMobileNavigation locale={locale} /></div>
       </div>
     </SurfaceTheme>
   );

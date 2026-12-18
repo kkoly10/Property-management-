@@ -15,6 +15,7 @@ import {
   resolveStandaloneAgreementSources, standaloneAgreementSourceRequest, type ReadAgreementSourcePage, type StandaloneAgreementSelection,
 } from "./standalone-agreement-sources";
 import { PARTICIPANT_AGREEMENT_COPY } from "./participant-agreement-copy";
+import { LocalDateTime } from "./local-date-time";
 
 const invitationLabels = {
   queued: "Queued",
@@ -159,7 +160,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
       <h1 className="break-words text-3xl font-semibold tracking-tight">{agreement.title}</h1>
       <p className="text-sm text-muted-foreground">{agreement.propertyLabel} · {agreement.unitLabel}</p>
       <p className="text-sm font-medium">{copy.statuses[agreement.status]} · {copy.signed(agreement.signedCount, agreement.requiredCount)}</p>
-      {open ? <p className="text-sm">{copy.signBy} <time dateTime={agreement.expiresAt}>{new Date(agreement.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC</time></p> : null}
+      {open ? <p className="text-sm">{copy.signBy} <LocalDateTime iso={agreement.expiresAt} locale={displayLocale} /></p> : null}
     </header>
     {spanish && (open || executed) ? <p className="text-sm text-muted-foreground">
       El arrendador proporcionó este PDF. Revisa la versión original antes de firmar.
@@ -171,7 +172,12 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
     {executed && <section className="space-y-3 rounded-xl border p-4" aria-label={copy.receipt}>
       <h2 className="font-semibold">{copy.receipt}</h2>
       {agreement.applicationLinked && <p className="text-sm">{receiptStatus}</p>}
-      <Button asChild><a href={artifacts + "&kind=bundle"}>{copy.bundle}</a></Button>
+      <div className="flex flex-wrap gap-3">
+        <Button asChild><Link href={surface === "participant"
+          ? `${participantAgreementsPath}/${agreement.agreementId}/certificate${displayLocale === "es-MX" ? "?lang=es-MX" : ""}`
+          : `/app/agreements/${agreement.agreementId}/certificate`}>{copy.certificate}</Link></Button>
+        <Button asChild variant="outline"><a href={artifacts + "&kind=bundle"}>{copy.bundle}</a></Button>
+      </div>
     </section>}
     {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} locale={displayLocale} />)}
     {surface === "operator" && agreement.applicationLinked && (open || invitation?.state || invitation?.reissue)

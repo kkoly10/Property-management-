@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
@@ -265,4 +266,59 @@ export async function getStandaloneAgreementIssueOptionsPage<K extends Standalon
     // A failed read must not return partial options from another scope.
   }
   return { mode: "error", requestId: crypto.randomUUID() };
+}
+
+const recordedSignatureSchema = z.object({
+  participantId: z.uuid(), capacity: z.enum(["landlord", "lessee"]), name: z.string().min(1),
+  consentVersion: z.string().min(1), signedAt: z.string().min(1),
+  ipAddress: z.string().nullable().optional(), userAgent: z.string().nullable().optional(),
+});
+const signatureEvidenceSchema = z.object({
+  schemaVersion: z.number().int().min(1), agreementId: z.uuid(), title: z.string(),
+  propertyLabel: z.string(), unitLabel: z.string(), sourceVersionId: z.uuid(), sourceSha256: digest,
+  issuedAt: z.string().min(1), executedAt: z.string().min(1), intent: z.string().min(1),
+  signatures: z.array(recordedSignatureSchema).min(1),
+  approvedTermsSha256: digest.optional(),
+});
+export type AgreementCertificate = z.infer<typeof signatureEvidenceSchema> & { evidenceSha256: string };
+export type AgreementCertificateRead =
+  | { mode: "ready" | "setup"; certificate: AgreementCertificate }
+  | { mode: "signedOut" | "noWorkspace" | "missing" | "unsigned" | "error" };
+
+const previewCertificate = (agreementId: string): AgreementCertificate => ({
+  schemaVersion: 1, agreementId, title: "Residential lease", propertyLabel: "Maple Court", unitLabel: "Unit 102",
+  sourceVersionId: "00000000-0000-4000-8000-000000000001", sourceSha256: "0".repeat(64),
+  issuedAt: "2026-12-01T15:00:00Z", executedAt: "2026-12-02T18:30:00Z",
+  intent: "I have read and agree to this document, and I intend my electronic signature to bind me to it.",
+  signatures: [
+    { participantId: "00000000-0000-4000-8000-000000000002", capacity: "landlord", name: "Jordan Lee", consentVersion: "1.0.0", signedAt: "2026-12-01T15:05:00Z" },
+    { participantId: "00000000-0000-4000-8000-000000000003", capacity: "lessee", name: "Sam Rivera", consentVersion: "1.0.0", signedAt: "2026-12-02T18:30:00Z" },
+  ],
+  evidenceSha256: "0".repeat(64),
+});
+
+/**
+ * The executed agreement's signature record, as a certificate a person can read and print. It is built
+ * only from the stored record whose SHA-256 is re-checked here (the same check the download makes), so
+ * the certificate can never show something the downloadable record does not say.
+ */
+export async function getAgreementCertificate(surface: AgreementSurface, agreementId: string): Promise<AgreementCertificateRead> {
+  if (!getPublicSupabaseConfig()) return { mode: "setup", certificate: previewCertificate(agreementId) };
+  const session = await getAgreementSession(surface);
+  if (session.mode !== "ready") return { mode: session.mode === "setup" ? "error" : session.mode };
+  if (!z.uuid().safeParse(agreementId).success) return { mode: "missing" };
+  const { data, error } = await session.supabase.rpc("get_rental_agreement_artifacts", {
+    p_agreement_id: agreementId, p_organization_id: session.organizationId,
+  });
+  if (error?.code === "42501" || error?.code === "P0002") return { mode: "missing" };
+  const artifact = agreementArtifactsSchema.safeParse(data);
+  if (error || !artifact.success) return { mode: "error" };
+  const { evidenceText, evidenceSha256, source } = artifact.data;
+  if (!evidenceText || !evidenceSha256) return { mode: "unsigned" };
+  if (createHash("sha256").update(evidenceText, "utf8").digest("hex") !== evidenceSha256) return { mode: "error" };
+  let parsed;
+  try { parsed = signatureEvidenceSchema.safeParse(JSON.parse(evidenceText)); } catch { return { mode: "error" }; }
+  if (!parsed.success || parsed.data.agreementId !== agreementId) return { mode: "error" };
+  if (source && source.sha256 !== parsed.data.sourceSha256) return { mode: "error" };
+  return { mode: "ready", certificate: { ...parsed.data, evidenceSha256 } };
 }

@@ -183,3 +183,17 @@ read needs `finance.read`. Events `management_fee.policy_set|posted|reversed` go
 Finalizing the statement then accrues the smaller net into 2100 as before. UI: the Management fee card on
 each owner statement page. `test:db` proves statements show the fee, the co-owners' net drops by exactly the
 fee, and a reversal restores every amount.
+
+## Rental agreement signing certificate and signer location (20261218200000)
+
+The e-sign disclosure 1.0.0 promises signers a certificate "that records what you signed, when, and from where".
+Executed rental agreements now have one at `/app/agreements/:id/certificate` (operator) and
+`/documents/agreements/:id/certificate` (signers, en-US/es-MX), linked from the agreement page next to the
+signed package. It is rendered only from the sealed signature record: `getAgreementCertificate` re-hashes the
+record (as the download does), requires it to name this agreement and to match the pinned PDF's SHA-256, and
+otherwise shows "could not be verified". Print / Save as PDF is the retention path; both app shells hide their
+navigation when printing. `sign_rental_agreement` now takes `p_ip_address`/`p_user_agent` (defaults null, so
+eight-argument callers keep working) from the signing server action (first `x-forwarded-for` entry, `user-agent`
+capped at 1000), stores them per signature (not compared on replay), and the executed record (schemaVersion 2)
+carries `ipAddress`/`userAgent` per signer. Older signatures show "Not recorded for this signature". The
+agreement page's "Sign by" deadline is now shown in the viewer's own time zone (UTC on the first server render).

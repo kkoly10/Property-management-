@@ -61,8 +61,8 @@ export function AppShell({
   const showSubscription = organizations.some((organization) => organization.organizationId === activeOrganizationId
     && ["org_owner", "org_admin"].includes(organization.roleCode));
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="hidden min-h-screen border-r bg-card lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+    <div className="min-h-screen bg-[var(--surface-canvas)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)] print:block print:bg-white">
+      <aside className="hidden min-h-screen border-r bg-card print:!hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
         <div className="flex h-[4.5rem] items-center border-b px-5">
           <Wordmark className="max-w-[8.8rem]" />
         </div>
@@ -99,7 +99,7 @@ export function AppShell({
             carry the thirteen-section scrolling rail beneath both, which measured 156px on a 390px
             phone — 18% of an iPhone 14 viewport and 23% of an SE, consumed before any content.
             Moving navigation to the bottom bar leaves a single 72px row. */}
-        <header className="sticky top-0 z-30 border-b bg-card/96 backdrop-blur supports-[backdrop-filter]:bg-card/90">
+        <header className="sticky top-0 z-30 border-b bg-card/96 backdrop-blur supports-[backdrop-filter]:bg-card/90 print:hidden">
           <div className="flex min-h-[4.5rem] items-center gap-3 gutter-4 py-3 sm:gap-4 lg:gutter-7 lg:py-0 xl:gutter-8">
             <div className="shrink-0 lg:hidden">
               <Wordmark className="max-w-[6.25rem] sm:max-w-[7.5rem]" />
