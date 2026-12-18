@@ -347,7 +347,377 @@ const ORG_FALLBACK: Record<NotificationLanguage, string> = {
   fr: "votre gestionnaire",
 };
 
+// ---------------------------------------------------------------------------------------------------
+// Operational mail: maintenance, rent, receipts and owner reporting. Queued by
+// private.queue_operational_notifications and public.queue_overdue_rent_reminders. The facts come from
+// the payload; amounts and dates are formatted here, in the recipient's language.
+
+const MONEY_LOCALE: Record<NotificationLanguage, string> = { en: "en-US", es: "es-MX", fr: "fr-CA" };
+
+function money(p: Record<string, unknown>, language: NotificationLanguage): string {
+  const amount = typeof p.amountMinor === "number" ? p.amountMinor : Number(p.amountMinor);
+  const currency = typeof p.currencyCode === "string" ? p.currencyCode : "";
+  if (!Number.isSafeInteger(amount) || amount < 0 || !["USD", "CAD", "MXN"].includes(currency)) return "";
+  return new Intl.NumberFormat(MONEY_LOCALE[language], { style: "currency", currency }).format(amount / 100);
+}
+
+function day(value: unknown, language: NotificationLanguage): string {
+  const date = dateOnly(value);
+  if (!date) return "";
+  return new Intl.DateTimeFormat(MONEY_LOCALE[language], { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+}
+
+function idOf(value: unknown): string | null {
+  const parsed = z.uuid().safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+function idLink(prefix: string, value: unknown, audience: LinkAudience, fallback: string): string {
+  const id = idOf(value);
+  return link(id ? `${prefix}/${id}` : fallback, audience);
+}
+
+const DETAIL_LABELS: Record<NotificationLanguage, Record<"reference" | "category" | "priority" | "property" | "amount" | "due" | "period", string>> = {
+  en: { reference: "Reference", category: "Category", priority: "Requested priority", property: "Property", amount: "Amount", due: "Due date", period: "Period" },
+  es: { reference: "Referencia", category: "Categoría", priority: "Prioridad solicitada", property: "Propiedad", amount: "Monto", due: "Fecha de vencimiento", period: "Periodo" },
+  fr: { reference: "Référence", category: "Catégorie", priority: "Priorité demandée", property: "Propriété", amount: "Montant", due: "Échéance", period: "Période" },
+};
+
+const PRIORITY_LABELS: Record<NotificationLanguage, Record<string, string>> = {
+  en: { low: "Low", medium: "Medium", high: "High" },
+  es: { low: "Baja", medium: "Media", high: "Alta" },
+  fr: { low: "Basse", medium: "Moyenne", high: "Haute" },
+};
+
+function details(rows: Array<[string, string]>): NotificationDetail[] {
+  return rows.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+}
+
+function requestDetails(p: Record<string, unknown>, language: NotificationLanguage): NotificationDetail[] {
+  const labels = DETAIL_LABELS[language];
+  const place = [text(p.propertyName), text(p.unitCode)].filter(Boolean).join(" · ");
+  return details([
+    [labels.reference, text(p.publicReference)],
+    [labels.property, place],
+    [labels.category, text(p.category)],
+    [labels.priority, PRIORITY_LABELS[language][text(p.priorityRequested)] ?? ""],
+  ]);
+}
+
+const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> = {
+  maintenance_request_submitted_operator: {
+    en: (p) => compose({
+      subject: `New maintenance request: ${text(p.title, "a resident needs help")}`,
+      heading: "New maintenance request",
+      paragraphs: [
+        `A resident reported a problem${text(p.propertyName) ? ` at ${text(p.propertyName)}` : ""}. It is assigned to you.`,
+        "Open the request to read the details, see any photos and arrange the work.",
+      ],
+      details: requestDetails(p, "en"),
+      ctaLabel: "Open the request",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Nueva solicitud de mantenimiento: ${text(p.title, "un residente necesita ayuda")}`,
+      heading: "Nueva solicitud de mantenimiento",
+      paragraphs: [
+        `Un residente reportó un problema${text(p.propertyName) ? ` en ${text(p.propertyName)}` : ""}. Está asignada a ti.`,
+        "Abre la solicitud para ver los detalles y las fotos, y organizar el trabajo.",
+      ],
+      details: requestDetails(p, "es"),
+      ctaLabel: "Abrir la solicitud",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Nouvelle demande d'entretien : ${text(p.title, "un résident a besoin d'aide")}`,
+      heading: "Nouvelle demande d'entretien",
+      paragraphs: [
+        `Un résident a signalé un problème${text(p.propertyName) ? ` à ${text(p.propertyName)}` : ""}. Elle vous est assignée.`,
+        "Ouvrez la demande pour lire les détails, voir les photos et organiser les travaux.",
+      ],
+      details: requestDetails(p, "fr"),
+      ctaLabel: "Ouvrir la demande",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "fr"),
+  },
+
+  maintenance_request_assigned: {
+    en: (p) => compose({
+      subject: `Maintenance request assigned to you: ${text(p.title, "open request")}`,
+      heading: "A maintenance request is now yours",
+      paragraphs: ["A teammate assigned this maintenance request to you. You are now the person the resident is waiting on."],
+      details: requestDetails(p, "en"),
+      ctaLabel: "Open the request",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Solicitud de mantenimiento asignada a ti: ${text(p.title, "solicitud abierta")}`,
+      heading: "Ahora tienes una solicitud de mantenimiento",
+      paragraphs: ["Un compañero te asignó esta solicitud de mantenimiento. Ahora eres la persona que el residente está esperando."],
+      details: requestDetails(p, "es"),
+      ctaLabel: "Abrir la solicitud",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Demande d'entretien qui vous est assignée : ${text(p.title, "demande ouverte")}`,
+      heading: "Une demande d'entretien vous est confiée",
+      paragraphs: ["Un collègue vous a assigné cette demande d'entretien. C'est maintenant vous que le résident attend."],
+      details: requestDetails(p, "fr"),
+      ctaLabel: "Ouvrir la demande",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "fr"),
+  },
+
+  maintenance_request_update: {
+    en: (p) => {
+      const ref = text(p.publicReference, "your request");
+      const stage = text(p.stage);
+      const copy = stage === "completed"
+        ? { subject: "Your maintenance request is complete", heading: "Work is complete",
+          line: `The work on ${ref} has been marked complete. If the problem is not fixed, open the request and tell your property team.` }
+        : stage === "closed"
+          ? { subject: "Your maintenance request was closed", heading: "Request closed",
+            line: `${ref} was closed. Open it to see the note from your property team, or send them a message if you still need help.` }
+          : { subject: "Work is arranged for your maintenance request", heading: "Work is arranged",
+            line: `Your property team has arranged work for ${ref}. Visit times and updates will show on the request.` };
+      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+        ctaLabel: "View your request", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "en");
+    },
+    es: (p) => {
+      const ref = text(p.publicReference, "tu solicitud");
+      const stage = text(p.stage);
+      const copy = stage === "completed"
+        ? { subject: "Tu solicitud de mantenimiento está terminada", heading: "El trabajo está terminado",
+          line: `El trabajo de ${ref} se marcó como terminado. Si el problema sigue, abre la solicitud y avísale a tu administrador.` }
+        : stage === "closed"
+          ? { subject: "Tu solicitud de mantenimiento se cerró", heading: "Solicitud cerrada",
+            line: `${ref} se cerró. Ábrela para ver la nota de tu administrador o envíale un mensaje si todavía necesitas ayuda.` }
+          : { subject: "Se organizó el trabajo para tu solicitud", heading: "El trabajo está organizado",
+            line: `Tu administrador organizó el trabajo para ${ref}. Los horarios de visita y las novedades aparecerán en la solicitud.` };
+      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+        ctaLabel: "Ver tu solicitud", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "es");
+    },
+    fr: (p) => {
+      const ref = text(p.publicReference, "votre demande");
+      const stage = text(p.stage);
+      const copy = stage === "completed"
+        ? { subject: "Votre demande d'entretien est terminée", heading: "Les travaux sont terminés",
+          line: `Les travaux pour ${ref} sont marqués comme terminés. Si le problème persiste, ouvrez la demande et prévenez votre gestionnaire.` }
+        : stage === "closed"
+          ? { subject: "Votre demande d'entretien a été fermée", heading: "Demande fermée",
+            line: `${ref} a été fermée. Ouvrez-la pour lire la note de votre gestionnaire, ou écrivez-lui si vous avez encore besoin d'aide.` }
+          : { subject: "Des travaux sont prévus pour votre demande", heading: "Les travaux sont prévus",
+            line: `Votre gestionnaire a prévu des travaux pour ${ref}. Les heures de visite et les mises à jour apparaîtront sur la demande.` };
+      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+        ctaLabel: "Voir votre demande", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "fr");
+    },
+  },
+
+  payment_receipt: {
+    en: (p) => compose({
+      subject: `Your receipt${money(p, "en") ? ` for ${money(p, "en")}` : ""}`,
+      heading: "Payment received",
+      paragraphs: [`We received your payment${money(p, "en") ? ` of ${money(p, "en")}` : ""}. Your receipt is ready in Crecy.`],
+      details: details([[DETAIL_LABELS.en.reference, text(p.paymentReference)], [DETAIL_LABELS.en.amount, money(p, "en")]]),
+      ctaLabel: "View your receipt",
+      ctaUrl: idLink("/receipts", p.documentId, "resident", "/home"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Tu recibo${money(p, "es") ? ` por ${money(p, "es")}` : ""}`,
+      heading: "Pago recibido",
+      paragraphs: [`Recibimos tu pago${money(p, "es") ? ` de ${money(p, "es")}` : ""}. Tu recibo ya está disponible en Crecy.`],
+      details: details([[DETAIL_LABELS.es.reference, text(p.paymentReference)], [DETAIL_LABELS.es.amount, money(p, "es")]]),
+      ctaLabel: "Ver tu recibo",
+      ctaUrl: idLink("/receipts", p.documentId, "resident", "/home"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Votre reçu${money(p, "fr") ? ` de ${money(p, "fr")}` : ""}`,
+      heading: "Paiement reçu",
+      paragraphs: [`Nous avons reçu votre paiement${money(p, "fr") ? ` de ${money(p, "fr")}` : ""}. Votre reçu est disponible dans Crecy.`],
+      details: details([[DETAIL_LABELS.fr.reference, text(p.paymentReference)], [DETAIL_LABELS.fr.amount, money(p, "fr")]]),
+      ctaLabel: "Voir votre reçu",
+      ctaUrl: idLink("/receipts", p.documentId, "resident", "/home"),
+    }, "fr"),
+  },
+
+  payment_failed: {
+    en: (p) => compose({
+      subject: "A payment did not go through",
+      heading: "Payment not completed",
+      paragraphs: [`Your payment${money(p, "en") ? ` of ${money(p, "en")}` : ""} did not go through, so that amount is still on your balance. Your bank or card issuer can tell you why.`],
+      details: details([[DETAIL_LABELS.en.reference, text(p.paymentReference)]]),
+      ctaLabel: "View your balance",
+      ctaUrl: link("/home", "resident"),
+    }, "en"),
+    es: (p) => compose({
+      subject: "Un pago no se completó",
+      heading: "Pago no completado",
+      paragraphs: [`Tu pago${money(p, "es") ? ` de ${money(p, "es")}` : ""} no se completó, así que ese monto sigue en tu saldo. Tu banco o el emisor de tu tarjeta puede decirte por qué.`],
+      details: details([[DETAIL_LABELS.es.reference, text(p.paymentReference)]]),
+      ctaLabel: "Ver tu saldo",
+      ctaUrl: link("/home", "resident"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: "Un paiement n'a pas abouti",
+      heading: "Paiement non abouti",
+      paragraphs: [`Votre paiement${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} n'a pas abouti : ce montant reste donc à votre solde. Votre banque ou l'émetteur de votre carte peut vous en donner la raison.`],
+      details: details([[DETAIL_LABELS.fr.reference, text(p.paymentReference)]]),
+      ctaLabel: "Voir votre solde",
+      ctaUrl: link("/home", "resident"),
+    }, "fr"),
+  },
+
+  payment_due: {
+    en: (p) => compose({
+      subject: `Rent${money(p, "en") ? ` of ${money(p, "en")}` : ""} is due${day(p.dueDate, "en") ? ` ${day(p.dueDate, "en")}` : ""}`,
+      heading: "Rent is due",
+      paragraphs: [`Your rent${money(p, "en") ? ` of ${money(p, "en")}` : ""} is due${day(p.dueDate, "en") ? ` on ${day(p.dueDate, "en")}` : ""}. Your balance and payment options are in Crecy.`],
+      details: details([[DETAIL_LABELS.en.amount, money(p, "en")], [DETAIL_LABELS.en.due, day(p.dueDate, "en")]]),
+      ctaLabel: "View your balance",
+      ctaUrl: link("/home", "resident"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Tu renta${money(p, "es") ? ` de ${money(p, "es")}` : ""} vence${day(p.dueDate, "es") ? ` el ${day(p.dueDate, "es")}` : ""}`,
+      heading: "Tu renta vence",
+      paragraphs: [`Tu renta${money(p, "es") ? ` de ${money(p, "es")}` : ""} vence${day(p.dueDate, "es") ? ` el ${day(p.dueDate, "es")}` : ""}. Tu saldo y las formas de pago están en Crecy.`],
+      details: details([[DETAIL_LABELS.es.amount, money(p, "es")], [DETAIL_LABELS.es.due, day(p.dueDate, "es")]]),
+      ctaLabel: "Ver tu saldo",
+      ctaUrl: link("/home", "resident"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Votre loyer${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} est dû${day(p.dueDate, "fr") ? ` le ${day(p.dueDate, "fr")}` : ""}`,
+      heading: "Votre loyer est dû",
+      paragraphs: [`Votre loyer${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} est dû${day(p.dueDate, "fr") ? ` le ${day(p.dueDate, "fr")}` : ""}. Votre solde et les modes de paiement sont dans Crecy.`],
+      details: details([[DETAIL_LABELS.fr.amount, money(p, "fr")], [DETAIL_LABELS.fr.due, day(p.dueDate, "fr")]]),
+      ctaLabel: "Voir votre solde",
+      ctaUrl: link("/home", "resident"),
+    }, "fr"),
+  },
+
+  payment_overdue: {
+    en: (p) => compose({
+      subject: `Rent is past due${money(p, "en") ? `: ${money(p, "en")} outstanding` : ""}`,
+      heading: "Rent is past due",
+      paragraphs: [
+        `Rent that was due${day(p.dueDate, "en") ? ` on ${day(p.dueDate, "en")}` : ""} still shows${money(p, "en") ? ` ${money(p, "en")}` : " an amount"} outstanding.`,
+        "If you have already sent it, you can ignore this message. If you need more time, talk to your property team.",
+      ],
+      details: details([[DETAIL_LABELS.en.amount, money(p, "en")], [DETAIL_LABELS.en.due, day(p.dueDate, "en")]]),
+      ctaLabel: "View your balance",
+      ctaUrl: link("/home", "resident"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Tu renta está vencida${money(p, "es") ? `: ${money(p, "es")} pendiente` : ""}`,
+      heading: "Tu renta está vencida",
+      paragraphs: [
+        `La renta que vencía${day(p.dueDate, "es") ? ` el ${day(p.dueDate, "es")}` : ""} todavía tiene${money(p, "es") ? ` ${money(p, "es")}` : " un monto"} pendiente.`,
+        "Si ya lo enviaste, puedes ignorar este mensaje. Si necesitas más tiempo, habla con tu administrador.",
+      ],
+      details: details([[DETAIL_LABELS.es.amount, money(p, "es")], [DETAIL_LABELS.es.due, day(p.dueDate, "es")]]),
+      ctaLabel: "Ver tu saldo",
+      ctaUrl: link("/home", "resident"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Votre loyer est en retard${money(p, "fr") ? ` : ${money(p, "fr")} à régler` : ""}`,
+      heading: "Votre loyer est en retard",
+      paragraphs: [
+        `Le loyer dû${day(p.dueDate, "fr") ? ` le ${day(p.dueDate, "fr")}` : ""} affiche encore${money(p, "fr") ? ` ${money(p, "fr")}` : " un montant"} à régler.`,
+        "Si vous l'avez déjà envoyé, ignorez ce message. Si vous avez besoin de plus de temps, parlez-en à votre gestionnaire.",
+      ],
+      details: details([[DETAIL_LABELS.fr.amount, money(p, "fr")], [DETAIL_LABELS.fr.due, day(p.dueDate, "fr")]]),
+      ctaLabel: "Voir votre solde",
+      ctaUrl: link("/home", "resident"),
+    }, "fr"),
+  },
+
+  owner_approval_requested: {
+    en: (p) => compose({
+      subject: `Approval needed${text(p.propertyName) ? ` for ${text(p.propertyName)}` : ""}`,
+      heading: "Your approval is needed",
+      paragraphs: [`Your property manager is asking you to approve ${text(p.approvalType) === "work_order_estimate" ? "a repair estimate" : "a repair cost"}${money(p, "en") ? ` of ${money(p, "en")}` : ""}${text(p.propertyName) ? ` at ${text(p.propertyName)}` : ""}. The work waits for your answer.`],
+      details: details([[DETAIL_LABELS.en.property, text(p.propertyName)], [DETAIL_LABELS.en.amount, money(p, "en")]]),
+      ctaLabel: "Review the request",
+      ctaUrl: idLink("/owner/approvals", p.approvalId, "owner", "/owner"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Se necesita tu aprobación${text(p.propertyName) ? ` para ${text(p.propertyName)}` : ""}`,
+      heading: "Se necesita tu aprobación",
+      paragraphs: [`Tu administrador te pide aprobar ${text(p.approvalType) === "work_order_estimate" ? "un presupuesto de reparación" : "un costo de reparación"}${money(p, "es") ? ` de ${money(p, "es")}` : ""}${text(p.propertyName) ? ` en ${text(p.propertyName)}` : ""}. El trabajo espera tu respuesta.`],
+      details: details([[DETAIL_LABELS.es.property, text(p.propertyName)], [DETAIL_LABELS.es.amount, money(p, "es")]]),
+      ctaLabel: "Revisar la solicitud",
+      ctaUrl: idLink("/owner/approvals", p.approvalId, "owner", "/owner"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Approbation requise${text(p.propertyName) ? ` pour ${text(p.propertyName)}` : ""}`,
+      heading: "Votre approbation est requise",
+      paragraphs: [`Votre gestionnaire vous demande d'approuver ${text(p.approvalType) === "work_order_estimate" ? "une estimation de réparation" : "un coût de réparation"}${money(p, "fr") ? ` de ${money(p, "fr")}` : ""}${text(p.propertyName) ? ` pour ${text(p.propertyName)}` : ""}. Les travaux attendent votre réponse.`],
+      details: details([[DETAIL_LABELS.fr.property, text(p.propertyName)], [DETAIL_LABELS.fr.amount, money(p, "fr")]]),
+      ctaLabel: "Examiner la demande",
+      ctaUrl: idLink("/owner/approvals", p.approvalId, "owner", "/owner"),
+    }, "fr"),
+  },
+
+  owner_statement_ready: {
+    en: (p) => compose({
+      subject: `Your owner statement${text(p.propertyName) ? ` for ${text(p.propertyName)}` : ""} is ready`,
+      heading: "Your statement is ready",
+      paragraphs: ["Your property manager finalized your owner statement. It shows the income, expenses and amount owed to you for the period."],
+      details: details([[DETAIL_LABELS.en.property, text(p.propertyName)],
+        [DETAIL_LABELS.en.period, [day(p.periodStart, "en"), day(p.periodEnd, "en")].filter(Boolean).join(" – ")]]),
+      ctaLabel: "View the statement",
+      ctaUrl: idLink("/owner/statements", p.snapshotId, "owner", "/owner/statements"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Tu estado de cuenta${text(p.propertyName) ? ` de ${text(p.propertyName)}` : ""} está listo`,
+      heading: "Tu estado de cuenta está listo",
+      paragraphs: ["Tu administrador finalizó tu estado de cuenta. Muestra los ingresos, los gastos y el monto que se te debe en el periodo."],
+      details: details([[DETAIL_LABELS.es.property, text(p.propertyName)],
+        [DETAIL_LABELS.es.period, [day(p.periodStart, "es"), day(p.periodEnd, "es")].filter(Boolean).join(" – ")]]),
+      ctaLabel: "Ver el estado de cuenta",
+      ctaUrl: idLink("/owner/statements", p.snapshotId, "owner", "/owner/statements"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Votre relevé de propriétaire${text(p.propertyName) ? ` pour ${text(p.propertyName)}` : ""} est prêt`,
+      heading: "Votre relevé est prêt",
+      paragraphs: ["Votre gestionnaire a finalisé votre relevé de propriétaire. Il présente les revenus, les dépenses et le montant qui vous est dû pour la période."],
+      details: details([[DETAIL_LABELS.fr.property, text(p.propertyName)],
+        [DETAIL_LABELS.fr.period, [day(p.periodStart, "fr"), day(p.periodEnd, "fr")].filter(Boolean).join(" – ")]]),
+      ctaLabel: "Voir le relevé",
+      ctaUrl: idLink("/owner/statements", p.snapshotId, "owner", "/owner/statements"),
+    }, "fr"),
+  },
+
+  owner_remittance_recorded: {
+    en: (p) => compose({
+      subject: `A distribution${money(p, "en") ? ` of ${money(p, "en")}` : ""} was recorded`,
+      heading: "Distribution recorded",
+      paragraphs: [`Your property manager recorded a distribution to you${money(p, "en") ? ` of ${money(p, "en")}` : ""}${text(p.propertyName) ? ` for ${text(p.propertyName)}` : ""}. Allow your bank's usual time for the money to arrive.`],
+      details: details([[DETAIL_LABELS.en.property, text(p.propertyName)], [DETAIL_LABELS.en.amount, money(p, "en")]]),
+      ctaLabel: "View distributions",
+      ctaUrl: link("/owner/distributions", "owner"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Se registró una distribución${money(p, "es") ? ` de ${money(p, "es")}` : ""}`,
+      heading: "Distribución registrada",
+      paragraphs: [`Tu administrador registró una distribución para ti${money(p, "es") ? ` de ${money(p, "es")}` : ""}${text(p.propertyName) ? ` de ${text(p.propertyName)}` : ""}. El dinero llega en el tiempo habitual de tu banco.`],
+      details: details([[DETAIL_LABELS.es.property, text(p.propertyName)], [DETAIL_LABELS.es.amount, money(p, "es")]]),
+      ctaLabel: "Ver distribuciones",
+      ctaUrl: link("/owner/distributions", "owner"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Une distribution${money(p, "fr") ? ` de ${money(p, "fr")}` : ""} a été enregistrée`,
+      heading: "Distribution enregistrée",
+      paragraphs: [`Votre gestionnaire a enregistré une distribution en votre faveur${money(p, "fr") ? ` de ${money(p, "fr")}` : ""}${text(p.propertyName) ? ` pour ${text(p.propertyName)}` : ""}. Comptez le délai habituel de votre banque.`],
+      details: details([[DETAIL_LABELS.fr.property, text(p.propertyName)], [DETAIL_LABELS.fr.amount, money(p, "fr")]]),
+      ctaLabel: "Voir les distributions",
+      ctaUrl: link("/owner/distributions", "owner"),
+    }, "fr"),
+  },
+};
+
+
 const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> = {
+  ...OPERATIONAL_TEMPLATES,
   rental_application_verification: {
     en: (p) => compose({
       subject: "Verify your rental application",

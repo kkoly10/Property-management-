@@ -58,6 +58,16 @@ export const TEMPLATE_AUDIENCE: Record<string, MailAudience> = {
   document_delivered: "operator",
   announcement_published: "resident",
   conversation_message_received: "resident",
+  maintenance_request_submitted_operator: "operator",
+  maintenance_request_assigned: "operator",
+  maintenance_request_update: "resident",
+  payment_receipt: "resident",
+  payment_failed: "resident",
+  payment_due: "resident",
+  payment_overdue: "resident",
+  owner_approval_requested: "owner",
+  owner_statement_ready: "owner",
+  owner_remittance_recorded: "owner",
 };
 
 /**
@@ -185,6 +195,16 @@ const RECIPIENT_AUDIENCE: Record<string, MailAudience | null> = {
   document_delivered: null,
   announcement_published: "resident",
   conversation_message_received: "resident",
+  maintenance_request_submitted_operator: "operator",
+  maintenance_request_assigned: "operator",
+  maintenance_request_update: "resident",
+  payment_receipt: "resident",
+  payment_failed: "resident",
+  payment_due: "resident",
+  payment_overdue: "resident",
+  owner_approval_requested: "owner",
+  owner_statement_ready: "owner",
+  owner_remittance_recorded: "owner",
 };
 
 /**

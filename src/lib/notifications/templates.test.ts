@@ -423,3 +423,35 @@ describe("the transactional template matrix", () => {
     expect(not!.body).not.toContain("two-factor");
   });
 });
+
+describe("operational mail", () => {
+  it("sends staff, residents and owners to their own portal pages", () => {
+    stubOrigins();
+    const id = "18ded40e-f52a-44e9-ade2-022e3fadbb0a";
+    const cta = (templateCode: string, payload: Record<string, unknown>) =>
+      renderNotification({ templateCode, locale: "en-US", payload })!.ctaUrl;
+    expect(cta("maintenance_request_submitted_operator", { requestId: id })).toBe(`https://app.crecyos.com/app/maintenance/${id}`);
+    expect(cta("maintenance_request_update", { requestId: id, stage: "completed" })).toBe(`https://crecyliving.com/maintenance/${id}`);
+    expect(cta("payment_receipt", { documentId: id })).toBe(`https://crecyliving.com/receipts/${id}`);
+    expect(cta("owner_approval_requested", { approvalId: id })).toBe(`https://owner.crecyos.com/owner/approvals/${id}`);
+    expect(cta("owner_statement_ready", { snapshotId: id })).toBe(`https://owner.crecyos.com/owner/statements/${id}`);
+    // A payload id that is not a UUID never becomes part of a path.
+    expect(cta("payment_receipt", { documentId: "../../evil" })).toBe("https://crecyliving.com/home");
+  });
+
+  it("formats rent in the recipient's language and currency", () => {
+    const render = (locale: string) => renderNotification({ templateCode: "payment_due", locale,
+      payload: { amountMinor: 145000, currencyCode: "USD", dueDate: "2027-01-18" } })!;
+    expect(render("en-US").subject).toBe("Rent of $1,450.00 is due January 18, 2027");
+    expect(render("es-MX").body).toContain("18 de enero de 2027");
+    expect(render("fr-CA").body).toMatch(/1\s450,00\s\$/);
+  });
+
+  it("tells the resident what stage their maintenance request reached", () => {
+    const subject = (stage: string) => renderNotification({ templateCode: "maintenance_request_update", locale: "en-US",
+      payload: { publicReference: "MR-ABC", stage } })!.subject;
+    expect(subject("arranged")).toBe("Work is arranged for your maintenance request");
+    expect(subject("completed")).toBe("Your maintenance request is complete");
+    expect(subject("closed")).toBe("Your maintenance request was closed");
+  });
+});

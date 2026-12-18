@@ -1,0 +1,94 @@
+# Pipeline map
+
+Every path by which work happens in Crecy without a person clicking a button: what puts work on a
+queue, what takes it off, and what a person ends up receiving. Built from the migrations, `vercel.json`
+and `src/app/api/internal/**` on 2026-12-18. Rerun the recon commands at the end before trusting a row.
+
+## 1. Scheduled jobs (`vercel.json`)
+
+| Schedule (UTC) | Route | What it does |
+|---|---|---|
+| hourly `0 * * * *` | `/api/internal/cron/recurring-charges` | `list_due_*_charge_batches` → `generate_*_recurring_charges`. Posts a rent charge (1100 DR / 4000 CR) once the property-local due date has arrived. Emits `charge_schedule.*`, `charge.posted`. |
+| every 10 min | `/api/internal/cron/notifications` | `queue_expired_rental_agreement_notifications`, `requeue_stalled_notification_jobs`, then claims **email** jobs only and POSTs each to the mail relay. `sms`, `whatsapp`, `push` jobs are never claimed. |
+| every 10 min | `/api/internal/cron/document-scans` | Sends quarantined document versions to the ClamAV relay (`scan.crecyos.com`); results come back through `/api/internal/documents/scan/dispatch`. |
+| daily 04:17 | `/api/internal/cron/operational-sweep` | `sweep_expired_operational_records` (upload grants, idempotency records, Resend event retention) and `sample_platform_billing_usage`. |
+
+## 2. Inbound pipelines
+
+| Route | Source | Effect |
+|---|---|---|
+| `/api/internal/providers/stripe/webhook` | Stripe Connect (rent) | Payment attempts, settlement, refunds, disputes, payouts → ledger + `payment.*`, `receipt.generated`, `settlement.*` |
+| `/api/internal/providers/stripe-billing/webhook` | Stripe Billing (Crecy subscription) | `billing.subscriptionSynced` |
+| `/api/internal/providers/resend/webhook` | Resend | Delivery receipts for sent mail |
+| `/api/internal/auth/send-email` | Supabase auth hook | Magic link and sign-up mail |
+| `/api/internal/notifications/relay`, `/dispatch` | internal | Mail relay and manual drain |
+| `/api/internal/documents/scan/dispatch` | scan relay | Release or keep a document in quarantine |
+| `/api/internal/charge-schedules/generate` | internal | Manual recurring-charge run |
+
+## 3. The notification pipeline
+
+```
+command (security definer)
+  ├─ audit.audit_events                         (always)
+  ├─ private.outbox_events                      (always; 128 event types)
+  │     └─ AFTER INSERT triggers                (the only consumers of the outbox)
+  │           ├─ queue_rental_lifecycle_notifications   rental_tour / rental_application / rental_agreement
+  │           └─ professional listing inbox trigger      rental_inquiry
+  └─ private.notification_jobs                  (some commands insert directly)
+        ├─ channel = email   → notifications cron → relay → Resend → resident/staff/owner inbox
+        └─ channel = in_app  → read only by get_conversation_notification_page (messages)
+```
+
+* Nothing sets `outbox_events.processed_at`. The outbox is an event log; only the triggers above turn
+  events into jobs. A `notification.requested` row in the outbox therefore **sends nothing**.
+* Preferences suppress by category (`private.notification_template_category`): `payment%`/`receipt%` →
+  payments, `maintenance%`/`work_order%` → maintenance, `conversation%`/`message%` → messages,
+  `document%`/`statement%` → documents, `announcement%` → announcements. Any other code is access or
+  security mail and cannot be silenced.
+* A job whose template the worker cannot render (`renderNotification` returns null) fails.
+
+## 4. What reaches a person today, by domain
+
+✅ sends email · 🟡 in-app only · ❌ written to the outbox, nobody told · — log only, nobody needs telling
+
+| Domain (outbox `event_type`) | Today | Who should hear | Tier 1 fix |
+|---|---|---|---|
+| `rental_inquiry.*`, `rental_tour.*` | ✅ | renter, landlord | — |
+| `rental_application.*` | ✅ | renter, landlord | — |
+| `rental_agreement.signed / executed / declined / expired / void` | ✅ | signers, landlord | — |
+| `rental_agreement.issued` for an application-linked lease | ✅ (`rental_agreement_signing_requested`, inserted by the issue command) | signers | — |
+| `rental_agreement.issued` for a lease sent from **Lease signing** (no application) | ❌ | renter | email the renter |
+| `relationship.invited`, `membership.invited` | ✅ (direct insert) | invitee | — |
+| `message.sent` | 🟡 (`conversation_message_received`, in-app) | other party | (later: email digest) |
+| `announcement.published` | 🟡 in-app job; residents read the announcement list | residents | — |
+| `document.delivered` | ✅ email or secure link | recipient | — |
+| `maintenance_request.submitted` (+ `notification.requested maintenance_request_submitted_operator`) | ❌ | the person responsible for the property | email the assignee |
+| (no event) request assignment | ❌ no assignee exists | assignee | add assignee + `maintenance_request.assigned` |
+| `work_order.created / completed`, `maintenance_request.closed_without_work_order` | ❌ | the resident who reported it | email the resident |
+| `work_order.assigned` (vendor) | ❌ | vendor | later (vendor portal) |
+| `owner_approval.requested` | ❌ | owner | email the owner |
+| `owner_statement.finalized` (+ `notification.requested owner_statement_finalized`) | ❌ | owner | email the owner |
+| `owner_remittance.recorded` (+ `notification.requested owner_remittance_recorded`) | ❌ | owner | email the owner |
+| `charge.posted` (rent due today) | ❌ | residents | email "rent due" |
+| (no event) rent still unpaid after the due date | ❌ | residents | daily overdue reminder |
+| `receipt.generated` | ❌ (receipt visible in app) | payer | email the receipt link |
+| `payment.failed` (bank return / async failure) | ❌ | payer, staff | email the payer |
+| `payment.succeeded`, `payment.allocated`, `settlement.*`, `reconciliation*`, `payment_connection.*` | — | — | — |
+| `tenancy.*`, `lease.*`, `unit.*`, `property.*`, `owner.*`, `vendor.*`, `import.*`, `organization*`, `billing.*`, `support.*`, `privacy_request.*`, `condition_inspection.*`, `operational_follow_up.*` | — (audit trail) | — | — |
+
+## 5. Not a pipeline yet
+
+* SMS, WhatsApp and push: the channel values exist; nothing sends them.
+* Overdue rent: nothing looks at unpaid charges after they post.
+* Deposit return deadline: nothing counts down after move-out.
+* Management fee: nothing posts account 4100.
+
+## Recon commands
+
+```bash
+node -e "for(const c of require('./vercel.json').crons)console.log(c.schedule,c.path)"
+find src/app/api/internal -name route.ts
+grep -lE "after insert on private.outbox_events" supabase/migrations/*.sql
+grep -ohE "insert into private.notification_jobs" supabase/migrations/*.sql | wc -l
+grep -oE "^  [a-z_]+: \{" src/lib/notifications/templates.ts src/lib/notifications/rental-lifecycle-copy.ts
+```

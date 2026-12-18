@@ -17,6 +17,9 @@ export async function GET(request: Request) {
   }
   return recordScheduledRun(createAdminClient(), "notifications", async (supabase) => {
     const { error: expirationError } = await supabase.rpc("queue_expired_rental_agreement_notifications", { p_limit: 30 });
+    // Rent still open 3 to 10 days after its due date gets one reminder per resident. PGRST202 means the
+    // migration that adds the sweep has not reached this database yet; the drain below still runs.
+    const { error: overdueError } = await supabase.rpc("queue_overdue_rent_reminders", { p_limit: 200 });
     const result = await runNotificationDispatch(supabase, {
       channel: "email",
       limit: NOTIFICATION_WORKER_BATCH_SIZE,
@@ -25,6 +28,9 @@ export async function GET(request: Request) {
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     const summary = result.summary as { claimed: number; failed: number };
+    if (overdueError && overdueError.code !== "PGRST202") {
+      return NextResponse.json({ ...summary, error: "Overdue rent reminders could not be queued." }, { status: 502 });
+    }
     if (expirationError && expirationError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Agreement expiration notices could not be queued." }, { status: 502 });
     }

@@ -6,6 +6,17 @@ import { createClient } from "@/lib/supabase/server";
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { scheduledResidentVisitSchema, visitUpdateSchema, type ScheduledResidentVisit, type VisitUpdate } from "@/lib/operations/work-order-visits";
 import { unassignedMaintenanceDispositionSchema } from "@/lib/validation/maintenance";
+import { maintenanceAssigneesSchema, type MaintenanceAssignees } from "@/lib/validation/maintenance-assignment";
+
+/** Who may take this request, for the reassignment control. Null when the list cannot be read. */
+export async function getMaintenanceAssignees(organizationId: string, requestId: string): Promise<MaintenanceAssignees | null> {
+  if (!getPublicSupabaseConfig() || !queueRecordId(requestId)) return null;
+  const { data, error } = await (await createClient()).rpc("list_maintenance_assignees", {
+    p_organization_id: organizationId, p_maintenance_request_id: requestId,
+  });
+  const parsed = maintenanceAssigneesSchema.safeParse(data);
+  return error || !parsed.success ? null : parsed.data;
+}
 
 export async function getUnassignedMaintenanceDisposition(organizationId: string, requestId: string) {
   const { data, error } = await (await createClient()).rpc("get_unassigned_maintenance_disposition", {
@@ -35,6 +46,13 @@ export type OperatorWorkOrder = {
   cost: { journalTransactionId: string; amountMinor: number; currencyCode: string } | null;
 };
 
+/** Who on the team owns the request — distinct from who does the work (see workOrderAssignee). */
+export function responsibleLabel(item: Pick<OperatorMaintenanceItem, "assignee">) {
+  if (item.assignee === undefined) return null;
+  if (!item.assignee || !item.assignee.active) return "No one responsible yet";
+  return item.assignee.isMe ? "Responsible: you" : `Responsible: ${item.assignee.displayName}`;
+}
+
 export function workOrderAssignee(workOrder: OperatorWorkOrder | null) {
   if (workOrder?.vendorName) return workOrder.vendorName;
   const activeInHouse = workOrder && !workOrder.vendorId
@@ -49,7 +67,19 @@ export type OperatorMaintenanceItem = {
   accessPermission: string | null; preferredTimes: Array<{ start: string; end: string }>; createdAt: string;
   targetAt: string | null; evidenceCount: number; workOrder: OperatorWorkOrder | null;
   canAssignWorkOrder?: boolean;
+  /** The staff member responsible for the request. Null when nobody at the property can manage maintenance. */
+  assignee?: MaintenanceAssignee | null;
+  version?: number;
 };
+export type MaintenanceAssignee = { membershipId: string; displayName: string; roleCode: string; isMe: boolean; active: boolean };
+
+function normalizeAssignee(value: unknown): MaintenanceAssignee | null {
+  if (!value || typeof value !== "object") return null;
+  const a = value as Record<string, unknown>;
+  if (!z.uuid().safeParse(a.membershipId).success) return null;
+  return { membershipId: String(a.membershipId), displayName: String(a.displayName ?? "Team member"), roleCode: String(a.roleCode ?? ""),
+    isMe: a.isMe === true, active: a.active !== false };
+}
 export type Vendor = { vendorId: string; displayName: string; email: string | null; phoneE164: string | null; status: string };
 /**
  * The management view of a vendor. It differs from `Vendor` in two ways that matter: it exists for
@@ -125,6 +155,8 @@ function normalizeOperatorItems(data: unknown): OperatorMaintenanceItem[] {
     preferredTimes: windows(item.preferredTimes), createdAt: String(item.createdAt), targetAt: item.targetAt ? String(item.targetAt) : null, evidenceCount: Number(item.evidenceCount),
     workOrder: normalizeWorkOrder(item.workOrder),
     ...(typeof item.canAssignWorkOrder === "boolean" ? { canAssignWorkOrder: item.canAssignWorkOrder } : {}),
+    ...(Object.hasOwn(item, "assignee") ? { assignee: normalizeAssignee(item.assignee) } : {}),
+    ...(Number.isSafeInteger(item.version) ? { version: Number(item.version) } : {}),
   }; });
 }
 function normalizeVendors(data: unknown): Vendor[] {

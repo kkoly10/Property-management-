@@ -16,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { queueCursorId } from "@/lib/data/queue-cursor";
-import { getOperatorMaintenanceWorkspace, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
+import { getOperatorMaintenanceWorkspace, responsibleLabel, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import type { Metadata } from "next";
@@ -248,7 +248,7 @@ export default async function OperatorMaintenancePage({
                   </div>
 
                   <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                    <span>{workOrderAssignee(item.workOrder)}</span>
+                    <span>{[responsibleLabel(item), workOrderAssignee(item.workOrder)].filter(Boolean).join(" · ")}</span>
                     <span className="inline-flex items-center gap-1"><Camera aria-hidden="true" className="h-3.5 w-3.5" />{item.evidenceCount} evidence</span>
                   </div>
                 </Link>
@@ -296,6 +296,7 @@ export default async function OperatorMaintenancePage({
                       ) : (
                         <Badge variant={item.status === "new" ? "warning" : "neutral"}>{item.status === "new" ? "Needs triage" : label(item.status)}</Badge>
                       )}
+                      {responsibleLabel(item) ? <p className="mt-1 text-xs text-muted-foreground">{responsibleLabel(item)}</p> : null}
                       <MissingTarget item={item} />
                     </td>
                     <td className="px-4 py-4 text-right">
