@@ -183,3 +183,25 @@ describe("WorkOrderActions note for the resident", () => {
     expect(calls).toEqual(["transitions"]);
   });
 });
+
+it("offers a technician the steps of their own job and nothing a dispatcher decides", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({})));
+  const { unmount } = render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="draft" version={1} disabled={false} technician />);
+  expect(screen.getByRole("button", { name: "Take this job" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /cancel work order/i })).not.toBeInTheDocument();
+  unmount();
+
+  const progress = render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={4} disabled={false} technician />);
+  expect(screen.getByLabelText("Completion notes (staff only)")).toBeInTheDocument();
+  expect(screen.getByLabelText("Completion evidence")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Actual cost/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /cancel work order/i })).not.toBeInTheDocument();
+  progress.unmount();
+
+  // A vendor's acceptance and closing the order are the dispatcher's, so there is nothing to show.
+  for (const status of ["assigned", "completed"]) {
+    const view = render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status={status} version={2} disabled={false} technician />);
+    expect(view.container).toBeEmptyDOMElement();
+    view.unmount();
+  }
+});

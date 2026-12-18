@@ -107,6 +107,7 @@ const ROLE_LABELS: Record<string, Record<NotificationLanguage, string>> = {
   leasing_agent: { en: "Leasing agent", es: "Agente de arrendamiento", fr: "Agent de location" },
   accountant: { en: "Accountant", es: "Contador", fr: "Comptable" },
   maintenance_coordinator: { en: "Maintenance coordinator", es: "Coordinador de mantenimiento", fr: "Coordinateur de maintenance" },
+  maintenance_technician: { en: "Maintenance technician", es: "Técnico de mantenimiento", fr: "Technicien de maintenance" },
   read_only_auditor: { en: "Read-only auditor", es: "Auditor de solo lectura", fr: "Auditeur de lecture seule" },
 };
 
@@ -436,6 +437,27 @@ function requestDetails(p: Record<string, unknown>, language: NotificationLangua
   ]);
 }
 
+/** The scope a dispatcher typed, on one line and without markup, as it reaches a vendor's inbox. */
+function vendorScope(p: Record<string, unknown>): string {
+  if (typeof p.scope !== "string") return "";
+  return p.scope.replace(/\s*[\r\n]+\s*/g, " ").replace(/[<>]/g, "").trim().slice(0, 600);
+}
+
+const VENDOR_JOB_LABELS: Record<NotificationLanguage, { reference: string; property: string; address: string }> = {
+  en: { reference: "Reference", property: "Property", address: "Address" },
+  es: { reference: "Referencia", property: "Propiedad", address: "Dirección" },
+  fr: { reference: "Référence", property: "Propriété", address: "Adresse" },
+};
+
+function vendorJobDetails(p: Record<string, unknown>, language: NotificationLanguage): NotificationDetail[] {
+  const labels = VENDOR_JOB_LABELS[language];
+  return details([
+    [labels.reference, text(p.publicReference)],
+    [labels.property, homeLabel(p, language)],
+    [labels.address, text(p.address)],
+  ]);
+}
+
 const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> = {
   maintenance_request_submitted_operator: {
     en: (p) => compose({
@@ -498,6 +520,56 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
       ctaLabel: "Ouvrir la demande",
       ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
     }, "fr"),
+  },
+
+  // To an outside vendor, who has no account: no link, because there is nowhere for it to go. The
+  // message is the whole handoff, so it says who is asking and how to answer.
+  work_order_vendor_assigned: {
+    en: (p) => {
+      const org = text(p.organizationName, "A property team");
+      const window = visitWindow(p, "en");
+      return compose({
+        subject: `New job from ${org}${text(p.publicReference) ? `: ${text(p.publicReference)}` : ""}`,
+        heading: "You have a new job",
+        paragraphs: [
+          `${org} assigned you a work order${text(p.propertyName) ? ` at ${text(p.propertyName)}` : ""}.`,
+          ...(vendorScope(p) ? [`What needs doing: ${vendorScope(p)}`] : []),
+          window ? `Planned visit: ${window}.` : "No visit time is set yet.",
+          `To confirm the job or ask a question, contact ${org} directly. Replies to this address are not read.`,
+        ],
+        details: vendorJobDetails(p, "en"),
+      }, "en");
+    },
+    es: (p) => {
+      const org = text(p.organizationName, "Un equipo de administración");
+      const window = visitWindow(p, "es");
+      return compose({
+        subject: `Nuevo trabajo de ${org}${text(p.publicReference) ? `: ${text(p.publicReference)}` : ""}`,
+        heading: "Tienes un nuevo trabajo",
+        paragraphs: [
+          `${org} te asignó una orden de trabajo${text(p.propertyName) ? ` en ${text(p.propertyName)}` : ""}.`,
+          ...(vendorScope(p) ? [`Qué hay que hacer: ${vendorScope(p)}`] : []),
+          window ? `Visita prevista: ${window}.` : "Aún no hay hora de visita.",
+          `Para confirmar el trabajo o hacer una pregunta, comunícate directamente con ${org}. Nadie lee las respuestas a esta dirección.`,
+        ],
+        details: vendorJobDetails(p, "es"),
+      }, "es");
+    },
+    fr: (p) => {
+      const org = text(p.organizationName, "Une équipe de gestion");
+      const window = visitWindow(p, "fr");
+      return compose({
+        subject: `Nouveau travail de ${org}${text(p.publicReference) ? ` : ${text(p.publicReference)}` : ""}`,
+        heading: "Vous avez un nouveau travail",
+        paragraphs: [
+          `${org} vous a confié un bon de travail${text(p.propertyName) ? ` à ${text(p.propertyName)}` : ""}.`,
+          ...(vendorScope(p) ? [`Travaux à effectuer : ${vendorScope(p)}`] : []),
+          window ? `Visite prévue : ${window}.` : "Aucune heure de visite n'est encore fixée.",
+          `Pour confirmer le travail ou poser une question, contactez directement ${org}. Les réponses à cette adresse ne sont pas lues.`,
+        ],
+        details: vendorJobDetails(p, "fr"),
+      }, "fr");
+    },
   },
 
   maintenance_request_update: {

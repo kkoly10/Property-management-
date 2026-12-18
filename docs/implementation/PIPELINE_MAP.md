@@ -234,3 +234,41 @@ published in the last 90 days that `publish_announcement`'s audience rules would
 residents for organization_residents and their current tenancy's property_residents; owners for owners on a
 property they currently hold. selected_tenancies is not backfilled (the selection is not stored). No
 notification job is queued.
+
+## Maintenance technicians (20261219010000)
+
+A second maintenance role. `maintenance_coordinator` dispatches (maintenance.manage); `maintenance_technician`
+(property-scoped, `maintenance.read` + the new `maintenance.work`) does the repair. A technician reads
+maintenance at their properties and, on a request **assigned to them** (`private.can_work_maintenance_request`:
+assignee membership is theirs and still carries maintenance.work at that property), may:
+`create_and_assign_work_order` with no vendor, estimate, currency, owner-approval flag or priority;
+`transition_work_order` `assign_in_house` / `schedule` / `start` / `complete` with no cost, on a work order with
+no vendor; `set_work_order_resident_note`; and upload completion photos. Everything else answers
+MAINTENANCE_ROLE_DENIED (their own job, wrong action) or PROPERTY_SCOPE_DENIED (not their job). Reassigning the
+request ends the access at once. Technicians are offered in `list_maintenance_assignees` (ranked last) and never
+chosen by `private.default_maintenance_assignee`. The assignment email is the existing
+`maintenance_request_assigned`.
+
+Reads: `private.operator_maintenance_item` adds `canManage` and `canWork`; `get_operator_maintenance_page`
+adds the `mine` view and `summary.mine` (open requests assigned to the caller). The job page hides dispatching
+panels unless `canManage`; a technician gets the in-house form and the four steps only.
+
+Completion photos: `private.user_can_manage_document_parent`'s work_order branch now checks the **named user**
+(`private.user_has_property_permission`), not the session. `finalize_document` runs as service_role, where
+`auth.uid()` is null, so the old check refused every role without documents.manage (a coordinator could not
+attach photos in production; the harness hid it by leaving the previous user's claim set).
+`get_uploaded_document_scan_states` lets an uploader poll their own files; `/api/v1/documents/scan-status`
+falls back to it for ids RLS did not return.
+
+Menu: `navigationFor(experience, roleCode)` filters items by `rolePermissions` (a copy of
+`role_permissions` for the menu only); a technician gets one entry, "My work", and `/app` redirects them to
+`/app/maintenance`, which opens on the `mine` view. Not built: a vendor login; technicians recording
+visit changes (reschedule, parts delay) or costs.
+
+## Vendor assignment email (20261219020000)
+
+`private.queue_vendor_assignment_email` (after insert on `private.outbox_events`, `work_order.assigned`) queues
+one `work_order_vendor_assigned` email to the vendor's address on file (`recipient_address`, no user), keyed
+`work-order-vendor:<workOrderId>:<vendorId>`, in the organization's default locale. Payload: organization
+name, reference, scope, property, unit, address, visit window, time zone. No link (a vendor has no account),
+nothing about the resident, estimate or owner. No email on file, or an in-house work order: nothing is queued.

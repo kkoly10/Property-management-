@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getOperatorMaintenanceWorkspace, responsibleLabel, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
-import { getActiveOrganizationId } from "@/lib/organization/context";
+import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import type { Metadata } from "next";
 
@@ -65,6 +65,7 @@ function queueItem(item: OperatorMaintenanceItem): OperatorAttentionItem {
 
 const filters = [
   { value: "open", label: "Open" },
+  { value: "mine", label: "My work" },
   { value: "untriaged", label: "Needs triage" },
   { value: "assigned", label: "Assigned" },
   { value: "overdue", label: "Overdue" },
@@ -78,18 +79,38 @@ export default async function OperatorMaintenancePage({
 }: {
   searchParams: Promise<{ view?: string; after?: string }>;
 }) {
-  const [organizationId, params] = await Promise.all([getActiveOrganizationId(), searchParams]);
-  const view = filters.find((filter) => filter.value === params.view)?.value ?? "open";
+  const [organizationId, params, context] = await Promise.all([getActiveOrganizationId(), searchParams, getOrganizationContext()]);
+  // A technician lands on their own jobs; everyone else lands on the whole queue.
+  const technician = context.active?.roleCode === "maintenance_technician";
+  const view = filters.find((filter) => filter.value === params.view)?.value ?? (technician ? "mine" : "open");
   const afterId = queueCursorId(params.after, view);
   const workspace = await getOperatorMaintenanceWorkspace(organizationId, view, afterId);
-  const showOverview = view === "open" && !afterId && workspace.mode !== "error";
+  const showOverview = !technician && view === "open" && !afterId && workspace.mode !== "error";
   const unassigned = workspace.items.filter((item) => item.status === "new").slice(0, 5);
   const activeWork = workspace.items.filter((item) => (
     item.workOrder && !["completed", "closed", "canceled"].includes(item.workOrder.status)
   )).slice(0, 5);
   const path = "/app/maintenance";
 
-  const metrics: MetricStripItem[] = [
+  const metrics: MetricStripItem[] = technician ? [
+    {
+      label: "My open jobs",
+      value: workspace.summary.mine,
+      detail: "Assigned to you and not finished",
+      emphasis: workspace.summary.mine > 0 ? "brand" : "default",
+    },
+    {
+      label: "Open at my buildings",
+      value: workspace.summary.open,
+      detail: "Every unresolved request you can see",
+    },
+    {
+      label: "Overdue",
+      value: workspace.summary.overdue,
+      detail: "Past a recorded operating target",
+      emphasis: workspace.summary.overdue > 0 ? "danger" : "default",
+    },
+  ] : [
     {
       label: "Open requests",
       value: workspace.summary.open,
@@ -119,8 +140,10 @@ export default async function OperatorMaintenancePage({
     <div className="mx-auto max-w-[1480px] space-y-7">
       <PageHeader
         context="Operations"
-        title="Maintenance"
-        description="Triage resident reports, open work orders, coordinate vendors, and keep completion evidence tied to the official record."
+        title={technician ? "My work" : "Maintenance"}
+        description={technician
+          ? "The repairs assigned to you. Open a job to book the visit, start it, and finish it with a summary and photos."
+          : "Triage resident reports, open work orders, coordinate vendors, and keep completion evidence tied to the official record."}
         meta={workspace.mode === "ready" ? `${workspace.summary.open + workspace.summary.history} ${workspace.summary.open + workspace.summary.history === 1 ? "request" : "requests"} in this workspace scope` : undefined}
       />
 
@@ -314,7 +337,7 @@ export default async function OperatorMaintenancePage({
             </table>
           </div>
         ) : workspace.mode !== "error" ? (
-          <EmptyState icon={CircleCheckBig} title="No maintenance requests in this view" />
+          <EmptyState icon={CircleCheckBig} title={view === "mine" ? "Nothing is assigned to you right now" : "No maintenance requests in this view"} />
         ) : null}
         <QueuePagination path={path} view={view} afterId={afterId} nextId={workspace.nextId} />
       </WorkspacePanel>

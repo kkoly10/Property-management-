@@ -100,10 +100,19 @@ async function uploadWorkOrderEvidence(file: File, workOrderId: string, organiza
   return finalized.documentId;
 }
 
-export function WorkOrderActions({ workOrderId, organizationId, status, version, disabled }: { workOrderId: string; organizationId: string; status: string; version: number; disabled: boolean }) {
+/** The steps a technician may take on their own in-house job. The command enforces the same list. */
+const technicianTransitions: ReadonlySet<Transition> = new Set(["assign_in_house", "schedule", "start", "complete"]);
+
+/**
+ * `technician` is the person doing the repair rather than dispatching it: they take the job, book the
+ * visit, start it and complete it. Cancelling, closing, a vendor's acceptance and the cost are not
+ * offered, because the command refuses them from this role.
+ */
+export function WorkOrderActions({ workOrderId, organizationId, status, version, disabled, technician = false }: { workOrderId: string; organizationId: string; status: string; version: number; disabled: boolean; technician?: boolean }) {
   const router = useRouter();
-  const primary = nextTransition[status] ?? null;
-  const canCancel = !["completed", "closed", "canceled"].includes(status);
+  const next = nextTransition[status] ?? null;
+  const primary = technician && next && !technicianTransitions.has(next) ? null : next;
+  const canCancel = !technician && !["completed", "closed", "canceled"].includes(status);
   const [scheduledStart, setScheduledStart] = useState("");
   const [scheduledEnd, setScheduledEnd] = useState("");
   const [completionSummary, setCompletionSummary] = useState("");
@@ -264,7 +273,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
         <Textarea id="wo-resident-note" maxLength={1000} placeholder="We replaced the leaking valve. Let us know if you see any more water." value={residentNote} disabled={busy} onChange={(event) => { setResidentNote(event.target.value); noteKey.current = null; changed(); }} />
         <p className="text-xs text-muted-foreground">The resident sees this on their request and in the completion email. Leave out costs and internal details.</p>
       </div>
-      <div className="space-y-2"><Label htmlFor="wo-actual-cost">Actual cost (optional)</Label><Input id="wo-actual-cost" inputMode="decimal" placeholder="0.00" value={actualCost} disabled={busy} onChange={(event) => { setActualCost(event.target.value); changed(); }} /></div>
+      {technician ? null : <div className="space-y-2"><Label htmlFor="wo-actual-cost">Actual cost (optional)</Label><Input id="wo-actual-cost" inputMode="decimal" placeholder="0.00" value={actualCost} disabled={busy} onChange={(event) => { setActualCost(event.target.value); changed(); }} /></div>}
 
       <div className="space-y-3">
         <div className="space-y-2">
@@ -291,7 +300,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
         {rejected.length > 0 ? <Alert variant="destructive"><ShieldAlert className="h-5 w-5" /><AlertTitle>Rejected evidence must be replaced</AlertTitle><AlertDescription>Remove the rejected {rejected.length === 1 ? "file" : "files"} and upload a replacement before completing.</AlertDescription></Alert> : null}
       </div>
     </div> : null}
-    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{actionLabel[primary]}</Button> : null}
+    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{technician && primary === "assign_in_house" ? "Take this job" : actionLabel[primary]}</Button> : null}
     {canCancel ? showCancel ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4"><div className="space-y-2"><Label htmlFor="wo-cancel-reason">Cancellation reason</Label><Input id="wo-cancel-reason" required minLength={3} maxLength={1000} value={cancelReason} disabled={busy} onChange={(event) => { setCancelReason(event.target.value); changed(); }} /></div><Button variant="destructive" className="w-full" disabled={busy || !cancelReason.trim()} onClick={() => run("cancel", { reason: cancelReason })}>{pending === "cancel" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CircleX className="h-4 w-4" />}Confirm cancellation</Button></div> : <Button variant="ghost" className="w-full text-destructive" disabled={disabled} onClick={() => setShowCancel(true)}><RotateCcw className="h-4 w-4" />Cancel this work order</Button> : null}
   </WorkspacePanel>;
 }

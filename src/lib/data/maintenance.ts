@@ -88,6 +88,10 @@ export type OperatorMaintenanceItem = {
   accessPermission: string | null; preferredTimes: Array<{ start: string; end: string }>; createdAt: string;
   targetAt: string | null; evidenceCount: number; workOrder: OperatorWorkOrder | null;
   canAssignWorkOrder?: boolean;
+  /** May dispatch: choose a vendor, set costs, cancel, close, reassign. Absent on an older read. */
+  canManage?: boolean;
+  /** The request is assigned to the signed-in technician, who may work it in-house. */
+  canWork?: boolean;
   /** The staff member responsible for the request. Null when nobody at the property can manage maintenance. */
   assignee?: MaintenanceAssignee | null;
   version?: number;
@@ -177,6 +181,8 @@ function normalizeOperatorItems(data: unknown): OperatorMaintenanceItem[] {
     preferredTimes: windows(item.preferredTimes), createdAt: String(item.createdAt), targetAt: item.targetAt ? String(item.targetAt) : null, evidenceCount: Number(item.evidenceCount),
     workOrder: normalizeWorkOrder(item.workOrder),
     ...(typeof item.canAssignWorkOrder === "boolean" ? { canAssignWorkOrder: item.canAssignWorkOrder } : {}),
+    ...(typeof item.canManage === "boolean" ? { canManage: item.canManage } : {}),
+    ...(typeof item.canWork === "boolean" ? { canWork: item.canWork } : {}),
     ...(Object.hasOwn(item, "assignee") ? { assignee: normalizeAssignee(item.assignee) } : {}),
     ...(Number.isSafeInteger(item.version) ? { version: Number(item.version) } : {}),
   }; });
@@ -189,7 +195,7 @@ function normalizeVendors(data: unknown): Vendor[] {
 }
 
 type ResidentMaintenanceView = "open" | "history";
-export type OperatorMaintenanceView = ResidentMaintenanceView | "untriaged" | "assigned" | "overdue";
+export type OperatorMaintenanceView = ResidentMaintenanceView | "untriaged" | "assigned" | "overdue" | "mine";
 type ResidentMaintenanceWorkspace = {
   mode: DataMode;
   tenancies: MaintenanceTenancy[];
@@ -201,12 +207,12 @@ type ResidentMaintenanceWorkspace = {
 type OperatorMaintenanceWorkspace = {
   mode: DataMode;
   items: OperatorMaintenanceItem[];
-  summary: ResidentMaintenanceWorkspace["summary"] & { overdue: number; untriaged: number; assigned: number };
+  summary: ResidentMaintenanceWorkspace["summary"] & { overdue: number; untriaged: number; assigned: number; mine: number };
   nextId: string | null;
   requestId?: string;
 };
 const residentSummary = { open: 0, history: 0 };
-const operatorSummary = { ...residentSummary, overdue: 0, untriaged: 0, assigned: 0 };
+const operatorSummary = { ...residentSummary, overdue: 0, untriaged: 0, assigned: 0, mine: 0 };
 const previewOperatorItem: OperatorMaintenanceItem = {
   ...previewResidentItem, organizationId: previewTenancy.organizationId, officialPriority: "medium", status: "new",
   targetAt: null, workOrder: null,
@@ -289,6 +295,8 @@ export async function getOperatorMaintenanceWorkspace(
       summary: {
         open: Number(summary.open), overdue: Number(summary.overdue), untriaged: Number(summary.untriaged),
         assigned: Number(summary.assigned), history: Number(summary.history),
+        // Absent until the database has the "mine" queue; an older read reports none.
+        mine: Number(summary.mine ?? 0),
       },
       items: normalizeOperatorItems(data),
       nextId: queueRecordId(data.nextId),

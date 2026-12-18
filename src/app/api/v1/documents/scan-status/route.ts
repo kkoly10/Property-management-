@@ -53,5 +53,22 @@ export async function GET(request: Request) {
       });
     }
   }
+  // A person who uploaded a file may always learn whether it passed the scan, even where their role
+  // cannot read documents at the property (a technician attaching completion photos). Only ids the
+  // first read did not answer are asked for, and the database returns the caller's own uploads only.
+  const missing = ids.filter((id) => !latest.has(id));
+  if (missing.length > 0) {
+    const own = await supabase.rpc("get_uploaded_document_scan_states", { p_document_ids: missing });
+    for (const row of Array.isArray(own.data) ? own.data as Array<Record<string, unknown>> : []) {
+      const documentId = String(row.documentId);
+      if (!latest.has(documentId)) {
+        latest.set(documentId, {
+          documentId,
+          filename: typeof row.filename === "string" ? row.filename : null,
+          uploadStatus: String(row.uploadStatus),
+        });
+      }
+    }
+  }
   return NextResponse.json({ versions: [...latest.values()] });
 }

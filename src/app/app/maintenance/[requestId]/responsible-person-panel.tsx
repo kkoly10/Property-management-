@@ -15,6 +15,7 @@ import { maintenanceAssignmentReceiptSchema, type MaintenanceAssignees } from "@
 const ROLE_LABELS: Record<string, string> = {
   org_owner: "Owner", org_admin: "Administrator", property_manager: "Property manager",
   maintenance_coordinator: "Maintenance coordinator",
+  maintenance_technician: "Maintenance technician",
 };
 const rejection = z.object({ error: z.string().min(1) });
 

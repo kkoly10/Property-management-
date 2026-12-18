@@ -66,6 +66,20 @@ function expectWorkOrderDraftIntact() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("AssignVendorForm contextual vendor creation", () => {
+  it("lets a technician start an in-house work order with the scope and nothing else", async () => {
+    const calls = mockFetch([]);
+    render(<AssignVendorForm {...props} vendors={[]} inHouseOnly />);
+    expect(screen.getByText("Start the work order")).toBeInTheDocument();
+    for (const label of ["Official priority", "Vendor or in-house team", /Estimated cost/, /Require owner approval/]) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText("Scope of work"), { target: { value: "Replace the kitchen tap cartridge." } });
+    fireEvent.click(screen.getByRole("button", { name: "Create work order" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].url).toBe("/api/v1/work-orders");
+    expect(calls[0].body).toEqual({ organizationId: ORG, maintenanceRequestId: REQUEST, scope: "Replace the kitchen tap cartridge." });
+  });
+
   it("creates a draft for the in-house team when the vendor directory is empty", async () => {
     const calls = mockFetch([]);
     render(<AssignVendorForm {...props} vendors={[]} />);

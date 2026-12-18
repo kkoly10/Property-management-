@@ -62,12 +62,18 @@ async function requestCreation<T>(endpoint: string, creation: Creation, receipt:
  *     the half-filled work order with it; the new vendor is appended to local state instead, which is
  *     the whole point of doing this here rather than on the directory page.
  */
-export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId, vendors, disabled }: {
+/**
+ * `inHouseOnly` is the technician's form: the scope of the work and nothing else. Choosing a vendor,
+ * an estimate, an owner approval or the official priority is the dispatcher's call, and the command
+ * refuses each of them from a technician, so the form does not send them.
+ */
+export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId, vendors, disabled, inHouseOnly = false }: {
   maintenanceRequestId: string; organizationId: string; actorId: string | null; vendors: Vendor[]; disabled: boolean;
+  inHouseOnly?: boolean;
 }) {
   const router = useRouter();
   const [options, setOptions] = useState<Vendor[]>(vendors);
-  const [vendorId, setVendorId] = useState(vendors[0]?.vendorId ?? "");
+  const [vendorId, setVendorId] = useState(inHouseOnly ? "" : vendors[0]?.vendorId ?? "");
   const [scope, setScope] = useState("");
   const [priority, setPriority] = useState("medium");
   const [estimatedCost, setEstimatedCost] = useState("");
@@ -80,7 +86,7 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
   const inFlight = useRef(false);
 
   // Keep inline vendor setup visible when the directory is empty.
-  const [addingVendor, setAddingVendor] = useState(vendors.length === 0);
+  const [addingVendor, setAddingVendor] = useState(!inHouseOnly && vendors.length === 0);
   const [vendorName, setVendorName] = useState("");
   const [vendorEmail, setVendorEmail] = useState("");
   const [vendorPhone, setVendorPhone] = useState("");
@@ -169,6 +175,10 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
     event.preventDefault();
     if (!actorId || unconfirmedVendor) return;
     if (unconfirmedWorkOrder) return sendWorkOrder(unconfirmedWorkOrder.creation, true);
+    if (inHouseOnly) {
+      return sendWorkOrder({ key: crypto.randomUUID(), actorId, organizationId, maintenanceRequestId, status: "draft",
+        body: JSON.stringify({ organizationId, maintenanceRequestId, scope }) }, false);
+    }
     const estimatedCostMinor = toMinor(estimatedCost);
     if (estimatedCost.trim() && estimatedCostMinor === null) { setError("Enter a valid estimated cost."); return; }
     return sendWorkOrder({ key: crypto.randomUUID(), actorId, organizationId, maintenanceRequestId,
@@ -187,10 +197,11 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
 
   return <form onSubmit={submit} className="space-y-5">
     <WorkspacePanel
-      title="Triage and assign"
-      description="Set the official priority and choose who will handle the work."
+      title={inHouseOnly ? "Start the work order" : "Triage and assign"}
+      description={inHouseOnly ? "Say what you will do. You book the visit next." : "Set the official priority and choose who will handle the work."}
       bodyClassName="space-y-4 p-5 sm:p-6"
     >
+      {inHouseOnly ? null : <>
       <div className="space-y-2"><Label htmlFor="wo-priority">Official priority</Label><NativeSelect id="wo-priority" value={priority} disabled={busy} onChange={(event) => setPriority(event.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="emergency">Emergency</option></NativeSelect></div>
 
       <div className="space-y-2">
@@ -248,12 +259,15 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
         ) : null}
       </div>
 
+      </>}
       <div className="space-y-2"><Label htmlFor="wo-scope">Scope of work</Label><Textarea id="wo-scope" required minLength={3} maxLength={2000} placeholder="Diagnose and repair the kitchen sink leak." value={scope} disabled={busy} onChange={(event) => setScope(event.target.value)} /></div>
+      {inHouseOnly ? null : <>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2"><Label htmlFor="wo-cost">Estimated cost (optional)</Label><Input id="wo-cost" inputMode="decimal" placeholder="0.00" value={estimatedCost} disabled={busy} onChange={(event) => setEstimatedCost(event.target.value)} /></div>
         <div className="space-y-2"><Label htmlFor="wo-currency">Currency</Label><NativeSelect id="wo-currency" value={currencyCode} disabled={busy || !estimatedCost.trim()} onChange={(event) => setCurrencyCode(event.target.value)}><option value="USD">USD</option><option value="CAD">CAD</option><option value="MXN">MXN</option></NativeSelect></div>
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownerApprovalRequired} disabled={busy} onChange={(event) => setOwnerApprovalRequired(event.target.checked)} />Require owner approval before this can be marked complete</label>
+      </>}
       {error ? <Alert variant="destructive"><AlertTitle>Work order not created</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
       {unconfirmedWorkOrder ? <Alert variant="info">
         <AlertTitle>Work order creation unconfirmed</AlertTitle>

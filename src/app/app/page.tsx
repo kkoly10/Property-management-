@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { RentalOverview } from "@/components/app/rental-overview";
 import { WorkspaceSetupNotice } from "@/components/app/workspace-setup-notice";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
@@ -121,6 +122,8 @@ export const metadata: Metadata = { title: "Dashboard" };
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);
   const locale = authEntryLocale(params.lang);
+  // A technician's home is their own jobs; the dashboard is built from sections they cannot open.
+  if (context.state === "active" && context.active.roleCode === "maintenance_technician") redirect("/app/maintenance");
   if (context.state === "active" && context.active.customerPath === "self_managing") {
     return <RentalOverview workspace={await getRentalWorkspace()} locale={locale} />;
   }

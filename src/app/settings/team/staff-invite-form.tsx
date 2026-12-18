@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CheckCircle2, Copy, LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { StaffProperty, StaffRole } from "@/lib/data/staff";
+import { roleSummaries } from "@/lib/staff/role-summaries";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -116,6 +117,7 @@ export function StaffInviteForm({
           >
             {roles.map((item) => <option key={item.code} value={item.code}>{item.displayName}</option>)}
           </NativeSelect>
+          {roleSummaries[roleCode] ? <p className="text-xs leading-5 text-muted-foreground">{roleSummaries[roleCode]}</p> : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="staff-start">Starts <span className="font-normal text-muted-foreground">(now if blank)</span></Label>

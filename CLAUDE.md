@@ -156,7 +156,7 @@ Authorization helpers live in schema `private`, are `language sql stable securit
 - `private.has_unscoped_org_permission(org, permission)` / `private.has_org_permission(org, permission)` — org-level gates.
 - `private.is_resident_for_tenancy(tenancy)`, `private.is_owner_entity(owner_entity)`, `private.is_owner_entity_for_property(owner_entity, property)` — resident/owner self-service.
 
-Permissions are `<domain>.<read|manage>` (+ `'*'`): domains `property, resident, lease, finance, maintenance, owner, documents`, plus `organization.manage`. Roles (`role_definitions`, `organization_wide_allowed` in parens): `org_owner('*',T)`, `org_admin(T)`, `property_manager(T)`, `leasing_agent(F)`, `accountant(T)`, `maintenance_coordinator(F)`, `read_only_auditor(T)`. Commands pass `.manage`; reads accept `.read OR .manage`.
+Permissions are `<domain>.<read|manage>` (+ `'*'`): domains `property, resident, lease, finance, maintenance, owner, documents`, plus `organization.manage`. Roles (`role_definitions`, `organization_wide_allowed` in parens): `org_owner('*',T)`, `org_admin(T)`, `property_manager(T)`, `leasing_agent(F)`, `accountant(T)`, `maintenance_coordinator(F)`, `maintenance_technician(F)`, `read_only_auditor(T)`. Commands pass `.manage`; reads accept `.read OR .manage`. The one exception is `maintenance.work`, held only by the technician: it lets them work an in-house job on a request assigned to them (`private.can_work_maintenance_request`) and nothing else.
 
 ### The command pattern (most important convention)
 

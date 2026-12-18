@@ -37,6 +37,7 @@ export async function POST(request: Request) {
   if (error || !data) {
     const code = error?.message ?? "";
     if (code.includes("PROPERTY_SCOPE_DENIED")) return errorResponse("You do not have maintenance access for this property.", 403);
+    if (code.includes("MAINTENANCE_ROLE_DENIED")) return errorResponse("Your role can start an in-house work order only. Ask whoever assigned this request to choose a vendor, an estimate or the priority.", 403);
     if (code.includes("MAINTENANCE_REQUEST_NOT_FOUND")) return errorResponse("That maintenance request was not found.", 404);
     if (code.includes("MAINTENANCE_REQUEST_NOT_ELIGIBLE")) return errorResponse("This request already has an active work order or is closed.", 422);
     if (code.includes("WORK_ORDER_ALREADY_EXISTS")) return errorResponse("This request already has an active work order.", 409);

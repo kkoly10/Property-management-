@@ -116,6 +116,7 @@ const preview: StaffWorkspace = {
     { code: "leasing_agent", displayName: "Leasing agent", organizationWideAllowed: false, sensitive: false },
     { code: "accountant", displayName: "Accountant", organizationWideAllowed: true, sensitive: true },
     { code: "maintenance_coordinator", displayName: "Maintenance coordinator", organizationWideAllowed: false, sensitive: false },
+    { code: "maintenance_technician", displayName: "Maintenance technician", organizationWideAllowed: false, sensitive: false },
     { code: "read_only_auditor", displayName: "Read-only auditor", organizationWideAllowed: true, sensitive: false },
   ],
   properties: [{ propertyId: "60000000-0000-4000-8000-000000000006", propertyName: "Maple Court" }],

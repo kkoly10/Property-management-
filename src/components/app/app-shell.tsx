@@ -46,6 +46,7 @@ export function AppShell({
   activeOrganizationId,
   switcherDisabled,
   experience = "property_manager",
+  roleCode,
   planBadge = null,
   children,
 }: {
@@ -54,6 +55,8 @@ export function AppShell({
   activeOrganizationId: string | null;
   switcherDisabled?: boolean;
   experience?: "self_managing" | "property_manager";
+  /** The signed-in person's staff role here, so the menu offers only what that role can use. */
+  roleCode?: string;
   /** The real subscription state, or null to show nothing (unknown, or not visible to this person). */
   planBadge?: PlanBadge | null;
   children: React.ReactNode;
@@ -75,7 +78,7 @@ export function AppShell({
         />
 
         <div className="flex min-h-0 flex-1 flex-col pt-4">
-          <PrimaryNavigation experience={experience} />
+          <PrimaryNavigation experience={experience} roleCode={roleCode} />
         </div>
 
         <div className="border-t px-3 py-3">
@@ -150,6 +153,7 @@ export function AppShell({
             unchanged; `variant="sheet"` only keeps its test ids distinct from the sidebar copy. */}
         <MobileNavigation
           experience={experience}
+          roleCode={roleCode}
           showSubscription={showSubscription}
           organizationSwitcher={
             <OrganizationSwitcher

@@ -425,6 +425,33 @@ describe("the transactional template matrix", () => {
 });
 
 describe("operational mail", () => {
+  it("hands an outside vendor the whole job, with no link and nothing about the resident", () => {
+    const payload = {
+      organizationName: "Maple Property Group", publicReference: "WO-1A2B3C4D5E6F",
+      scope: "Find and stop the leak\nabove the <b>hallway</b>.", propertyName: "Maple Court", unitCode: "2B",
+      address: "12 Maple St, Atlanta, GA, 30301",
+      scheduledStart: "2026-12-28T15:00:00Z", scheduledEnd: "2026-12-28T17:00:00Z", timeZone: "America/New_York",
+    };
+    const message = renderNotification({ templateCode: "work_order_vendor_assigned", locale: "en-US", payload })!;
+    expect(message.subject).toBe("New job from Maple Property Group: WO-1A2B3C4D5E6F");
+    expect(message.ctaUrl).toBeUndefined();
+    expect(message.body).toContain("What needs doing: Find and stop the leak above the bhallway/b.");
+    // In the property's own zone. The spaces around the dash are whatever Intl chooses for the range.
+    expect(message.body).toMatch(/Planned visit: Mon, Dec 28, 10:00\sAM\s–\s12:00\sPM EST\./u);
+    expect(message.body).toContain("contact Maple Property Group directly");
+    expect(message.details).toEqual([
+      { label: "Reference", value: "WO-1A2B3C4D5E6F" },
+      { label: "Property", value: "Maple Court, unit 2B" },
+      { label: "Address", value: "12 Maple St, Atlanta, GA, 30301" },
+    ]);
+    // No time booked yet is said plainly, and the other languages exist.
+    const unbooked = renderNotification({ templateCode: "work_order_vendor_assigned", locale: "es-MX",
+      payload: { ...payload, scheduledStart: null, scheduledEnd: null } })!;
+    expect(unbooked.heading).toBe("Tienes un nuevo trabajo");
+    expect(unbooked.body).toContain("Aún no hay hora de visita.");
+    expect(renderNotification({ templateCode: "work_order_vendor_assigned", locale: "fr-CA", payload })!.heading).toBe("Vous avez un nouveau travail");
+  });
+
   it("sends staff, residents and owners to their own portal pages", () => {
     stubOrigins();
     const id = "18ded40e-f52a-44e9-ade2-022e3fadbb0a";

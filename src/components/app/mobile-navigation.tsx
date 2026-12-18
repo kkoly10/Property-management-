@@ -76,15 +76,20 @@ const UTILITIES: { label: string; href: string; icon: LucideIcon }[] = [
   { label: "Help and security", href: "/security", icon: CircleHelp },
 ];
 
-export function MobileNavigation({ organizationSwitcher, experience = "property_manager", showSubscription }: {
+export function MobileNavigation({ organizationSwitcher, experience = "property_manager", roleCode, showSubscription }: {
   organizationSwitcher?: React.ReactNode;
   experience?: WorkspaceExperience;
+  roleCode?: string;
   showSubscription?: boolean;
 }) {
-  const navigation = navigationFor(experience);
-  const primary = experience === "self_managing"
-    ? [navigation.overview, ...navigation.groups[0].items.filter((item) => ["/app/rentals", "/app/payments", "/app/maintenance"].includes(item.href))]
-    : PRIMARY;
+  const navigation = navigationFor(experience, roleCode);
+  // The tab bar offers only what the sidebar would: the overview, plus the fixed tabs this role has.
+  const offered = new Set(navigation.groups.flatMap((group) => group.items.map((item) => item.href)));
+  const primary = navigation.groups.length === 0
+    ? [navigation.overview]
+    : experience === "self_managing"
+      ? [navigation.overview, ...navigation.groups[0].items.filter((item) => ["/app/rentals", "/app/payments", "/app/maintenance"].includes(item.href))]
+      : PRIMARY.filter((item) => item.href === overview.href || offered.has(item.href));
   const secondary = navigation.groups.map((group) => ({ ...group,
     items: group.items.filter((item) => !primary.some((candidate) => candidate.href === item.href)),
   })).filter((group) => group.items.length > 0);

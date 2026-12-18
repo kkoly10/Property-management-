@@ -7,6 +7,7 @@ export const staffRoleCodes = [
   "leasing_agent",
   "accountant",
   "maintenance_coordinator",
+  "maintenance_technician",
   "read_only_auditor",
 ] as const;
 

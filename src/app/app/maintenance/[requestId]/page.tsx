@@ -103,6 +103,11 @@ export default async function OperatorMaintenanceDetailPage({
   }
   const canAssign = item.status === "new" || item.status === "triaged"
     || (item.status === "canceled" && item.canAssignWorkOrder !== false);
+  // What this person may do here. An older read has neither flag, which means the page behaves as it
+  // always did. A technician works a request assigned to them, in-house; everything else on this page
+  // is dispatching, and each command refuses it from them.
+  const canManage = item.canManage !== false;
+  const technician = !canManage && item.canWork === true && !workOrder?.vendorId;
   const disposition = detail.mode === "ready" && organizationId && !workOrder
     ? await getUnassignedMaintenanceDisposition(organizationId, item.maintenanceRequestId)
     : null;
@@ -110,11 +115,11 @@ export default async function OperatorMaintenanceDetailPage({
   const visitBefore = typeof query.visitBefore === "string" && Number.isInteger(visitCursor)
     && visitCursor >= 2 && visitCursor <= 2147483647 ? visitCursor : null;
   const afterApprovalId = queueCursorId(query.after, "approvals");
-  const showEstimate = workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
-  const showCost = workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
+  const showEstimate = canManage && workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
+  const showCost = canManage && workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
   const [approvalWorkspace, reviewAuth, assignees, photos] = await Promise.all([
-    workOrder ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
-    detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign))
+    workOrder && canManage ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
+    detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign && (canManage || technician)))
       ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
     detail.mode === "ready" && organizationId ? getMaintenanceAssignees(organizationId, item.maintenanceRequestId).catch(() => null) : null,
     detail.mode === "ready" && organizationId && item.evidenceCount > 0
@@ -296,20 +301,21 @@ export default async function OperatorMaintenanceDetailPage({
           ) : null}
           {workOrder ? (
             <>
-              <WorkOrderActions
+              {canManage || technician ? <WorkOrderActions
                 key={`${workOrder.workOrderId}:${workOrder.version}`}
                 workOrderId={workOrder.workOrderId}
                 organizationId={item.organizationId}
                 status={workOrder.status}
                 version={workOrder.version}
                 disabled={detail.mode !== "ready"}
-              />
-              {["awaiting_approval", "completed", "closed"].includes(workOrder.status) ? (
+                technician={technician}
+              /> : null}
+              {(canManage || technician) && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) ? (
                 <ResidentNotePanel key={`note:${workOrder.workOrderId}:${workOrder.residentNote ?? ""}`}
                   workOrderId={workOrder.workOrderId} organizationId={item.organizationId}
                   note={workOrder.residentNote} status={workOrder.status} disabled={detail.mode !== "ready"} />
               ) : null}
-              {detail.mode === "ready" && organizationId ? (
+              {detail.mode === "ready" && organizationId && canManage ? (
                 <FollowUpPanel organizationId={organizationId} kind="work_order" resourceId={workOrder.workOrderId}
                   requestId={item.maintenanceRequestId} />
               ) : null}
@@ -317,7 +323,7 @@ export default async function OperatorMaintenanceDetailPage({
                 <WorkOrderVisitPanel organizationId={organizationId} workOrderId={workOrder.workOrderId}
                   requestId={item.maintenanceRequestId} beforeVersion={visitBefore} propertyTimeZone={item.propertyTimeZone} />
               ) : null}
-              {detail.mode === "ready" && organizationId && workOrder.cost ? (
+              {detail.mode === "ready" && organizationId && workOrder.cost && canManage ? (
                 <VendorSettlementPanel organizationId={organizationId} workOrderId={workOrder.workOrderId} requestId={item.maintenanceRequestId} />
               ) : null}
               {showEstimate ? (
@@ -346,13 +352,14 @@ export default async function OperatorMaintenanceDetailPage({
                 />
               ) : null}
             </>
-          ) : canAssign ? (
+          ) : canAssign && (canManage || technician) ? (
             <AssignVendorForm
               maintenanceRequestId={item.maintenanceRequestId}
               organizationId={item.organizationId}
               actorId={reviewActorId}
-              vendors={directory.vendors}
+              vendors={technician ? [] : directory.vendors}
               disabled={detail.mode !== "ready"}
+              inHouseOnly={technician}
             />
           ) : null}
           {disposition?.canClose && organizationId ? <CloseUnassignedMaintenanceForm

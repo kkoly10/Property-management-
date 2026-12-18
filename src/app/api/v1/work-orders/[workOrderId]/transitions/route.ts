@@ -29,6 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
   if (error || !data) {
     const code = error?.message ?? "";
     if (code.includes("PROPERTY_SCOPE_DENIED")) return errorResponse("You do not have maintenance access for this property.", 403);
+    if (code.includes("MAINTENANCE_ROLE_DENIED")) return errorResponse("Your role can book, start and complete its own in-house jobs. Ask whoever assigned this request to do the rest.", 403);
     if (code.includes("WORK_ORDER_NOT_FOUND")) return errorResponse("That work order was not found.", 404);
     if (code.includes("WORK_ORDER_VERSION_CONFLICT")) return errorResponse("This work order changed since you opened it. Refresh and try again.", 409);
     if (code.includes("IN_HOUSE_ASSIGNMENT_UNAVAILABLE")) return errorResponse("Only a draft without a vendor can be assigned in-house.", 422);
