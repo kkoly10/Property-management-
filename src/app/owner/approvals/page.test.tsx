@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
-import type { OwnerApprovalItem } from "@/lib/data/owner-approvals";
+import type { OwnerApprovalEvidenceFile, OwnerApprovalItem } from "@/lib/data/owner-approvals";
 import OwnerApprovalsPage from "./page";
 import OwnerApprovalDetailPage from "./[approvalId]/page";
 
@@ -141,4 +141,56 @@ it("offers the same Pending first page when the RPC rejects a once valid anchor"
   expect(screen.getByRole("link", { name: "Return to the first page" })).toHaveAttribute("href", "/owner/approvals?view=pending");
   expect(screen.queryByText("No pending approvals")).not.toBeInTheDocument();
   expect(workspace).toHaveBeenCalledExactlyOnceWith("pending", afterId);
+});
+
+const evidence: OwnerApprovalEvidenceFile[] = [
+  { documentId: "d3000000-0000-4000-8000-000000000001", title: "Valve before repair", mimeType: "image/jpeg",
+    sizeBytes: 1_887_437, uploadedAt: "2026-12-10T10:00:00Z", availability: "available" },
+  { documentId: "d3000000-0000-4000-8000-000000000002", title: "Plumber estimate", mimeType: "application/pdf",
+    sizeBytes: 20_480, uploadedAt: "2026-12-10T10:05:00Z", availability: "checking" },
+  { documentId: "d3000000-0000-4000-8000-000000000003", title: "Old invoice", mimeType: "application/pdf",
+    sizeBytes: 4_096, uploadedAt: "2026-12-09T10:05:00Z", availability: "unavailable" },
+];
+
+it("lists each evidence file and links only the scanned one to its owner-only download", async () => {
+  detail.mockResolvedValueOnce({ mode: "ready", item: { ...row, evidenceCount: 3 }, evidence });
+  await openDetail({});
+
+  const files = screen.getByRole("region", { name: "Evidence files" });
+  const open = screen.getByRole("link", { name: "Open Valve before repair (opens in a new tab)" });
+  expect(files).toContainElement(open);
+  expect(open).toHaveAttribute("href", `/api/v1/owner-approvals/${approvalId}/evidence/${evidence[0].documentId}`);
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getAllByRole("link", { name: /^Open / })).toHaveLength(1);
+  expect(files).toHaveTextContent(`JPEG image · ${new Intl.NumberFormat("en-US", {
+    style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 1 }).format(1.8)}`);
+  expect(screen.getByText("Still being checked for viruses")).toBeVisible();
+  expect(screen.getByText("Not available. Ask your property team for a copy.")).toBeVisible();
+  expect(screen.queryByText(/aren’t shown in the owner portal/)).not.toBeInTheDocument();
+});
+
+it("lists the evidence in Spanish with the same states", async () => {
+  detail.mockResolvedValueOnce({ mode: "ready", item: { ...row, evidenceCount: 3 }, evidence });
+  await openDetail({ lang: "es-MX" });
+
+  expect(screen.getByRole("region", { name: "Archivos de evidencia" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abrir Valve before repair (se abre en una pestaña nueva)" }))
+    .toHaveAttribute("href", `/api/v1/owner-approvals/${approvalId}/evidence/${evidence[0].documentId}`);
+  expect(screen.getByText("Todavía se está revisando para detectar virus")).toBeVisible();
+  expect(screen.getByText("No disponible. Pide una copia al equipo de tu propiedad.")).toBeVisible();
+  expect(screen.getAllByText(/^Imagen JPEG|^PDF/)).toHaveLength(3);
+});
+
+it("keeps the ask-your-team note when the files are not listed, and links nothing in preview", async () => {
+  await openDetail({});
+  expect(screen.getByText(/aren’t shown in the owner portal/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Evidence files" })).not.toBeInTheDocument();
+  cleanup();
+
+  detail.mockResolvedValueOnce({ mode: "setup", item: row, evidence });
+  await openDetail({});
+  expect(screen.getByRole("region", { name: "Evidence files" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /^Open / })).not.toBeInTheDocument();
+  expect(screen.getByText("Opens in a connected owner account")).toBeVisible();
 });

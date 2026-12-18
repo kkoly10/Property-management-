@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Camera, CircleAlert, Clock3, FileCheck2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Camera, CircleAlert, Clock3, ExternalLink, FileCheck2, FileImage, FileText, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/crecy/page-header";
 import { OwnerShell } from "@/components/owner/owner-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { getOwnerApprovalDetail } from "@/lib/data/owner-approvals";
 import { portalHref } from "@/lib/portal-href";
-import { ownerApprovalCopy, ownerApprovalStatus, ownerApprovalType, ownerApprovalWorkOrderState } from "../approval-copy";
+import {
+  ownerApprovalCopy, ownerApprovalStatus, ownerApprovalType, ownerApprovalWorkOrderState, ownerEvidenceSize, ownerEvidenceType,
+} from "../approval-copy";
 import { OwnerApprovalForm } from "./owner-approval-form";
 import { localizedTitle } from "@/lib/page-title";
 
@@ -35,6 +37,8 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
   });
+  const dayFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" });
+  const evidence = item ? detail.evidence ?? [] : [];
 
   return (
     <OwnerShell chromeLocale={locale} chromeTitle={copy.chromeTitle} chromeDescription={copy.detailChrome}>
@@ -92,13 +96,63 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                   <div className="border-b px-5 py-5 sm:border-r sm:border-b-0 sm:px-6">
                     <p className="text-xs font-medium text-muted-foreground">{copy.evidence}</p>
                     <p className="mt-2 flex items-center gap-2 text-base font-semibold"><Camera aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{copy.files(item.evidenceCount)}</p>
-                    {item.evidenceCount > 0 ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.evidenceAsk}</p> : null}
+                    {item.evidenceCount > 0 && evidence.length === 0
+                      ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.evidenceAsk}</p> : null}
                   </div>
                   <div className="px-5 py-5 sm:px-6">
                     <p className="text-xs font-medium text-muted-foreground">{copy.workOrderState}</p>
                     <p className="mt-2 text-sm font-semibold">{ownerApprovalWorkOrderState(item.workOrderStatus, locale)}</p>
                   </div>
                 </section>
+
+                {evidence.length > 0 ? (
+                  <section aria-labelledby="evidence-files-heading" className="border-t px-5 py-6 sm:px-6">
+                    <h2 id="evidence-files-heading" className="text-sm font-semibold">{copy.evidenceFiles}</h2>
+                    <ul className="mt-4 divide-y rounded-lg border">
+                      {evidence.map((file) => {
+                        const FileIcon = file.mimeType.startsWith("image/") ? FileImage : FileText;
+                        const uploaded = new Date(file.uploadedAt);
+                        return (
+                          <li key={file.documentId} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex min-w-0 items-start gap-3">
+                              <FileIcon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                              <div className="min-w-0">
+                                <p className="break-words text-sm font-medium">{file.title}</p>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                  {ownerEvidenceType(file.mimeType, locale)} · {ownerEvidenceSize(file.sizeBytes, locale)}
+                                  {Number.isNaN(uploaded.getTime()) ? null : (
+                                    <> · <time dateTime={file.uploadedAt}>{copy.uploaded(dayFormat.format(uploaded))}</time></>
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="shrink-0 pl-7 sm:pl-4">
+                              {file.availability === "available" ? (
+                                detail.mode === "ready" ? (
+                                  <Button asChild variant="outline" size="sm">
+                                    <a
+                                      href={`/api/v1/owner-approvals/${encodeURIComponent(item.approvalRequestId)}/evidence/${encodeURIComponent(file.documentId)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`${copy.open} ${file.title} ${copy.newTab}`}
+                                    >
+                                      <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                                      {copy.open}
+                                    </a>
+                                  </Button>
+                                ) : <p className="text-xs text-muted-foreground">{copy.previewFile}</p>
+                              ) : file.availability === "checking" ? (
+                                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                                  <Clock3 aria-hidden="true" className="h-4 w-4" />{copy.checking}
+                                </p>
+                              ) : <p className="max-w-56 text-xs leading-5 text-muted-foreground">{copy.fileUnavailable}</p>}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ) : null}
 
                 <div className="border-t px-5 py-4 lg:hidden">
                   <Button asChild className="w-full">
