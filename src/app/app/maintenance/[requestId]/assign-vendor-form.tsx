@@ -67,9 +67,11 @@ async function requestCreation<T>(endpoint: string, creation: Creation, receipt:
  * an estimate, an owner approval or the official priority is the dispatcher's call, and the command
  * refuses each of them from a technician, so the form does not send them.
  */
-export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId, vendors, disabled, inHouseOnly = false }: {
+export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId, vendors, disabled, inHouseOnly = false, canAddVendor = true }: {
   maintenanceRequestId: string; organizationId: string; actorId: string | null; vendors: Vendor[]; disabled: boolean;
   inHouseOnly?: boolean;
+  /** False for a coordinator limited to some properties: they assign vendors but cannot add one. */
+  canAddVendor?: boolean;
 }) {
   const router = useRouter();
   const [options, setOptions] = useState<Vendor[]>(vendors);
@@ -86,7 +88,7 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
   const inFlight = useRef(false);
 
   // Keep inline vendor setup visible when the directory is empty.
-  const [addingVendor, setAddingVendor] = useState(!inHouseOnly && vendors.length === 0);
+  const [addingVendor, setAddingVendor] = useState(!inHouseOnly && canAddVendor && vendors.length === 0);
   const [vendorName, setVendorName] = useState("");
   const [vendorEmail, setVendorEmail] = useState("");
   const [vendorPhone, setVendorPhone] = useState("");
@@ -207,7 +209,7 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor="wo-vendor">Vendor or in-house team</Label>
-          {!addingVendor ? (
+          {!addingVendor && canAddVendor ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setAddingVendor(true); requestAnimationFrame(() => vendorNameField.current?.focus()); }}>
               <Plus aria-hidden="true" className="h-4 w-4" />Add vendor
             </Button>
@@ -217,6 +219,9 @@ export function AssignVendorForm({ maintenanceRequestId, organizationId, actorId
           <option value="">In-house team</option>
           {options.map((vendor) => <option key={vendor.vendorId} value={vendor.vendorId}>{vendor.displayName}</option>)}
         </NativeSelect>
+        {!canAddVendor && options.length === 0
+          ? <p className="text-xs text-muted-foreground">No vendors in this workspace yet. Someone who manages every property can add one; until then, keep it in-house.</p>
+          : null}
 
         {addingVendor ? (
           /* Not a <form>: this sits inside the work-order form, and nesting forms is invalid markup. */

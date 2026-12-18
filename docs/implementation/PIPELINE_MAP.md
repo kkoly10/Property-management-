@@ -289,3 +289,21 @@ instead of being overwritten; an activated setup redirects to `?new=1&agreementI
 `src/app/app/layout.tsx` counts a self-managing workspace's active, unarchived units
 (`countActiveRentals`); above one, `navigationFor(..., { portfolio: true })` adds "Your portfolio": rent roll,
 lease signing, vendors, announcements, filtered by role. Menu only; the pages were already permission-gated.
+
+## Vendor directory for property-limited coordinators (20261219030000)
+
+`private.has_property_permission_in_org(org, permission)` = workspace-wide permission, or `has_property_access`
+on one of the caller's own scope rows. Anyone with maintenance.manage at any property now reads the
+organization's vendors: `get_operator_vendor_directory` (the work-order picker), `get_operator_vendor_management_page`
+(now also returns top-level `canManage`) and `get_operator_vendor_management_detail`. Their work-order counts
+cover only the properties they can see (`private.operator_vendor_payload_for_reader`). `create_vendor` and
+`update_vendor` still need workspace-wide maintenance.manage; the vendors page and the work-order form hide
+"Add vendor" when `canManage` is false (`getVendorDirectoryAccess`). Technicians and read-only roles at a
+property are unchanged. Test: `scripts/validate-scoped-vendor-directory.mjs`.
+
+## Pages outside a role
+
+`src/components/app/role-area-gate.tsx` wraps every `/app` page. A page the menu does not offer the role
+(`roleOffers`), or anything but My work and search for a technician, shows "<Page> isn't part of your role"
+with a link home instead of an empty list or a form that can only fail. UI only: the commands and reads
+were already refused.

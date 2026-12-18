@@ -3,6 +3,17 @@
  * that a coordinator dispatches repairs while a technician only does the ones assigned to them, and
  * that difference decides which role an invitation should carry.
  */
+export const roleLabels: Record<string, string> = {
+  org_owner: "Organization owner",
+  org_admin: "Organization administrator",
+  property_manager: "Property manager",
+  leasing_agent: "Leasing agent",
+  accountant: "Accountant",
+  maintenance_coordinator: "Maintenance coordinator",
+  maintenance_technician: "Maintenance technician",
+  read_only_auditor: "Read-only auditor",
+};
+
 export const roleSummaries: Record<string, string> = {
   org_owner: "Full access to everything in this workspace.",
   org_admin: "Runs the workspace: the team, properties, leases, money and maintenance.",

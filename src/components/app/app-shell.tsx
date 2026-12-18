@@ -12,6 +12,7 @@ import {
 import { OrganizationSwitcher } from "@/components/app/organization-switcher";
 import { MobileNavigation } from "@/components/app/mobile-navigation";
 import { PrimaryNavigation } from "@/components/app/primary-navigation";
+import { RoleAreaGate } from "@/components/app/role-area-gate";
 import { GlobalSearch } from "@/components/app/global-search";
 import { Wordmark } from "@/components/brand/wordmark";
 import { SignOutButton } from "@/components/auth/sign-out-button";
@@ -146,7 +147,7 @@ export function AppShell({
 
         </header>
 
-        <main className="min-w-0 max-w-full gutter-4 py-6 sm:gutter-6 lg:gutter-7 lg:py-7 xl:gutter-8">{children}</main>
+        <main className="min-w-0 max-w-full gutter-4 py-6 sm:gutter-6 lg:gutter-7 lg:py-7 xl:gutter-8"><RoleAreaGate roleCode={roleCode}>{children}</RoleAreaGate></main>
 
         {/* Everything the `lg` sidebar holds — the thirteen sections, the five account destinations
             and the organization switcher — reaches a phone through here. Below `lg` this is the

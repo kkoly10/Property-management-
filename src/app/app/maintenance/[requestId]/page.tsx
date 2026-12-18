@@ -15,7 +15,7 @@ import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getMaintenanceAssignees, getMaintenanceRequestPhotos, getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
+import { getMaintenanceAssignees, getMaintenanceRequestPhotos, getOperatorVendorDirectory, getVendorDirectoryAccess, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
 import { getMaintenanceWorkOrderHistory } from "@/lib/data/maintenance-work-order-history";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
@@ -60,9 +60,10 @@ export default async function OperatorMaintenanceDetailPage({
   const exactWorkOrderId = queueRecordId(query.workOrder)?.toLowerCase();
   const requestId = hasExactWorkOrder ? queueRecordId(pathRequestId)?.toLowerCase() : pathRequestId;
   if (!requestId || (hasExactWorkOrder && (!organizationId || !exactWorkOrderId))) notFound();
-  const [detail, directory] = await Promise.all([
+  const [detail, directory, vendorAccess] = await Promise.all([
     getOperatorWorkOrderDetail(organizationId, requestId),
     getOperatorVendorDirectory(organizationId),
+    getVendorDirectoryAccess(organizationId),
   ]);
 
   if (detail.mode === "ready" && !detail.item) notFound();
@@ -360,6 +361,7 @@ export default async function OperatorMaintenanceDetailPage({
               vendors={technician ? [] : directory.vendors}
               disabled={detail.mode !== "ready"}
               inHouseOnly={technician}
+              canAddVendor={vendorAccess.canManage}
             />
           ) : null}
           {disposition?.canClose && organizationId ? <CloseUnassignedMaintenanceForm

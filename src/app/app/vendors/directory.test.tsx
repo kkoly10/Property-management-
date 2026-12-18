@@ -40,6 +40,16 @@ it("shows totals separately from the bounded page and preserves the exact detail
   expect(screen.getByRole("heading", { name: "Contractor 1" }).closest("a")).toHaveAttribute("href", `/app/vendors/${items[0].vendorId}`);
 });
 
+it("shows a coordinator limited to some properties the directory without the add form", async () => {
+  mocks.rpc.mockResolvedValueOnce({ data: { summary: { all: 1, active: 1, inactive: 0, archived: 0 },
+    items: [{ ...vendor, status: "active" }], nextId: null, invalidCursor: false, canManage: false }, error: null });
+  render(await OperatorVendorsPage({ searchParams: Promise.resolve({}) }));
+
+  expect(screen.getByRole("heading", { name: vendor.displayName })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Add vendor" })).not.toBeInTheDocument();
+  expect(screen.getByText(/You can assign any active vendor here/)).toBeVisible();
+});
+
 it("offers a first-page recovery when an archived anchor leaves the filter", async () => {
   mocks.rpc.mockResolvedValueOnce({ data: { summary, items: [], nextId: null, invalidCursor: true }, error: null });
   render(await OperatorVendorsPage({ searchParams: Promise.resolve({ view: "archived", after: `archived.${vendorId}` }) }));

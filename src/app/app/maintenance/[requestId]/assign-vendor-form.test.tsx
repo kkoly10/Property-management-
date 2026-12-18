@@ -80,6 +80,26 @@ describe("AssignVendorForm contextual vendor creation", () => {
     expect(calls[0].body).toEqual({ organizationId: ORG, maintenanceRequestId: REQUEST, scope: "Replace the kitchen tap cartridge." });
   });
 
+  it("lets a coordinator limited to some properties assign a vendor but not add one", async () => {
+    const calls = mockFetch([]);
+    render(<AssignVendorForm {...props} vendors={[EXISTING]} canAddVendor={false} />);
+    expect(screen.queryByRole("button", { name: "Add vendor" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Vendor or in-house team"), { target: { value: EXISTING.vendorId } });
+    fireEvent.change(screen.getByLabelText("Scope of work"), { target: { value: "Clear the shower drain." } });
+    fireEvent.click(screen.getByRole("button", { name: "Create work order" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].url).toBe("/api/v1/work-orders");
+    expect(calls[0].body).toMatchObject({ vendorId: EXISTING.vendorId, scope: "Clear the shower drain." });
+  });
+
+  it("tells an assign-only coordinator with no vendors to keep it in-house", () => {
+    mockFetch([]);
+    render(<AssignVendorForm {...props} vendors={[]} canAddVendor={false} />);
+    expect(screen.queryByText("New vendor")).not.toBeInTheDocument();
+    expect(screen.getByText(/No vendors in this workspace yet/)).toBeVisible();
+  });
+
   it("creates a draft for the in-house team when the vendor directory is empty", async () => {
     const calls = mockFetch([]);
     render(<AssignVendorForm {...props} vendors={[]} />);

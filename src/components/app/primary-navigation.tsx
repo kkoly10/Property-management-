@@ -89,7 +89,7 @@ export const rolePermissions: Record<string, readonly string[]> = {
   read_only_auditor: ["property.read", "resident.read", "lease.read", "finance.read", "maintenance.read", "owner.read", "documents.read"],
 };
 
-function roleOffers(roleCode: string | undefined, item: NavigationItem) {
+export function roleOffers(roleCode: string | undefined, item: NavigationItem) {
   const held = roleCode ? rolePermissions[roleCode] : undefined;
   if (!held || held.includes("*") || !item.needs) return true;
   return item.needs.some((need) => held.some((permission) => permission === need || permission.startsWith(`${need}.`)));

@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ notFound: mocks.notFound, redirect: mocks.re
 vi.mock("@/lib/organization/context", () => ({ getActiveOrganizationId: mocks.organization }));
 vi.mock("@/lib/data/maintenance", () => ({
   getOperatorWorkOrderDetail: mocks.detail, getOperatorVendorDirectory: async () => ({ mode: "ready", vendors: [] }),
+  getVendorDirectoryAccess: async () => ({ canManage: true }),
   getUnassignedMaintenanceDisposition: vi.fn(), getMaintenanceAssignees: async () => null, workOrderAssignee: () => "In-house",
 }));
 vi.mock("@/lib/data/maintenance-work-order-history", () => ({ getMaintenanceWorkOrderHistory: mocks.history }));

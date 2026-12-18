@@ -43,7 +43,9 @@ export default async function OperatorVendorsPage({ searchParams }: {
     {directory.mode === "setup" ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Vendor preview</AlertTitle><AlertDescription>This sample shows the vendor directory until Supabase is connected.</AlertDescription></Alert> : null}
     {directory.mode === "error" ? <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>Vendors unavailable</AlertTitle><AlertDescription>{directory.requestId ? `Refresh and try again. Request ${directory.requestId}.` : "Select a workspace to see its vendors."}</AlertDescription></Alert> : null}
 
-    <CreateVendorForm organizationId={organizationId} disabled={disabled} />
+    {directory.canManage === false
+      ? <Alert variant="info"><ShieldCheck className="h-5 w-5" /><AlertTitle>Assign, don&apos;t edit</AlertTitle><AlertDescription>You can assign any active vendor here to a repair at your properties. Adding or changing a vendor is done by someone who manages every property in this workspace.</AlertDescription></Alert>
+      : <CreateVendorForm organizationId={organizationId} disabled={disabled} />}
 
     {directory.mode === "ready" && <QueueFilters path={vendorDirectoryPath} view={view} filters={filters} />}
     {directory.mode !== "error" && invalidCursor && <Alert variant="info">

@@ -379,6 +379,8 @@ const managedVendorSchema = z.object({
 const vendorManagementPageSchema = z.object({
   summary: z.object({ all: z.int().nonnegative(), active: z.int().nonnegative(), inactive: z.int().nonnegative(), archived: z.int().nonnegative() }),
   items: z.array(managedVendorSchema).max(vendorDirectoryPageSize), nextId: z.uuid().nullable(), invalidCursor: z.boolean(),
+  // Absent before 20261219030000; read as "may manage" so an older database keeps today's page.
+  canManage: z.boolean().optional(),
 });
 type VendorManagementPage = z.infer<typeof vendorManagementPageSchema>;
 const emptyVendorManagementPage: VendorManagementPage = {
@@ -405,6 +407,24 @@ export async function getOperatorVendorManagementPage(
     return { mode: "ready", ...page };
   } catch {
     return { mode: "error", ...emptyVendorManagementPage, requestId: crypto.randomUUID() };
+  }
+}
+
+/**
+ * Whether the caller may add or change vendors, which takes workspace-wide maintenance.manage. A
+ * coordinator limited to some properties may assign any active vendor but not add one. When the
+ * answer is unknown (preview, an error) the add control stays and the API answers for itself.
+ */
+export async function getVendorDirectoryAccess(organizationId: string | null): Promise<{ canManage: boolean }> {
+  if (!getPublicSupabaseConfig() || !organizationId) return { canManage: true };
+  try {
+    const { data, error } = await (await createClient()).rpc("get_operator_vendor_management_page", {
+      p_organization_id: organizationId, p_view: "active", p_after_id: null, p_limit: 1,
+    });
+    if (error) throw error;
+    return { canManage: vendorManagementPageSchema.parse(data).canManage !== false };
+  } catch {
+    return { canManage: true };
   }
 }
 
