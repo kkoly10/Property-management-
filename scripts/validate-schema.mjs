@@ -1118,6 +1118,74 @@ async function validateOwnerApprovalEvidence(db, {
   return { refusals };
 }
 
+// Opening balances are payable: every positive opening balance is one open charge on the SAME
+// journal (no second posting), the backfill never bills more than is still owed, and a manual
+// payment can settle it.
+async function validateOpeningBalanceCharges(db, { admin, tenancyId, evidenceDocumentId }) {
+  await db.exec("reset role");
+  const receivableSql = (tenancy) => `coalesce((select sum(e.debit_minor-e.credit_minor) from public.journal_entries e
+    join public.ledger_accounts a on a.id=e.ledger_account_id join public.tenancies t on t.id=e.tenancy_id
+    where e.tenancy_id=${tenancy} and e.receivable_account_id=t.receivable_account_id and a.account_code='1100'),0)`;
+  const openRemainingSql = (tenancy) => `coalesce((select sum(c.amount_minor-coalesce((select sum(pa.amount_minor) from public.payment_allocations pa
+    where pa.charge_id=c.id and pa.reversed_at is null),0)) from public.charges c where c.tenancy_id=${tenancy} and c.status in ('open','partially_paid')),0)`;
+
+  const backfill = (await db.query(`select
+      (select count(*)::integer from public.charges where charge_type='opening_balance') as charges,
+      (select count(distinct journal_transaction_id)::integer from public.charges where charge_type='opening_balance') as journals,
+      (select count(*)::integer from public.charges c join public.journal_entries e on e.journal_transaction_id=c.journal_transaction_id
+        join public.ledger_accounts a on a.id=e.ledger_account_id
+        where c.charge_type='opening_balance' and a.account_code='1100' and (c.amount_minor>e.debit_minor or c.charge_schedule_id is not null)) as oversized,
+      (select count(*)::integer from (select distinct c.tenancy_id from public.charges c where c.charge_type='opening_balance') o
+        where ${openRemainingSql("o.tenancy_id")} > ${receivableSql("o.tenancy_id")}) as overbilled,
+      (select count(*)::integer from public.journal_transactions jt where jt.transaction_type='opening_balance') as opening_journals`)).rows[0];
+  assert(backfill.charges > 0, "No earlier opening balance became a payable charge.");
+  assert(backfill.charges === backfill.journals, "An opening balance produced more than one charge.");
+  assert(backfill.oversized === 0, "An opening-balance charge is larger than its receivable leg or claims a schedule.");
+  assert(backfill.overbilled === 0, "The backfill billed more than a tenancy still owes.");
+
+  const tenancy = (await db.query(`select t.organization_id,t.receivable_account_id,t.property_id,t.unit_id,t.status,p.accounting_book_id,p.operating_entity_id,l.currency_code
+    from public.tenancies t join public.properties p on p.id=t.property_id join public.leases l on l.id=t.lease_id where t.id=$1`, [tenancyId])).rows[0];
+  const balanceBefore = Number((await db.query(`select ${receivableSql(`'${tenancyId}'`)} as v`)).rows[0].v);
+  const txId = "c7000000-0000-4000-8000-000000000701";
+  const correlationId = "c7000000-0000-4000-8000-000000000702";
+  await db.exec(`begin;
+    insert into public.ledger_accounts(organization_id,accounting_book_id,account_code,account_name,account_class,normal_balance)
+    values ('${tenancy.organization_id}','${tenancy.accounting_book_id}','1100','Accounts receivable','asset','debit'),
+           ('${tenancy.organization_id}','${tenancy.accounting_book_id}','3900','Opening balance equity','equity','credit')
+    on conflict (accounting_book_id,account_code) do nothing;
+    insert into public.journal_transactions(id,organization_id,operating_entity_id,accounting_book_id,transaction_type,effective_date,source_type,source_id,idempotency_key,currency_code,correlation_id,created_by,metadata)
+    values ('${txId}','${tenancy.organization_id}','${tenancy.operating_entity_id}','${tenancy.accounting_book_id}','opening_balance',current_date,'tenancy','${tenancyId}','opening:qa-opening-charge-0001','${tenancy.currency_code}','${correlationId}','${admin}','{}'::jsonb);
+    insert into public.journal_entries(journal_transaction_id,organization_id,accounting_book_id,ledger_account_id,debit_minor,property_id,unit_id,tenancy_id,receivable_account_id,memo)
+    select '${txId}','${tenancy.organization_id}','${tenancy.accounting_book_id}',a.id,42000,'${tenancy.property_id}','${tenancy.unit_id}','${tenancyId}','${tenancy.receivable_account_id}','Opening resident balance'
+    from public.ledger_accounts a where a.accounting_book_id='${tenancy.accounting_book_id}' and a.account_code='1100';
+    insert into public.journal_entries(journal_transaction_id,organization_id,accounting_book_id,ledger_account_id,credit_minor,property_id,unit_id,tenancy_id,receivable_account_id,memo)
+    select '${txId}','${tenancy.organization_id}','${tenancy.accounting_book_id}',a.id,42000,'${tenancy.property_id}','${tenancy.unit_id}','${tenancyId}','${tenancy.receivable_account_id}','Opening resident balance offset'
+    from public.ledger_accounts a where a.accounting_book_id='${tenancy.accounting_book_id}' and a.account_code='3900';
+  commit;`);
+  const posted = (await db.query(`select c.id,c.amount_minor,c.status,c.due_date,c.charge_schedule_id,c.receivable_account_id,
+      (select count(*)::integer from public.charges x where x.journal_transaction_id='${txId}') as charges,
+      (select count(*)::integer from public.journal_transactions j where j.correlation_id='${correlationId}') as journals,
+      (select count(*)::integer from audit.audit_events ae where ae.resource_id=c.id and ae.action_code='charge.posted' and ae.correlation_id='${correlationId}') as audits,
+      (select count(*)::integer from private.outbox_events oe where oe.aggregate_id=c.id and oe.event_type='charge.posted' and oe.correlation_id='${correlationId}') as events
+    from public.charges c where c.journal_transaction_id='${txId}'`)).rows[0];
+  assert(posted && posted.charges === 1 && Number(posted.amount_minor) === 42000 && posted.status === "open" && posted.charge_schedule_id === null,
+    "A new opening balance did not become exactly one open, unscheduled charge for its full amount.");
+  assert(posted.receivable_account_id === tenancy.receivable_account_id, "The opening-balance charge is on the wrong receivable account.");
+  assert(posted.journals === 1, "The opening-balance charge posted a second journal.");
+  assert(posted.audits === 1 && posted.events === 1, "The opening-balance charge is missing its audit or outbox trace.");
+  const balancePosted = Number((await db.query(`select ${receivableSql(`'${tenancyId}'`)} as v`)).rows[0].v);
+  assert(balancePosted === balanceBefore + 42000, "Creating the opening-balance charge changed the receivable by more than the opening balance.");
+
+  await db.exec(`set role authenticated; set request.jwt.claim.sub='${admin}'; set request.jwt.claim.aal='aal2'`);
+  const receivedAt = (await db.query("select now()::text as received_at")).rows[0].received_at;
+  const payment = (await db.query(`select public.record_manual_payment('${tenancy.organization_id}','${tenancyId}','check',42000,'${tenancy.currency_code}','${receivedAt}','Opening balance paid by check','${evidenceDocumentId}','${JSON.stringify([{ chargeId: posted.id, amountMinor: 42000 }])}'::jsonb,'CHECK-OPENING-1','manual-payment-opening-0001') as result`)).rows[0].result;
+  await db.exec("reset role");
+  const settled = (await db.query(`select c.status,${receivableSql(`'${tenancyId}'`)} as balance from public.charges c where c.id=$1`, [posted.id])).rows[0];
+  assert(payment.paymentId && settled.status === "paid", "A manual payment could not settle the opening-balance charge.");
+  assert(Number(settled.balance) === balanceBefore, "Paying the opening balance did not return the receivable to its prior balance.");
+  return { backfilledCharges: backfill.charges, settledOpeningMinor: 42000 };
+}
+
 async function validateRecurringCharges() {
   const db = createDatabase();
   await prepareSupabasePrelude(db);
@@ -6888,9 +6956,13 @@ async function validateRecurringCharges() {
     "20261217100000_owner_property_occupancy.sql",
     "20261217120000_owner_approval_evidence.sql",
     "20261217130000_show_property_address_line2.sql",
+    "20261218070000_make_opening_balances_payable.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
+  const openingBalanceCharges = await validateOpeningBalanceCharges(db, {
+    admin, tenancyId: activation.tenancyId, evidenceDocumentId,
+  });
   await validateOwnerPropertyOccupancy(db, {
     organizationId: organization.organizationId, propertyId: property.propertyId, admin, resident,
   });
@@ -6926,7 +6998,7 @@ async function validateRecurringCharges() {
     "Authorized historical payment disappeared when the workspace closed.");
   const closureWorkerCounts = await validateWorkspaceClosureWorkerCounts(db);
   await db.close();
-  return { recordEdits, ownerApprovalEvidence, professionalApplication, namedCoLesseeAgreement, delegatedAgreement, jointFirstTimeAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, closureWorkerCounts, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, inspectionTemplates: true, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
+  return { openingBalanceCharges, recordEdits, ownerApprovalEvidence, professionalApplication, namedCoLesseeAgreement, delegatedAgreement, jointFirstTimeAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, closureWorkerCounts, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, inspectionTemplates: true, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
 }
 
 try {
