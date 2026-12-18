@@ -76,13 +76,14 @@ const UTILITIES: { label: string; href: string; icon: LucideIcon }[] = [
   { label: "Help and security", href: "/security", icon: CircleHelp },
 ];
 
-export function MobileNavigation({ organizationSwitcher, experience = "property_manager", roleCode, showSubscription }: {
+export function MobileNavigation({ organizationSwitcher, experience = "property_manager", roleCode, portfolio = false, showSubscription }: {
   organizationSwitcher?: React.ReactNode;
   experience?: WorkspaceExperience;
   roleCode?: string;
+  portfolio?: boolean;
   showSubscription?: boolean;
 }) {
-  const navigation = navigationFor(experience, roleCode);
+  const navigation = navigationFor(experience, roleCode, { portfolio });
   // The tab bar offers only what the sidebar would: the overview, plus the fixed tabs this role has.
   const offered = new Set(navigation.groups.flatMap((group) => group.items.map((item) => item.href)));
   const primary = navigation.groups.length === 0

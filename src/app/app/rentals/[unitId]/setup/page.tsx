@@ -4,6 +4,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getResidentDirectory } from "@/lib/data/leasing";
+import { getSignedAgreementRenters } from "@/lib/data/rental-agreements";
+import type { SignedLease } from "@/lib/homeowner/signed-lease-draft";
 import { signedLeaseReceiptPdf } from "@/lib/tenancies/signed-lease-receipt";
 import { leaseSetupStateSchema, type LeaseSetupState } from "@/lib/homeowner/lease-state";
 import { leaseEpisodeSelectorSchema } from "@/lib/validation/homeowner-lease";
@@ -15,7 +17,7 @@ import { LeaseSetupComplete } from "@/components/app/lease-setup-complete";
 export const dynamic = "force-dynamic";
 export default async function HomeownerLeaseSetupPage({ params, searchParams }: {
   params: Promise<{ unitId: string }>;
-  searchParams: Promise<{ setupId?: string; applicationId?: string; new?: string; lang?: string | string[] }>;
+  searchParams: Promise<{ setupId?: string; applicationId?: string; new?: string; agreementId?: string | string[]; lang?: string | string[] }>;
 }) {
   const [{ unitId }, query] = await Promise.all([params, searchParams]);
   const selector = leaseEpisodeSelectorSchema.safeParse(query);
@@ -57,6 +59,23 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
     }
   }
   if (!preview && !unit && !initial.result) notFound();
+  // A lease signed through Lease signing: start this rental's setup from it. Only a self-managing landlord's
+  // own rental, only when it was signed for this exact space, and never over a finished setup.
+  const agreementId = z.uuid().safeParse(query.agreementId);
+  let signedLease: SignedLease | undefined;
+  let signedUnavailable = false;
+  if (agreementId.success && !preview && !professional && workspace.mode === "ready" && unit && !selector.data.setupId) {
+    if (initial.result) {
+      const next = new URLSearchParams({ new: "1", agreementId: agreementId.data });
+      if (locale === "es-MX") next.set("lang", locale);
+      if (!startAnother) redirect(`/app/rentals/${unitId}/setup?${next}`);
+    } else {
+      const signed = await getSignedAgreementRenters(organizationId, agreementId.data);
+      if (signed && signed.unitId === unitId && initial.documents.some((document) => document.versionId === signed.sourceVersionId)) {
+        signedLease = { versionId: signed.sourceVersionId, renters: signed.lessees };
+      } else signedUnavailable = true;
+    }
+  }
   const residents = initial.result ? await getResidentDirectory(organizationId, { tenancyId: initial.result.tenancyId }) : null;
   const applicationAgreementHref = professional && workspace.canManageListing && initial.sourceApplicationId
     ? `/app/rentals/${unitId}/applications/${initial.sourceApplicationId}/agreement` : undefined;
@@ -71,10 +90,11 @@ export default async function HomeownerLeaseSetupPage({ params, searchParams }: 
       <header><h1 className="text-3xl font-semibold tracking-tight">{copy.title}</h1>
         <p className="mt-3 text-muted-foreground">{unit?.unit_code ?? <span lang="en">Sample basement</span>} · {initial.currency}. {copy.draftHelp}</p></header>
       {preview && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
+      {signedUnavailable && <p role="status" className="rounded-lg border p-4 text-sm">{copy.signedUnavailable}</p>}
       {!preview && !actorId && <SetupUnavailable message={copy.activationActorUnavailable} locale={locale} href={retryPath} retry={copy.reload} />}
-      <LeaseSetupForm key={`${actorId}:${organizationId}:${unitId}:${initial.setupId ?? (startAnother ? "new" : "initial")}`}
+      <LeaseSetupForm key={`${actorId}:${organizationId}:${unitId}:${initial.setupId ?? (startAnother ? "new" : "initial")}:${signedLease?.versionId ?? ""}`}
         organizationId={organizationId} unitId={unitId} actorId={actorId}
-        initial={initial} disabled={preview || !actorId} startAnother={startAnother} applicationBound={professional} applicationAgreementHref={applicationAgreementHref} locale={locale} />
+        initial={initial} disabled={preview || !actorId} startAnother={startAnother} applicationBound={professional} applicationAgreementHref={applicationAgreementHref} locale={locale} signedLease={signedLease} />
     </>}
     {initial.previousSetups?.length ? <section className="space-y-3 border-t pt-5">
       <h2 className="text-lg font-semibold">{historyCopy.previous}</h2>

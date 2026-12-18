@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InspectionRepairForm } from "./repair-form";
 
@@ -51,7 +51,8 @@ it("retries the exact normalized request after the last finding becomes linked i
   const element = container.querySelector("form")!;
   fireEvent.submit(element);
   const retry = await screen.findByRole("button", { name: retryLabel });
-  expect(retry).toHaveFocus();
+  // Focus moves in an effect after the failed request settles, so wait for it as the sibling forms do.
+  await waitFor(() => expect(retry).toHaveFocus());
 
   rerender(form([]));
   expect(select).toHaveValue("1");

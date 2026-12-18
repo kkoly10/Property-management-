@@ -47,4 +47,13 @@ describe("the operator menu by role", () => {
     expect(navigation.overview.label).toBe("Home");
     expect(navigation.groups).toHaveLength(1);
   });
+
+  it("adds the portfolio tools once a landlord has more than one rental", () => {
+    const navigation = navigationFor("self_managing", "org_owner", { portfolio: true });
+    expect(navigation.groups.map((group) => group.label)).toEqual(["Your rental", "Your portfolio"]);
+    expect(navigation.groups[1].items.map((item) => item.label)).toEqual(["Rent roll", "Lease signing", "Vendors", "Announcements"]);
+    // Still trimmed to what the person's role can open.
+    expect(navigationFor("self_managing", "leasing_agent", { portfolio: true }).groups[1].items.map((item) => item.label))
+      .toEqual(["Lease signing", "Announcements"]);
+  });
 });

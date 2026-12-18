@@ -4,6 +4,7 @@ import { OrganizationContextNotice } from "@/components/app/organization-context
 import { getOrganizationContext } from "@/lib/organization/context";
 import { readPortalLanding } from "@/lib/organization/portal-landing";
 import { readPlanBadge } from "@/lib/organization/plan-badge";
+import { countActiveRentals } from "@/lib/organization/rental-count";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,11 @@ export default async function OperatorLayout({ children }: { children: React.Rea
   // and belongs in onboarding.
   if (context.state === "none") redirect((await readPortalLanding()) ?? "/onboarding/organization");
 
-  const planBadge = context.state === "active" ? await readPlanBadge(context.active, createClient) : null;
+  const selfManaging = context.state === "active" && context.active.customerPath === "self_managing";
+  const [planBadge, rentals] = await Promise.all([
+    context.state === "active" ? readPlanBadge(context.active, createClient) : null,
+    selfManaging ? countActiveRentals(context.active!.organizationId, createClient) : null,
+  ]);
   const activeLabel = context.active?.displayName
     ?? (context.state === "setup" ? "Crecy workspace" : "Select an organization");
 
@@ -29,6 +34,7 @@ export default async function OperatorLayout({ children }: { children: React.Rea
     <AppShell
       experience={context.active?.customerPath ?? "property_manager"}
       roleCode={context.active?.roleCode || undefined}
+      portfolio={rentals !== null && rentals > 1}
       organizationName={activeLabel}
       organizations={context.organizations}
       activeOrganizationId={context.active?.organizationId ?? null}

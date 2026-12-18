@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LeaseSetupComplete } from "@/components/app/lease-setup-complete";
 import { createClient } from "@/lib/supabase/client";
+import { draftFromSignedLease, type SignedLease } from "@/lib/homeowner/signed-lease-draft";
 import {
   emptyLeaseDraft, exactMoneyMinor, leaseActivationActorHeader, leaseActivationReceiptHeader,
   leaseActivationRejectionHeader, leaseActivationRevision, leaseDraftProblem,
@@ -43,16 +44,22 @@ function setupError(caught: unknown, locale: AuthEntryLocale, fallback: string) 
   return Object.hasOwn(SPANISH_LEASE_ERRORS, message) ? SPANISH_LEASE_ERRORS[message] : fallback;
 }
 
-export function LeaseSetupForm({ organizationId, unitId, actorId, initial, disabled, startAnother = false, applicationBound = false, applicationAgreementHref, locale = "en-US" }: {
+export function LeaseSetupForm({ organizationId, unitId, actorId, initial, disabled, startAnother = false, applicationBound = false, applicationAgreementHref, locale = "en-US", signedLease }: {
   organizationId: string; unitId: string; actorId: string | null; initial: LeaseSetupState; disabled: boolean; startAnother?: boolean;
   applicationBound?: boolean; applicationAgreementHref?: string; locale?: AuthEntryLocale;
+  /** A filed lease signed through Lease signing for this rental: a new setup starts from it, a saved one may switch to it. */
+  signedLease?: SignedLease;
 }) {
   const router = useRouter();
   const copy = LEASE_SETUP_COPY[locale];
-  const [draft, setDraft] = useState<HomeownerLeaseDraft>(() => initial.draft ?? emptyLeaseDraft(startAnother ? "future" : "existing"));
+  const startsFromSigned = Boolean(signedLease && !initial.draft);
+  const [draft, setDraft] = useState<HomeownerLeaseDraft>(() => initial.draft ?? (signedLease
+    ? draftFromSignedLease(emptyLeaseDraft(startAnother ? "future" : "existing"), signedLease, initial.documents, locale)
+    : emptyLeaseDraft(startAnother ? "future" : "existing")));
+  const [usingSigned, setUsingSigned] = useState(startsFromSigned);
   const [server, setServer] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(startsFromSigned);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [documentQuery, setDocumentQuery] = useState("");
@@ -302,6 +309,15 @@ export function LeaseSetupForm({ organizationId, unitId, actorId, initial, disab
         <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6"><h2 className="text-xl font-semibold">{copy.renters}</h2>
           {textField(copy.household, "householdName")}
           <p className="text-xs text-muted-foreground">{copy.householdHelp}</p>
+          {signedLease && usingSigned ? <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">{copy.signedFilled}</p> : null}
+          {signedLease && !usingSigned ? <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
+            <p className="flex-1">{copy.signedSaved}</p>
+            <Button type="button" variant="outline" onClick={() => {
+              const next = draftFromSignedLease(draft, signedLease, server.documents, locale);
+              edit({ householdName: next.householdName, members: next.members, documentVersionId: next.documentVersionId, upload: next.upload });
+              setUsingSigned(true);
+            }}>{copy.useSigned}</Button>
+          </div> : null}
           {draft.members.map((member, index) => <div key={index} className="space-y-4 border-t pt-5">
             <div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{copy.renter(index + 1)}</h3>
               {draft.members.length > 1 && <Button type="button" variant="ghost" onClick={() => {

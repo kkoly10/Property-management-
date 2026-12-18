@@ -23,6 +23,8 @@ export type RentalInquiryWorkspace = {
   organizationId: string | null;
   unitId: string;
   unitName: string;
+  /** The rental's own time zone, so "received" reads as the landlord's local time. */
+  timeZone: string;
   items: RentalInquiryItem[];
   total: number; nextId: string | null;
 };
@@ -54,6 +56,7 @@ export async function getRentalInquiryWorkspace(
     "id,public_reference,listing_id,unit_id,first_name,last_name,email,question,topic,status,verified_at,created_at,version", input);
   const base = {
     mode: queue.mode, organizationId: queue.organizationId, unitId, unitName: queue.unitName,
+    timeZone: queue.property?.time_zone || "UTC",
     total: queue.total, nextId: queue.nextId,
   };
   if (queue.mode === "setup") {

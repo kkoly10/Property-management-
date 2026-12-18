@@ -101,8 +101,12 @@ export type WorkspaceExperience = "self_managing" | "property_manager";
  * tools (an owner approving a manager's work order; a manager chasing a rental lead), so a landlord
  * who is their own owner never needs them in the menu. The routes still exist and are protected by
  * their own permissions; this only decides what the menu offers.
+ *
+ * A landlord with more than one rental (`portfolio`) is running a small business, not renting a room, so
+ * the rent roll, lease signing, vendors and announcements join the menu. They stay on this path rather
+ * than a third one: the tools are the same pages a property manager uses.
  */
-export function navigationFor(experience: WorkspaceExperience, roleCode?: string) {
+export function navigationFor(experience: WorkspaceExperience, roleCode?: string, { portfolio = false }: { portfolio?: boolean } = {}) {
   // A technician has one place to be: their own jobs. The maintenance page opens on them.
   if (roleCode === "maintenance_technician") {
     return { overview: { label: "My work", href: "/app/maintenance", icon: Wrench }, groups: [] };
@@ -125,9 +129,13 @@ export function navigationFor(experience: WorkspaceExperience, roleCode?: string
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
       { label: "Documents", href: "/app/documents", icon: FileText },
-    ] }],
+    ] }, ...(portfolio ? [{ label: "Your portfolio", items: PORTFOLIO_TOOLS
+      .map((href) => groups.flatMap((group) => group.items).find((item) => item.href === href)!)
+      .filter((item) => roleOffers(roleCode, item)) }] : [])],
   };
 }
+
+const PORTFOLIO_TOOLS = ["/app/rent-roll", "/app/agreements", "/app/vendors", "/app/announcements"];
 
 export function isActive(pathname: string, href: string) {
   return href === "/app" ? pathname === href : pathname.startsWith(href);
@@ -163,8 +171,8 @@ function NavigationLink({
   );
 }
 
-export function PrimaryNavigation({ experience = "property_manager", roleCode }: { experience?: WorkspaceExperience; roleCode?: string }) {
-  const navigation = navigationFor(experience, roleCode);
+export function PrimaryNavigation({ experience = "property_manager", roleCode, portfolio = false }: { experience?: WorkspaceExperience; roleCode?: string; portfolio?: boolean }) {
+  const navigation = navigationFor(experience, roleCode, { portfolio });
   return (
     <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-4">
       <div className="mb-4">

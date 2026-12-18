@@ -4,13 +4,17 @@ import { activationFixture, agreementDoc, agreementVersion, leaseActor, leaseFix
 
 const services = vi.hoisted(() => ({
   workspace: vi.fn(), rpc: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), in: vi.fn(), maybeSingle: vi.fn(),
+  redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`); }),
 }));
 vi.mock("@/lib/data/homeowner-rentals", () => ({ getRentalWorkspace: services.workspace }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: services.rpc, from: services.from }) }));
 vi.mock("@/lib/data/leasing", () => ({ getResidentDirectory: vi.fn() }));
+const signedRenters = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/rental-agreements", () => ({ getSignedAgreementRenters: signedRenters }));
 vi.mock("next/navigation", async (load) => ({
   ...await load<typeof import("next/navigation")>(),
   useRouter: () => ({ replace: vi.fn() }),
+  redirect: services.redirect,
 }));
 
 import HomeownerLeaseSetupPage from "./page";
@@ -164,4 +168,48 @@ it("keeps the receipt readable when its signed file is outside current document 
   render(await HomeownerLeaseSetupPage({ params, searchParams: setupSearch }));
   expect(screen.getByRole("heading", { name: "Tu renta con contrato firmado está configurada" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Descarga el PDF original del contrato firmado" })).toBeNull();
+});
+
+const agreementId = "c0000000-0000-4000-8000-00000000000c";
+const signed = { agreementId, propertyId: initial.propertyId, unitId: leaseUnit, sourceVersionId: agreementVersion, status: "executed",
+  lessees: [{ name: "Ana María Rivera", email: "ana@example.com" }, { name: "Luis Rivera", email: "luis@example.com" }] };
+
+it("starts a new setup from a lease the renters signed: who signed, responsible for rent, and the signed PDF", async () => {
+  services.rpc.mockResolvedValue({ data: { ...initial, setupId: null, revision: 0, draft: null }, error: null });
+  signedRenters.mockResolvedValue(signed);
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ agreementId }) }));
+  expect(signedRenters).toHaveBeenCalledExactlyOnceWith(leaseOrg, agreementId);
+  expect(screen.getByLabelText("Household name")).toHaveValue("Rivera household");
+  expect(screen.getByLabelText("First name — renter 1")).toHaveValue("Ana María");
+  expect(screen.getByLabelText("Last name — renter 1")).toHaveValue("Rivera");
+  expect(screen.getByLabelText("Email — renter 2")).toHaveValue("luis@example.com");
+  expect(screen.getAllByRole("checkbox", { name: "Financially responsible" }).map((box) => (box as HTMLInputElement).checked)).toEqual([true, true]);
+  expect(screen.getByRole("note")).toHaveTextContent(/exactly the people who signed/);
+});
+
+it("offers a saved setup the signed lease instead of overwriting it", async () => {
+  signedRenters.mockResolvedValue(signed);
+  render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ agreementId }) }));
+  expect(screen.getByLabelText("First name — renter 1")).toHaveValue("Jamie");
+  screen.getByRole("button", { name: "Use the signed lease" }).click();
+  expect(await screen.findByRole("note")).toBeVisible();
+  expect(screen.getByLabelText("First name — renter 1")).toHaveValue("Ana María");
+});
+
+it("ignores a signed lease for another rental, or one already bound to a tenancy", async () => {
+  services.rpc.mockResolvedValue({ data: { ...initial, setupId: null, revision: 0, draft: null }, error: null });
+  for (const other of [{ ...signed, unitId: "70000000-0000-4000-8000-0000000000ff" }, { ...signed, sourceVersionId: "50000000-0000-4000-8000-0000000000ff" }, null]) {
+    signedRenters.mockResolvedValue(other);
+    const view = render(await HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ agreementId }) }));
+    expect(screen.getByLabelText("First name — renter 1")).toHaveValue("");
+    expect(screen.getByRole("status")).toHaveTextContent(/already part of a tenancy, or it is not filed/);
+    view.unmount();
+  }
+});
+
+it("starts another setup when the rental's last one is finished", async () => {
+  services.rpc.mockResolvedValue({ data: { ...initial, status: "activated", result: originalResult }, error: null });
+  await expect(HomeownerLeaseSetupPage({ params, searchParams: Promise.resolve({ agreementId }) }))
+    .rejects.toThrow(`redirect:/app/rentals/${leaseUnit}/setup?new=1&agreementId=${agreementId}`);
+  expect(signedRenters).not.toHaveBeenCalled();
 });

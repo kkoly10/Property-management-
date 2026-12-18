@@ -33,7 +33,7 @@ export async function getRentalQueue(
       .eq("id", unitId).is("archived_at", null).eq("operational_status", "active").maybeSingle();
     if (unit.error) throw unit.error;
     if (!unit.data || (access && access.propertyId !== unit.data.property_id)) return { ...empty, mode: "not_found" as const };
-    const property = await supabase.from("properties").select("address_line1,locality,subdivision_code,postal_code")
+    const property = await supabase.from("properties").select("address_line1,locality,subdivision_code,postal_code,time_zone")
       .eq("organization_id", organizationId).eq("id", unit.data.property_id).is("archived_at", null).neq("status", "archived").maybeSingle();
     if (property.error) throw property.error;
     if (!property.data) return { ...empty, mode: "not_found" as const };

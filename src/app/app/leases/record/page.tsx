@@ -22,7 +22,9 @@ export default async function RecordExistingLeasePage({ searchParams }: {
   const [context, query] = await Promise.all([getOrganizationContext(), searchParams]);
   const requested = leaseSourceRequest(query);
   if (context.state === "active" && context.active.customerPath === "self_managing") {
-    redirect(requested.unitId ? `/app/rentals/${requested.unitId}/setup` : "/app/rentals");
+    // A landlord renting their own space sets up the tenancy on the rental itself; a signed lease comes along.
+    const signedAgreement = z.uuid().safeParse(query.agreementId);
+    redirect(requested.unitId ? `/app/rentals/${requested.unitId}/setup${signedAgreement.success ? `?agreementId=${signedAgreement.data}` : ""}` : "/app/rentals");
   }
   const organizationId = context.active?.organizationId ?? null;
   const options = await getExistingLeaseOptionsPage(organizationId, { kind: "properties", selectedId: requested.propertyId ?? undefined });

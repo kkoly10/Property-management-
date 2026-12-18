@@ -15,10 +15,14 @@ import { InquiryActions } from "./inquiry-actions";
 
 export const dynamic = "force-dynamic";
 
-function received(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC",
-  }).format(new Date(value)) + " UTC";
+/** When the question arrived, in the rental's own time zone and labelled with it. */
+function received(value: string, timeZone: string) {
+  const options = { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
+  try {
+    return new Intl.DateTimeFormat("en-US", { ...options, timeZone }).format(new Date(value));
+  } catch {
+    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(value));
+  }
 }
 
 export default async function RentalInquiriesPage({ params, searchParams }: {
@@ -80,7 +84,7 @@ export default async function RentalInquiriesPage({ params, searchParams }: {
                   <span className="inline-flex items-center gap-1.5">
                     <Mail aria-hidden="true" className="h-4 w-4" />{item.email}
                   </span>
-                  <span>{received(item.createdAt)}</span>
+                  <span>{received(item.createdAt, workspace.timeZone)}</span>
                   {item.topic ? <span>{rentalInquiryTopicLabels[item.topic].en}</span> : null}
                 </div>
                 <div className="mt-4 flex items-start gap-3 rounded-lg bg-muted/45 p-4">

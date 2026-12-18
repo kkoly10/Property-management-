@@ -6,7 +6,8 @@ import { rentalActivityHref, type getRentalUnitActivity } from "@/lib/data/renta
 import { rentalWorkspaceCopy, spanishRentalActivityLabel } from "./rental-workspace-copy";
 
 function activityDateFormat(timeZone: string, country: string, presentationLocale: AuthEntryLocale) {
-  const options = { dateStyle: "medium", timeStyle: "short" } as const;
+  // Labelled with the zone: a landlord reading this away from the rental should not have to guess which clock.
+  const options = { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
   const locale = presentationLocale === "es-MX" || country === "MX" ? "es-MX" : country === "CA" ? "en-CA" : "en-US";
   try {
     return new Intl.DateTimeFormat(locale, { ...options, timeZone });

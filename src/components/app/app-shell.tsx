@@ -47,6 +47,7 @@ export function AppShell({
   switcherDisabled,
   experience = "property_manager",
   roleCode,
+  portfolio = false,
   planBadge = null,
   children,
 }: {
@@ -57,6 +58,8 @@ export function AppShell({
   experience?: "self_managing" | "property_manager";
   /** The signed-in person's staff role here, so the menu offers only what that role can use. */
   roleCode?: string;
+  /** A self-managing landlord with more than one rental: the menu adds the portfolio tools. */
+  portfolio?: boolean;
   /** The real subscription state, or null to show nothing (unknown, or not visible to this person). */
   planBadge?: PlanBadge | null;
   children: React.ReactNode;
@@ -78,7 +81,7 @@ export function AppShell({
         />
 
         <div className="flex min-h-0 flex-1 flex-col pt-4">
-          <PrimaryNavigation experience={experience} roleCode={roleCode} />
+          <PrimaryNavigation experience={experience} roleCode={roleCode} portfolio={portfolio} />
         </div>
 
         <div className="border-t px-3 py-3">
@@ -154,6 +157,7 @@ export function AppShell({
         <MobileNavigation
           experience={experience}
           roleCode={roleCode}
+          portfolio={portfolio}
           showSubscription={showSubscription}
           organizationSwitcher={
             <OrganizationSwitcher

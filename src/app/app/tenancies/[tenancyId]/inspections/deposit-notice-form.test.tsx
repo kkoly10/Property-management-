@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InspectionDepositNoticeForm } from "./deposit-notice-form";
 
@@ -57,7 +57,8 @@ it("preserves the exact submitted notice through loss, later refusal and a misma
   const form = container.querySelector("form")!;
   fireEvent.submit(form);
   const retry = await screen.findByRole("button", { name: retryLabel });
-  expect(retry).toHaveFocus();
+  // Focus moves in an effect after the failed request settles, so wait for it as the sibling forms do.
+  await waitFor(() => expect(retry).toHaveFocus());
   expect(recipient).toHaveValue(deliveryId);
   expect(entry).toHaveValue(entryId);
   expect(comment).toHaveValue(rawExplanation);
