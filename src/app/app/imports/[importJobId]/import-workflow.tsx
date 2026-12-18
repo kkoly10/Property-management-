@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { autoMapImportColumns } from "@/lib/imports/csv";
+import { classifyImportMoneyHeader, importMoneyFields, importMoneyHeaderHint, type ImportMoneyField } from "@/lib/imports/money";
 import { IMPORT_COPY, importError, SPANISH_IMPORT_FIELDS } from "../import-copy";
 
 const portfolioFields = [
@@ -43,11 +44,11 @@ const occupiedFields = [
   { key: "primaryPhone", label: "Primary resident phone (E.164)", required: false },
   { key: "leaseStartDate", label: "Lease start date", required: true },
   { key: "leaseEndDate", label: "Lease end date", required: false },
-  { key: "rentAmountMinor", label: "Rent (minor units)", required: true },
+  { key: "rentAmountMinor", label: "Rent amount ($)", required: true },
   { key: "rentFrequency", label: "Rent frequency", required: true },
   { key: "currencyCode", label: "Currency code", required: true },
   { key: "externalReference", label: "External reference", required: false },
-  { key: "openingBalanceMinor", label: "Opening balance (minor units)", required: false },
+  { key: "openingBalanceMinor", label: "Opening balance ($)", required: false },
   { key: "firstChargeDueDate", label: "First charge due date", required: false },
 ] as const;
 
@@ -75,11 +76,11 @@ const combinedFields = [
   { key: "primaryPhone", label: "Primary resident phone (E.164)", required: false },
   { key: "leaseStartDate", label: "Lease start date", required: true },
   { key: "leaseEndDate", label: "Lease end date", required: false },
-  { key: "rentAmountMinor", label: "Rent (minor units)", required: true },
+  { key: "rentAmountMinor", label: "Rent amount ($)", required: true },
   { key: "rentFrequency", label: "Rent frequency", required: true },
   { key: "currencyCode", label: "Currency code", required: true },
   { key: "externalReference", label: "External reference", required: false },
-  { key: "openingBalanceMinor", label: "Opening balance (minor units)", required: false },
+  { key: "openingBalanceMinor", label: "Opening balance ($)", required: false },
   { key: "firstChargeDueDate", label: "First charge due date", required: false },
 ] as const;
 
@@ -105,7 +106,7 @@ const openingBalanceFields = [
   { key: "locality", label: "City / locality", required: false },
   { key: "countryCode", label: "Country code", required: true },
   { key: "unitCode", label: "Unit code", required: true },
-  { key: "openingBalanceMinor", label: "Opening balance (minor units)", required: true },
+  { key: "openingBalanceMinor", label: "Opening balance ($)", required: true },
   { key: "effectiveDate", label: "Effective date", required: false },
   { key: "memo", label: "Memo", required: false },
 ] as const;
@@ -124,6 +125,10 @@ const FIELDS_BY_IMPORT_TYPE: Record<string, readonly { key: string; label: strin
   residents: residentFields,
   opening_balances: openingBalanceFields,
 };
+
+function isMoneyField(key: string): key is ImportMoneyField {
+  return (importMoneyFields as readonly string[]).includes(key);
+}
 
 function mappedColumns(mapping: Record<string, string>) {
   return Object.fromEntries(Object.entries(mapping).map(([key, column]) => [key, column.trim()] as const)
@@ -192,20 +197,33 @@ export function ImportWorkflow({ jobId, importType, headers, currentMapping, cur
 
   const requiredFields = fields.filter((field) => field.required);
   const optionalFields = fields.filter((field) => !field.required);
-  const mappingControl = (field: { key: string; label: string; required: boolean }) => (
-    <div key={field.key} className="space-y-2">
-      <Label htmlFor={`mapping-${field.key}`}>{spanish ? SPANISH_IMPORT_FIELDS[field.key] ?? field.label : field.label}{field.required ? " *" : ""}</Label>
-      <NativeSelect
-        id={`mapping-${field.key}`}
-        value={mapping[field.key] ?? ""}
-        disabled={locked}
-        onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}
-      >
-        <option value="">{copy.notMapped}</option>
-        {headers.map((header) => <option key={header} value={header}>{header}</option>)}
-      </NativeSelect>
-    </div>
-  );
+  const mappingControl = (field: { key: string; label: string; required: boolean }) => {
+    // Amounts were converted from dollars only in the money columns recognized at upload, so a money
+    // field offers just those columns (the validate route enforces the same rule).
+    const money = isMoneyField(field.key) ? field.key : null;
+    const options = money ? headers.filter((header) => classifyImportMoneyHeader(header)?.field === money) : headers;
+    const cents = money !== null && classifyImportMoneyHeader(mapping[field.key] ?? "")?.unit === "minor";
+    const hintId = `mapping-${field.key}-hint`;
+    return (
+      <div key={field.key} className="space-y-2">
+        <Label htmlFor={`mapping-${field.key}`}>{spanish ? SPANISH_IMPORT_FIELDS[field.key] ?? field.label : field.label}{field.required ? " *" : ""}</Label>
+        <NativeSelect
+          id={`mapping-${field.key}`}
+          value={mapping[field.key] ?? ""}
+          disabled={locked}
+          aria-describedby={money ? hintId : undefined}
+          onChange={(event) => setMapping((current) => ({ ...current, [field.key]: event.target.value }))}
+        >
+          <option value="">{copy.notMapped}</option>
+          {options.map((header) => <option key={header} value={header}>{header}</option>)}
+        </NativeSelect>
+        {money ? <p id={hintId} className="text-xs leading-5 text-muted-foreground">
+          {cents ? copy.moneyCentsHint : money === "rentAmountMinor" ? copy.rentHint : copy.openingBalanceHint}
+          {options.length ? "" : ` ${copy.moneyColumnMissing(importMoneyHeaderHint(money))}`}
+        </p> : null}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
