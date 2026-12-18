@@ -89,6 +89,25 @@ export async function validateAgreementSigningContext(db, { assert, expectDataba
     "Only the server may call the signing command, and only the new signature may exist: " + JSON.stringify(grants));
   await auth(renter);
   await expectDatabaseError(() => sign(secondAgreement, renter, "Context Renter", "198.51.100.1", "x"), "permission denied");
+  // 20261218210000: each renter on a standalone agreement is emailed when it is issued (never the landlord),
+  // once, and the worker would send only while that renter still has something to sign.
   await db.exec("reset role");
-  return { recordedSignatures: 2, legacySignatures: 1 };
+  const jobs = (await db.query(`select recipient_user_id,payload->>'agreementId' as agreement,idempotency_key,template_code
+    from private.notification_jobs where payload->>'agreementId' = any($1::text[]) and template_code='rental_agreement_co_lessee_requested'`,
+    [[firstAgreement, secondAgreement]])).rows;
+  assert(jobs.length === 2 && jobs.every((job) => job.recipient_user_id === renter)
+    && new Set(jobs.map((job) => job.agreement)).size === 2
+    && jobs.every((job) => job.idempotency_key === `rental-agreement-co-lessee:${job.agreement}:${renter}`),
+  "Each standalone agreement did not queue exactly one signing email to its renter: " + JSON.stringify(jobs));
+  const allowed = async (agreement) => (await db.query("select private.rental_co_lessee_notice_allowed($1,'rental_agreement_co_lessee_requested',$2::jsonb,$3) as ok",
+    [organizationId, JSON.stringify({ agreementId: agreement }), renter])).rows[0].ok;
+  assert(await allowed(secondAgreement) && !await allowed(firstAgreement),
+    "The worker would not send the signing email for an open agreement, or would still send it after the renter signed.");
+  await auth(owner, "aal2");
+  assert((await rpc("issue_rental_agreement($1,$2,$3,$4,$5,$6,true)", [organizationId, secondAgreement, rental.unitId, versionId, ["context-renter@agreement.example"], 14])).replayed,
+    "Reissuing the same agreement did not replay.");
+  await db.exec("reset role");
+  assert((await db.query("select count(*)::int as n from private.notification_jobs where payload->>'agreementId'=$1 and template_code='rental_agreement_co_lessee_requested'", [secondAgreement])).rows[0].n === 1,
+    "A replayed issue queued a second signing email.");
+  return { recordedSignatures: 2, legacySignatures: 1, signingEmails: jobs.length };
 }

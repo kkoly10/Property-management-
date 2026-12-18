@@ -197,3 +197,12 @@ eight-argument callers keep working) from the signing server action (first `x-fo
 capped at 1000), stores them per signature (not compared on replay), and the executed record (schemaVersion 2)
 carries `ipAddress`/`userAgent` per signer. Older signatures show "Not recorded for this signature". The
 agreement page's "Sign by" deadline is now shown in the viewer's own time zone (UTC on the first server render).
+
+## Standalone agreement signing email (20261218210000)
+
+`rental_agreement.issued` now has a reader: `private.queue_standalone_agreement_signing_requests` (trigger on
+`private.outbox_events`) queues `rental_agreement_co_lessee_requested` to each lessee of an agreement with no
+application link, keyed `rental-agreement-co-lessee:<agreement>:<user>` (the co-lessee path's key, so nobody is
+emailed twice). Application-linked agreements keep their own claim-link invitation. The worker (every 10 minutes)
+re-checks `private.rental_co_lessee_notice_allowed` at claim time, so a lease signed, voided or expired first
+sends nothing. The landlord is never emailed on issue.

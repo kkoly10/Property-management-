@@ -211,7 +211,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
     {surface === "operator" && open && !agreement.applicationLinked ? <section className="space-y-2 rounded-xl border p-4">
       <h2 className="font-semibold">Link for renters</h2>
       <p className="break-all text-sm"><a className="underline" href={participantUrl}>{participantUrl}</a></p>
-      <p className="text-sm text-muted-foreground">Share this link with the renters you named. Each renter signs in with their own verified account.</p>
+      <p className="text-sm text-muted-foreground">Each renter you named is emailed this link when the agreement is sent, and signs in with their own verified account. You can also share it yourself.</p>
     </section> : null}
     {filing?.agreementId === agreement.agreementId && organizationId ? <section className="space-y-3 rounded-xl border p-4">
       <h2 className="font-semibold">Tenancy setup</h2>
