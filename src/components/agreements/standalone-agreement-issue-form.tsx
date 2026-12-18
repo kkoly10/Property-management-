@@ -14,6 +14,8 @@ import {
 import { AgreementIssueTerms } from "./agreement-forms";
 import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
 import type { AgreementSourceIds, resolveStandaloneAgreementSources } from "./standalone-agreement-sources";
+import { documentUploadHref } from "@/lib/documents/upload-link";
+import { usePathname } from "next/navigation";
 
 function optionId(item: { id: string }) { return item.id; }
 
@@ -33,6 +35,7 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
   agreementId: string;
 }) {
   const issuance = useAgreementIssue(agreementId, issueAgreementAction);
+  const pathname = usePathname();
   const [selection, setSelection] = useState(initial.sources);
   const [issue, setIssue] = useState(initial.issue);
   const [emails, setEmails] = useState("");
@@ -113,7 +116,7 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
           void documents.load(input, (signal) => read({ kind: "documents", propertyId: unit.propertyId, unitId: unit.id, ...input }, signal));
         } : undefined} />
       {unit && documents.page?.total === 0 && !documents.page.scopeUnavailable && !documents.page.invalidCursor && !documents.query ?
-        <p className="text-sm text-muted-foreground">Upload a <Link className="font-medium underline" href="/app/documents">rental agreement PDF</Link> for this property or rental.</p>
+        <p className="text-sm text-muted-foreground">Upload a <Link className="font-medium underline" href={documentUploadHref("rental_agreement_source", { propertyId: unit.propertyId, returnTo: pathname })}>rental agreement PDF</Link> for this property or rental.</p>
         : null}
       {version ? <a className="w-fit text-sm font-medium underline" href={`/api/v1/documents/${version.documentId}/download?versionId=${version.id}`}>
         Download selected PDF

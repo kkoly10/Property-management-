@@ -12,6 +12,7 @@ import { DocumentDeliverForm } from "./document-deliver-form";
 import { DocumentScanRetryForm } from "./document-scan-retry-form";
 import { DocumentUploadForm } from "./document-upload-form";
 import type { Metadata } from "next";
+import { safeRedirectPath } from "@/lib/auth/redirect";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,13 @@ function formatBytes(bytes: number) {
 
 export const metadata: Metadata = { title: "Documents" };
 
+/** Upload types other pages may preselect, and the label for the link back to them. */
+const uploadShortcuts = new Map([
+  ["rental_agreement_source", "Back to lease signing"],
+  ["signed_lease", "Back to tenancy setup"],
+  ["payment_evidence", "Back to recording the payment"],
+]);
+
 export default async function DocumentsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
@@ -42,6 +50,11 @@ export default async function DocumentsPage({ searchParams }: {
   const documentId = queueRecordId(query.documentId);
   const invalidCursor = Boolean(query.after && (!afterId || query.documentId));
   const invalidDocument = Boolean(query.documentId && !documentId);
+  // Another page can send the operator here to upload one file: preselect it and offer the way back.
+  const uploadType = typeof query.upload === "string" && uploadShortcuts.has(query.upload) ? query.upload : undefined;
+  const uploadPropertyId = queueRecordId(query.propertyId) ?? undefined;
+  const returnPath = typeof query.returnTo === "string" ? safeRedirectPath(query.returnTo, "") : "";
+  const uploadReturn = uploadType && returnPath.startsWith("/app/") ? { href: returnPath, label: uploadShortcuts.get(uploadType)! } : undefined;
   const center = await getDocumentCenterState(organizationId, documentId ? "all" : view,
     invalidCursor ? null : afterId, invalidCursor ? null : documentId);
   const summary = center.summary;
@@ -149,9 +162,10 @@ export default async function DocumentsPage({ searchParams }: {
               : !exactRecord && view === "all" ? <p className="mt-2 text-sm text-muted-foreground">Your verified upload register will appear here.</p> : null}
           </CardContent>}
         </Card>
-        <Card aria-label="Upload document" className="order-first h-fit xl:order-none">
+        <Card id="upload" aria-label="Upload document" className="order-first h-fit scroll-mt-20 xl:order-none">
           <CardHeader><CardTitle>Upload document</CardTitle><CardDescription>Files are private and immutable after finalization.</CardDescription></CardHeader>
-          <CardContent><DocumentUploadForm organizationId={center.organizationId} properties={center.properties} disabled={center.mode !== "ready" || !center.organizationId} showRegisterLink /></CardContent>
+          <CardContent><DocumentUploadForm organizationId={center.organizationId} properties={center.properties} disabled={center.mode !== "ready" || !center.organizationId} showRegisterLink
+            initialDocumentType={uploadType} initialPropertyId={uploadPropertyId} returnTo={uploadReturn} /></CardContent>
         </Card>
       </div>
     </div>

@@ -72,7 +72,7 @@ const responseSchema = rentalListingStatusReceiptSchema.extend({
 const listingStatusEndpoint = "/api/v1/rental-listings/status";
 const imageTypes = ["image/png", "image/jpeg"];
 
-function initialForm(listing: RentalListingRow | null, unitName: string): FormState {
+function initialForm(listing: RentalListingRow | null, unitName: string, setupNotes?: { utilities: string; parking: string }): FormState {
   return {
     title: listing?.title ?? unitName,
     summary: listing?.summary ?? "",
@@ -80,8 +80,8 @@ function initialForm(listing: RentalListingRow | null, unitName: string): FormSt
     availableOn: listing?.available_on ?? "",
     leaseTermText: listing?.lease_term_text ?? "",
     petsText: listing?.pets_text ?? "",
-    utilitiesText: listing?.utilities_text ?? "",
-    parkingText: listing?.parking_text ?? "",
+    utilitiesText: listing?.utilities_text ?? setupNotes?.utilities ?? "",
+    parkingText: listing?.parking_text ?? setupNotes?.parking ?? "",
     criteriaText: listing?.application_requirements?.criteriaText ?? "",
     requiredDocumentTypes: listing?.application_requirements?.requiredDocumentTypes ?? [],
     acceptedAlternatives: listing?.application_requirements?.acceptedAlternatives ?? "",
@@ -98,15 +98,16 @@ function currentRequirements(form: FormState): ApplicationRequirementsInput | nu
 
 export function RentalListingForm({
   organizationId, actorId, unitId, unitName, currencyCode, initialListing, initialPhotos, shareOrigin, disabled, canApply = true,
-  inventoryBlocked = false, locale = "en-US",
+  inventoryBlocked = false, locale = "en-US", setupNotes,
 }: {
   organizationId: string; actorId: string | null; unitId: string; unitName: string; currencyCode: string;
   initialListing: RentalListingRow | null; initialPhotos: ListingPhotoOption[];
   shareOrigin: string; disabled: boolean; canApply?: boolean; inventoryBlocked?: boolean; locale?: AuthEntryLocale;
+  setupNotes?: { utilities: string; parking: string };
 }) {
   const copy = LISTING_DRAFT_COPY[locale];
   const spanish = locale === "es-MX";
-  const [form, setForm] = useState(() => initialForm(initialListing, unitName));
+  const [form, setForm] = useState(() => initialForm(initialListing, unitName, setupNotes));
   const [listing, setListing] = useState(initialListing);
   const [photos, setPhotos] = useState(initialPhotos);
   const [selectedIds, setSelectedIds] = useState(() => new Set(initialPhotos.filter((photo) => photo.attached).map((photo) => photo.versionId)));

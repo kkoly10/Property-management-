@@ -33,7 +33,12 @@ export type RentalListingWorkspace = {
   canApply: boolean;
   inventoryBlocked: boolean;
   listing: RentalListingRow | null; photos: ListingPhotoOption[];
+  /** What the owner wrote about utilities and parking when setting up the rental: the listing's starting text. */
+  setupNotes: { utilities: string; parking: string };
 };
+
+const setupNote = (details: Record<string, unknown> | null | undefined, key: string) =>
+  typeof details?.[key] === "string" ? String(details[key]).trim() : "";
 
 async function readInventoryBlocker(
   supabase: Awaited<ReturnType<typeof createClient>>, organizationId: string, unitId: string, selfManaging: boolean,
@@ -48,7 +53,8 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
   const rental = await getRentalWorkspace(unitId);
   const canApply = rental.organization?.customerPath !== "property_manager";
   const base = { organizationId: rental.organization?.organizationId ?? null, actorId: rental.actorId,
-    unitId, unitName: "Rental", currencyCode: "USD", canApply, inventoryBlocked: false, listing: null, photos: [] };
+    unitId, unitName: "Rental", currencyCode: "USD", canApply, inventoryBlocked: false, listing: null, photos: [],
+    setupNotes: { utilities: "", parking: "" } };
   if (rental.mode === "setup") return { ...base, mode: "setup" };
   if (rental.mode === "unavailable") return { ...base, mode: "unavailable" };
   if (rental.mode === "error") return { ...base, mode: "error" };
@@ -118,6 +124,7 @@ export async function getRentalListingWorkspace(unitId: string): Promise<RentalL
       mode: "ready", organizationId, actorId: rental.actorId, unitId, unitName: unit.unit_code,
       currencyCode,
       listing, photos, canApply, inventoryBlocked,
+      setupNotes: { utilities: setupNote(unit.rental_details, "utilitiesNotes"), parking: setupNote(unit.rental_details, "parkingNotes") },
     };
   } catch {
     return { ...base, organizationId: rental.organization.organizationId, unitName: unit.unit_code, mode: "error" };

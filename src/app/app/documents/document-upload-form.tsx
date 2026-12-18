@@ -71,10 +71,16 @@ async function sha256Hex(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-export function DocumentUploadForm({ organizationId, properties, disabled, depositEvidenceProperty, signedLeaseUnitId, showRegisterLink, spreadsheetLocale }: {
+export function DocumentUploadForm({ organizationId, properties, disabled, depositEvidenceProperty, signedLeaseUnitId, showRegisterLink, spreadsheetLocale,
+  initialDocumentType, initialPropertyId, returnTo }: {
   organizationId: string | null;
   properties: Array<{ id: string; name: string }>;
   disabled: boolean;
+  /** Preselects the type and location when another page sends the operator here to upload one file. */
+  initialDocumentType?: string;
+  initialPropertyId?: string;
+  /** Where that page is, so the operator can go straight back once the file is scanned. */
+  returnTo?: { href: string; label: string };
 } & UploadPurpose) {
   const router = useRouter();
   const spreadsheet = spreadsheetLocale ? spreadsheetCopy[spreadsheetLocale] : null;
@@ -201,8 +207,8 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2"><Label htmlFor="document-title">{spreadsheet?.title ?? "Title"}</Label><Input id="document-title" name="title" placeholder={spreadsheet?.example ?? (depositEvidenceProperty ? "Move-out evidence" : "Signed lease — Unit 101")} required maxLength={200} disabled={disabled || busy} /></div>
       {spreadsheet ? null : signedLeaseUnitId ? <p className="text-sm text-muted-foreground">Upload the externally signed lease PDF for this rental. It becomes selectable once scanning finishes.</p> : depositEvidenceProperty ? <p className="break-words text-sm text-muted-foreground">Upload to {depositEvidenceProperty.name}. Once the file clears scanning, select its version when recording the deduction.</p> : <>
-        <div className="space-y-2"><Label htmlFor="document-type">Document type</Label><NativeSelect id="document-type" name="documentType" defaultValue="signed_lease" disabled={disabled || busy}><option value="signed_lease">Signed lease</option><option value="rental_agreement_source">Rental agreement for signature</option><option value="management_agreement">Signed management agreement</option><option value={ownerRemittanceEvidence}>Owner remittance evidence</option><option value="property_record">Property record</option><option value="portfolio_import">Portfolio import source</option><option value="resident_import">Resident import source</option><option value="owner_document">Owner document</option><option value="other">Other</option></NativeSelect></div>
-        <div className="space-y-2"><Label htmlFor="document-property">Location</Label><NativeSelect id="document-property" name="propertyId" defaultValue="" disabled={disabled || busy}><option value="">Organization-wide</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</NativeSelect></div>
+        <div className="space-y-2"><Label htmlFor="document-type">Document type</Label><NativeSelect id="document-type" name="documentType" defaultValue={initialDocumentType ?? "signed_lease"} disabled={disabled || busy}><option value="signed_lease">Signed lease</option><option value="rental_agreement_source">Rental agreement for signature</option><option value="payment_evidence">Payment evidence (check, receipt or bank record)</option><option value="management_agreement">Signed management agreement</option><option value={ownerRemittanceEvidence}>Owner remittance evidence</option><option value="property_record">Property record</option><option value="portfolio_import">Portfolio import source</option><option value="resident_import">Resident import source</option><option value="owner_document">Owner document</option><option value="other">Other</option></NativeSelect></div>
+        <div className="space-y-2"><Label htmlFor="document-property">Location</Label><NativeSelect id="document-property" name="propertyId" defaultValue={initialPropertyId && properties.some((property) => property.id === initialPropertyId) ? initialPropertyId : ""} disabled={disabled || busy}><option value="">Organization-wide</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</NativeSelect></div>
       </>}
       <div className="space-y-2"><Label htmlFor="document-file">{spreadsheet?.file ?? "File"}</Label><Input id="document-file" name="file" type="file" accept={signedLeaseUnitId ? "application/pdf" : allowedMimeTypes.join(",")} required disabled={disabled || busy} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{spreadsheet?.sizeLimit ?? (signedLeaseUnitId ? "PDF. Maximum 25 MB." : "PDF, CSV, Word, PNG, JPEG, or ZIP. Maximum 25 MB.")}</p></div>
       {message ? <Alert variant={state === "error" || scan === "rejected" ? "destructive" : scan === "clean" ? "success" : "info"}>
@@ -215,6 +221,7 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
           {registerDocumentId && <Link className="mt-2 block w-fit font-semibold underline" href={{
             pathname: "/app/documents", query: { documentId: registerDocumentId },
           }}>View document record</Link>}
+          {returnTo && scan === "clean" ? <Link className="mt-2 block w-fit font-semibold underline" href={returnTo.href}>{returnTo.label}</Link> : null}
         </AlertDescription>
       </Alert> : null}
       <Button type="submit" className="w-full" disabled={disabled || busy}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}{buttonLabel}</Button>

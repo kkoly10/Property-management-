@@ -43,7 +43,7 @@ describe("rental application landlord action concurrency UX", () => {
     expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/rental-applications/prepare");
     resolveRequest(response({ applicationId: APPLICATION, status: "lease_preparation",
       applicationVersion: 3, unitId: UNIT, setupId: SETUP }));
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/setup?setupId=${SETUP}`));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/applications/${APPLICATION}/agreement`));
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -51,11 +51,13 @@ describe("rental application landlord action concurrency UX", () => {
     mocks.fetch.mockResolvedValueOnce(response({ error: "upstream unavailable" }, 502))
       .mockResolvedValueOnce(response({ applicationId: APPLICATION, status: "closed", version: 3 }));
     show("lease_preparation");
-    expect(screen.getByRole("link", { name: "Continue lease setup" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Send lease for e-signing" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set up from a signed lease" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close application" }));
     await screen.findByText("Retry the same operation before changing anything else.");
-    expect(screen.queryByRole("link", { name: "Continue lease setup" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue lease setup" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "Set up from a signed lease" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Send lease for e-signing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up from a signed lease" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Close application" }));
     await waitFor(() => expect(screen.getByText("Closed")).toBeInTheDocument());
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
@@ -84,7 +86,7 @@ describe("rental application landlord action concurrency UX", () => {
     await screen.findByRole("button", { name: "Retry same preparation" });
     expect(screen.getByRole("button", { name: "Close application" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Retry same preparation" }));
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/setup?setupId=${SETUP}`));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/applications/${APPLICATION}/agreement`));
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(mocks.fetch.mock.calls[1][1].body).toBe(mocks.fetch.mock.calls[0][1].body);
     expect(mocks.fetch.mock.calls[1][1].headers["idempotency-key"])
@@ -108,12 +110,21 @@ describe("rental application landlord action concurrency UX", () => {
       .toBe(mocks.fetch.mock.calls[0][1].headers["idempotency-key"]);
   });
 
+  it("continues in tenancy setup after preparing when the landlord cannot send leases for signing", async () => {
+    mocks.fetch.mockResolvedValueOnce(response({ applicationId: APPLICATION, status: "lease_preparation",
+      applicationVersion: 3, unitId: UNIT, setupId: SETUP }));
+    render(<ApplicationActions organizationId={ORG} applicationId={APPLICATION}
+      initialVersion={2} status="submitted" unitId={UNIT} canIssue={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Prepare lease" }));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/app/rentals/${UNIT}/setup?setupId=${SETUP}`));
+  });
+
   it("lets the assigned staff preparer continue without an agreement signing control", () => {
     render(<ApplicationActions organizationId={ORG} applicationId={APPLICATION}
       initialVersion={2} status="lease_preparation" unitId={UNIT} canIssue={false} />);
 
     expect(screen.getByRole("link", { name: "Continue lease setup" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Agreement signing" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Send lease for e-signing" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take over lease preparation" })).not.toBeInTheDocument();
   });
 

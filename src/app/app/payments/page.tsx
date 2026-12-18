@@ -29,6 +29,7 @@ import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffPanel } from "./write-off-panel";
 import { ResidentBalancesPanel } from "./resident-balances-panel";
 import type { Metadata } from "next";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -253,7 +254,7 @@ export default async function PaymentsPage({ searchParams }: {
                     <div className="min-w-0">
                       <p className="font-semibold tracking-[-0.01em]">{payment.householdName}</p>
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                        {payment.propertyName} · Unit {payment.unitCode}
+                        {homeLabel(payment.propertyName, payment.unitCode)}
                       </p>
                       <p className="mt-0.5 font-mono text-[0.7rem] text-muted-foreground">{payment.publicReference}</p>
                     </div>
@@ -312,7 +313,7 @@ export default async function PaymentsPage({ searchParams }: {
                       <Link href={`/app/payments/${payment.paymentId}`} className="font-semibold tracking-[-0.01em] group-hover:text-primary">
                         {payment.householdName}
                       </Link>
-                      <p className="mt-1 text-xs text-muted-foreground">{payment.propertyName} · Unit {payment.unitCode} · {payment.publicReference}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{homeLabel(payment.propertyName, payment.unitCode)} · {payment.publicReference}</p>
                     </td>
                     <td data-financial-value className="px-4 py-4 font-semibold">
                       {money(payment.amountMinor, payment.currencyCode)}

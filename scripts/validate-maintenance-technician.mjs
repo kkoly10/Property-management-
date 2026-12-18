@@ -203,6 +203,31 @@ export async function validateMaintenanceTechnician(db, {
       [organizationId, workOrderId]), "PROPERTY_SCOPE_DENIED");
     await refuse("a colleague's close", () => move(workOrderId, 5, "close", "technician-close-other"), "PROPERTY_SCOPE_DENIED");
 
+    // ---- 6b. The coordinator closes the job with the cost the technician could not enter ---------------
+    await as(assigned);
+    await refuse("close with a cost", () => move(workOrderId, 5, "close", "technician-close-cost", { cost: 4500 }), "MAINTENANCE_ROLE_DENIED");
+    await db.exec("reset role");
+    const closeVersion = (await db.query("select version from public.work_orders where id=$1", [workOrderId])).rows[0].version;
+    await db.query("update public.organizations set settings=settings||'{\"work_order_owner_approval_threshold_minor\":\"1000\"}'::jsonb where id=$1",
+      [organizationId]);
+    await as(coordinator);
+    await refuse("close with a cost above the owner threshold and no approval",
+      () => move(workOrderId, closeVersion, "close", "technician-close-over", { cost: 4500 }), "ACTUAL_COST_NEEDS_APPROVAL");
+    await db.exec("reset role");
+    await db.query("update public.organizations set settings=settings-'work_order_owner_approval_threshold_minor' where id=$1", [organizationId]);
+    await db.exec("savepoint recorded_cost");
+    await db.query("update public.work_orders set actual_cost_minor=100 where id=$1", [workOrderId]);
+    await as(coordinator);
+    await expectDatabaseError(() => move(workOrderId, closeVersion, "close", "technician-close-twice", { cost: 4500 }), "ACTUAL_COST_ALREADY_RECORDED");
+    await db.exec("rollback to savepoint recorded_cost; release savepoint recorded_cost");
+    refusals += 1;
+    await as(coordinator);
+    const closedWithCost = await move(workOrderId, closeVersion, "close", "technician-close-coordinator", { cost: 4500 });
+    await db.exec("reset role");
+    const closedRow = (await db.query("select status, actual_cost_minor::int as cost, currency_code from public.work_orders where id=$1", [workOrderId])).rows[0];
+    assert(closedWithCost.status === "closed" && closedRow.status === "closed" && closedRow.cost === 4500 && closedRow.currency_code === "USD",
+      `Closing with a cost left ${JSON.stringify(closedRow)}.`);
+
     // ---- 7. No building: nothing at all -----------------------------------------------------------------
     await as(unscoped);
     const nothing = await result("select public.get_operator_maintenance_detail($1,$2) as result", [organizationId, requestId]);

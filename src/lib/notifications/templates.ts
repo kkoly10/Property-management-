@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
+import { homeLabel as formatHomeLabel } from "@/lib/format/home-label";
 import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { originForAudience, rentalsOrigin, type LinkAudience } from "@/lib/runtime/host";
 import { EMAIL_CHROME } from "@/lib/notifications/email-brand";
@@ -395,9 +396,7 @@ function idOf(value: unknown): string | null {
 }
 
 function homeLabel(p: Record<string, unknown>, language: NotificationLanguage): string {
-  const unit = text(p.unitCode);
-  const word = language === "es" ? "unidad" : language === "fr" ? "logement" : "unit";
-  return [text(p.propertyName), unit ? `${word} ${unit}` : ""].filter(Boolean).join(", ");
+  return formatHomeLabel(text(p.propertyName), text(p.unitCode), language, ", ", { midSentence: true });
 }
 
 function moveOutLink(p: Record<string, unknown>): string {
@@ -428,7 +427,7 @@ function details(rows: Array<[string, string]>): NotificationDetail[] {
 
 function requestDetails(p: Record<string, unknown>, language: NotificationLanguage): NotificationDetail[] {
   const labels = DETAIL_LABELS[language];
-  const place = [text(p.propertyName), text(p.unitCode)].filter(Boolean).join(" · ");
+  const place = formatHomeLabel(text(p.propertyName), text(p.unitCode), language);
   return details([
     [labels.reference, text(p.publicReference)],
     [labels.property, place],

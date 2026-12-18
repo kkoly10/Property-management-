@@ -59,6 +59,7 @@ export default async function RentalListingManagementPage({
         currencyCode={workspace.currencyCode}
         initialListing={workspace.listing}
         initialPhotos={workspace.photos}
+        setupNotes={workspace.setupNotes}
         shareOrigin={shareOrigin}
         canApply={workspace.canApply}
         inventoryBlocked={workspace.inventoryBlocked}

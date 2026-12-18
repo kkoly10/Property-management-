@@ -232,7 +232,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
           <AgreementFilingForm agreementId={agreement.agreementId} organizationId={organizationId} />
         </>}
     </section> : null}
-    {agreement.iSigned ? <p role="status" className="rounded-xl border p-4 text-sm">{copy.recorded}</p> : null}
+    {agreement.iSigned && open ? <p role="status" className="rounded-xl border p-4 text-sm">{copy.recorded}</p> : null}
     {surface === "participant" && agreement.status === "expired" ? <p className="text-sm text-muted-foreground">
       {copy.expired}
     </p> : null}

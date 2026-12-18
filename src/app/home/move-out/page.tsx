@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { myMoveOutsSchema } from "@/lib/validation/move-out";
 import { localizedTitle } from "@/lib/page-title";
 import { ForwardingAddressForm } from "./forwarding-address-form";
+import { homeLabel } from "@/lib/format/home-label";
 import { moveOutCopy } from "./move-out-copy";
 
 export const generateMetadata = localizedTitle("Moving out", "Mudanza");
@@ -40,7 +41,7 @@ export default async function ResidentMoveOutPage({ searchParams }: { searchPara
         : !items.data.length ? <p className="text-muted-foreground">{copy.none}</p>
         : items.data.map((item) => <section key={item.tenancyId} className="space-y-5 rounded-xl border p-4 sm:p-5">
           <div>
-            <h2 className="text-lg font-semibold">{item.propertyName}{item.unitCode ? ` · ${copy.unit(item.unitCode)}` : ""}</h2>
+            <h2 className="text-lg font-semibold">{homeLabel(item.propertyName, item.unitCode, locale)}</h2>
             <p className="text-sm text-muted-foreground">
               {item.returnedOn ? copy.movedOut(date(item.returnedOn)) : item.plannedReturnOn ? copy.moving(date(item.plannedReturnOn)) : null}
             </p>

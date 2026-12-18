@@ -25,7 +25,7 @@ function stubFetch(scanStatus: string, onTransition?: (body: unknown) => void) {
 const json = (body: unknown, ok = true) => ({ ok, json: async () => body } as Response);
 
 async function uploadOneEvidence() {
-  const input = screen.getByLabelText("Completion evidence") as HTMLInputElement;
+  const input = screen.getByLabelText("Completion photo (required)") as HTMLInputElement;
   Object.defineProperty(input, "files", { value: [new File(["x"], "repair.jpg", { type: "image/jpeg" })], configurable: true });
   fireEvent.click(screen.getByRole("button", { name: /upload evidence/i }));
   await waitFor(() => expect(screen.getByText("repair.jpg")).toBeInTheDocument());
@@ -109,7 +109,9 @@ describe("WorkOrderActions completion evidence gating", () => {
     // Removing the rejected file clears the block.
     fireEvent.click(screen.getByRole("button", { name: /remove repair\.jpg/i }));
     await waitFor(() => expect(screen.queryByText("repair.jpg")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /mark complete/i })).toBeEnabled();
+    // Photos are required by default, so the job still waits for a clean replacement, and says so.
+    expect(screen.getByRole("button", { name: /mark complete/i })).toBeDisabled();
+    expect(screen.getByText("Upload a photo of the finished work to complete this job.")).toBeInTheDocument();
   });
 
   it("brings back evidence uploaded earlier on this device and re-checks its scan", async () => {
@@ -156,7 +158,7 @@ describe("WorkOrderActions note for the resident", () => {
       if (href.endsWith("/transitions")) return json({ workOrderId: WO, status: "completed", version: 3 });
       return json({});
     }));
-    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} evidenceRequired={false} />);
     fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Vendor overbilled; dispute." } });
     fireEvent.change(screen.getByLabelText("Note for the resident (optional)"), { target: { value: "We replaced the valve." } });
 
@@ -176,7 +178,7 @@ describe("WorkOrderActions note for the resident", () => {
       calls.push(String(url).split("/").pop()!);
       return json({ workOrderId: WO, status: "completed", version: 3 });
     }));
-    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} evidenceRequired={false} />);
     fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
     fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
     await screen.findByText("Updated to completed");
@@ -193,7 +195,7 @@ it("offers a technician the steps of their own job and nothing a dispatcher deci
 
   const progress = render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={4} disabled={false} technician />);
   expect(screen.getByLabelText("Completion notes (staff only)")).toBeInTheDocument();
-  expect(screen.getByLabelText("Completion evidence")).toBeInTheDocument();
+  expect(screen.getByLabelText("Completion photo (required)")).toBeInTheDocument();
   expect(screen.queryByLabelText(/Actual cost/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /cancel work order/i })).not.toBeInTheDocument();
   progress.unmount();

@@ -25,13 +25,14 @@ export const recordManualPaymentSchema = z.object({
   reason: z.string().trim().min(3).max(1000),
   evidenceDocumentId: z.uuid().optional(),
   externalReference: z.string().trim().max(160).optional(),
-  allocations: z.array(manualPaymentAllocationSchema).min(1).max(100),
+  // Empty or short of the amount is allowed: the rest is held as the renter's credit until applied.
+  allocations: z.array(manualPaymentAllocationSchema).max(100),
 }).superRefine((payment, context) => {
   if (new Set(payment.allocations.map(({ chargeId }) => chargeId)).size !== payment.allocations.length) {
     context.addIssue({ code: "custom", path: ["allocations"], message: "Allocate to each charge only once." });
   }
-  if (payment.allocations.reduce((total, allocation) => total + allocation.amountMinor, 0) !== payment.amountMinor) {
-    context.addIssue({ code: "custom", path: ["allocations"], message: "Allocations must equal the payment amount." });
+  if (payment.allocations.reduce((total, allocation) => total + allocation.amountMinor, 0) > payment.amountMinor) {
+    context.addIssue({ code: "custom", path: ["allocations"], message: "The amounts applied to charges can't add up to more than the payment." });
   }
 });
 

@@ -32,7 +32,7 @@ export type SettlementSummaryItem = {
 export type ManualPaymentCharge = { chargeId: string; description: string; dueDate: string; amountMinor: number; allocatedMinor: number; remainingMinor: number };
 export type ManualPaymentOption = {
   organizationId: string; tenancyId: string; propertyName: string; unitCode: string; householdName: string; currencyCode: CurrencyCode;
-  tenancyStatus?: string;
+  tenancyStatus?: string; propertyId?: string;
   evidenceThresholdMinor: number; charges: ManualPaymentCharge[]; evidenceDocuments: { documentId: string; title: string }[];
 };
 export type ResidentPaymentSessionOption = {
@@ -156,6 +156,7 @@ function normalizeOptions(data: unknown): ManualPaymentOption[] {
     if (!isCurrency(item.currencyCode)) return [];
     return [{ organizationId: String(item.organizationId), tenancyId: String(item.tenancyId), propertyName: String(item.propertyName), unitCode: String(item.unitCode),
       tenancyStatus: typeof item.tenancyStatus === "string" ? item.tenancyStatus : undefined,
+      propertyId: typeof item.propertyId === "string" ? item.propertyId : undefined,
       householdName: String(item.householdName), currencyCode: item.currencyCode, evidenceThresholdMinor: Number(item.evidenceThresholdMinor),
       charges: objects(item, "charges").map((charge) => { const value = charge as Record<string, unknown>; return { chargeId: String(value.chargeId), description: String(value.description), dueDate: String(value.dueDate), amountMinor: Number(value.amountMinor), allocatedMinor: Number(value.allocatedMinor), remainingMinor: Number(value.remainingMinor) }; }),
       evidenceDocuments: objects(item, "evidenceDocuments").map((document) => { const value = document as Record<string, unknown>; return { documentId: String(value.documentId), title: String(value.title) }; }) }];

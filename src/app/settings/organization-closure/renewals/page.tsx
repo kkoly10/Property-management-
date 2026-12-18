@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/crecy/page-header";
 import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getWorkspaceClosureScheduledRenewalBlockers } from "@/lib/data/workspace-closure-renewals";
+import { homeLabel } from "@/lib/format/home-label";
 
 const closurePath = "/settings/organization-closure";
 const path = `${closurePath}/renewals`;
@@ -40,7 +41,7 @@ export default async function WorkspaceClosureScheduledRenewalBlockersPage({ sea
         {result.items.length ? <ul aria-label="Scheduled renewals" className="divide-y">
           {result.items.map((item) => <li key={item.renewalId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
             <div className="space-y-1">
-              <h2 className="break-words font-medium">{item.propertyName} · Unit {item.unitCode}</h2>
+              <h2 className="break-words font-medium">{homeLabel(item.propertyName, item.unitCode)}</h2>
               <p><time dateTime={item.startOn}>{item.startOn}</time> to <time dateTime={item.endOn}>{item.endOn}</time></p>
             </div>
             <Link className="underline underline-offset-4" href={`/app/tenancies/${item.tenancyId}/renewal#scheduled-renewal-${item.renewalId}`}>

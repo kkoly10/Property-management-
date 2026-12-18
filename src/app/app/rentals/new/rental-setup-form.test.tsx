@@ -58,8 +58,8 @@ describe("guided homeowner setup", () => {
   it("does not resume another actor's saved request", () => {
     sessionStorage.setItem(storageKey, JSON.stringify({ key, payload: rentalFixture }));
     render(<RentalSetupForm workspace={{ ...workspace, actorId: "actor-b" }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Resume pending setup" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("No pending request");
+    // Another actor's saved attempt is not theirs to resume, so the option is not even offered.
+    expect(screen.queryByRole("button", { name: "Resume pending setup" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Review before creating" })).not.toBeInTheDocument();
   });
   it("lets a known validation or plan rejection be edited without inventing a successful result", async () => {

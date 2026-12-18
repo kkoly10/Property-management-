@@ -108,7 +108,13 @@ const technicianTransitions: ReadonlySet<Transition> = new Set(["assign_in_house
  * visit, start it and complete it. Cancelling, closing, a vendor's acceptance and the cost are not
  * offered, because the command refuses them from this role.
  */
-export function WorkOrderActions({ workOrderId, organizationId, status, version, disabled, technician = false }: { workOrderId: string; organizationId: string; status: string; version: number; disabled: boolean; technician?: boolean }) {
+export function WorkOrderActions({ workOrderId, organizationId, status, version, disabled, technician = false, evidenceRequired = true, costRecorded = false }: {
+  workOrderId: string; organizationId: string; status: string; version: number; disabled: boolean; technician?: boolean;
+  /** The organization's rule; the completion command enforces it, and the form says so before submit. */
+  evidenceRequired?: boolean;
+  /** Whether an actual cost is already on the work order. If not, a manager can record it when closing. */
+  costRecorded?: boolean;
+}) {
   const router = useRouter();
   const next = nextTransition[status] ?? null;
   const primary = technician && next && !technicianTransitions.has(next) ? null : next;
@@ -206,7 +212,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
       setError("Choose a visit end after the start.");
       return;
     }
-    if (transition === "complete" && actualCost.trim() && toMinor(actualCost) === null) {
+    if ((transition === "complete" || transition === "close") && actualCost.trim() && toMinor(actualCost) === null) {
       setError("Enter a valid actual cost.");
       return;
     }
@@ -253,7 +259,9 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   // A completion may proceed once notes exist and nothing attached is still unusable: no file mid-scan,
   // none rejected. Whether evidence is REQUIRED is the completion command's call — if none is attached
   // and the organization requires it, the command answers COMPLETION_EVIDENCE_REQUIRED, surfaced below.
-  const completionBlocked = scanning.length > 0 || rejected.length > 0;
+  const missingRequiredEvidence = evidenceRequired && clean.length === 0;
+  const completionBlocked = scanning.length > 0 || rejected.length > 0 || missingRequiredEvidence;
+  const closeWithCost = primary === "close" && !technician && !costRecorded;
 
   return <WorkspacePanel
     title="Advance work order"
@@ -277,9 +285,9 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
 
       <div className="space-y-3">
         <div className="space-y-2">
-          <Label htmlFor="wo-evidence">Completion evidence</Label>
+          <Label htmlFor="wo-evidence">{evidenceRequired ? "Completion photo (required)" : "Completion evidence (optional)"}</Label>
           <Input id="wo-evidence" ref={evidenceInputRef} type="file" accept="image/png,image/jpeg" multiple disabled={busy} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" />
-          <p className="flex items-center gap-1 text-xs text-muted-foreground"><Camera className="h-3.5 w-3.5" />Photos are scanned before a work order can be completed.</p>
+          <p className="flex items-center gap-1 text-xs text-muted-foreground"><Camera className="h-3.5 w-3.5" />{evidenceRequired ? "Add at least one photo of the finished work. Photos are scanned before the work order can be completed." : "Photos are scanned before a work order can be completed."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={addEvidence}>{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}{uploading ? "Uploading…" : "Upload evidence"}</Button>
@@ -300,7 +308,15 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
         {rejected.length > 0 ? <Alert variant="destructive"><ShieldAlert className="h-5 w-5" /><AlertTitle>Rejected evidence must be replaced</AlertTitle><AlertDescription>Remove the rejected {rejected.length === 1 ? "file" : "files"} and upload a replacement before completing.</AlertDescription></Alert> : null}
       </div>
     </div> : null}
-    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{technician && primary === "assign_in_house" ? "Take this job" : actionLabel[primary]}</Button> : null}
+    {primary === "complete" && missingRequiredEvidence && scanning.length === 0 && rejected.length === 0
+      ? <p className="text-sm text-muted-foreground">Upload a photo of the finished work to complete this job.</p> : null}
+    {closeWithCost ? <div className="space-y-2">
+      <Label htmlFor="wo-close-cost">Actual cost (optional)</Label>
+      <Input id="wo-close-cost" inputMode="decimal" placeholder="0.00" value={actualCost} disabled={busy} onChange={(event) => { setActualCost(event.target.value); changed(); }} />
+      <p className="text-xs text-muted-foreground">No cost was recorded when this job was completed. Enter what it cost before you close it.</p>
+    </div> : null}
+    {primary ? <Button className="w-full" size="lg" disabled={busy || (primary === "schedule" && (!scheduledStart || !scheduledEnd)) || (primary === "complete" && (!completionSummary.trim() || completionBlocked))} onClick={() => run(primary, primary === "complete" ? { completionSummary, actualCostMinor: toMinor(actualCost) ?? undefined }
+      : closeWithCost ? { actualCostMinor: toMinor(actualCost) ?? undefined } : {})}>{pending === primary ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}{technician && primary === "assign_in_house" ? "Take this job" : actionLabel[primary]}</Button> : null}
     {canCancel ? showCancel ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4"><div className="space-y-2"><Label htmlFor="wo-cancel-reason">Cancellation reason</Label><Input id="wo-cancel-reason" required minLength={3} maxLength={1000} value={cancelReason} disabled={busy} onChange={(event) => { setCancelReason(event.target.value); changed(); }} /></div><Button variant="destructive" className="w-full" disabled={busy || !cancelReason.trim()} onClick={() => run("cancel", { reason: cancelReason })}>{pending === "cancel" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CircleX className="h-4 w-4" />}Confirm cancellation</Button></div> : <Button variant="ghost" className="w-full text-destructive" disabled={disabled} onClick={() => setShowCancel(true)}><RotateCcw className="h-4 w-4" />Cancel this work order</Button> : null}
   </WorkspacePanel>;
 }

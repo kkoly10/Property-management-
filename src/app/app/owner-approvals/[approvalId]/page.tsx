@@ -9,6 +9,7 @@ import { getOperatorOwnerApprovalDetail } from "@/lib/data/owner-approvals";
 import { historicalWorkOrderHref } from "@/lib/operations/work-order-history-path";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ApprovalStatus, approvalsPath, approvalRoundLabel, approvalTypeLabel, formatApprovalAmount } from "../approval-display";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function OperatorOwnerApprovalDetailPage({ params }: {
       </Button>
       {item ? <>
         <PageHeader title={`Approval for ${item.workOrderReference}`}
-          context={`${item.propertyName}${item.unitCode ? ` · Unit ${item.unitCode}` : ""}`}
+          context={`${homeLabel(item.propertyName, item.unitCode)}`}
           actions={<ApprovalStatus status={item.status} />} />
         <WorkspacePanel title="Work order" bodyClassName="space-y-3 p-5 sm:p-6">
           <p className="text-xs font-medium capitalize text-muted-foreground">{item.workOrderStatus.replaceAll("_", " ")}</p>

@@ -25,6 +25,7 @@ import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/componen
 import { ownerOverviewCopy } from "./owner-overview-copy";
 import { ownerStatementHref } from "./statements/statement-paths";
 import { localizedTitle } from "@/lib/page-title";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const generateMetadata = localizedTitle("Owner overview", "Resumen del propietario");
 
@@ -284,7 +285,7 @@ export default async function OwnerHomePage({ searchParams }: {
                         <div className="min-w-0">
                           <p className="text-sm font-semibold tracking-[-0.01em]">{item.scope}</p>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            {item.propertyName}{item.unitCode ? ` · ${copy.unit(item.unitCode)}` : ""}
+                            {homeLabel(item.propertyName, item.unitCode, locale)}
                             <span aria-hidden="true"> · </span>
                             {item.workOrderReference}
                           </p>

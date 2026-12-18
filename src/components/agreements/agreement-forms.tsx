@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import { LegalText } from "@/components/legal/legal-text";
 import { participantAgreementPath } from "@/lib/auth/participant-agreement-path";
 import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
 import { PARTICIPANT_AGREEMENT_COPY, SPANISH_SIGNATURE_FEEDBACK } from "./participant-agreement-copy";
+import { documentUploadHref } from "@/lib/documents/upload-link";
 
 export function ActionMessage({ state, lang }: { state: ActionState; lang?: AuthEntryLocale }) {
   if (!state.message) return null;
@@ -76,6 +77,7 @@ export function AgreementIssueForm({ options, organizationId, actorId, agreement
   application: ApplicationSigningSetup; returnTo?: string;
 }) {
   const issuance = useAgreementIssue(agreementId, issueApplicationAgreementAction);
+  const pathname = usePathname();
   const [versionId, setVersionId] = useState("");
   const [validDays, setValidDays] = useState("14");
   const unit = options.units.find((candidate) => candidate.id === application.unitId);
@@ -85,9 +87,10 @@ export function AgreementIssueForm({ options, organizationId, actorId, agreement
     application.setupRevision, selected?.id ?? ""].join("/");
   if (versionId && !selected) setVersionId("");
 
-  if (!issuance.locked && (!options.units.length || !options.documents.length)) {
+  if (!issuance.locked && (!options.units.length || !versions.length)) {
     return <p className="text-sm text-muted-foreground">Upload a{" "}
-      <Link className="font-medium underline" href="/app/documents">rental agreement PDF</Link> for its property or unit. It will appear here once it passes the scan.</p>;
+      <Link className="font-medium underline" href={documentUploadHref("rental_agreement_source", { propertyId: unit?.propertyId, returnTo: pathname })}>rental agreement PDF</Link>
+      {" "}for its property or unit. It will appear here once it passes the scan.</p>;
   }
 
   if (!issuance.locked && !options.mfaVerified) {

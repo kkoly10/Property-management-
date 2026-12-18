@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const paymentAuthorization = {
   description: "Crecy does not add a resident surcharge and does not hold rent funds.",
@@ -25,7 +26,7 @@ const english = {
   amountsCustomDetail: "Type how much of the payment goes to each charge. The amounts must add up to the payment.",
   changeSplit: "Change how it’s applied", useOldestFirst: "Apply to oldest charges first",
   overBalance: (balance: string) => `That is more than you owe. The most you can pay right now is ${balance}.`,
-  homeSelect: "Home", homeLabel: (property: string, unit: string) => `${property} · Unit ${unit}`, former: "Former tenancy",
+  homeSelect: "Home", homeLabel: (property: string, unit: string) => homeLabel(property, unit, "en-US"), former: "Former tenancy",
   amount: (currency: string) => `Payment amount (${currency})`, openCharge: "Open charge", apply: "Apply",
   chargeDue: (date: string, remaining: string) => `Due ${date} · ${remaining} remaining`,
   applyTo: (charge: string) => `Apply to ${charge}`, allocated: "Allocated",
@@ -66,7 +67,7 @@ export const livingPaymentCopy: Record<AuthEntryLocale, typeof english> = {
     amountsCustomDetail: "Escribe cuánto del pago se aplica a cada cargo. Los importes deben sumar el total del pago.",
     changeSplit: "Cambiar cómo se aplica", useOldestFirst: "Aplicar primero a los cargos más antiguos",
     overBalance: (balance) => `Es más de lo que debes. Lo máximo que puedes pagar ahora es ${balance}.`,
-    homeSelect: "Vivienda", homeLabel: (property, unit) => `${property} · Unidad ${unit}`, former: "Arrendamiento anterior",
+    homeSelect: "Vivienda", homeLabel: (property, unit) => homeLabel(property, unit, "es-MX"), former: "Arrendamiento anterior",
     amount: (currency) => `Importe del pago (${currency})`, openCharge: "Cargo abierto", apply: "Aplicar",
     chargeDue: (date, remaining) => `Vence el ${date} · ${remaining} pendientes`,
     applyTo: (charge) => `Aplicar a ${charge}`, allocated: "Importe aplicado",

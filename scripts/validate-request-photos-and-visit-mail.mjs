@@ -83,6 +83,19 @@ export async function validateRequestPhotosAndVisitMail(db, {
     const replayed = await createWorkOrder();
     assert(replayed.workOrderId === order.workOrderId, "Fixture: replaying the work order did not return it.");
     assert((await askedOf(ownerA, approvalA)).length === 1, "Replaying the work order emailed the owner again.");
+    // An owner who answers before the email goes out is not asked again by email; the other owners still are.
+    await db.exec("reset role; savepoint approval_answered");
+    const approvalVersion = (await db.query("select version from public.owner_approval_requests where id=$1", [approvalA])).rows[0].version;
+    await as(ownerA);
+    await result("select public.respond_to_owner_approval($1,'approved',null,$2,'photo-mail-answer-0001') as result", [approvalA, approvalVersion]);
+    await db.exec("reset role");
+    const answered = (await db.query(`select payload->>'approvalId' as approval_id,status,last_error from private.notification_jobs
+      where template_code='owner_approval_requested' and payload->>'approvalId' = any($1::text[])`, [approvals.map((row) => row.id)])).rows;
+    assert(answered.some((job) => job.approval_id === approvalA)
+      && answered.filter((job) => job.approval_id === approvalA).every((job) => job.status === "canceled" && job.last_error === "APPROVAL_DECIDED")
+      && answered.filter((job) => job.approval_id !== approvalA).every((job) => job.status === "queued"),
+      `Answering an approval did not cancel only its own unsent email: ${JSON.stringify(answered)}.`);
+    await db.exec("rollback to savepoint approval_answered; release savepoint approval_answered");
 
     // ---- 2. Booking and moving a visit email the resident the window, once each ----------------------
     const updates = async () => (await jobs("maintenance_request_update", resident))

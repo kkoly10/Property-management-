@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { WriteOffPage } from "@/lib/data/finance";
 import { writeOffSearch } from "@/lib/data/operator-write-off-query";
 import { WriteOffChargesForm } from "./write-off-charges-form";
+import { homeLabel } from "@/lib/format/home-label";
 
 export function WriteOffPanel({ page, retained, actorId, afterId, invalid }: {
   page: WriteOffPage; retained: URLSearchParams; actorId: string | null; afterId: string | null; invalid: boolean;
@@ -22,7 +23,7 @@ export function WriteOffPanel({ page, retained, actorId, afterId, invalid }: {
           This write-off selection is unavailable. <Link href={href()} className="font-medium underline">Start from the first write-off page</Link>
         </p> : page.selected && page.organizationId ? <div className="space-y-3 px-5 py-5 sm:px-6">
           <p className="font-semibold">{page.selected.householdName}</p>
-          <p className="text-sm text-muted-foreground">{page.selected.propertyName} · Unit {page.selected.unitCode}{page.selected.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
+          <p className="text-sm text-muted-foreground">{homeLabel(page.selected.propertyName, page.selected.unitCode)}{page.selected.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
           {page.mode === "ready" && !actorId ? <p role="alert" className="text-sm text-muted-foreground">Reopen this page with your signed-in account before writing off a charge.</p> : null}
           <WriteOffChargesForm key={`${page.organizationId}.${page.selected.tenancyId}`} organizationId={page.organizationId}
             actorId={actorId} tenancyId={page.selected.tenancyId} currencyCode={page.selected.currencyCode} disabled={page.mode !== "ready" || !actorId}
@@ -33,7 +34,7 @@ export function WriteOffPanel({ page, retained, actorId, afterId, invalid }: {
             <ul className="divide-y">{page.tenancies.map((tenancy) => <li key={tenancy.tenancyId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
               <div>
                 <p className="font-semibold">{tenancy.householdName}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{tenancy.propertyName} · Unit {tenancy.unitCode}{tenancy.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{homeLabel(tenancy.propertyName, tenancy.unitCode)}{tenancy.tenancyStatus === "closed" ? " · Former tenancy" : ""}</p>
               </div>
               <Button asChild variant="outline" size="sm"><Link href={href({ tenancyId: tenancy.tenancyId })}
                 aria-label={`Write off uncollectible for ${tenancy.householdName}`}>Write off uncollectible</Link></Button>

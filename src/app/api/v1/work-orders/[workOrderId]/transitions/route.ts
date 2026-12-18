@@ -39,6 +39,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ wor
     if (code.includes("EVIDENCE_NOT_AVAILABLE")) return errorResponse("One or more evidence files are unavailable. Remove them and try again.", 422);
     if (code.includes("OWNER_APPROVER_NOT_CONFIGURED")) return errorResponse("Add an active owner interest for this property and try again.", 422);
     if (code.includes("INVALID_COST_AMOUNT")) return errorResponse("Enter a valid actual cost.", 422);
+    if (code.includes("ACTUAL_COST_ALREADY_RECORDED")) return errorResponse("This work order already has an actual cost. Close it without entering another one.", 422);
+    if (code.includes("ACTUAL_COST_NEEDS_APPROVAL")) return errorResponse("This cost is more than the owner approved. Close without a cost, or ask the owner to approve the higher amount first.", 422);
     if (code.includes("WORK_ORDER_COST_CURRENCY_MISMATCH")) return errorResponse("Check the property's accounting book currency before recording the actual cost.", 422);
     if (code.includes("CANCEL_REASON_REQUIRED")) return errorResponse("Explain why the work order is being canceled.", 422);
     if (code.includes("IDEMPOTENCY_CONFLICT")) return errorResponse("This retry no longer matches the original update.", 409);

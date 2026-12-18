@@ -55,6 +55,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ pay
       if (code.includes("CHARGE_OVERALLOCATED") || code.includes("ALLOCATION_CHARGE_NOT_AVAILABLE")) return errorResponse("A selected charge cannot accept that replacement allocation.", 422);
       if (code.includes("ALLOCATION_TOTAL_MISMATCH")) return errorResponse("Replacement allocations must equal the full payment amount.", 422);
       if (code.includes("DUPLICATE_EXTERNAL_REFERENCE")) return errorResponse("That external reference already belongs to another payment.", 409);
+      if (code.includes("UNAPPLIED_CASH_CORRECTION_NOT_SUPPORTED")) return errorResponse("This payment holds or held credit. Apply or reverse that credit on this page, or reverse the whole payment.", 422);
+      if (code.includes("PAYMENT_CASH_STATE_INVALID")) return errorResponse("This payment's applied amounts and credit don't add up. Nothing was reversed; contact support.", 409);
       if (error && rejectedCorrectionSqlStates.has(error.code)) {
         return errorResponse("The correction could not be posted. No financial rows were committed.", 422);
       }

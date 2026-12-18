@@ -6,7 +6,9 @@ export type RentalProperty = {
   subdivision_code: string | null; postal_code: string | null;
   country_code: string; time_zone: string; accounting_book_id: string;
 };
-export type RentalBook = { id: string; name: string; functional_currency_code: string; operating_entity_id?: string };
+export type RentalBook = { id: string; name: string; functional_currency_code: string; operating_entity_id?: string;
+  /** Who the rental account belongs to: the owner a person recognizes, unlike the book's generated name. */
+  entity_name?: string | null };
 export type RentalUnit = { id: string; property_id: string; unit_code: string; unit_type: string | null; bedrooms: number | null; bathrooms: number | null; rental_details: Record<string, unknown> };
 export type RentalTenancy = { id?: string; unit_id: string; possession_start: string; possession_end: string | null; status: string };
 export type RentalWorkspace = {
@@ -60,16 +62,18 @@ export async function getRentalWorkspace(exactUnitId?: string): Promise<RentalWo
     }
     const results = await Promise.all([
       supabase.from("properties").select("id,name,address_line1,locality,subdivision_code,postal_code,country_code,time_zone,accounting_book_id").eq("organization_id", org).is("archived_at", null).neq("status", "archived").order("name"),
-      supabase.from("accounting_books").select("id,name,functional_currency_code").eq("organization_id", org).eq("status", "open").order("name"),
+      supabase.from("accounting_books").select("id,name,functional_currency_code,operating_entity_id").eq("organization_id", org).eq("status", "open").order("name"),
       supabase.from("units").select("id,property_id,unit_code,unit_type,bedrooms,bathrooms,rental_details").eq("organization_id", org).is("archived_at", null).eq("operational_status", "active").order("unit_code"),
       supabase.from("tenancies").select("unit_id,possession_start,possession_end,status").eq("organization_id", org)
         .in("status", ["active", "scheduled", "notice_given", "move_out_in_progress"]).order("possession_start"),
+      supabase.from("operating_entities").select("id,display_name").eq("organization_id", org),
     ]);
     if (results.some((result) => result.error)) return { ...empty, mode: "error" };
+    const entityNames = new Map((results[4].data ?? []).map((row) => [String(row.id), String(row.display_name)]));
     const properties = results[0].data as RentalProperty[];
     const propertyIds = new Set(properties.map((property) => property.id));
     return { mode: "ready", organization: context.active, actorId: auth.user.id,
-      properties, books: results[1].data as RentalBook[],
+      properties, books: (results[1].data as RentalBook[]).map((book) => ({ ...book, entity_name: entityNames.get(String(book.operating_entity_id)) ?? null })),
       units: (results[2].data as RentalUnit[]).filter((unit) => propertyIds.has(unit.property_id)),
       tenancies: (results[3].data ?? []) as RentalTenancy[],
     };

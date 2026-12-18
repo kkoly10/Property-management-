@@ -322,3 +322,40 @@ tenancies but also required the household membership to have started, so every r
 got PROPERTY_SCOPE_DENIED right after "Invite your renters". It now also accepts a member of a scheduled
 tenancy whose membership begins by possession, the same people `get_resident_move_in_checklist` serves.
 Property scope, email and replay rules are unchanged. Test: `scripts/validate-future-renter-invite.mjs`.
+
+## Friction fixes from the customer walkthroughs (20261219050000)
+
+- **Messaging before move-in, under the landlord's name.** `sync_relationship_conversation` and
+  `validate_conversation_participant` accept a member of a scheduled tenancy whose membership begins by
+  possession, so a renter who accepts before move-in gets the "Resident support" conversation at once. A
+  backfill opens it for renters who accepted earlier. `get_conversation_workspace()`,
+  `get_relationship_conversation_workspace()` and `get_conversation_detail(uuid)` label the team with
+  `organizations.display_name` instead of "Property management".
+- **Check and cash payments hold what is not applied as credit.** `record_manual_payment` takes 0–100
+  allocations whose total may be below the amount (`ALLOCATION_TOTAL_EXCEEDS_PAYMENT` above it) and accepts
+  scheduled tenancies. The remainder is credited to 2010 on the payment journal, which names the payment in
+  `unapplied_payment_id` (journal and payment are written in one statement because each references the
+  other). `transition_unapplied_rent_cash`, `get_payment_detail`, the payment summary and the register no
+  longer limit credit to online payments. `reverse_or_correct_payment` reverses DR 1100 (what is applied) +
+  DR 2010 (credit still held), checks they add up to the amount (`PAYMENT_CASH_STATE_INVALID`), and refuses
+  an allocation swap on a payment that ever held credit (`UNAPPLIED_CASH_CORRECTION_NOT_SUPPORTED`). The
+  receipt counts both legs of a reversal. The record form uploads the check or receipt inline
+  (`payment_evidence`, property parent) through `src/lib/documents/upload-client.ts`.
+- **Close with the actual cost.** `transition_work_order('close')` stores `p_actual_cost_minor` when none is
+  recorded (`ACTUAL_COST_ALREADY_RECORDED` otherwise). A cost above the owner threshold, or on a job that
+  needed approval, must be covered by the approved round (`ACTUAL_COST_NEEDS_APPROVAL`); closing never
+  opens a round. Technicians still cannot enter a cost.
+- **No stale approval email.** Trigger `owner_approval_decided_cancel_email` cancels queued or failed
+  `owner_approval_requested` jobs (`last_error='APPROVAL_DECIDED'`) when the request leaves `pending`.
+
+Tests: `scripts/validate-friction-fixes.mjs`, plus close-with-cost rules in
+`scripts/validate-maintenance-technician.mjs` and the email cancel in
+`scripts/validate-request-photos-and-visit-mail.mjs`.
+
+Screen-only fixes in the same change: home labels drop the "Unit" prefix for named spaces and the repeat
+when a whole home is named like its property (`src/lib/format/home-label.ts`); resident contact copy no
+longer mentions a leasing office; the completion photo is marked required up front; "Prepare lease"
+continues to e-signing; agreement pages link to a preset upload in Documents with a way back;
+"Resume pending setup" shows only when there is one; listings start from the setup's utilities and parking
+notes; rental accounts are named after their owner; a sign-in network timeout returns 503 instead of
+"Sign in with the invited email address".

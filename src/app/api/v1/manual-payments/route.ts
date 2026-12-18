@@ -54,6 +54,7 @@ export async function POST(request: Request) {
       if (code.includes("CHARGE_OVERALLOCATED") || code.includes("ALLOCATION_CHARGE_NOT_AVAILABLE")) return errorResponse("A selected charge is already paid or cannot accept that allocation.", 422);
       if (code.includes("PARTIAL_PAYMENT_NOT_ACCEPTED")) return errorResponse("This tenancy is set to refuse partial payments. Record the full amount due today, or change the tenancy's payment rules first.", 422);
       if (code.includes("ALLOCATION_TOTAL_MISMATCH")) return errorResponse("Allocations must equal the payment amount.", 422);
+      if (code.includes("ALLOCATION_TOTAL_EXCEEDS_PAYMENT")) return errorResponse("The amounts applied to charges add up to more than the payment.", 422);
       if (code.includes("INVALID_RECEIVED_AT")) return errorResponse("The received date and time can't be in the future.", 422);
       if (error && rejectedPaymentSqlStates.has(error.code)) {
         return errorResponse("The payment could not be recorded. No financial rows were committed.", 422);

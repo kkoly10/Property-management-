@@ -33,8 +33,13 @@ describe("recordManualPaymentSchema", () => {
     expect(recordManualPaymentSchema.safeParse(payment).success).toBe(true);
   });
 
-  it("rejects mismatched and duplicate allocations", () => {
-    expect(recordManualPaymentSchema.safeParse({ ...payment, amountMinor: 86000 }).success).toBe(false);
+  it("accepts a prepayment or a payment larger than what it is applied to", () => {
+    expect(recordManualPaymentSchema.safeParse({ ...payment, allocations: [] }).success).toBe(true);
+    expect(recordManualPaymentSchema.safeParse({ ...payment, amountMinor: 86000 }).success).toBe(true);
+  });
+
+  it("rejects allocations above the payment and duplicate allocations", () => {
+    expect(recordManualPaymentSchema.safeParse({ ...payment, amountMinor: 84000 }).success).toBe(false);
     expect(recordManualPaymentSchema.safeParse({ ...payment, amountMinor: 170000, allocations: [payment.allocations[0], payment.allocations[0]] }).success).toBe(false);
   });
 

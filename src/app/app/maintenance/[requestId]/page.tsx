@@ -33,7 +33,21 @@ import { VendorSettlementPanel } from "@/components/operations/vendor-settlement
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { ResidentNotePanel } from "./resident-note-panel";
 import { WorkOrderActions } from "./work-order-actions";
+
+/** Mirrors the completion command: photos are required unless the organization set the rule to false. */
+async function completionEvidenceRequired(organizationId: string | null) {
+  if (!organizationId) return true;
+  try {
+    const { data } = await (await createClient()).from("organizations").select("settings").eq("id", organizationId).maybeSingle();
+    const value = (data?.settings as Record<string, unknown> | null | undefined)?.work_order_completion_evidence_required;
+    return value !== false && value !== "false";
+  } catch {
+    // Unreadable settings: show the stricter rule; the command still decides.
+    return true;
+  }
+}
 import { WorkOrderApprovalPanel } from "./work-order-approval-panel";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -62,10 +76,11 @@ export default async function OperatorMaintenanceDetailPage({
   const exactWorkOrderId = queueRecordId(query.workOrder)?.toLowerCase();
   const requestId = hasExactWorkOrder ? queueRecordId(pathRequestId)?.toLowerCase() : pathRequestId;
   if (!requestId || (hasExactWorkOrder && (!organizationId || !exactWorkOrderId))) notFound();
-  const [detail, directory, vendorAccess] = await Promise.all([
+  const [detail, directory, vendorAccess, evidenceRequired] = await Promise.all([
     getOperatorWorkOrderDetail(organizationId, requestId),
     getOperatorVendorDirectory(organizationId),
     getVendorDirectoryAccess(organizationId),
+    completionEvidenceRequired(organizationId),
   ]);
 
   if (detail.mode === "ready" && !detail.item) notFound();
@@ -175,7 +190,7 @@ export default async function OperatorMaintenanceDetailPage({
           </Link>
         }
         title={item.title}
-        description={`${item.propertyName} · Unit ${item.unitCode} · ${categoryLabel(item.category)}`}
+        description={`${homeLabel(item.propertyName, item.unitCode)} · ${categoryLabel(item.category)}`}
         meta={`Reported ${formatWorkOrderVisitTime(item.createdAt, item.propertyTimeZone)}`}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -312,6 +327,8 @@ export default async function OperatorMaintenanceDetailPage({
                 version={workOrder.version}
                 disabled={detail.mode !== "ready"}
                 technician={technician}
+                evidenceRequired={evidenceRequired}
+                costRecorded={workOrder.actualCostMinor !== null}
               /> : null}
               {(canManage || technician) && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) ? (
                 <ResidentNotePanel key={`note:${workOrder.workOrderId}:${workOrder.residentNote ?? ""}`}

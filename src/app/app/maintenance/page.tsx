@@ -21,6 +21,7 @@ import { getOperatorMaintenanceWorkspace, responsibleLabel, workOrderAssignee, t
 import { getActiveOrganizationId, getOrganizationContext } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import type { Metadata } from "next";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +48,7 @@ function queueItem(item: OperatorMaintenanceItem): OperatorAttentionItem {
     priority: priority(item.officialPriority),
     meta: (
       <>
-        {item.propertyName} · Unit {item.unitCode} · {categoryLabel(item.category)}
+        {homeLabel(item.propertyName, item.unitCode)} · {categoryLabel(item.category)}
         <span aria-hidden="true"> · </span>
         {item.description}
         <span aria-hidden="true"> · </span>
@@ -204,7 +205,7 @@ export default async function OperatorMaintenancePage({
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold tracking-[-0.01em] group-hover:text-primary">{item.title}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{item.propertyName} · Unit {item.unitCode}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{homeLabel(item.propertyName, item.unitCode)}</p>
                       </div>
                       <Badge variant={workOrder.status === "completed" || workOrder.status === "closed" ? "success" : "info"}>
                         {label(workOrder.status)}
@@ -251,7 +252,7 @@ export default async function OperatorMaintenancePage({
                     <div className="min-w-0">
                       <p className="font-semibold tracking-[-0.01em]">{item.title}</p>
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                        {item.propertyName} · Unit {item.unitCode}
+                        {homeLabel(item.propertyName, item.unitCode)}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">{item.publicReference} · {categoryLabel(item.category)}</p>
                     </div>
@@ -301,7 +302,7 @@ export default async function OperatorMaintenancePage({
                       <p className="mt-1 text-xs text-muted-foreground">{item.publicReference} · {categoryLabel(item.category)}</p>
                       {/* Shown only while the Property and Official columns are collapsed, so the
                           same facts are never announced twice. */}
-                      <p className="mt-1 text-xs text-muted-foreground @xl:hidden">{item.propertyName} · Unit {item.unitCode}</p>
+                      <p className="mt-1 text-xs text-muted-foreground @xl:hidden">{homeLabel(item.propertyName, item.unitCode)}</p>
                       <p className="mt-1 text-xs font-medium text-foreground @xl:hidden">Priority: {label(item.officialPriority)}</p>
                     </td>
                     <td className="hidden px-4 py-4 @xl:table-cell">

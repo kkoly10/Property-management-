@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getResidentPaymentReceipts } from "@/lib/data/resident-payment-receipts";
-import { residentHomeCopy, residentHomePaymentStatus } from "../resident-home-copy";
+import { residentHomePaymentStatus } from "../resident-home-copy";
 import { receiptCopy, receiptHistoryPath, receiptLanguageHref } from "./receipt-presentation";
 import { localizedTitle } from "@/lib/page-title";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const generateMetadata = localizedTitle("Receipts", "Recibos");
 
@@ -56,7 +57,7 @@ export default async function ResidentReceiptsPage({ searchParams }: {
                 className="group flex flex-wrap items-center justify-between gap-4 px-5 py-4 hover:bg-[var(--brand-subtle)]">
                 <div className="min-w-0 break-words">
                   <p className="font-semibold group-hover:text-primary">{receipt.publicReference}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{receipt.propertyName} · {residentHomeCopy[locale].unit(receipt.unitCode)}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{homeLabel(receipt.propertyName, receipt.unitCode, locale)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {receipt.receivedAt ? <time dateTime={receipt.receivedAt}>{date.format(new Date(receipt.receivedAt))} UTC</time> : copy.dateUnavailable}
                   </p>

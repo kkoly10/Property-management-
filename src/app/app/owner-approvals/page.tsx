@@ -9,6 +9,7 @@ import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { ApprovalStatus, approvalsPath, approvalTypeLabel, formatApprovalAmount } from "./approval-display";
 import type { Metadata } from "next";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,7 @@ export default async function OperatorOwnerApprovalsPage({ searchParams }: {
                 <div className="min-w-0">
                   <p className="font-semibold group-hover:text-primary">{item.workOrderReference} · {approvalTypeLabel(item.approvalType)}</p>
                   <p className="mt-1 break-words text-sm text-muted-foreground">
-                    {item.ownerName} · {item.propertyName}{item.unitCode ? ` · Unit ${item.unitCode}` : ""}
+                    {item.ownerName} · {homeLabel(item.propertyName, item.unitCode)}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <ApprovalStatus status={item.status} />

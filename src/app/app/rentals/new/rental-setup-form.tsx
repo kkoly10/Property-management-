@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { homeownerRentalSchema, rentalOperationKeySchema, spaceTypes, type HomeownerRentalInput } from "@/lib/validation/homeowner-rental";
-import type { RentalWorkspace } from "@/lib/data/homeowner-rentals";
+import type { RentalBook, RentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { suggestedPropertyTimeZone } from "@/lib/organization/operating-geography";
 import { rentalSetupFirstActions, type RentalSetupDraft } from "@/lib/validation/inventory-setup";
 import type { ZodIssue } from "zod";
@@ -30,6 +30,19 @@ function Field({ name, label, required = false, defaultValue, maxLength = 200, f
 }) {
   return <div className="space-y-2"><Label htmlFor={name}>{label}</Label><Input id={name} name={name} required={required} defaultValue={defaultValue} maxLength={maxLength} {...feedback} /></div>;
 }
+/** Names a rental account after its owner ("Pat Rivera · USD"), not after the first home it was made for. */
+function rentalAccountLabel(book: RentalBook, books: RentalBook[]) {
+  const owner = book.entity_name?.trim();
+  if (!owner) return `${book.name} · ${book.functional_currency_code}`;
+  const shared = books.filter((other) => other.entity_name?.trim() === owner && other.functional_currency_code === book.functional_currency_code).length > 1;
+  return `${owner} · ${book.functional_currency_code}${shared ? ` · ${book.name}` : ""}`;
+}
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
 function readAttempt(storageKey: string, organizationId: string, invalidMessage: string): Attempt | null {
   const raw = sessionStorage.getItem(storageKey);
   if (!raw) return null;
@@ -83,6 +96,9 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
   const disabled = workspace.mode !== "ready" || !workspace.actorId || !workspace.organization;
   const organizationId = workspace.organization?.organizationId ?? "";
   const storageKey = `crecy:rental-setup:${workspace.actorId}:${organizationId}`;
+  // Offer "Resume pending setup" only when this browser tab actually holds an unconfirmed attempt.
+  const hasPendingAttempt = useSyncExternalStore(subscribeToStorage,
+    () => sessionStorage.getItem(storageKey) !== null, () => false);
   const text = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
   const feedback = (name: string): FieldFeedback => name === invalidField
     ? { "aria-invalid": true, "aria-describedby": "rental-setup-error" } : {};
@@ -206,7 +222,7 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
     {disabled && <p className="rounded-lg border p-4 text-sm">{copy.preview}</p>}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-muted-foreground">{copy.privateSetup}</p>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || pending} onClick={restore}>{copy.resume}</Button>
+      {hasPendingAttempt && !review ? <Button type="button" variant="ghost" size="sm" disabled={disabled || pending} onClick={restore}>{copy.resume}</Button> : null}
     </div>
     <fieldset disabled={pending || !!review} className="min-w-0 space-y-7">
       {!workspace.units.length ? (
@@ -263,7 +279,7 @@ export function RentalSetupForm({ workspace, draft, operationKey, locale = "en-U
           <Label htmlFor="rentalAccount">{copy.account}</Label>
           <NativeSelect id="rentalAccount" name="bookId" value={bookId} onChange={(event) => setBookId(event.target.value)} {...feedback("rentalAccount")}>
             <option value="">{copy.newAccount}</option>
-            {workspace.books.map((book) => <option key={book.id} value={book.id}>{book.name} · {book.functional_currency_code}</option>)}
+            {workspace.books.map((book) => <option key={book.id} value={book.id}>{rentalAccountLabel(book, workspace.books)}</option>)}
           </NativeSelect>
         </div>}
         {!bookId && <div className="grid gap-4 sm:grid-cols-2">

@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { unitLabel } from "@/lib/format/home-label";
 
 const english = {
   welcome: "Welcome home.",
@@ -10,7 +11,7 @@ const english = {
   request: (id: string) => `Request ${id}.`,
   inspections: "Condition inspections",
   moveOut: "Moving out and your deposit",
-  unit: (code: string) => `Unit ${code}`,
+  unit: (code: string) => unitLabel(code, "en-US"),
   demoCommunity: "Demo community",
   home: "Your home",
   documents: "Documents",
@@ -68,7 +69,7 @@ export const residentHomeCopy: Record<AuthEntryLocale, typeof english> = {
     request: (id) => `Referencia de la solicitud ${id}.`,
     inspections: "Inspecciones del estado de la vivienda",
     moveOut: "Mudanza y tu depósito",
-    unit: (code) => `Unidad ${code}`,
+    unit: (code) => unitLabel(code, "es-MX"),
     demoCommunity: "Comunidad de muestra",
     home: "Tu hogar",
     documents: "Documentos",

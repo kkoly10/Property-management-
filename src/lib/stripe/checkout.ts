@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { homeLabel } from "@/lib/format/home-label";
 
 export type DirectChargeCheckoutInput = {
   providerAccountId: string;
@@ -42,7 +43,7 @@ export function buildDirectChargeCheckoutRequest(input: DirectChargeCheckoutInpu
       line_items: [{ quantity: 1, price_data: {
         currency: input.currencyCode.toLowerCase(),
         unit_amount: input.amountMinor,
-        product_data: { name: `Rent payment · ${input.propertyName}, Unit ${input.unitCode}` },
+        product_data: { name: `Rent payment · ${homeLabel(input.propertyName, input.unitCode, "en-US", ", ")}` },
       } }],
       metadata,
       payment_intent_data: { metadata, description: `Crecy rent payment ${input.paymentId}` },

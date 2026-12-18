@@ -6,7 +6,7 @@ import { StandaloneAgreementIssueForm } from "./standalone-agreement-issue-form"
 import { resolveStandaloneAgreementSources, standaloneAgreementSourceRequest } from "./standalone-agreement-sources";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => "/app/agreements/test-agreement" }));
 vi.mock("@/lib/agreements/actions", () => ({
   issueAgreementAction: vi.fn(), issueApplicationAgreementAction: vi.fn(),
   closeAgreementAction: vi.fn(), resendAgreementInvitationAction: vi.fn(), signAgreementAction: vi.fn(),

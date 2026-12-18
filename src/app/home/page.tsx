@@ -28,6 +28,7 @@ import { getConversationWorkspace } from "@/lib/data/messaging";
 import { getResidentMoveInChecklist } from "@/lib/data/resident-move-in";
 import { portalHref } from "@/lib/portal-href";
 import { recipientAnnouncementCopy, recipientAnnouncementHref } from "@/components/crecy/recipient-announcement-links";
+import { homeLabel, unitPart } from "@/lib/format/home-label";
 import { residentHomeCopy, residentHomePaymentStatus } from "./resident-home-copy";
 import { receiptHistoryPath, receiptLanguageHref } from "./receipts/receipt-presentation";
 import { localizedTitle } from "@/lib/page-title";
@@ -134,7 +135,7 @@ export default async function ResidentHomePage({ searchParams }: {
             <LivingCommunityIdentity
               title={community?.displayName ?? home.propertyName}
               subtitle={[
-                copy.unit(home.unitCode),
+                unitPart(home.propertyName, home.unitCode, locale),
                 community?.publicAddressText,
               ].filter(Boolean).join(" · ")}
               media={community?.heroImageUrl ? (
@@ -236,7 +237,7 @@ export default async function ResidentHomePage({ searchParams }: {
             <ul className="mt-2 divide-y">
               {pastTenancies.map((item) => (
                 <li key={item.tenancyId} className="flex items-center justify-between gap-4 py-2 text-sm">
-                  <span>{item.propertyName} · {copy.unit(item.unitCode)}</span>
+                  <span>{homeLabel(item.propertyName, item.unitCode, locale)}</span>
                   <span data-financial-value>{money(item.balanceMinor, item.currencyCode, locale)}</span>
                 </li>
               ))}

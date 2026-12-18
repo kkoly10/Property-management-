@@ -68,7 +68,10 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
       operation.current = null;
       setUncertain(false);
       setRetryAction(null);
-      if (action !== "close") router.push(`/app/rentals/${unitId}/setup?setupId=${body.setupId}`);
+      // Preparing a lease leads to sending it for e-signing; tenancy setup comes after it is signed. A
+      // landlord who cannot issue agreements (or is taking over) continues in setup as before.
+      if (action === "prepare" && canIssue) router.push(`/app/rentals/${unitId}/applications/${applicationId}/agreement`);
+      else if (action !== "close") router.push(`/app/rentals/${unitId}/setup?setupId=${body.setupId}`);
       router.refresh();
     } catch (caught) {
       const definite = caught instanceof RequestFailure && caught.httpStatus < 500;
@@ -99,16 +102,16 @@ export function ApplicationActions({ organizationId, applicationId, initialVersi
       ) : null}
       {status === "lease_preparation" && canContinue && (disabled || Boolean(busy) || uncertain ? (
         <Button type="button" size="sm" variant="outline" disabled>
-          Continue lease setup
+          {canIssue ? "Set up from a signed lease" : "Continue lease setup"}
         </Button>
       ) : (
         <div className="flex flex-wrap gap-2 md:flex-col md:items-end">
-          <Button asChild size="sm" variant="outline">
-            <Link href={`/app/rentals/${unitId}/setup?applicationId=${applicationId}`}>Continue lease setup</Link>
-          </Button>
-          {canIssue ? <Button asChild size="sm" variant="outline">
-            <Link href={`/app/rentals/${unitId}/applications/${applicationId}/agreement`}>Agreement signing</Link>
+          {canIssue ? <Button asChild size="sm">
+            <Link href={`/app/rentals/${unitId}/applications/${applicationId}/agreement`}>Send lease for e-signing</Link>
           </Button> : null}
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/app/rentals/${unitId}/setup?applicationId=${applicationId}`}>{canIssue ? "Set up from a signed lease" : "Continue lease setup"}</Link>
+          </Button>
         </div>
       ))}
       {status === "lease_preparation" && canTakeOver ? (

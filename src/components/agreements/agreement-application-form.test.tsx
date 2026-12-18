@@ -4,7 +4,7 @@ import { issueApplicationAgreementAction, type AgreementIssueResult } from "@/li
 import { AgreementIssueForm } from "./agreement-forms";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation, usePathname: () => "/app/agreements/test-agreement" }));
 vi.mock("@/lib/agreements/actions", () => ({
   issueApplicationAgreementAction: vi.fn(),
   closeAgreementAction: vi.fn(), signAgreementAction: vi.fn(),

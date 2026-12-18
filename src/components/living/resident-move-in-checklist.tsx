@@ -3,6 +3,7 @@ import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ResidentMoveIn } from "@/lib/data/resident-move-in";
+import { homeLabel } from "@/lib/format/home-label";
 
 const copyByLocale = {
   "en-US": {
@@ -75,7 +76,7 @@ export function ResidentMoveInChecklist({ moveIn, messageHref, locale = "en-US" 
         <CalendarDays aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <div className="min-w-0 space-y-1">
           <h2 id={titleId} className="text-base font-semibold">{copy.title}</h2>
-          <p className="break-words text-sm text-muted-foreground">{moveIn.propertyName} · {copy.unit} {moveIn.unitCode}</p>
+          <p className="break-words text-sm text-muted-foreground">{homeLabel(moveIn.propertyName, moveIn.unitCode, locale)}</p>
         </div>
       </div>
       <dl className="grid gap-3 rounded-lg bg-[var(--brand-subtle)] p-3 text-sm sm:grid-cols-2">

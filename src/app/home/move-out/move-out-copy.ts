@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { unitLabel } from "@/lib/format/home-label";
 
 const english = {
   home: "Home",
@@ -7,7 +8,7 @@ const english = {
   preview: "Move-out details appear here once your Crecy account is connected.",
   unavailable: "Your move-out details are unavailable right now. Refresh to try again.",
   none: "Nothing here yet. When you give notice or your move-out is scheduled, you can add a forwarding address here.",
-  unit: (code: string) => `Unit ${code}`,
+  unit: (code: string) => unitLabel(code, "en-US"),
   movedOut: (date: string) => `Moved out ${date}`,
   moving: (date: string) => `Move-out planned for ${date}`,
   addressTitle: "Forwarding address",
@@ -36,7 +37,7 @@ export const moveOutCopy: Record<AuthEntryLocale, typeof english> = {
     preview: "Los detalles de tu mudanza aparecerán aquí cuando tu cuenta de Crecy esté conectada.",
     unavailable: "Los detalles de tu mudanza no están disponibles por ahora. Actualiza para intentarlo de nuevo.",
     none: "Aún no hay nada aquí. Cuando des aviso o se programe tu salida, podrás agregar aquí una dirección para correspondencia.",
-    unit: (code) => `Unidad ${code}`,
+    unit: (code) => unitLabel(code, "es-MX"),
     movedOut: (date) => `Saliste el ${date}`,
     moving: (date) => `Salida programada para el ${date}`,
     addressTitle: "Dirección para correspondencia",

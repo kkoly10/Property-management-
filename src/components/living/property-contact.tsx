@@ -16,14 +16,14 @@ const propertyContactCopy = {
     call: "Call",
     email: "Email",
     hours: "Office hours",
-    none: "Your property team hasn’t added a phone number or email here yet. Use the contact details in your lease, or ask at the leasing office.",
+    none: "Your property team hasn’t added a phone number or email here yet. Use the phone number or email in your lease.",
   },
   "es-MX": {
     title: "Contacta al equipo de tu propiedad",
     call: "Llamar",
     email: "Correo",
     hours: "Horario de oficina",
-    none: "El equipo de tu propiedad todavía no agregó un teléfono o correo aquí. Usa los datos de contacto de tu contrato o pregunta en la oficina de administración.",
+    none: "El equipo de tu propiedad todavía no agregó un teléfono o correo aquí. Usa el teléfono o correo que aparece en tu contrato.",
   },
 } satisfies Record<AuthEntryLocale, Record<string, string>>;
 

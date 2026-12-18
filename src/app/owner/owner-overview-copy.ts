@@ -1,4 +1,5 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { unitLabel } from "@/lib/format/home-label";
 
 const english = {
   portal: "Owner portal",
@@ -40,7 +41,7 @@ const english = {
   pendingCount: (count: number) => `${count} pending approval${count === 1 ? "" : "s"}`,
   noDecisions: "No pending owner decisions",
   viewApprovals: "View approvals",
-  unit: (code: string) => `Unit ${code}`,
+  unit: (code: string) => unitLabel(code, "en-US"),
   pending: "Pending",
   review: "Review",
   nothingToApprove: "Nothing needs approval",
@@ -110,7 +111,7 @@ export const ownerOverviewCopy: Record<AuthEntryLocale, typeof english> = {
     pendingCount: (count) => count === 1 ? "1 aprobación pendiente" : `${count} aprobaciones pendientes`,
     noDecisions: "No hay decisiones pendientes",
     viewApprovals: "Ver aprobaciones",
-    unit: (code) => `Unidad ${code}`,
+    unit: (code) => unitLabel(code, "es-MX"),
     pending: "Pendiente",
     review: "Revisar",
     nothingToApprove: "No hay solicitudes por aprobar",

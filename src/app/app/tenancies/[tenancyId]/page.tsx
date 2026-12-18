@@ -12,6 +12,7 @@ import { tenancyChargeTypeLabels, tenancyLedgerSchema, tenancyPaymentRulesSchema
 import { formatDay, formatMinor } from "@/lib/tenancies/charge-money";
 import { AddChargeForm, PaymentRulesForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
 import type { Metadata } from "next";
+import { homeLabel } from "@/lib/format/home-label";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Tenancy" };
@@ -77,7 +78,7 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">{ledger.householdName}</h1>
-        <p className="mt-1 text-muted-foreground">{ledger.propertyName} · Unit {ledger.unitCode}</p>
+        <p className="mt-1 text-muted-foreground">{homeLabel(ledger.propertyName, ledger.unitCode)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={ledger.tenancyStatus === "active" ? "success" : "neutral"}>{STATUS_LABELS[ledger.tenancyStatus]}</Badge>
