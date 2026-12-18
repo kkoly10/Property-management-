@@ -8,10 +8,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { getOperatorConversationPage, operatorConversationCursor, operatorConversationView } from "@/lib/data/messaging";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 const path = "/app/messages";
 const filters = [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "history", label: "History" }];
+
+export const metadata: Metadata = { title: "Messages" };
 
 export default async function OperatorMessagesPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

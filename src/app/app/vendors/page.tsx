@@ -8,10 +8,13 @@ import { getOperatorVendorManagementPage, vendorDirectoryViews } from "@/lib/dat
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { CreateVendorForm } from "./create-vendor-form";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
 const vendorDirectoryPath = "/app/vendors";
+
+export const metadata: Metadata = { title: "Vendors" };
 
 export default async function OperatorVendorsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

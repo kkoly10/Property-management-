@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleAlert, FileSignature, Mail, Phone, Users } from "lucide-react";
 import { QueueFilters } from "@/components/crecy/queue-navigation";
@@ -6,10 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getResidentDirectory, parseResidentDirectoryCursor, residentDirectoryViews } from "@/lib/data/leasing";
+import { queueRecordId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { InviteResidentButton } from "./invite-resident-button";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Residents" };
 
 const path = "/app/residents";
 
@@ -21,9 +25,12 @@ export default async function ResidentsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [organizationId, query] = await Promise.all([getActiveOrganizationId(), searchParams]);
-  const view = residentDirectoryViews.find((option) => option === query.view) ?? "all";
-  const after = parseResidentDirectoryCursor(query.after, view);
-  const directory = await getResidentDirectory(organizationId, { view, after });
+  // `?tenancy=` narrows the list to one lease: where "Invite residents" lands right after recording it.
+  // The directory read does not page within one tenancy, so a cursor is ignored there.
+  const tenancyId = queueRecordId(query.tenancy);
+  const view = tenancyId ? "all" : residentDirectoryViews.find((option) => option === query.view) ?? "all";
+  const after = tenancyId ? null : parseResidentDirectoryCursor(query.after, view);
+  const directory = await getResidentDirectory(organizationId, tenancyId ? { view, after, tenancyId } : { view, after });
   const invalidCursor = Boolean(query.after && !after) || directory.invalidCursor;
   const firstPage = { pathname: path, query: { view } };
   const next = directory.next;
@@ -36,24 +43,27 @@ export default async function ResidentsPage({ searchParams }: {
   return <div className="mx-auto max-w-7xl space-y-6">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary">Resident operations</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-[-0.035em]">Residents</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Current and scheduled resident relationships across your property scope.</p>
+        <h1 className="text-3xl font-semibold tracking-[-0.035em]">Residents</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Everyone living in, or about to move into, the properties you manage.</p>
       </div>
-      <Button asChild><Link href="/app/leases/record"><FileSignature aria-hidden="true" className="h-4 w-4" />Record existing lease</Link></Button>
+      <Button asChild><Link href="/app/leases/record"><FileSignature aria-hidden="true" className="h-4 w-4" />Record a lease</Link></Button>
     </div>
     {directory.mode === "setup" ? <Alert variant="info">
       <CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>Directory preview</AlertTitle>
       <AlertDescription>This sample shows the resident directory until Supabase is connected.</AlertDescription>
     </Alert> : null}
     {directory.mode === "error" ? <Alert variant="destructive">
-      <CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>Residents unavailable</AlertTitle>
-      <AlertDescription>{directory.requestId ? `Refresh and try again. Request ${directory.requestId}.` : "Select a workspace to view residents."}</AlertDescription>
+      <CircleAlert aria-hidden="true" className="h-5 w-5" /><AlertTitle>We couldn&apos;t load your residents</AlertTitle>
+      <AlertDescription>{organizationId ? "Refresh the page to try again." : "Choose a workspace to see its residents."}</AlertDescription>
     </Alert> : <Card>
       <CardHeader className="border-b">
         <CardTitle>Resident directory</CardTitle>
-        <CardDescription>Each row shows a resident in a specific tenancy.</CardDescription>
-        <QueueFilters path={path} view={view} filters={filters} />
+        <CardDescription>{tenancyId
+          ? "Showing the residents on one lease. Send each person an invitation so they can use their resident account."
+          : "Each row is one person on one lease."}</CardDescription>
+        {tenancyId
+          ? <Link className="w-fit text-sm font-semibold text-primary hover:underline" href={firstPage}>Show all residents</Link>
+          : <QueueFilters path={path} view={view} filters={filters} />}
       </CardHeader>
       <CardContent className="p-0">
         {invalidCursor ? <Alert variant="info" className="m-5">

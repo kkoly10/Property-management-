@@ -18,7 +18,7 @@ export function UnitForm({ organizationId, propertyId }: { organizationId: strin
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="propertyId" value={propertyId} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      {state.status === "error" ? <Alert variant="destructive"><AlertCircle className="h-5 w-5" /><AlertTitle>Unit not created</AlertTitle><AlertDescription>{state.message}{state.requestId ? ` Request ${state.requestId}.` : ""}</AlertDescription></Alert> : null}
+      {state.status === "error" ? <Alert variant="destructive"><AlertCircle className="h-5 w-5" /><AlertTitle>Unit not created</AlertTitle><AlertDescription>{state.message}</AlertDescription></Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <div><Label htmlFor="unitCode">Unit code</Label><Input id="unitCode" name="unitCode" className="mt-2" placeholder="101" required /><FieldError messages={state.fieldErrors?.unitCode} /></div>
         <div><Label htmlFor="unitType">Unit type</Label><Input id="unitType" name="unitType" className="mt-2" placeholder="Apartment" /></div>

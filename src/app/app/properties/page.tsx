@@ -8,10 +8,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { getPortfolioState, propertyRegisterViews } from "@/lib/data/portfolio";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
 const propertiesPath = "/app/properties";
+
+export const metadata: Metadata = { title: "Properties" };
 
 export default async function PropertiesPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

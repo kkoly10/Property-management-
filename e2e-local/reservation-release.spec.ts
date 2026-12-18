@@ -123,8 +123,7 @@ test("an owner releases an unfunded no-show with MFA and retains the signed pack
       expect(receipt).toMatchObject({ possessionStatus: "scheduled", signedDocumentVersionId: fixture.pdf.versionId });
       await expect(page.getByText("Tenancy scheduled", { exact: true })).toBeVisible();
       await publicListing(404);
-      await page.getByRole("link", { name: "Tenancy closeout" }).click();
-      await page.getByRole("link", { name: "Move-in handover" }).click();
+      await page.getByRole("link", { name: "Record move-in" }).click();
       await expect(page).toHaveURL(`/app/tenancies/${receipt.tenancyId}/move-in`);
       return receipt;
     });

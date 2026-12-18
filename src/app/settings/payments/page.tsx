@@ -14,6 +14,7 @@ import { redirect } from "next/navigation";
 import { hasStripeConnectConfiguration } from "@/lib/stripe/connect";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,8 @@ async function verifiedActorId() {
 }
 
 type QueryValue = string | string[];
+
+export const metadata: Metadata = { title: "Rent payments" };
 
 export default async function PaymentSettingsPage({ searchParams }: {
   searchParams: Promise<{ workspace?: QueryValue; entity?: QueryValue; lang?: QueryValue; stripe?: QueryValue }>;

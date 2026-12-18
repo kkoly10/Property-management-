@@ -6,8 +6,13 @@ import { authEntryLocale, onboardingEntryPath, pricingReviewPath } from "@/lib/a
 import { customerPathFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { setupPricingLabel, WORKSPACE_SETUP_COPY, workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { getSetupOrganization, getSignupPricingIntent } from "@/lib/organization/setup";
+import { localizedTitle } from "@/components/auth/page-title";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Continue setting up", "es-MX": "Continúa la configuración" }, searchParams);
+}
 
 export default async function ContinueSignupPage({
   searchParams,

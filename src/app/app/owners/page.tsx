@@ -11,6 +11,7 @@ import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { CreateOwnerForm } from "./create-owner-form";
 import { getVerifiedOwnerReviewActorId } from "./review-actor";
 import { OwnershipSetupNotice, readOwnershipSetupGuide, type OwnershipSetupQuery } from "./ownership-setup-guide";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 const path = "/app/owners";
@@ -19,6 +20,8 @@ const filters = [
   { value: "active", label: "Active" },
   { value: "history", label: "Inactive or archived" },
 ] as const satisfies ReadonlyArray<{ value: OperatorOwnerView; label: string }>;
+
+export const metadata: Metadata = { title: "Owners" };
 
 export default async function OperatorOwnersPage({ searchParams }: { searchParams: Promise<OwnershipSetupQuery & { view?: string; after?: string }> }) {
   const [organizationId, params] = await Promise.all([getActiveOrganizationId(), searchParams]);

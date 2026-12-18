@@ -14,6 +14,7 @@ import { UnitForm } from "@/app/app/properties/unit-form";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
+import { TenancyActions } from "@/components/app/tenancy-actions";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,7 @@ import { getPropertyWorkspace, propertyTenancyViews, type PropertyWorkspaceTenan
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { ScheduledReservationStart } from "./scheduled-reservation-start";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +70,8 @@ function SectionPages({ section, first, next }: { section: string; first: LinkPr
   </nav>;
 }
 
+export const metadata: Metadata = { title: "Property" };
+
 export default async function PropertyWorkspacePage({
   params,
   searchParams,
@@ -95,8 +99,8 @@ export default async function PropertyWorkspacePage({
     return (
       <Alert variant="destructive">
         <CircleAlert aria-hidden="true" className="h-5 w-5" />
-        <AlertTitle>Property unavailable</AlertTitle>
-        <AlertDescription>Refresh and try again. Request {result.requestId}.</AlertDescription>
+        <AlertTitle>We couldn&apos;t load this property</AlertTitle>
+        <AlertDescription>Refresh the page to try again.</AlertDescription>
       </Alert>
     );
   }
@@ -196,7 +200,7 @@ export default async function PropertyWorkspacePage({
         <Alert className="border-[#abefc6] bg-[#ecfdf3] text-success">
           <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>Unit added</AlertTitle>
-          <AlertDescription>The active-unit usage meter and audit timeline were updated in the same transaction.</AlertDescription>
+          <AlertDescription>It now appears in the unit list below and counts toward your plan&apos;s units.</AlertDescription>
         </Alert>
       ) : null}
 
@@ -223,7 +227,7 @@ export default async function PropertyWorkspacePage({
         <div className="space-y-6">
           <WorkspacePanel
             title="Property foundation"
-            description="The accounting and jurisdiction anchors inherited by leases, payments, and reports."
+            description="The address, books and local rules this property's leases, payments and reports use."
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
@@ -270,7 +274,7 @@ export default async function PropertyWorkspacePage({
                 <Alert variant="destructive">
                   <CircleAlert aria-hidden="true" className="h-5 w-5" />
                   <AlertTitle>Resident portal settings unavailable</AlertTitle>
-                  <AlertDescription>Refresh and try again. Request {livingCommunity.requestId}.</AlertDescription>
+                  <AlertDescription>Refresh the page to try again.</AlertDescription>
                 </Alert>
               ) : null}
               {livingCommunity.mode === "setup" ? (
@@ -293,7 +297,7 @@ export default async function PropertyWorkspacePage({
 
           <WorkspacePanel
             title="Units"
-            description="Operational status, recorded handovers, and scheduled starts."
+            description="Each unit, who lives there, and when keys were handed over."
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
@@ -370,7 +374,7 @@ export default async function PropertyWorkspacePage({
               ) : (
                 <EmptyState
                   title="No units yet"
-                  description="Add the first operational unit from the property controls."
+                  description="Add the first apartment, room or other space with the Add a unit form."
                 />
               )}
               <SectionPages section="Unit"
@@ -381,7 +385,7 @@ export default async function PropertyWorkspacePage({
 
           <WorkspacePanel
             title="Residents & leases"
-            description="Recorded lease terms, tenancy status, and physical handover."
+            description="Lease dates, rent and move-in for each household."
             bodyClassName="p-0"
             className="scroll-mt-28"
           >
@@ -418,9 +422,7 @@ export default async function PropertyWorkspacePage({
                           {rent(tenancy.rentAmountMinor, tenancy.currencyCode)}
                         </p>
                       </div>
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={`/app/tenancies/${tenancy.id}/closeout`}>View closeout</Link>
-                      </Button>
+                      <TenancyActions tenancyId={tenancy.id} status={tenancy.status} canManage={property.canManageLeases} />
                     </li>)}
                   </ul>
                 ) : (
@@ -444,7 +446,7 @@ export default async function PropertyWorkspacePage({
         {property.canManageProperty ? <aside className="h-fit xl:sticky xl:top-28">
           <WorkspacePanel
             title="Add a unit"
-            description="Plan-checked, idempotent, audited, and property-scoped."
+            description="Add an apartment, room or other space you rent out at this property."
             bodyClassName="p-5 sm:p-6"
           >
             <UnitForm organizationId={property.organizationId} propertyId={property.id} />

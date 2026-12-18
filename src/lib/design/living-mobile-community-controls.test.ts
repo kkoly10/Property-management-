@@ -87,7 +87,7 @@ describe("Crecy Living mobile login and operator controls", () => {
     // Settings, Team access, Notifications, Privacy requests, Help and the organization switcher
     // lived only inside the `lg:flex` sidebar, so on a phone they could not be reached at any number
     // of taps. Each one has to survive in the phone sheet.
-    for (const destination of ["/settings/payments", "/settings/team", "/settings/notifications?returnTo=/app", "/settings/privacy?returnTo=/app", "/security"]) {
+    for (const destination of ["\"/settings\"", "/settings/team", "/settings/notifications?returnTo=/app", "/settings/privacy?returnTo=/app", "/security"]) {
       expect(mobileNavigation, `${destination} is unreachable on a phone`).toContain(destination);
     }
     expect(appShell).toContain('variant="sheet"');

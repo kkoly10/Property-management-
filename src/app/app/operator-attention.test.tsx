@@ -121,23 +121,23 @@ it("keeps dashboard filters on reports and labels workspace-wide destinations", 
   expect(services.dashboard).toHaveBeenCalledWith(organizationId, { propertyId, accountingBookId, fromDate, toDate });
   expect(summary.getByText("Leases expiring")).toBeVisible();
   expect(summary.queryByRole("link", { name: /Leases expiring/ })).not.toBeInTheDocument();
-  expect(summary.queryByRole("link", { name: /Units within recorded tenancy dates|Open work orders/ })).not.toBeInTheDocument();
+  expect(summary.queryByRole("link", { name: /Units with a current lease|Open work orders/ })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Workspace payments" })).toHaveAttribute("href", "/app/payments");
   expect(screen.getByRole("link", { name: "All properties" })).toHaveAttribute("href", "/app/properties");
   expect(screen.queryByRole("link", { name: "Review ledger" })).not.toBeInTheDocument();
 
   rerender(await DashboardPage({ searchParams: noSearch() }));
   const workspaceSummary = within(screen.getByRole("region", { name: "Summary metrics" }));
-  expect(workspaceSummary.getByRole("link", { name: /Units within recorded tenancy dates/ })).toHaveAttribute("href", "/app/properties");
+  expect(workspaceSummary.getByRole("link", { name: /Units with a current lease/ })).toHaveAttribute("href", "/app/properties");
   expect(workspaceSummary.getByRole("link", { name: /Open work orders/ })).toHaveAttribute("href", "/app/maintenance");
 });
 
 it("describes the recorded tenancy date count and distinguishes zero units in both property layouts", async () => {
-  const label = "Units within recorded tenancy dates";
+  const label = "Units with a current lease";
   const properties = [
-    { propertyId: requestId, propertyName: "Cedar Court", totalUnits: 8, occupiedUnits: 3, value: "38%", detail: "3 of 8 non-retired units" },
-    { propertyId: unitId, propertyName: "Oak Court", totalUnits: 4, occupiedUnits: 0, value: "0%", detail: "0 of 4 non-retired units" },
-    { propertyId: workOrderId, propertyName: "Elm Court", totalUnits: 0, occupiedUnits: 0, value: "No non-retired units", detail: null },
+    { propertyId: requestId, propertyName: "Cedar Court", totalUnits: 8, occupiedUnits: 3, value: "38%", detail: "3 of 8 units" },
+    { propertyId: unitId, propertyName: "Oak Court", totalUnits: 4, occupiedUnits: 0, value: "0%", detail: "0 of 4 units" },
+    { propertyId: workOrderId, propertyName: "Elm Court", totalUnits: 0, occupiedUnits: 0, value: "No units yet", detail: null },
     { propertyId: inquiryId, propertyName: "Pine Court", totalUnits: null, occupiedUnits: null, value: "Restricted", detail: null },
   ];
   services.dashboard.mockResolvedValueOnce({
@@ -152,7 +152,7 @@ it("describes the recorded tenancy date count and distinguishes zero units in bo
   const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
   const metric = summary.getByRole("link", { name: new RegExp(`^${label}`) });
   expect(within(metric).getByText("25%")).toBeVisible();
-  expect(within(metric).getByText("3 of 12 non-retired units")).toBeVisible();
+  expect(within(metric).getByText("3 of 12 units")).toBeVisible();
   const region = within(screen.getByRole("region", { name: "Property performance" }));
   expect(region.getByRole("columnheader", { name: label })).toBeInTheDocument();
   for (const { propertyName, value, detail } of properties) {
@@ -170,7 +170,7 @@ it("describes the recorded tenancy date count and distinguishes zero units in bo
 
   rerender(await DashboardPage({ searchParams: noSearch() }));
   const emptyMetric = summary.getByRole("link", { name: new RegExp(`^${label}`) });
-  expect(within(emptyMetric).getByText("No non-retired units")).toBeVisible();
+  expect(within(emptyMetric).getByText("No units yet")).toBeVisible();
   expect(within(emptyMetric).queryByText("Restricted")).not.toBeInTheDocument();
 });
 
@@ -182,11 +182,11 @@ it("hides the recorded tenancy date summary when portfolio access is restricted"
   });
   render(await DashboardPage({ searchParams: noSearch() }));
   const summary = within(screen.getByRole("region", { name: "Summary metrics" }));
-  const metric = summary.getByText("Units within recorded tenancy dates", { exact: true }).parentElement!;
-  expect(summary.queryByRole("link", { name: /^Units within recorded tenancy dates/ })).not.toBeInTheDocument();
+  const metric = summary.getByText("Units with a current lease", { exact: true }).parentElement!;
+  expect(summary.queryByRole("link", { name: /^Units with a current lease/ })).not.toBeInTheDocument();
   expect(within(metric).getByText("Restricted")).toBeVisible();
   expect(within(metric).getByText("Portfolio access required")).toBeVisible();
-  expect(within(metric).queryByText("7 of 14 non-retired units")).not.toBeInTheDocument();
+  expect(within(metric).queryByText("7 of 14 units")).not.toBeInTheDocument();
 });
 
 it("shows unassigned undated follow-ups and preserves their exact scope and destination", async () => {
@@ -274,4 +274,24 @@ it("flags an active maintenance request with no target apart from the overdue co
   expect(open).toHaveAttribute("href", `/app/maintenance/${requestId}`);
   expect(within(register).queryByRole("link", { name: /^Completed fixture.*Target date needed/ })).not.toBeInTheDocument();
   expect(screen.getByText("Past a recorded operating target")).toBeVisible();
+});
+
+it("shows overdue due dates as dates and other times in the workspace time zone", async () => {
+  services.organization.mockResolvedValue({ state: "active", active: {
+    organizationId, customerPath: "property_manager", roleCode: "property_manager", defaultTimeZone: "America/New_York",
+  } });
+  services.dashboard.mockResolvedValue({
+    ...dashboard,
+    scope: { ...dashboard.scope, cutoffAt: "2026-12-18T04:56:00Z" },
+    attention: [{ kind: "overdue_balance", title: "Overdue resident balance", description: "Fixture property · 1 charge",
+      occurredAt: "2026-11-01T00:00:00+00:00", propertyId: requestId, currencyCode: "USD", amountMinor: 185000, href: "/app/money" }],
+    activity: [{ actionCode: "payment.recorded", resourceType: "payment", resourceId: approvalId,
+      actorType: "user", occurredAt: "2026-12-18T04:53:00Z", propertyId: requestId, propertyName: "Fixture property", href: null }],
+  });
+  render(await DashboardPage({ searchParams: noSearch() }));
+  expect(screen.getByText(/Nov 1, 2026/)).toBeVisible();
+  expect(screen.queryByText(/12:00\s?AM/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Dec 17, 11:56\s?PM EST/)).toBeVisible();
+  expect(screen.getByText(/Dec 17, 11:53\s?PM EST/)).toBeVisible();
+  expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
 });

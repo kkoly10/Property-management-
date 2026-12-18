@@ -11,8 +11,11 @@ import { securitySettingsLocale, SESSION_SETTINGS_PATH } from "@/lib/auth/sessio
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { sessionCopy } from "../security-copy";
 import { RevokeSessionsForm } from "./revoke-sessions-form";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Signed-in devices" };
 
 export default async function AccountSessionsPage({ searchParams }: { searchParams: Promise<{ returnTo?: string; lang?: string | string[] }> }) {
   const query = await searchParams;

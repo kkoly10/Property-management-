@@ -83,8 +83,8 @@ test("a first-time resident accepts the exact direct lease portal invitation in 
       activationAudits: 0, activationEvents: 0 });
 
     const portal = await test.step("invite the exact new resident and render only that private queued job", async () => {
-      await operator.getByRole("link", { name: "View residents", exact: true }).click();
-      await expect(operator).toHaveURL("/app/residents");
+      await operator.getByRole("link", { name: "Invite residents", exact: true }).click();
+      await expect(operator).toHaveURL(`/app/residents?tenancy=${activated.tenancyId}`);
       await expect(operator.getByText(renter.email, { exact: true })).toBeVisible();
       const residentRow = operator.getByRole("listitem").filter({ hasText: renter.email });
       await residentRow.getByLabel("Invitation language", { exact: true }).selectOption("es-MX");

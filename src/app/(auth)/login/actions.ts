@@ -17,6 +17,7 @@ import { classifyHost } from "@/lib/runtime/host";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { authEntrySchemas } from "@/lib/validation/auth";
+import { UNCONFIRMED_EMAIL_COPY } from "./unconfirmed-email-copy";
 
 /**
  * Where to land someone who signed in without a `next`.
@@ -33,7 +34,10 @@ function rateKey(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export async function loginAction(_previousState: ActionState, formData: FormData): Promise<ActionState> {
+/** `unconfirmedEmail` lets the form offer the email-link path instead of a password reset. */
+export type LoginActionState = ActionState & { unconfirmedEmail?: boolean };
+
+export async function loginAction(_previousState: LoginActionState, formData: FormData): Promise<LoginActionState> {
   const locale = authEntryLocale(formData.get("lang"));
   const copy = AUTH_ENTRY_COPY[locale];
   const result = authEntrySchemas[locale].loginSchema.safeParse({
@@ -51,10 +55,16 @@ export async function loginAction(_previousState: ActionState, formData: FormDat
     const { error } = await supabase.auth.signInWithPassword({ email: result.data.email, password: result.data.password });
 
     if (error) {
-      return { status: "error", message: copy.incorrectCredentials, requestId: crypto.randomUUID() };
+      // Supabase checks the password before it reports an unconfirmed address, so this branch only
+      // ever reaches someone who already typed the right password; it is not an account oracle.
+      if (error.code === "email_not_confirmed") {
+        return { status: "error", message: UNCONFIRMED_EMAIL_COPY[locale].message, unconfirmedEmail: true };
+      }
+      return { status: "error", message: copy.incorrectCredentials };
     }
-  } catch {
-    return { status: "error", message: copy.unableToSignIn, requestId: crypto.randomUUID() };
+  } catch (error) {
+    console.error("Password sign-in failed", error);
+    return { status: "error", message: copy.unableToSignIn };
   }
 
   const next = safeRedirectPath(result.data.next, await defaultLandingPath());

@@ -4,6 +4,7 @@ const GOOD_HASH = "abcdef0123456789abcdef0123456789";
 const generateLink = vi.fn();
 const rpc = vi.fn();
 const sendViaResend = vi.fn();
+const signInWithPassword = vi.fn();
 let requestHeaders = new Headers({
   host: "app.crecyos.com",
   "x-forwarded-host": "app.crecyos.com",
@@ -19,7 +20,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { signInWithPassword: vi.fn() } }),
+  createClient: async () => ({ auth: { signInWithPassword } }),
 }));
 vi.mock("@/lib/notifications/resend", () => ({ sendViaResend }));
 vi.mock("@/lib/notifications/sender", () => ({
@@ -34,7 +35,7 @@ vi.mock("@/lib/notifications/sender", () => ({
     unsubscribable: false,
   }),
 }));
-const { requestSignInLinkAction } = await import("./actions");
+const { loginAction, requestSignInLinkAction } = await import("./actions");
 
 function form(email = "known@example.com", next = "") {
   const data = new FormData();
@@ -169,5 +170,30 @@ describe("browser-independent login magic links", () => {
 
     expect(sendViaResend).toHaveBeenCalledTimes(2);
     expect(sendViaResend.mock.calls[0][0].idempotencyKey).toBe(sendViaResend.mock.calls[1][0].idempotencyKey);
+  });
+});
+
+describe("password sign-in feedback", () => {
+  function passwordForm(lang?: string) {
+    const data = new FormData();
+    data.set("email", "known@example.com");
+    data.set("password", "correct-horse-battery");
+    if (lang) data.set("lang", lang);
+    return data;
+  }
+
+  it.each([
+    ["en-US", "Your email address hasn't been confirmed yet."],
+    ["es-MX", "Aún no confirmas tu correo electrónico."],
+  ] as const)("tells an unconfirmed %s account to confirm its email instead of blaming the password", async (lang, sentence) => {
+    signInWithPassword.mockResolvedValueOnce({ data: null, error: { code: "email_not_confirmed", message: "Email not confirmed" } });
+    const result = await loginAction({ status: "idle" }, passwordForm(lang));
+    expect(result).toEqual({ status: "error", message: expect.stringContaining(sentence), unconfirmedEmail: true });
+  });
+
+  it("keeps wrong credentials generic and drops the unlookupable request id", async () => {
+    signInWithPassword.mockResolvedValueOnce({ data: null, error: { code: "invalid_credentials", message: "Invalid login credentials" } });
+    const result = await loginAction({ status: "idle" }, passwordForm());
+    expect(result).toEqual({ status: "error", message: "The email or password is incorrect." });
   });
 });

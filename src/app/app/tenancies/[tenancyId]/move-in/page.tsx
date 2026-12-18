@@ -17,6 +17,7 @@ import { MoveInHandoverForm } from "./handover-form";
 import { FileImportedAgreementForm } from "./imported-agreement-form";
 import { MoveInForm } from "./move-in-form";
 import { ReservationReleaseForm } from "./reservation-release-form";
+import type { Metadata } from "next";
 
 const agreementChoice = z.object({ versionId: z.uuid(), title: z.string(), filename: z.string(), version: z.number().int().positive() });
 const importedAgreement = z.object({
@@ -71,6 +72,8 @@ const releaseBlockerLabels = {
   ledger_entries: "Ledger entries",
   deposit_records: "External deposit records",
 };
+
+export const metadata: Metadata = { title: "Move-in" };
 
 export default async function MoveInPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;

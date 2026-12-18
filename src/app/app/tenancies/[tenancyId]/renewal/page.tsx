@@ -7,6 +7,9 @@ import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { tenancyRenewal } from "@/lib/validation/tenancy-renewal";
 import { RenewalView } from "./renewal-view";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Lease renewal" };
 
 export default async function TenancyRenewalPage({ params }: { params: Promise<{ tenancyId: string }> }) {
   const id = z.uuid().safeParse((await params).tenancyId);

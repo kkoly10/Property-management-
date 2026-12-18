@@ -11,6 +11,7 @@ import { getActiveOrganizationId } from "@/lib/organization/context";
 import { DocumentDeliverForm } from "./document-deliver-form";
 import { DocumentScanRetryForm } from "./document-scan-retry-form";
 import { DocumentUploadForm } from "./document-upload-form";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
+
+export const metadata: Metadata = { title: "Documents" };
 
 export default async function DocumentsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

@@ -20,7 +20,7 @@ describe("role-aware Crecy auth design", () => {
     expect(stage).toContain("function OwnerStage");
     expect(stage).toContain("<LivingCommunityIdentity");
     expect(stage).toContain("Finalized statements");
-    expect(stage).toContain("Operator command center");
+    expect(stage).toContain("Your day at a glance");
   });
 
   it("keeps domain themes explicit for preview correctness", () => {

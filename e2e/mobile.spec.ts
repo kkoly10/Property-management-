@@ -257,7 +257,7 @@ test.describe("operator navigation on a phone", () => {
 
     // The six destinations that had NO phone route at all before this existed.
     for (const [href, label] of [
-      ["/settings/payments", "Settings"], ["/settings/team", "Team access"],
+      ["/settings", "Settings"], ["/settings/team", "Team access"],
       ["/settings/notifications?returnTo=/app", "Notifications"],
       ["/settings/privacy?returnTo=/app", "Privacy requests"], ["/security", "Help and security"],
     ] as const) {

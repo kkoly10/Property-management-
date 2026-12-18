@@ -15,6 +15,9 @@ const receiptCopy = {
     recordedDetail: "The agreement, renter records and rent schedule are saved together. No online payment was taken.",
     firstCharge: "First rent charge managed in Crecy", opening: "Opening position recorded at setup",
     credit: " credit", owed: " owed", zero: " — nothing owed", back: "Return to my rental", another: "Record another tenancy", originalPdf: "Download original signed lease PDF",
+    invite: "Invite your renters",
+    inviteDetail: "Send each renter an invitation so they can see the agreement, pay rent and ask for repairs in Crecy Living. Sending an invitation never changes the agreement or its charges.",
+    noEmail: "No email recorded",
   },
   "es-MX": {
     scheduled: "Tu renta con contrato firmado está programada", closed: "Configuración de una renta anterior", active: "Tu renta con contrato firmado está configurada",
@@ -23,6 +26,9 @@ const receiptCopy = {
     firstCharge: "Primer cargo de renta que se llevará en Crecy", opening: "Saldo inicial registrado",
     credit: " a favor", owed: " pendiente", zero: " — sin saldo pendiente", back: "Volver a mi renta", another: "Registra otra renta con contrato firmado",
     originalPdf: "Descarga el PDF original del contrato firmado",
+    invite: "Invita a tus inquilinos",
+    inviteDetail: "Envía una invitación a cada inquilino para que vea el contrato, pague la renta y pida reparaciones en Crecy Living. Enviar una invitación nunca cambia el contrato ni sus cargos.",
+    noEmail: "Sin correo registrado",
   },
 };
 
@@ -37,9 +43,19 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
   const status = possessionStatus === "scheduled" ? "scheduled" : possessionStatus === "closed" ? "closed" : "active";
   const opening = new Intl.NumberFormat(locale, { style: "currency", currency: result.currency, currencyDisplay: locale === "es-MX" ? "code" : "symbol" }).format(result.openingBalanceMinor / 100);
   const balance = result.openingBalanceMinor < 0 ? copy.credit : result.openingBalanceMinor > 0 ? copy.owed : copy.zero;
+  // Inviting comes first: until the renters accept, they cannot see the agreement or pay through Crecy.
   return <div className="space-y-7">
     <header lang={locale}><h1 className="text-3xl font-semibold tracking-tight">{copy[status]}</h1>
       <p className="mt-3 leading-7 text-muted-foreground">{status === "scheduled" ? copy.scheduledDetail : copy.recordedDetail}</p></header>
+    {possessionStatus !== "closed" ? <section lang={locale} className="space-y-4"><h2 className="text-xl font-semibold">{copy.invite}</h2>
+      <p className="text-sm leading-6 text-muted-foreground">{copy.inviteDetail}</p>
+      {result.people.map(person => { const resident = residents.find(row => row.personId === person.personId);
+        return <div key={person.personId} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
+          <div className="min-w-0"><p className="break-words font-medium">{person.name}</p><p className="break-all text-sm text-muted-foreground">{person.email || copy.noEmail}</p></div>
+          <InviteResidentButton personId={person.personId} organizationId={organizationId} email={person.email}
+            invitationState={resident?.invitationState ?? "not_invited"} invitationDelivery={resident?.invitationDelivery ?? null} disabled={false} />
+        </div>; })}
+    </section> : null}
     <dl lang={locale} className="grid gap-5 rounded-xl border bg-card p-5 sm:grid-cols-2">
       <div><dt className="text-sm text-muted-foreground">{copy.firstCharge}</dt><dd className="mt-2 font-semibold">{result.firstChargeDueDate}</dd></div>
       <div><dt className="text-sm text-muted-foreground">{copy.opening}</dt><dd className="mt-2 font-semibold">{opening}{balance}</dd></div>
@@ -47,20 +63,10 @@ export function LeaseSetupComplete({ result, possessionStatus = result.possessio
     {signedPdfHref && !applicationBound && <Button variant="outline" asChild>
       <a lang={locale} href={signedPdfHref}>{copy.originalPdf}</a>
     </Button>}
-    {possessionStatus !== "closed" ? <section lang="en" className="space-y-4"><h2 className="text-xl font-semibold">Invite your renters</h2>
-      <p className="text-sm leading-6 text-muted-foreground">Invitations are separate from setup. An email problem never recreates the lease or its charges. After acceptance, the renter can access the selected agreement in Crecy Living.</p>
-      {result.people.map(person => { const resident = residents.find(row => row.personId === person.personId);
-        return <div key={person.personId} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
-          <div className="min-w-0"><p className="break-words font-medium">{person.name}</p><p className="break-all text-sm text-muted-foreground">{person.email || "No email recorded"}</p></div>
-          <InviteResidentButton personId={person.personId} organizationId={organizationId} email={person.email}
-            invitationState={resident?.invitationState ?? "not_invited"} invitationDelivery={resident?.invitationDelivery ?? null} disabled={false} />
-        </div>; })}
-    </section> : null}
     <div lang="en" className="flex flex-wrap gap-3"><Button asChild><Link lang={applicationBound ? "en" : locale} href={applicationBound ? `/app/rentals/${unitId}/applications` : rentalDetailsPath(unitId, locale)}>{applicationBound ? "Return to applications" : copy.back}</Link></Button>
       {!applicationBound && status !== "closed" && <Button variant="outline" asChild>
         <Link lang={locale} href={physicalHandoverPath(result.tenancyId, locale)}>{moveInCopy[locale].open}</Link>
       </Button>}
-      <Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button>
       {applicationBound ? null : <Button variant="outline" asChild><Link lang={locale}
         href={rentalLeaseSetupPath(unitId, locale, { new: "1" })}>{copy.another}</Link></Button>}
       <Button variant="outline" asChild><Link href="/app/payments">Manage payments</Link></Button>

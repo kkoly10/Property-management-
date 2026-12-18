@@ -9,8 +9,13 @@ import { WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { getSignupPricingIntent } from "@/lib/organization/setup";
 import { portalHref } from "@/lib/portal-href";
 import { RentalWorkspaceChooser } from "./workspace-chooser";
+import { localizedTitle } from "@/components/auth/page-title";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Your rental workspace", "es-MX": "Tu espacio de trabajo de rentas" }, searchParams);
+}
 
 export default async function LandlordEntryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);

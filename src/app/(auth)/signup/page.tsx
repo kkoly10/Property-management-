@@ -9,6 +9,11 @@ import { authEntryLocale, authEntryPath, pricingReviewPath, signupSignInNext } f
 import { AUTH_SIGNUP_COPY } from "@/lib/auth/signup-copy";
 import { customerPathFrom, pricingIntentFrom, signupIntentIdFrom } from "@/lib/marketing/acquisition";
 import { formatPrice, PLAN_LABELS, PRICE_BOOKS } from "@/lib/marketing/pricing";
+import { localizedTitle } from "@/components/auth/page-title";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Create your account", "es-MX": "Crea tu cuenta" }, searchParams);
+}
 
 export default async function SignupPage({
   searchParams,

@@ -10,6 +10,7 @@ import { PLAN_LABELS, PLAN_ORDER, PRICE_BOOKS, formatPrice } from "@/lib/marketi
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { BillingPanel } from "./billing-panel";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,8 @@ const statusLabels = {
 function dateLabel(date: string) {
   return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date));
 }
+
+export const metadata: Metadata = { title: "Subscription" };
 
 export default async function BillingSettingsPage() {
   const context = await getOrganizationContext();

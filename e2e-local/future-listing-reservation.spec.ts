@@ -140,8 +140,7 @@ test("recording a different future tenancy pauses a conflicting link and the own
     await signIn(page, fixture.owner.email, fixture.owner.password, recordPath);
     const current = await test.step("check that the future advertisement remains visible during the current household's handover", async () => {
       const active = await recordEpisode(page, fixture, fixture.current, "active");
-      await page.getByRole("link", { name: "Tenancy closeout" }).click();
-      await page.getByRole("link", { name: "Move-in handover" }).click();
+      await page.getByRole("link", { name: "Record move-in" }).click();
       await page.getByLabel("Actual handover date").fill(dates.today);
       await page.getByLabel("Keys or access devices transferred").fill("2");
       await page.getByLabel("Condition checklist reference or brief summary").fill("Synthetic current household handover");

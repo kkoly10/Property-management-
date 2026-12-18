@@ -311,7 +311,8 @@ test("reports unavailable payments, settlements and exceptions without claiming 
     exceptions: { ...emptyLane, total: null },
   }));
   await open();
-  expect(screen.getByRole("alert")).toHaveTextContent("Request payment-read-error.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Refresh the page to try again.");
+  expect(screen.getByRole("alert")).not.toHaveTextContent("payment-read-error");
   expect(screen.getByRole("heading", { name: "Recent payments unavailable" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Provider settlements unavailable" })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Exception queue unavailable" })).toBeVisible();

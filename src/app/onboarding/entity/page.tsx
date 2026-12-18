@@ -6,8 +6,13 @@ import { authEntryLocale, onboardingEntryPath } from "@/lib/auth/entry-locale";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import Link from "next/link";
 import { ENTITY_SETUP_COPY } from "./entity-setup-copy";
+import { localizedTitle } from "@/components/auth/page-title";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Business and books", "es-MX": "Negocio y libro contable" }, searchParams);
+}
 
 export default async function EntityOnboardingPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
   const [params, context] = await Promise.all([searchParams, getSetupOrganization()]);

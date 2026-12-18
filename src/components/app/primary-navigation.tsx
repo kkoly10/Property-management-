@@ -64,6 +64,12 @@ export const groups: NavigationGroup[] = [
 ];
 
 export type WorkspaceExperience = "self_managing" | "property_manager";
+/**
+ * Self-managing landlords get a shorter list. Owner approvals and follow-ups are property-manager
+ * tools (an owner approving a manager's work order; a manager chasing a rental lead), so a landlord
+ * who is their own owner never needs them in the menu. The routes still exist and are protected by
+ * their own permissions; this only decides what the menu offers.
+ */
 export function navigationFor(experience: WorkspaceExperience) {
   if (experience !== "self_managing") return { overview, groups };
   return {
@@ -74,9 +80,7 @@ export function navigationFor(experience: WorkspaceExperience) {
       { label: "Agreements", href: "/app/leases", icon: FileSignature },
       { label: "Payments", href: "/app/payments", icon: CreditCard },
       { label: "Maintenance", href: "/app/maintenance", icon: Wrench },
-      { label: "Owner approvals", href: "/app/owner-approvals", icon: FileCheck2 },
       { label: "Messages", href: "/app/messages", icon: MessageSquareText },
-      { label: "Follow-ups", href: "/app/follow-ups", icon: Bell },
       { label: "Documents", href: "/app/documents", icon: FileText },
     ] }],
   };

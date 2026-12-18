@@ -582,8 +582,7 @@ test("a verified owner pages standalone agreement sources and only a named verif
       expect(await evidenceDigest()).toBe(filed.executionSha256);
       await expectPrivatePdf(renterPage, participantArtifact + "source", digest);
       expect((await outsidePage.request.get(participantArtifact + "evidence", { maxRedirects: 0 })).status()).toBe(404);
-      await page.getByRole("link", { name: "Tenancy closeout", exact: true }).click();
-      await page.getByRole("link", { name: "Move-in handover", exact: true }).click();
+      await page.getByRole("link", { name: "Record move-in", exact: true }).click();
       const moveIn = `/app/tenancies/${activation.tenancyId}/move-in`;
       await expect(page).toHaveURL(moveIn);
       await expect(page.locator("#physical-handover").getByText("Scheduled", { exact: true })).toBeVisible();

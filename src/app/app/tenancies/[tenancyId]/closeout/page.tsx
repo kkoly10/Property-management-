@@ -9,6 +9,7 @@ import { tenancyCloseout } from "@/lib/validation/tenancy-closeout";
 import { tenancyDeposit } from "@/lib/validation/tenancy-deposit";
 import { DepositRegister } from "./deposit-register";
 import { TenancyCloseoutView } from "./tenancy-closeout-view";
+import type { Metadata } from "next";
 
 const directLease = z.object({
   unit_id: z.uuid(),
@@ -19,6 +20,8 @@ const recordedPdf = z.object({
   document_id: z.uuid(),
   documents: z.object({ unit_id: z.uuid().nullable() }),
 });
+
+export const metadata: Metadata = { title: "Close out a tenancy" };
 
 export default async function TenancyCloseoutPage({ params }: { params: Promise<{ tenancyId: string }> }) {
   const tenancyId = z.uuid().safeParse((await params).tenancyId);

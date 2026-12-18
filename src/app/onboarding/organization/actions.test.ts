@@ -19,7 +19,8 @@ const setActiveOrganization = vi.fn();
 const redirect = vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); });
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser } }) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
+const createAdminClient = vi.fn(() => ({ rpc }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 vi.mock("@/lib/organization/actions", () => ({ setActiveOrganization }));
 vi.mock("@/lib/organization/setup", () => ({ getSignupPricingIntent }));
 vi.mock("next/navigation", () => ({ redirect }));
@@ -204,5 +205,31 @@ describe("createOrganizationAction consent binding", () => {
     expect(rpc).toHaveBeenCalledExactlyOnceWith("create_organization_as_actor", expect.objectContaining({
       p_customer_path: "self_managing", p_default_locale: "en-US", p_terms_version: currentBinding(),
     }));
+  });
+});
+
+describe("workspace creation failures", () => {
+  it.each([
+    ["en-US", "We couldn't create your workspace right now. Please try again in a few minutes."],
+    ["es-MX", "No pudimos crear tu espacio de trabajo en este momento. Vuelve a intentarlo en unos minutos."],
+  ])("shows a plain %s sentence instead of a server configuration error", async (lang, sentence) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    createAdminClient.mockImplementationOnce(() => { throw new Error("No server Supabase credential is configured for project.supabase.co. Set SUPABASE_SECRET_KEY"); });
+    const form = formWith(currentBinding());
+    form.set("lang", lang);
+    const state = await createOrganizationAction({ status: "idle" }, form);
+    expect(state).toMatchObject({ status: "error", message: sentence });
+    expect(JSON.stringify(state)).not.toMatch(/SUPABASE|credential|requestId/);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it.each(["PLAN_LIMIT_EXCEEDED", "RESOURCE_CONFLICT", "SOMETHING_NEW"])("never shows the raw %s code", async (code) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: code } });
+    const state = await createOrganizationAction({ status: "idle" }, formWith(currentBinding()));
+    expect(state).toMatchObject({ status: "error", message: "We couldn't create your workspace right now. Please try again in a few minutes." });
+    expect(state.message).not.toContain(code);
+    error.mockRestore();
   });
 });

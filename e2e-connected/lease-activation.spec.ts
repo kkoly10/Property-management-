@@ -96,5 +96,6 @@ test("operator activates an existing lease through the wizard", async ({ page })
   expect(receipt).toMatchObject({ signedDocumentVersionId: signed.versionId, tenancyId: expect.any(String) });
 
   await expect(page.getByText(/Tenancy activated/i)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(`Tenancy ${receipt.tenancyId}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Rivera household", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Invite residents" })).toHaveAttribute("href", `/app/residents?tenancy=${receipt.tenancyId}`);
 });

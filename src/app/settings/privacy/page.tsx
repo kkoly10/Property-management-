@@ -8,9 +8,12 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { getPrivacyRequestWorkspace, type WorkspacePrivacyQueue } from "@/lib/data/privacy";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 const queueLabels = { all: "All cases", open: "Active cases", holds: "Legal and retention holds" } as const;
+
+export const metadata: Metadata = { title: "Privacy requests" };
 
 export default async function PrivacySettingsPage({
   searchParams,

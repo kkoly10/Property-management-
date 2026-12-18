@@ -19,6 +19,7 @@ import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getOperatorMaintenanceWorkspace, workOrderAssignee, type OperatorMaintenanceItem, type OperatorMaintenanceView } from "@/lib/data/maintenance";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,8 @@ const filters = [
   { value: "overdue", label: "Overdue" },
   { value: "history", label: "History" },
 ] as const satisfies ReadonlyArray<{ value: OperatorMaintenanceView; label: string }>;
+
+export const metadata: Metadata = { title: "Maintenance" };
 
 export default async function OperatorMaintenancePage({
   searchParams,

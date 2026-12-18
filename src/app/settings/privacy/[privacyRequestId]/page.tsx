@@ -7,11 +7,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getPrivacyRequestReceipt } from "@/lib/data/privacy";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
 const receiptDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const personalHistory = "/settings/privacy?view=personal";
+
+export const metadata: Metadata = { title: "Privacy request" };
 
 export default async function PrivacyRequestReceiptPage({ params }: { params: Promise<{ privacyRequestId: string }> }) {
   const { privacyRequestId } = await params;

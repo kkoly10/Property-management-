@@ -28,6 +28,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("narrows to the residents of one lease when opened from a new lease", async () => {
+  mock.directory.mockResolvedValue({ mode: "ready", summary, invalidCursor: false, residents: [example], next: null });
+  render(await ResidentsPage({ searchParams: Promise.resolve({ tenancy: currentId, view: "scheduled", after: "x" }) }));
+  expect(mock.directory).toHaveBeenCalledWith(organizationId, { view: "all", after: null, tenancyId: currentId });
+  expect(screen.getByText(/Showing the residents on one lease/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Show all residents" })).toHaveAttribute("href", "/app/residents?view=all");
+  expect(screen.queryByRole("link", { name: "All (1202)" })).not.toBeInTheDocument();
+});
+
+it("explains a failed read without a request code", async () => {
+  mock.directory.mockResolvedValue({ mode: "error", summary, invalidCursor: false, residents: [], next: null, requestId: "abc-123" });
+  render(await ResidentsPage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText("We couldn't load your residents")).toBeVisible();
+  expect(screen.queryByText(/abc-123|Request/)).not.toBeInTheDocument();
+});
+
 it("shows complete scoped totals and an exact tenancy link for both episodes of the same resident", async () => {
   mock.directory.mockResolvedValue({ mode: "ready", summary, invalidCursor: false,
     residents: [example, { ...example, tenancyId: scheduledId, tenancyStatus: "scheduled", unitCode: "202" }],

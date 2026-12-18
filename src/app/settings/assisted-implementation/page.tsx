@@ -17,9 +17,12 @@ import { ImportStageCard } from "./import-stage-card";
 import { PossessionStageForm } from "./possession-stage-form";
 import { assistedImplementationPath as path, canceledImportStageReceiptHref, possessionPropertiesHref, possessionReceiptHref, possessionRecoveryHref } from "./possession-navigation";
 import { PossessionRecovery, PossessionStageReceipt } from "./possession-recovery";
+import type { Metadata } from "next";
 
 const queryUuid = z.uuid().transform((id) => id.toLowerCase());
 type QueryValue = string | string[];
+
+export const metadata: Metadata = { title: "Assisted setup" };
 
 export default async function AssistedImplementationPage({
   searchParams,

@@ -68,7 +68,7 @@ const PRIMARY: NavigationItem[] = [
  * from a settings screen is unchanged.
  */
 const UTILITIES: { label: string; href: string; icon: LucideIcon }[] = [
-  { label: "Settings", href: "/settings/payments", icon: Settings },
+  { label: "Settings", href: "/settings", icon: Settings },
   { label: "Team access", href: "/settings/team", icon: UsersRound },
   { label: "Notifications", href: "/settings/notifications?returnTo=/app", icon: Bell },
   { label: "Privacy requests", href: "/settings/privacy?returnTo=/app", icon: FileLock2 },
