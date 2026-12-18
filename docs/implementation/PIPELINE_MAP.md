@@ -159,3 +159,12 @@ Settings → Repair approvals reads it with `get_owner_approval_limit` (maintena
 set it with `set_owner_approval_limit` (`organization.manage`, versioned, audited, outbox
 `organization.owner_approval_limit_set`, no email). Per-property limits from the management agreement
 (spec 02) are a later step.
+
+## Rent roll and receivable aging (20261218180000)
+
+Read-only `get_operator_rent_roll(org)` (finance.read or finance.manage, property-scoped through
+`has_property_access`) feeds Money → Rent roll and its CSV (`/api/v1/rent-roll/export?view=rent-roll|aging`).
+One row per unit (vacant included) plus closed tenancies that still owe or hold credit. Balance is the
+tenancy's 1100 legs; aging buckets are open charges less live allocations by days past due in the property's
+time zone; credit is the tenancy's 2010 unapplied cash; deposit held matches `get_tenancy_deposit`.
+`test:db` asserts buckets sum to the ledger balance for every fixture tenancy. No events, no email.

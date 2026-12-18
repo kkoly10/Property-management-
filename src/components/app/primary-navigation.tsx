@@ -14,6 +14,7 @@ import {
   Megaphone,
   MessageSquareText,
   PenLine,
+  TableProperties,
   Upload,
   Users,
   Wrench,
@@ -55,6 +56,7 @@ export const groups: NavigationGroup[] = [
       { label: "Payments", href: "/app/payments", icon: CreditCard },
       { label: "Owners", href: "/app/owners", icon: Landmark },
       { label: "Owner statements", href: "/app/owner-statements", icon: FileText },
+      { label: "Rent roll", href: "/app/rent-roll", icon: TableProperties },
     ],
   },
   {
