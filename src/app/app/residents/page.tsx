@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getResidentDirectory, parseResidentDirectoryCursor, residentDirectoryViews } from "@/lib/data/leasing";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { InviteResidentButton } from "./invite-resident-button";
+import { EditResidentContact } from "@/components/app/record-edits/edit-resident-contact";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,7 @@ export default async function ResidentsPage({ searchParams }: {
               </Button> : null}
               <InviteResidentButton personId={resident.personId} organizationId={resident.organizationId} email={resident.email}
                 invitationState={resident.invitationState} invitationDelivery={resident.invitationDelivery} disabled={directory.mode !== "ready"} />
+              {resident.email ? <EditResidentContact organizationId={resident.organizationId} personId={resident.personId} disabled={directory.mode !== "ready"} /> : null}
             </div>
           </li>)}
         </ul> : <div className="px-6 py-14 text-center">
