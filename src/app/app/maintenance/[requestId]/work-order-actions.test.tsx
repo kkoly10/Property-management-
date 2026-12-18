@@ -31,7 +31,7 @@ async function uploadOneEvidence() {
   await waitFor(() => expect(screen.getByText("repair.jpg")).toBeInTheDocument());
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 it("moves a draft into the existing lifecycle through an explicit in-house assignment", async () => {
   const fetch = vi.fn(async () => json({ workOrderId: WO, status: "accepted", version: 2 }));
@@ -110,5 +110,33 @@ describe("WorkOrderActions completion evidence gating", () => {
     fireEvent.click(screen.getByRole("button", { name: /remove repair\.jpg/i }));
     await waitFor(() => expect(screen.queryByText("repair.jpg")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /mark complete/i })).toBeEnabled();
+  });
+
+  it("brings back evidence uploaded earlier on this device and re-checks its scan", async () => {
+    vi.stubGlobal("fetch", stubFetch("quarantined"));
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    await uploadOneEvidence();
+    cleanup();
+
+    // The operator leaves and comes back after the scanner cleared the file.
+    const transitions: unknown[] = [];
+    vi.stubGlobal("fetch", stubFetch("clean", (body) => transitions.push(body)));
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    await waitFor(() => expect(screen.getByText("Ready")).toBeInTheDocument());
+    expect(screen.getByText("repair.jpg")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Completion notes"), { target: { value: "Replaced the trap." } });
+    fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
+    await waitFor(() => expect(transitions).toHaveLength(1));
+    expect((transitions[0] as { evidenceDocumentIds: string[] }).evidenceDocumentIds).toEqual([DOC]);
+    // Completed: nothing is left to bring back.
+    await waitFor(() => expect(localStorage.length).toBe(0));
+  });
+
+  it("forgets remembered evidence once the work order has moved past in progress", () => {
+    localStorage.setItem(`crecy:work-order-evidence:v1:${WO}`, JSON.stringify([{ documentId: DOC, filename: "repair.jpg", phase: "clean" }]));
+    vi.stubGlobal("fetch", vi.fn());
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="awaiting_approval" version={4} disabled={false} />);
+    expect(localStorage.length).toBe(0);
   });
 });

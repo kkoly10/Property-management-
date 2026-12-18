@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, CheckCircle2, CircleX, LoaderCircle, PlayCircle, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -35,6 +35,43 @@ function phaseOf(uploadStatus: string): EvidencePhase {
   if (uploadStatus === "clean") return "clean";
   if (uploadStatus === "quarantined" || uploadStatus === "scanning") return "scanning";
   return "rejected";
+}
+
+// Uploaded evidence is remembered on this device per work order, like the resident request draft. A scan
+// can take minutes, and leaving the page used to lose track of files that were already uploaded.
+const evidenceStorageKey = (workOrderId: string) => `crecy:work-order-evidence:v1:${workOrderId}`;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readRememberedEvidence(key: string): Evidence[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is Evidence => typeof item === "object" && item !== null
+      && typeof item.documentId === "string" && uuidPattern.test(item.documentId)
+      && typeof item.filename === "string" && ["scanning", "clean", "rejected"].includes(item.phase)).slice(0, 10);
+  } catch { return []; }
+}
+
+function rememberEvidence(key: string, items: Evidence[]) {
+  try {
+    if (items.length > 0) localStorage.setItem(key, JSON.stringify(items));
+    else localStorage.removeItem(key);
+  } catch { /* Storage is optional. */ }
+}
+
+/** The current scan state of each document, by document id. */
+async function fetchScanStates(documentIds: string[]): Promise<Map<string, string>> {
+  const response = await fetch(`/api/v1/documents/scan-status?ids=${encodeURIComponent(documentIds.join(","))}`);
+  const body = await response.json() as { versions?: { documentId: string; uploadStatus: string }[]; error?: string };
+  if (!response.ok) throw new Error(body.error ?? "Scan status is unavailable.");
+  return new Map((body.versions ?? []).map((version) => [version.documentId, version.uploadStatus]));
+}
+
+function withScanStates(items: Evidence[], states: Map<string, string>): Evidence[] {
+  return items.map((item) => {
+    const status = states.get(item.documentId);
+    return status ? { ...item, phase: phaseOf(status) } : item;
+  });
 }
 
 async function checksumHex(file: File): Promise<string> {
@@ -81,6 +118,26 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const idempotencyKey = useRef<string | null>(null);
   const evidenceInputRef = useRef<HTMLInputElement>(null);
+  const evidenceKey = evidenceStorageKey(workOrderId);
+  // Only the operator's own changes are written back, so the empty first render never wipes the record.
+  const evidenceTouched = useRef(false);
+
+  // Bring back files uploaded earlier on this device and check where their scans stand now. Once the
+  // work order is past "in progress" the files are attached or moot, so the record is dropped.
+  useEffect(() => {
+    if (status !== "in_progress") { rememberEvidence(evidenceKey, []); return; }
+    const stored = readRememberedEvidence(evidenceKey);
+    if (stored.length === 0) return;
+    let active = true;
+    fetchScanStates(stored.map((item) => item.documentId))
+      .then((states) => withScanStates(stored, states), () => stored)
+      .then((items) => { if (active) setEvidence(items); });
+    return () => { active = false; };
+  }, [evidenceKey, status]);
+
+  useEffect(() => {
+    if (evidenceTouched.current) rememberEvidence(evidenceKey, evidence);
+  }, [evidence, evidenceKey]);
 
   function changed() { idempotencyKey.current = null; setError(null); }
 
@@ -100,6 +157,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
         const documentId = await uploadWorkOrderEvidence(file, workOrderId, organizationId);
         added.push({ documentId, filename: file.name, phase: "scanning" });
       }
+      evidenceTouched.current = true;
       setEvidence((current) => [...current, ...added]);
       if (evidenceInputRef.current) evidenceInputRef.current.value = "";
     } catch (caught) {
@@ -115,15 +173,9 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
     if (evidence.length === 0) return;
     setRefreshing(true); setError(null);
     try {
-      const ids = evidence.map((item) => item.documentId).join(",");
-      const response = await fetch(`/api/v1/documents/scan-status?ids=${encodeURIComponent(ids)}`);
-      const body = await response.json() as { versions?: { documentId: string; uploadStatus: string }[]; error?: string };
-      if (!response.ok) throw new Error(body.error ?? "Scan status is unavailable.");
-      const byId = new Map((body.versions ?? []).map((version) => [version.documentId, version.uploadStatus]));
-      setEvidence((current) => current.map((item) => {
-        const status = byId.get(item.documentId);
-        return status ? { ...item, phase: phaseOf(status) } : item;
-      }));
+      const states = await fetchScanStates(evidence.map((item) => item.documentId));
+      evidenceTouched.current = true;
+      setEvidence((current) => withScanStates(current, states));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Scan status is unavailable.");
     } finally {
@@ -132,6 +184,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   }
 
   function removeEvidence(documentId: string) {
+    evidenceTouched.current = true;
     setEvidence((current) => current.filter((item) => item.documentId !== documentId));
     changed();
   }
@@ -158,6 +211,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
       });
       const body = await response.json() as Result & { error?: string };
       if (!response.ok) { idempotencyKey.current = null; throw new Error(body.error ?? "That update could not be completed."); }
+      if (transition === "complete" || transition === "cancel") { evidenceTouched.current = false; rememberEvidence(evidenceKey, []); }
       setResult(body);
       router.refresh();
     } catch (caught) {
