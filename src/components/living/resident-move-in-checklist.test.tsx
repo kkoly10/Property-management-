@@ -16,11 +16,17 @@ const fixture: ResidentMoveIn = {
 afterEach(cleanup);
 
 it("keeps the tenancy start and property team's appointment date distinct", () => {
-  render(<ResidentMoveInChecklist moveIn={fixture} canMessage />);
+  render(<ResidentMoveInChecklist moveIn={fixture} messageHref="/messages/conversation-1" />);
   expect(screen.getByRole("region", { name: "Move-in checklist" })).toBeVisible();
   expect(screen.getByText("Tenancy starts").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-03");
   expect(screen.getByText("Move-in appointment").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-05");
-  expect(screen.getByRole("link", { name: "Message your property team" })).toHaveAttribute("href", "/messages");
+  expect(screen.getByRole("link", { name: "Message your property team" })).toHaveAttribute("href", "/messages/conversation-1");
+});
+
+it("says how to reach the property team when no conversation is open yet", () => {
+  render(<ResidentMoveInChecklist moveIn={fixture} messageHref={null} />);
+  expect(screen.queryByRole("link", { name: "Message your property team" })).toBeNull();
+  expect(screen.getByText(/Use the phone number or email in your lease/)).toBeVisible();
 });
 
 it("gives the named signer a preparation checklist when an appointment is still pending", () => {
@@ -50,8 +56,8 @@ it("localizes move-in states without changing their dates or opening messaging t
   expect(screen.queryByRole("link")).toBeNull();
 
   const handedOver = { ...fixture, state: "handed_over", appointmentOn: null, handedOverOn: "2090-01-07" } as const;
-  rerender(<ResidentMoveInChecklist moveIn={handedOver} locale="es-MX" canMessage />);
+  rerender(<ResidentMoveInChecklist moveIn={handedOver} locale="es-MX" messageHref="/messages/conversation-1?lang=es-MX" />);
   expect(screen.getByText("Entrega registrada").nextElementSibling?.firstElementChild).toHaveAttribute("datetime", "2090-01-07");
   expect(screen.queryByRole("list")).toBeNull();
-  expect(screen.getByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toHaveAttribute("href", "/messages?lang=es-MX");
+  expect(screen.getByRole("link", { name: "Envía un mensaje al equipo de la propiedad" })).toHaveAttribute("href", "/messages/conversation-1?lang=es-MX");
 });

@@ -1,17 +1,17 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { PaymentSummaryItem, ReceivableSummaryItem } from "@/lib/data/finance";
+import type { PaymentSummaryItem, ReceivableSummaryItem, ResidentPaymentSessionOption } from "@/lib/data/finance";
 import ResidentHomePage from "./page";
 
-const { getBalance } = vi.hoisted(() => ({ getBalance: vi.fn() }));
+const { getBalance, getOptions, getCommunities } = vi.hoisted(() => ({ getBalance: vi.fn(), getOptions: vi.fn(), getCommunities: vi.fn() }));
 
-vi.mock("@/lib/data/finance", () => ({ getResidentBalance: getBalance }));
+vi.mock("@/lib/data/finance", () => ({ getResidentBalance: getBalance, getResidentPaymentSessionOptions: getOptions }));
 vi.mock("@/lib/data/announcements", () => ({
   getRecipientAnnouncementPreview: async () => ({ mode: "ready", items: [], total: 0 }),
 }));
 vi.mock("@/lib/data/living-community", () => ({
-  getResidentLivingCommunityPresentations: async () => ({ items: [] }),
+  getResidentLivingCommunityPresentations: getCommunities,
 }));
 vi.mock("@/lib/data/maintenance", () => ({
   getResidentMaintenanceWorkspace: async () => ({ mode: "ready", summary: { open: 1 } }),
@@ -66,8 +66,25 @@ async function open(lang?: string | string[]) {
   render(await ResidentHomePage({ searchParams: Promise.resolve({ lang }) }));
 }
 
+const currentOption: ResidentPaymentSessionOption = {
+  tenancyId: current.tenancyId,
+  organizationId: "10000000-0000-4000-8000-000000000001",
+  organizationName: "Parkside Management",
+  propertyName: current.propertyName,
+  unitCode: current.unitCode,
+  currencyCode: "CAD",
+  connectionStatus: "enabled",
+  availableMethods: ["card"],
+  charges: [
+    { chargeId: "november", description: "November rent", dueDate: "2026-11-01", amountMinor: 185000, remainingMinor: 135000 },
+    { chargeId: "december", description: "December rent", dueDate: "2026-12-01", amountMinor: 185000, remainingMinor: 185000 },
+  ],
+};
+
 beforeEach(() => {
   getBalance.mockReset().mockResolvedValue({ mode: "ready", items: [], payments: [] });
+  getOptions.mockReset().mockResolvedValue({ mode: "ready", options: [] });
+  getCommunities.mockReset().mockResolvedValue({ mode: "ready", items: [] });
 });
 
 afterEach(cleanup);
@@ -124,6 +141,40 @@ it.each([
   expect(screen.getByRole("link", { name: receipt })).toHaveAttribute("href", `/receipts/${posted.receiptDocumentId}?from=resident-home${language}`);
   expect(screen.getByRole("link", { name: lang === "es-MX" ? "Historial de recibos" : "Receipt history" }))
     .toHaveAttribute("href", lang === "es-MX" ? "/home/receipts?lang=es-MX" : "/home/receipts");
+});
+
+it.each([
+  { lang: "en-US", label: "Past due", was: "Was due Nov 1, 2026", total: /is past due across 2 charges/ },
+  { lang: "es-MX", label: "Vencido", was: /^Venció el/, total: /vencidos en 2 cargos/ },
+])("calls an overdue charge past due instead of upcoming in $lang", async ({ lang, label, was, total }) => {
+  getBalance.mockResolvedValue({ mode: "ready", items: [{ ...current, balanceMinor: 320000, nextDueDate: "2026-11-01",
+    nextDueAmountMinor: 135000, nextDueStatus: "partially_paid" }], payments: [] });
+  getOptions.mockResolvedValue({ mode: "ready", options: [currentOption] });
+  await open(lang);
+
+  const balance = screen.getByRole("region", { name: lang === "es-MX" ? "Saldo actual" : "Current balance" });
+  expect(within(balance).getByText(label)).toBeVisible();
+  expect(within(balance).queryByText(lang === "es-MX" ? "Próximo pago" : "Upcoming payment")).not.toBeInTheDocument();
+  expect(within(balance).getByText(was)).toBeVisible();
+  expect(within(balance).getByText(total).textContent).toContain(new Intl.NumberFormat(lang, { style: "currency", currency: "CAD" }).format(3200));
+});
+
+it("sends residents to their property team when online payment is not set up", async () => {
+  getBalance.mockResolvedValue({ mode: "ready", items: [current], payments: [] });
+  getOptions.mockResolvedValue({ mode: "ready", options: [{ ...currentOption, availableMethods: [] }] });
+  getCommunities.mockResolvedValue({ mode: "ready", items: [{ tenancyId: current.tenancyId, subdomain: "parkside", displayName: "Parkside",
+    publicAddressText: null, headline: null, leasingEmail: "office@parkside.example", leasingPhoneE164: "+15555550123",
+    officeHours: ["Mon–Fri 9–5"], amenities: [], heroImageUrl: null, lobbyImageUrl: null, courtyardImageUrl: null,
+    modelHomeImageUrl: null, publicNoticeTitle: null, publicNoticeBody: null }] });
+  await open();
+
+  expect(screen.queryByRole("link", { name: "Make a payment" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "View payment options" })).not.toBeInTheDocument();
+  expect(screen.getByText("Pay your property team directly")).toBeVisible();
+  for (const link of screen.getAllByRole("link", { name: "(555) 555-0123" })) expect(link).toHaveAttribute("href", "tel:+15555550123");
+  const contact = screen.getByRole("region", { name: "Contact your property team" });
+  expect(within(contact).getByRole("link", { name: "office@parkside.example" })).toHaveAttribute("href", "mailto:office@parkside.example");
+  expect(within(contact).getByText("Mon–Fri 9–5")).toBeVisible();
 });
 
 it("shows the Spanish empty state without inventing a current tenancy", async () => {

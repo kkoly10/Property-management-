@@ -5,7 +5,9 @@ import {
   CalendarDays,
   CircleAlert,
   FileText,
+  Mail,
   MessageSquareText,
+  Phone,
   ReceiptText,
   Wrench,
 } from "lucide-react";
@@ -13,12 +15,13 @@ import { LivingCommunityIdentity } from "@/components/crecy/living-community-ide
 import { LivingCommunityGallery } from "@/components/living/living-community-gallery";
 import { ResidentMoveInChecklist } from "@/components/living/resident-move-in-checklist";
 import { LivingShell } from "@/components/living/living-shell";
+import { PropertyContactCard, displayPhone } from "@/components/living/property-contact";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getRecipientAnnouncementPreview } from "@/lib/data/announcements";
-import { getResidentBalance } from "@/lib/data/finance";
+import { getResidentBalance, getResidentPaymentSessionOptions } from "@/lib/data/finance";
 import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { getConversationWorkspace } from "@/lib/data/messaging";
@@ -42,10 +45,17 @@ const shortDate = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeF
   timeZone: "UTC",
 }).format(new Date(`${value}T12:00:00.000Z`));
 
+/**
+ * Today's calendar date in the westernmost time zone Crecy serves. A charge is only called past due
+ * once its due date has ended everywhere, so nobody sees "Past due" while it is still the due date
+ * where they live.
+ */
+const residentToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Honolulu" }).format(new Date());
+
 export default async function ResidentHomePage({ searchParams }: {
   searchParams: Promise<{ lang?: string | string[] }>;
 }) {
-  const [params, summary, announcements, maintenance, conversations, communities, moveIns] = await Promise.all([
+  const [params, summary, announcements, maintenance, conversations, communities, moveIns, paymentOptions] = await Promise.all([
     searchParams,
     getResidentBalance(),
     getRecipientAnnouncementPreview("resident_person", 3),
@@ -53,6 +63,7 @@ export default async function ResidentHomePage({ searchParams }: {
     getConversationWorkspace(),
     getResidentLivingCommunityPresentations(),
     getResidentMoveInChecklist(),
+    getResidentPaymentSessionOptions(),
   ]);
 
   const locale = authEntryLocale(params.lang);
@@ -64,6 +75,18 @@ export default async function ResidentHomePage({ searchParams }: {
     : undefined;
   const openMaintenance = maintenance.summary.open;
   const openConversations = conversations.items.filter((item) => item.status === "open").length;
+  const today = residentToday();
+  const paymentOption = home ? paymentOptions.options.find((option) => option.tenancyId === home.tenancyId) : undefined;
+  // Only a confirmed answer hides online payment: the home still offers it when the lookup failed.
+  const payOffline = paymentOptions.mode === "ready" && paymentOption !== undefined && !paymentOption.availableMethods.length;
+  const pastDue = Boolean(home?.nextDueDate && home.nextDueStatus !== "scheduled" && home.nextDueDate < today);
+  const pastDueCharges = pastDue ? paymentOption?.charges.filter((charge) => charge.dueDate < today) ?? [] : [];
+  const pastDueTotalMinor = pastDueCharges.reduce((total, charge) => total + charge.remainingMinor, 0);
+  const messageHrefFor = (tenancyId: string) => {
+    const open = conversations.items.filter((item) => item.status === "open");
+    const conversation = open.find((item) => item.tenancyId === tenancyId) ?? open[0];
+    return conversation ? portalHref(`/messages/${conversation.conversationId}`, locale) : null;
+  };
 
   return (
     <LivingShell locale={locale}>
@@ -93,7 +116,7 @@ export default async function ResidentHomePage({ searchParams }: {
           </Alert>
         ) : null}
 
-        {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} locale={locale} canMessage />)}
+        {moveIns.map((moveIn) => <ResidentMoveInChecklist key={moveIn.tenancyId} moveIn={moveIn} locale={locale} messageHref={messageHrefFor(moveIn.tenancyId)} />)}
         <Link href={portalHref("/home/inspections", locale)} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">
           {copy.inspections}
         </Link>
@@ -137,26 +160,56 @@ export default async function ResidentHomePage({ searchParams }: {
                   </p>
                   <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
                     <span>{home.currencyCode}</span>
-                    <Link href={portalHref("/payments/new", locale)} className="font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>
+                    {payOffline ? null : <Link href={portalHref("/payments/new", locale)} className="font-semibold text-primary hover:underline">{copy.paymentOptions}</Link>}
                   </div>
                 </div>
 
                 <div className="border-t bg-[var(--brand-subtle)] px-5 py-5 md:border-l md:border-t-0 sm:px-6 sm:py-6">
-                  <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-primary" />
-                    {copy.upcomingPayment}
+                  <div className={`flex items-center gap-2 text-sm font-medium ${pastDue ? "text-destructive" : "text-muted-foreground"}`}>
+                    {pastDue
+                      ? <CircleAlert aria-hidden="true" className="h-4 w-4" />
+                      : <CalendarDays aria-hidden="true" className="h-4 w-4 text-primary" />}
+                    {pastDue ? copy.pastDue : copy.upcomingPayment}
                   </div>
                   <p data-financial-value className="mt-2 text-2xl font-semibold tracking-[-0.035em]">
                     {home.nextDueAmountMinor !== null ? money(home.nextDueAmountMinor, home.currencyCode, locale) : copy.noScheduledPayment}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {home.nextDueDate ? copy.due(shortDate(home.nextDueDate, locale)) : copy.nextChargeNotPosted}
+                    {home.nextDueDate
+                      ? pastDue ? copy.wasDue(shortDate(home.nextDueDate, locale)) : copy.due(shortDate(home.nextDueDate, locale))
+                      : copy.nextChargeNotPosted}
                   </p>
-                  <Button asChild className="mt-5 w-full sm:w-auto">
-                    <Link href={portalHref("/payments/new", locale)}>
-                      {copy.makePayment} <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                    </Link>
-                  </Button>
+                  {pastDueCharges.length > 1 ? (
+                    <p className="mt-1 text-xs font-medium text-destructive">
+                      {copy.pastDueTotal(money(pastDueTotalMinor, home.currencyCode, locale), pastDueCharges.length)}
+                    </p>
+                  ) : null}
+                  {payOffline ? (
+                    <div className="mt-5 rounded-lg border bg-card px-4 py-3">
+                      <p className="text-sm font-semibold">{copy.payDirectly}</p>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.payDirectlyDetail}</p>
+                      {community?.leasingPhoneE164 || community?.leasingEmail ? (
+                        <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
+                          {community.leasingPhoneE164 ? (
+                            <a href={`tel:${community.leasingPhoneE164}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-primary hover:underline">
+                              <Phone aria-hidden="true" className="h-4 w-4" />{displayPhone(community.leasingPhoneE164)}
+                            </a>
+                          ) : null}
+                          {community.leasingEmail ? (
+                            <a href={`mailto:${community.leasingEmail}`} className="inline-flex min-h-11 items-center gap-1.5 break-all font-semibold text-primary hover:underline">
+                              <Mail aria-hidden="true" className="h-4 w-4" />{community.leasingEmail}
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <Button asChild className="mt-5 w-full sm:w-auto">
+                      <Link href={portalHref("/payments/new", locale)}>
+                        {copy.makePayment} <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </div>
             </section>
@@ -266,6 +319,8 @@ export default async function ResidentHomePage({ searchParams }: {
             )}
           </section>
         </div>
+
+        {home ? <PropertyContactCard contact={community} locale={locale} /> : null}
 
         {community ? <LivingCommunityGallery community={community} /> : null}
 
