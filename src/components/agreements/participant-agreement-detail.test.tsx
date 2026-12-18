@@ -35,7 +35,7 @@ it("uses a Spanish review shell around the exact supplied PDF and English disclo
   expect(screen.getByRole("link", { name: "Descarga el PDF del contrato" }))
     .toHaveAttribute("href", `/api/v1/rental-agreements/${agreementId}/artifacts?surface=participant&kind=source`);
   expect(screen.getByRole("link", { name: "Volver a los contratos de arrendamiento" })).toHaveAttribute("href", "/documents/agreements?lang=es-MX");
-  expect(screen.getByText(consent.body).parentElement).toHaveAttribute("lang", "en-US");
+  expect(screen.getByText(consent.body).closest("[lang]")).toHaveAttribute("lang", "en-US");
   const signer = screen.getByLabelText("Nombre legal completo");
   expect(signer).toBeRequired();
   const form = signer.closest("form");

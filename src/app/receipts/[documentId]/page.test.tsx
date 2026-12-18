@@ -37,7 +37,8 @@ it("keeps the original receipt and allocation while showing a booked refund and 
   expect(screen.getByText("PAY-FORMER")).toBeVisible();
   expect(screen.getByText("$10.00")).toBeVisible();
   expect(screen.getByText("$8.00")).toBeVisible();
-  expect(screen.getByText("partially refunded")).toHaveClass("text-warning");
+  expect(screen.getByText(/· Online payment/)).toBeVisible();
+  expect(screen.getByText("Partly refunded")).toHaveClass("text-warning");
   const adjustments = within(screen.getByRole("region", { name: "Posted payment adjustments" }));
   expect(adjustments.getByText("Refund")).toBeVisible();
   expect(adjustments.getByText("$2.00")).toBeVisible();
@@ -48,7 +49,7 @@ it("keeps the original receipt and allocation while showing a booked refund and 
 it("renders a posted bank return alongside earlier refund history with a truthful status", async () => {
   rpc.mockResolvedValue({ data: { ...receipt, status: "returned", allocations: [], postedAdjustments: [refund, bankReturn] }, error: null });
   await open();
-  expect(screen.getByText("returned")).toHaveClass("text-warning");
+  expect(screen.getByText("Returned")).toHaveClass("text-warning");
   expect(screen.getByText("$10.00")).toBeVisible();
   expect(screen.queryByText("December rent")).not.toBeInTheDocument();
   const adjustments = within(screen.getByRole("region", { name: "Posted payment adjustments" }));
@@ -59,15 +60,15 @@ it("renders a posted bank return alongside earlier refund history with a truthfu
 });
 
 it.each([
-  ["returned", "manual_payment_return", "Recorded external return"],
-  ["reversed", "manual_payment_reversal", "Manual payment reversed"],
-])("keeps the original manual receipt and shows its booked %s amount and date", async (status, kind, label) => {
+  ["returned", "Returned", "manual_payment_return", "Recorded external return"],
+  ["reversed", "Reversed", "manual_payment_reversal", "Manual payment reversed"],
+])("keeps the original manual receipt and shows its booked %s amount and date", async (status, statusLabel, kind, label) => {
   const adjustment = { kind, amountMinor: 1000, currencyCode: receipt.currencyCode, effectiveOn: "2026-12-05" };
   rpc.mockResolvedValue({ data: { ...receipt, source: "check", status, allocations: [], postedAdjustments: [adjustment] }, error: null });
   await open();
 
   expect(screen.getByText("PAY-FORMER")).toBeVisible();
-  expect(screen.getByText(status)).toHaveClass("text-warning");
+  expect(screen.getByText(statusLabel)).toHaveClass("text-warning");
   expect(screen.getAllByText("$10.00")).toHaveLength(2);
   expect(screen.queryByText("December rent")).not.toBeInTheDocument();
   const adjustments = within(screen.getByRole("region", { name: "Posted payment adjustments" }));
@@ -95,7 +96,7 @@ it("projects only approved adjustment fields and preserves a recorded recovery",
 it("keeps a prior summary without the new field and refuses a receipt outside scope", async () => {
   rpc.mockResolvedValueOnce({ data: { ...receipt, status: "succeeded" }, error: null });
   const prior = await open("operator");
-  expect(screen.getByText("succeeded")).toHaveClass("text-success");
+  expect(screen.getByText("Paid")).toHaveClass("text-success");
   expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/app/payments");
   expect(screen.queryByRole("region", { name: "Posted payment adjustments" })).not.toBeInTheDocument();
   prior.unmount();

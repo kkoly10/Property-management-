@@ -80,3 +80,20 @@ it("distinguishes a partially enabled guided connection from complete eligibilit
   expect(screen.getByText("Sin habilitar")).toBeVisible();
   expect(screen.queryByText(/Stripe puede aceptar cobros/)).not.toBeInTheDocument();
 });
+
+it("shows Stripe requirements as plain steps instead of field codes", () => {
+  render(<PaymentConnectionPanel authenticatorLevel="aal2" items={[{ ...item, status: "requirements_due", requirements: {
+    ...item.requirements,
+    pastDue: ["tos_acceptance.date"],
+    currentlyDue: ["tos_acceptance.ip", "external_account", "person_1AbC.dob.day", "individual.verification.document", "mystery.field"],
+  } }]} />);
+  expect(screen.getByText("Still needed in Stripe")).toBeTruthy();
+  const steps = screen.getAllByRole("listitem").map((node) => node.textContent);
+  expect(steps).toEqual([
+    "• Accept Stripe's terms of service",
+    "• Add the bank account that receives payouts",
+    "• Identity details for the account representative",
+    "• Other details Stripe asks for",
+  ]);
+  expect(screen.queryByText(/tos acceptance|›/)).toBeNull();
+});

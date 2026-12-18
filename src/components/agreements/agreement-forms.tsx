@@ -16,6 +16,7 @@ import type {
 } from "@/lib/data/rental-agreements";
 import type { EsignConsentSummary } from "@/lib/data/signatures";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { LegalText } from "@/components/legal/legal-text";
 import { participantAgreementPath } from "@/lib/auth/participant-agreement-path";
 import { AgreementIssueFeedback, useAgreementIssue } from "./agreement-issue-recovery";
 import { PARTICIPANT_AGREEMENT_COPY, SPANISH_SIGNATURE_FEEDBACK } from "./participant-agreement-copy";
@@ -225,7 +226,7 @@ export function AgreementSignatureForm({ agreement, consent, surface, organizati
     </p> : null}
     <div lang="en-US" className="rounded-lg border bg-muted/30 p-4">
       <h3 className="font-medium">{consent.title}</h3>
-      <p className="mt-2 whitespace-pre-line text-sm leading-6">{consent.body}</p>
+      <LegalText body={consent.body} className="mt-2 max-h-80 overflow-y-auto pr-2 text-muted-foreground" />
     </div>
     <fieldset disabled={locked} className="grid min-w-0 gap-4">
       <div className="grid gap-2">

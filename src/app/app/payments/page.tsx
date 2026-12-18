@@ -42,6 +42,7 @@ const sourceLabel = (source: string) => ({
   check: "Check",
   external_bank_transfer: "Bank transfer",
   other_manual: "Other",
+  provider: "Online payment",
 }[source] ?? source);
 
 const label = (value: string) => value.replaceAll("_", " ");

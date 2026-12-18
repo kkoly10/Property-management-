@@ -101,8 +101,16 @@ export const receiptCopy: Record<AuthEntryLocale, typeof english> = {
   },
 };
 
+const englishSources = new Map([
+  ["provider", "Online payment"],
+  ["cash", "Cash"],
+  ["check", "Check"],
+  ["external_bank_transfer", "Bank transfer"],
+  ["other_manual", "Other payment"],
+]);
+
 const spanishSources = new Map([
-  ["provider", "Proveedor de pagos"],
+  ["provider", "Pago en línea"],
   ["cash", "Efectivo"],
   ["external_bank_transfer", "Transferencia bancaria externa"],
   ["check", "Cheque"],
@@ -110,5 +118,5 @@ const spanishSources = new Map([
 ]);
 
 export function receiptSource(locale: AuthEntryLocale, source: string) {
-  return (locale === "es-MX" ? spanishSources.get(source) : undefined) ?? source.replaceAll("_", " ");
+  return (locale === "es-MX" ? spanishSources : englishSources).get(source) ?? source.replaceAll("_", " ");
 }

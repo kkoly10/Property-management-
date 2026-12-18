@@ -30,7 +30,25 @@ type GuidedPaymentConnection = {
   stripeReturn?: "return" | "refresh";
 };
 
-const requirementLabel = (value: string) => value.replaceAll("_", " ").replaceAll(".", " › ");
+type RequirementGroup = keyof (typeof PAYMENT_SETTINGS_COPY)["en-US"]["requirementGroups"];
+
+// Stripe reports requirements as field paths ("tos_acceptance.date", "person_1Ab.dob.day").
+// Landlords finish them in Stripe's own form, so show the step each path belongs to.
+function requirementGroup(value: string): RequirementGroup {
+  const [head] = value.split(".");
+  if (head === "tos_acceptance") return "terms";
+  if (head === "external_account") return "bankAccount";
+  if (head === "business_profile" || head === "business_type") return "businessProfile";
+  if (head === "company") return "company";
+  if (head === "individual" || head === "representative" || head.startsWith("person_")) return "identity";
+  if (head === "owners" || head === "directors" || head === "executives") return "owners";
+  if (head === "settings") return "settings";
+  return "other";
+}
+
+export function requirementSteps(values: string[]): RequirementGroup[] {
+  return [...new Set(values.map(requirementGroup))];
+}
 
 export function PaymentConnectionPanel({ items, authenticatorLevel, setupMode = false, guided }: {
   items: PaymentConnectionItem[];
@@ -56,7 +74,7 @@ export function PaymentConnectionPanel({ items, authenticatorLevel, setupMode = 
   const presentation = guided && item.status === "enabled" && (!item.chargesEnabled || !item.payoutsEnabled)
     ? { label: "reviewEligibility", variant: "warning", description: "reviewEligibilityHelp" } as const
     : statusPresentation[item.status];
-  const requirements = [...new Set([...item.requirements.pastDue, ...item.requirements.currentlyDue])];
+  const requirements = requirementSteps([...item.requirements.pastDue, ...item.requirements.currentlyDue]);
   const actionLabel = item.status === "not_connected" ? copy.connect : item.status === "enabled" ? copy.review : copy.continue;
   const canUseStripe = !guided || Boolean(guided.expectedActorId);
   const canRefresh = canUseStripe && !setupMode && authenticatorLevel === "aal2" && Boolean(item.providerConnectionId) && item.status !== "disabled";
@@ -160,7 +178,7 @@ export function PaymentConnectionPanel({ items, authenticatorLevel, setupMode = 
         <div className="rounded-lg border bg-muted/40 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{copy.payouts}</p><p className="mt-1 font-semibold">{item.payoutsEnabled ? copy.enabled : copy.notEnabled}</p></div>
       </div>
 
-      {requirements.length > 0 ? <div className="rounded-lg border border-[#fedf89] bg-[#fffaeb] p-4"><p className="text-sm font-semibold text-warning">{copy.requirements}</p><ul className="mt-2 space-y-1 text-sm text-muted-foreground">{requirements.map((requirement) => <li key={requirement}>• {requirementLabel(requirement)}</li>)}</ul></div> : null}
+      {requirements.length > 0 ? <div className="rounded-lg border border-[#fedf89] bg-[#fffaeb] p-4"><p className="text-sm font-semibold text-warning">{copy.requirements}</p><ul className="mt-2 space-y-1 text-sm text-muted-foreground">{requirements.map((requirement) => <li key={requirement}>• {copy.requirementGroups[requirement]}</li>)}</ul></div> : null}
       {item.requirements.pendingVerification.length > 0 ? <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">{copy.verifying(item.requirements.pendingVerification.length)}</p> : null}
       {refreshConfirmed ? <p role="status" className="text-sm text-muted-foreground">{copy.refreshed}</p> : null}
       {error ? <Alert variant="destructive"><AlertTitle>{copy.connectionUnavailable}</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}

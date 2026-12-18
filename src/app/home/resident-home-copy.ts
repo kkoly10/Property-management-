@@ -124,6 +124,17 @@ const spanishPaymentStatuses = new Map([
   ["disputed", "En disputa"],
 ]);
 
+const englishPaymentStatuses = new Map([
+  ["created", "Started"],
+  ["pending", "Pending"],
+  ["succeeded", "Paid"],
+  ["returned", "Returned"],
+  ["reversed", "Reversed"],
+  ["partially_refunded", "Partly refunded"],
+  ["refunded", "Refunded"],
+  ["disputed", "Disputed"],
+]);
+
 export function residentHomePaymentStatus(locale: AuthEntryLocale, status: string) {
-  return (locale === "es-MX" ? spanishPaymentStatuses.get(status) : undefined) ?? status.replaceAll("_", " ");
+  return (locale === "es-MX" ? spanishPaymentStatuses : englishPaymentStatuses).get(status) ?? status.replaceAll("_", " ");
 }

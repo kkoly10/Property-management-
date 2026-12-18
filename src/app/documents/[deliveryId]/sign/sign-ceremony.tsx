@@ -7,6 +7,7 @@ import { CheckCircle2, Download, FileSignature, LoaderCircle, LockKeyhole, PenLi
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LegalText } from "@/components/legal/legal-text";
 import { Label } from "@/components/ui/label";
 import type { EsignConsentSummary } from "@/lib/data/signatures";
 import { documentSigningIntent } from "@/lib/documents/signing";
@@ -101,16 +102,8 @@ export function SignCeremony({
     {step === 0 ? <section className="space-y-4">
       <div className="flex items-center gap-2"><LockKeyhole className="h-5 w-5 text-primary" /><h2 className="text-lg font-semibold">Consent to sign electronically</h2></div>
       <p className="text-sm leading-6 text-muted-foreground">Read the electronic signing disclosure and confirm that you can keep the records.</p>
-      {esignConsent ? <div className="max-h-72 overflow-y-auto rounded-lg border bg-muted/30 p-4 text-sm leading-6">
-        {esignConsent.body.split("\n").map((line, index) => {
-          const heading1 = line.startsWith("# ");
-          const heading2 = line.startsWith("## ");
-          const clean = line.replace(/^#{1,6}\s+/, "").replaceAll("**", "");
-          if (!clean.trim()) return <div key={index} className="h-2" />;
-          if (heading1) return <p key={index} className="mt-1 text-base font-semibold">{clean}</p>;
-          if (heading2) return <p key={index} className="mt-3 font-semibold">{clean}</p>;
-          return <p key={index} className="mt-1 text-muted-foreground">{clean}</p>;
-        })}
+      {esignConsent ? <div className="max-h-72 overflow-y-auto rounded-lg border bg-muted/30 p-4">
+        <LegalText body={esignConsent.body} className="text-muted-foreground" />
       </div> : <Alert variant="destructive"><AlertTitle>Disclosure unavailable</AlertTitle><AlertDescription>The signing disclosure could not be loaded. Refresh and try again.</AlertDescription></Alert>}
       {esignConsent ? <p className="text-xs text-muted-foreground">Disclosure version {esignConsent.version.split("#")[0]} · effective {esignConsent.effectiveDate} · <Link className="underline" href={esignConsent.route} target="_blank" rel="noreferrer">open full text</Link></p> : null}
       <label className="flex cursor-pointer items-start gap-2.5 text-sm">
