@@ -9,7 +9,7 @@ const copy = {
     unavailable: "Status unavailable",
     contactOnly: "Contact only",
     explanations: {
-      private_uploads: "With the saved listing settings, new applicants can upload private documents after email verification and sign-in.",
+      private_uploads: "With the saved listing settings, new applicants can upload private documents after email verification and sign-in. Applicants need an authenticator app on their phone for that sign-in.",
       no_policy: "New applications collect contact and move-in details. Private uploads require an approved policy for this property.",
       needs_requirements: "New applications collect contact and move-in details. Save application requirements to use the property’s approved document policy.",
       outside_policy: "New applications collect contact and move-in details. The saved document requirements fall outside the approved policy.",
@@ -23,7 +23,7 @@ const copy = {
     unavailable: "Estado no disponible",
     contactOnly: "Solo datos de contacto y mudanza",
     explanations: {
-      private_uploads: "Con la configuración guardada, los nuevos solicitantes pueden subir documentos privados después de verificar su correo e iniciar sesión.",
+      private_uploads: "Con la configuración guardada, los nuevos solicitantes pueden subir documentos privados después de verificar su correo e iniciar sesión. Para iniciar sesión, necesitan una app de autenticación en su teléfono.",
       no_policy: "Para recibir documentos privados se necesita una política aprobada para esta propiedad.",
       needs_requirements: "Guarda los requisitos de la solicitud para usar la política de documentos aprobada para esta propiedad.",
       outside_policy: "Los requisitos de documentos guardados quedan fuera de la política aprobada.",

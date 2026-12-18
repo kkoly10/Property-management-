@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { rentalApplicationProgressSchema, type RentalApplicationProgress } from "@/lib/validation/rental-application";
+import { evidenceAuthenticatorNotice } from "@/lib/validation/rental-evidence";
 import { ApplicationRecoveryForm } from "./recovery-form";
 
 const progressCopy = {
@@ -164,9 +165,12 @@ export function ApplicationStatus({ reference: validatedReference }: { reference
         The response was interrupted. Retry this same withdrawal to confirm it.
       </p> : null}
       {data.evidenceAvailable ? (
-        <Button asChild><Link href={`/applications/evidence?ref=${encodeURIComponent(data.applicationReference)}`}>
-          {needsDocuments ? "Continue to private documents" : "View private application documents"}
-        </Link></Button>
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">{evidenceAuthenticatorNotice}</p>
+          <Button asChild><Link href={`/applications/evidence?ref=${encodeURIComponent(data.applicationReference)}`}>
+            {needsDocuments ? "Continue to private documents" : "View private application documents"}
+          </Link></Button>
+        </div>
       ) : needsDocuments ? (
         <p className="text-sm text-muted-foreground">Private document collection is paused. Contact the landlord for next steps.</p>
       ) : null}

@@ -24,6 +24,7 @@ import {
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
+import { offeredEvidenceTypes } from "@/lib/validation/rental-evidence";
 import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { rentalListingPath } from "../../listing-path";
 import { LISTING_DRAFT_COPY, SPANISH_LISTING_ERRORS } from "./listing-draft-copy";
@@ -630,7 +631,8 @@ export function RentalListingForm({
         </div>
         <fieldset className="space-y-1" disabled={interactionLocked}>
           <legend className="mb-1 text-sm font-semibold">{copy.requirements.evidence}</legend>
-          {applicationEvidenceTypes.map((type) => (
+          {/* Credit information is no longer offered; a listing that already requires it can still clear it. */}
+          {offeredEvidenceTypes(applicationEvidenceTypes, form.requiredDocumentTypes).map((type) => (
             <label key={type} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-1 text-sm">
               <input type="checkbox" checked={form.requiredDocumentTypes.includes(type)}
                 className="size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring"

@@ -128,8 +128,8 @@ describe("shareable listing recovery", () => {
 
   it("previews and saves public criteria together with evidence and alternatives", async () => {
     const applicationRequirements = {
-      criteriaText: "The landlord reviews applicant-provided credit information.",
-      requiredDocumentTypes: ["credit_evidence", "income_evidence"],
+      criteriaText: "The landlord reviews proof of income and ID.",
+      requiredDocumentTypes: ["identity", "income_evidence"],
       acceptedAlternatives: "An offer letter can replace paystubs.",
     };
     mocks.fetch.mockResolvedValueOnce(okay({
@@ -138,13 +138,24 @@ describe("shareable listing recovery", () => {
     }));
     mount();
     fireEvent.change(screen.getByLabelText("Income, credit, and other criteria"), { target: { value: applicationRequirements.criteriaText } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Applicant-provided credit information" }));
+    expect(screen.queryByRole("checkbox", { name: "Applicant-provided credit information" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Government-issued ID" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Paystubs or other proof of income" }));
     fireEvent.change(screen.getByLabelText("Accepted alternatives"), { target: { value: applicationRequirements.acceptedAlternatives } });
     expect(screen.getByText("Preview what renters will see")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await screen.findByText(/Listing draft saved/);
     expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).details.applicationRequirements).toEqual(applicationRequirements);
+  });
+
+  it("keeps a saved credit requirement visible so the landlord can clear it, then stops offering it", () => {
+    mount({ ...listing, application_requirements: {
+      requirementsVersion: VERSION, criteriaText: "Older criteria", requiredDocumentTypes: ["credit_evidence"], acceptedAlternatives: "",
+    } });
+    const credit = screen.getByRole("checkbox", { name: "Applicant-provided credit information" });
+    expect(credit).toBeChecked();
+    fireEvent.click(credit);
+    expect(screen.queryByRole("checkbox", { name: "Applicant-provided credit information" })).not.toBeInTheDocument();
   });
 
   it("preserves Spanish-authored criteria and the evidence codes through the localized editor", async () => {

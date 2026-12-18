@@ -28,6 +28,7 @@ describe("applicant progress", () => {
     render(<ApplicationStatus reference={reference} />);
     expect(await screen.findByText(label)).toBeVisible();
     expect(screen.getByRole("link", { name: action })).toHaveAttribute("href", `/applications/evidence?ref=${reference}`);
+    expect(screen.getByText(/You will need an authenticator app on your phone/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Withdraw my application" })).toBeVisible();
   });
 
