@@ -162,6 +162,9 @@ async function prepareSupabasePrelude(db) {
     create role anon nologin;
     create role authenticated nologin;
     create role service_role nologin;
+    -- Supabase's own default for tables the postgres role creates in public (read from the live
+    -- project's pg_default_acl): the browser roles get TRUNCATE, REFERENCES and TRIGGER.
+    alter default privileges in schema public grant truncate, references, trigger on tables to anon, authenticated, service_role;
     create schema auth;
     create table auth.users (
       id uuid primary key,
@@ -6970,9 +6973,23 @@ async function validateRecurringCharges() {
     "20261218130000_email_first_owner_approval_and_visit_times.sql",
     "20261218140000_share_maintenance_request_photos.sql",
     "20261218150000_work_order_resident_note.sql",
+    "20261218160000_revoke_browser_table_maintenance_privileges.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
+  // Browser roles reach tables only through SELECT policies and checked commands. TRUNCATE ignores
+  // row-level security, so neither they nor any table created later may hold it (or REFERENCES/TRIGGER).
+  await db.exec("reset role");
+  const maintenancePrivileges = (await db.query(`select count(*)::int as n from pg_class c
+    join pg_namespace n on n.oid=c.relnamespace cross join unnest(array['anon','authenticated']) as r(role_name)
+    where n.nspname='public' and c.relkind in ('r','p') and (has_table_privilege(r.role_name,c.oid,'TRUNCATE')
+      or has_table_privilege(r.role_name,c.oid,'REFERENCES') or has_table_privilege(r.role_name,c.oid,'TRIGGER'))`)).rows[0].n;
+  assert(maintenancePrivileges === 0, `${maintenancePrivileges} public table grants still let a browser role truncate, reference or trigger.`);
+  await db.exec("create table public.privilege_probe(id integer)");
+  const probe = (await db.query(`select has_table_privilege('anon','public.privilege_probe','TRUNCATE')
+    or has_table_privilege('authenticated','public.privilege_probe','TRUNCATE') as leaked`)).rows[0].leaked;
+  await db.exec("drop table public.privilege_probe");
+  assert(probe === false, "A table created after the migrations would let a browser role truncate it.");
   const openingBalanceCharges = await validateOpeningBalanceCharges(db, {
     admin, tenancyId: activation.tenancyId, evidenceDocumentId,
   });
