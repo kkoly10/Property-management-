@@ -165,3 +165,13 @@ export type CreateAndAssignWorkOrderInput = z.infer<typeof createAndAssignWorkOr
 export type TransitionWorkOrderInput = z.infer<typeof transitionWorkOrderSchema>;
 export type OwnerApprovalDecisionInput = z.infer<typeof ownerApprovalDecisionSchema>;
 export type RecordWorkOrderCostInput = z.infer<typeof recordWorkOrderCostSchema>;
+
+/**
+ * A note staff write FOR the resident about finished work, separate from the staff-only completion
+ * notes. An empty note clears it. The database caps the trimmed text at 1000 characters too.
+ */
+export const setWorkOrderResidentNoteSchema = z.strictObject({
+  organizationId: z.uuid(),
+  note: z.string().trim().max(1000, "Keep the note for the resident under 1000 characters."),
+});
+export type SetWorkOrderResidentNoteInput = z.infer<typeof setWorkOrderResidentNoteSchema>;

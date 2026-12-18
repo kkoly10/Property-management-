@@ -250,9 +250,111 @@ export async function validateRequestPhotosAndVisitMail(db, {
     assert(payment.propertyTimeZone === zone && payment.paymentId === paymentId,
       "The payment detail did not carry its property's time zone.");
 
+    // ---- 6. A note written for the resident, shown only once the work is done ------------------------
+    const setNote = (user, workOrderId, note, key, org = organizationId) => as(user).then(() => result(
+      "select public.set_work_order_resident_note($1,$2,$3,$4) as result", [org, workOrderId, note, key]));
+    const residentView = async (id) => (await as(resident), await result(
+      "select public.get_resident_maintenance_detail($1) as result", [id]));
+    const mailFor = async (id) => (await jobs("maintenance_request_update", resident)).filter((job) => job.payload.requestId === id);
+    const versionOf = async (id) => (await db.exec("reset role"),
+      (await db.query("select version from public.work_orders where id=$1", [id])).rows[0].version);
+    const internal = "Staff only: vendor overbilled, dispute the invoice.";
+    const firstNote = "We replaced the leaking valve.\nThe shutoff is now labeled under the heater.";
+    await db.exec("reset role");
+    await db.query(`update public.organizations set settings=coalesce(settings,'{}'::jsonb)
+      ||'{"work_order_completion_evidence_required":"false"}'::jsonb where id=$1`, [organizationId]);
+
+    // 6a. Work still waiting on the owner: the note stays hidden and nothing is sent.
+    const savedEarly = await setNote(coordinator, order.workOrderId, `  ${firstNote}  `, "resident-note-0001");
+    assert(savedEarly.changed === true && savedEarly.residentNote === firstNote, "Saving a resident note did not trim and store it.");
+    const replayNote = await setNote(coordinator, order.workOrderId, firstNote, "resident-note-0001");
+    assert(replayNote.changed === true && replayNote.residentNote === firstNote, "Replaying a note did not return the saved response.");
+    await refuse("A different note under the same key",
+      () => setNote(coordinator, order.workOrderId, "Something else entirely.", "resident-note-0001"), "IDEMPOTENCY_CONFLICT");
+    await as(coordinator);
+    await db.query(`select public.transition_work_order($1,$2,'complete',null,null,null,null,$3,array[]::uuid[],
+      'photo-mail-complete-0001')`, [order.workOrderId, await versionOf(order.workOrderId), internal]);
+    await db.exec("reset role");
+    const parked = (await db.query("select status from public.work_orders where id=$1", [order.workOrderId])).rows[0].status;
+    assert(parked === "awaiting_approval", `Fixture: expected the unapproved order to wait for the owner, got ${parked}.`);
+    assert((await residentView(requestId)).completionNote === null && (await mailFor(requestId)).length === 3,
+      "The resident saw the note or got mail while the work still waited on the owner.");
+
+    // 6b. Work with no approval step: the note rides on the completion email and shows on the request.
+    await as(resident);
+    const second = await result(`select public.submit_maintenance_request($1,'appliance','Dishwasher will not drain',
+      'Standing water stays in the bottom of the dishwasher after every cycle.','medium',null,'[]'::jsonb,array[]::uuid[],
+      'resident-note-request-0001') as result`, [tenancyId]);
+    const secondId = second.maintenanceRequestId;
+    await as(coordinator);
+    const small = await result(`select public.create_and_assign_work_order($1,$2,$3,'Clear the dishwasher drain.',
+      null,null,null,null,false,null,'resident-note-order-0001') as result`, [organizationId, secondId, vendorId]);
+    assert(small.ownerApprovalStatus !== "pending", "Fixture: a repair with no estimate still needed owner approval.");
+    const wo = small.workOrderId;
+    await db.query("select public.transition_work_order($1,$2,'accept',null,null,null,null,null,null,'resident-note-accept-01')",
+      [wo, await versionOf(wo)]);
+    await as(coordinator);
+    await db.query("select public.transition_work_order($1,$2,'schedule',null,$3,$4,null,null,null,'resident-note-sched-01')",
+      [wo, await versionOf(wo), later(4, 15), later(4, 17)]);
+    await as(coordinator);
+    await db.query("select public.transition_work_order($1,$2,'start',null,null,null,null,null,null,'resident-note-start-01')",
+      [wo, await versionOf(wo)]);
+    await setNote(coordinator, wo, firstNote, "resident-note-0002");
+    const beforeDone = (await mailFor(secondId)).length;
+    await as(coordinator);
+    await db.query(`select public.transition_work_order($1,$2,'complete',null,null,null,null,$3,array[]::uuid[],
+      'resident-note-complete-01')`, [wo, await versionOf(wo), internal]);
+    const secondMail = await mailFor(secondId);
+    const done = secondMail.filter((job) => job.payload.stage === "completed");
+    assert(secondMail.length === beforeDone + 1 && done.length === 1 && done[0].payload.residentNote === firstNote,
+      "The completion email did not carry the note for the resident exactly once.");
+    assert(!JSON.stringify(done[0].payload).includes("overbilled"), "The completion email leaked the staff-only completion notes.");
+    const view = await residentView(secondId);
+    assert(view.completionNote?.note === firstNote && view.completionNote.updatedAt,
+      "The resident did not see the note once the work was complete.");
+    assert(!JSON.stringify(view).includes("overbilled"), "The resident's request leaked the staff-only completion notes.");
+    await db.exec("reset role");
+    const staffItem = (await db.query("select private.operator_maintenance_item($1) as result", [secondId])).rows[0].result;
+    assert(staffItem.workOrder.residentNote === firstNote && staffItem.workOrder.completionSummary === internal,
+      "Staff did not see both the resident note and their own completion notes.");
+
+    // 6c. A changed note after completion is its own email, once; the same text again or a clear is not.
+    const noteMail = async () => (await mailFor(secondId)).filter((job) => job.payload.stage === "note");
+    const secondNote = "Update: the plumber will return Friday to replace the drain pan.";
+    const savedSecond = await setNote(coordinator, wo, secondNote, "resident-note-0003");
+    await setNote(coordinator, wo, secondNote, "resident-note-0003");
+    const sameAgain = await setNote(coordinator, wo, secondNote, "resident-note-0004");
+    const notes = await noteMail();
+    assert(savedSecond.changed && sameAgain.changed === false && notes.length === 1 && notes[0].payload.residentNote === secondNote
+      && notes[0].idempotency_key.startsWith("ops:"),
+      "Changing the note after completion did not email the resident exactly once.");
+    assert((await residentView(secondId)).completionNote?.note === secondNote, "The resident did not see the corrected note.");
+    const cleared = await setNote(coordinator, wo, "   ", "resident-note-0005");
+    assert(cleared.changed && cleared.residentNote === null && (await noteMail()).length === 1
+      && (await residentView(secondId)).completionNote === null,
+      "Clearing the note emailed the resident or left the old note showing.");
+    await db.exec("reset role");
+    const noteAudit = (await db.query(`select count(*)::int as n from audit.audit_events
+      where resource_id=$1 and action_code='work_order.resident_note_set'`, [wo])).rows[0].n;
+    assert(noteAudit === 3, `Expected one audit row per note change, got ${noteAudit}.`);
+
+    await refuse("A resident wrote their own repair note", () => setNote(resident, wo, "I fixed it myself.", "resident-note-0101"),
+      "PROPERTY_SCOPE_DENIED");
+    await refuse("An owner wrote a repair note", () => setNote(ownerA, wo, "Owner note.", "resident-note-0102"), "PROPERTY_SCOPE_DENIED");
+    await refuse("Staff without maintenance access wrote a repair note",
+      () => setNote(accountant, wo, "Accounting note.", "resident-note-0103"), "PROPERTY_SCOPE_DENIED");
+    await refuse("Another organization wrote a repair note",
+      () => setNote(coordinator, wo, "Wrong workspace.", "resident-note-0104", otherOrganizationId), "WORK_ORDER_NOT_FOUND");
+    await refuse("A note over 1000 characters", () => setNote(coordinator, wo, "x".repeat(1001), "resident-note-0105"),
+      "INVALID_RESIDENT_NOTE");
+    await refuse("A note without a usable key", () => setNote(coordinator, wo, "Short key.", "short"), "INVALID_IDEMPOTENCY_KEY");
+    await refuse("A signed-out caller wrote a repair note", () => db.exec("reset role; set role anon").then(() => db.query(
+      "select public.set_work_order_resident_note($1,$2,'Anonymous.','resident-note-0106')", [organizationId, wo])),
+      "permission denied");
+
     return { firstApprovalEmails: sent.length, visitEmails: booked.length + moved.length,
-      staffPhotos: 4, ownerPhotos: residentFiles.length, refusals };
+      staffPhotos: 4, ownerPhotos: residentFiles.length, residentNoteEmails: done.length + notes.length, refusals };
   } finally {
-    await db.exec("reset role; rollback");
+    await db.exec("rollback; reset role");
   }
 }

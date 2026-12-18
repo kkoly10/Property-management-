@@ -70,7 +70,7 @@ describe("WorkOrderActions completion evidence gating", () => {
   it("blocks completion while evidence is still scanning", async () => {
     vi.stubGlobal("fetch", stubFetch("quarantined"));
     render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
-    fireEvent.change(screen.getByLabelText("Completion notes"), { target: { value: "Replaced the trap." } });
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
     await uploadOneEvidence();
 
     // Freshly uploaded evidence is scanning, so Mark complete must be disabled.
@@ -83,7 +83,7 @@ describe("WorkOrderActions completion evidence gating", () => {
     const transitions: unknown[] = [];
     vi.stubGlobal("fetch", stubFetch("clean", (body) => transitions.push(body)));
     render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
-    fireEvent.change(screen.getByLabelText("Completion notes"), { target: { value: "Replaced the trap." } });
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
     await uploadOneEvidence();
 
     fireEvent.click(screen.getByRole("button", { name: /refresh scan status/i }));
@@ -99,7 +99,7 @@ describe("WorkOrderActions completion evidence gating", () => {
   it("demands replacement of rejected evidence and refuses to complete", async () => {
     vi.stubGlobal("fetch", stubFetch("rejected"));
     render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
-    fireEvent.change(screen.getByLabelText("Completion notes"), { target: { value: "Replaced the trap." } });
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
     await uploadOneEvidence();
 
     fireEvent.click(screen.getByRole("button", { name: /refresh scan status/i }));
@@ -125,7 +125,7 @@ describe("WorkOrderActions completion evidence gating", () => {
     await waitFor(() => expect(screen.getByText("Ready")).toBeInTheDocument());
     expect(screen.getByText("repair.jpg")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Completion notes"), { target: { value: "Replaced the trap." } });
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
     fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
     await waitFor(() => expect(transitions).toHaveLength(1));
     expect((transitions[0] as { evidenceDocumentIds: string[] }).evidenceDocumentIds).toEqual([DOC]);
@@ -138,5 +138,48 @@ describe("WorkOrderActions completion evidence gating", () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="awaiting_approval" version={4} disabled={false} />);
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("WorkOrderActions note for the resident", () => {
+  it("saves the note before completing, and does not complete when the note is refused", async () => {
+    const calls: string[] = [];
+    let noteOk = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      calls.push(href.split("/").pop()!);
+      if (href.endsWith("/resident-note")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ organizationId: ORG, note: "We replaced the valve." });
+        expect((init?.headers as Record<string, string>)["idempotency-key"]).toBeTruthy();
+        return noteOk ? json({ changed: true }) : json({ error: "You do not have maintenance access for this property." }, false);
+      }
+      if (href.endsWith("/transitions")) return json({ workOrderId: WO, status: "completed", version: 3 });
+      return json({});
+    }));
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Vendor overbilled; dispute." } });
+    fireEvent.change(screen.getByLabelText("Note for the resident (optional)"), { target: { value: "We replaced the valve." } });
+
+    fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
+    expect(await screen.findByText("You do not have maintenance access for this property.")).toBeInTheDocument();
+    expect(calls).toEqual(["resident-note"]);
+
+    noteOk = true;
+    fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
+    await screen.findByText("Updated to completed");
+    expect(calls).toEqual(["resident-note", "resident-note", "transitions"]);
+  });
+
+  it("completes without a note call when the resident box is empty", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
+      calls.push(String(url).split("/").pop()!);
+      return json({ workOrderId: WO, status: "completed", version: 3 });
+    }));
+    render(<WorkOrderActions workOrderId={WO} organizationId={ORG} status="in_progress" version={2} disabled={false} />);
+    fireEvent.change(screen.getByLabelText("Completion notes (staff only)"), { target: { value: "Replaced the trap." } });
+    fireEvent.click(screen.getByRole("button", { name: /mark complete/i }));
+    await screen.findByText("Updated to completed");
+    expect(calls).toEqual(["transitions"]);
   });
 });

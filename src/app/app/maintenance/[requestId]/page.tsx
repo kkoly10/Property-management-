@@ -30,6 +30,7 @@ import { RequestPhotos } from "./request-photos";
 import { ResponsiblePersonPanel } from "./responsible-person-panel";
 import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
+import { ResidentNotePanel } from "./resident-note-panel";
 import { WorkOrderActions } from "./work-order-actions";
 import { WorkOrderApprovalPanel } from "./work-order-approval-panel";
 
@@ -264,8 +265,14 @@ export default async function OperatorMaintenanceDetailPage({
                 </div>
                 {workOrder.completionSummary ? (
                   <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
-                    <dt className="text-xs font-medium text-muted-foreground">Completion notes</dt>
+                    <dt className="text-xs font-medium text-muted-foreground">Completion notes <span className="font-normal">(staff only)</span></dt>
                     <dd className="text-sm leading-6">{workOrder.completionSummary}</dd>
+                  </div>
+                ) : null}
+                {workOrder.residentNote ? (
+                  <div className="grid gap-2 px-5 py-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:px-6">
+                    <dt className="text-xs font-medium text-muted-foreground">Note for the resident</dt>
+                    <dd className="whitespace-pre-line text-sm leading-6">{workOrder.residentNote}</dd>
                   </div>
                 ) : null}
                 {workOrder.canceledReason ? (
@@ -297,6 +304,11 @@ export default async function OperatorMaintenanceDetailPage({
                 version={workOrder.version}
                 disabled={detail.mode !== "ready"}
               />
+              {["awaiting_approval", "completed", "closed"].includes(workOrder.status) ? (
+                <ResidentNotePanel key={`note:${workOrder.workOrderId}:${workOrder.residentNote ?? ""}`}
+                  workOrderId={workOrder.workOrderId} organizationId={item.organizationId}
+                  note={workOrder.residentNote} status={workOrder.status} disabled={detail.mode !== "ready"} />
+              ) : null}
               {detail.mode === "ready" && organizationId ? (
                 <FollowUpPanel organizationId={organizationId} kind="work_order" resourceId={workOrder.workOrderId}
                   requestId={item.maintenanceRequestId} />

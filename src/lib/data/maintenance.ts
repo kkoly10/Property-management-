@@ -59,6 +59,8 @@ export type OperatorWorkOrder = {
   vendorId: string | null; vendorName: string | null;
   scheduledStart: string | null; scheduledEnd: string | null; startedAt: string | null;
   completedAt: string | null; completionSummary: string | null;
+  /** Written for the resident; shown to them once the work is completed. */
+  residentNote: string | null;
   estimatedCostMinor: number | null; actualCostMinor: number | null; currencyCode: string | null;
   ownerApprovalRequired: boolean; ownerApprovalStatus: string | null;
   canceledReason: string | null; version: number; evidenceCount: number;
@@ -151,6 +153,7 @@ function normalizeWorkOrder(value: unknown): OperatorWorkOrder | null {
     scheduledStart: w.scheduledStart ? String(w.scheduledStart) : null, scheduledEnd: w.scheduledEnd ? String(w.scheduledEnd) : null,
     startedAt: w.startedAt ? String(w.startedAt) : null, completedAt: w.completedAt ? String(w.completedAt) : null,
     completionSummary: w.completionSummary ? String(w.completionSummary) : null,
+    residentNote: typeof w.residentNote === "string" && w.residentNote ? w.residentNote : null,
     estimatedCostMinor: w.estimatedCostMinor !== null && w.estimatedCostMinor !== undefined ? Number(w.estimatedCostMinor) : null,
     actualCostMinor: w.actualCostMinor !== null && w.actualCostMinor !== undefined ? Number(w.actualCostMinor) : null,
     currencyCode: w.currencyCode ? String(w.currencyCode) : null,
@@ -233,9 +236,13 @@ export async function getResidentMaintenanceWorkspace(
 }
 
 type MaintenanceDetail<Item> = { mode: DataMode; item?: Item; requestId?: string };
+/** What staff wrote for the resident about finished work. Present only once the work is completed. */
+const completionNoteSchema = z.object({ note: z.string().min(1).max(1000), updatedAt: z.string() });
+export type ResidentCompletionNote = z.infer<typeof completionNoteSchema>;
 type ResidentMaintenanceDetail = MaintenanceDetail<ResidentMaintenanceItem> & {
   scheduledVisit?: ScheduledResidentVisit;
   latestVisitUpdate?: VisitUpdate;
+  completionNote?: ResidentCompletionNote;
 };
 
 export async function getResidentMaintenanceDetail(requestId: string): Promise<ResidentMaintenanceDetail> {
@@ -256,6 +263,7 @@ export async function getResidentMaintenanceDetail(requestId: string): Promise<R
       mode: "ready", item,
       scheduledVisit: scheduledResidentVisitSchema.safeParse(data.scheduledVisit).data,
       latestVisitUpdate: visitUpdateSchema.safeParse(latest).data,
+      completionNote: completionNoteSchema.safeParse(data.completionNote).data,
     };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };

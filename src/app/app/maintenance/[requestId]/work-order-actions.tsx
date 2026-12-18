@@ -107,6 +107,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   const [scheduledStart, setScheduledStart] = useState("");
   const [scheduledEnd, setScheduledEnd] = useState("");
   const [completionSummary, setCompletionSummary] = useState("");
+  const [residentNote, setResidentNote] = useState("");
   const [actualCost, setActualCost] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [showCancel, setShowCancel] = useState(false);
@@ -117,6 +118,7 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
   const [result, setResult] = useState<Result | null>(null);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const idempotencyKey = useRef<string | null>(null);
+  const noteKey = useRef<string | null>(null);
   const evidenceInputRef = useRef<HTMLInputElement>(null);
   const evidenceKey = evidenceStorageKey(workOrderId);
   // Only the operator's own changes are written back, so the empty first render never wipes the record.
@@ -202,6 +204,20 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
     setPending(transition); setError(null);
     idempotencyKey.current ??= crypto.randomUUID();
     try {
+      // The note for the resident is saved first, so the completion email can carry it. It stays hidden
+      // from the resident until the work order is completed.
+      if (transition === "complete" && residentNote.trim()) {
+        noteKey.current ??= crypto.randomUUID();
+        const saved = await fetch(`/api/v1/work-orders/${workOrderId}/resident-note`, {
+          method: "POST", headers: { "content-type": "application/json", "idempotency-key": noteKey.current },
+          body: JSON.stringify({ organizationId, note: residentNote }),
+        });
+        if (!saved.ok) {
+          noteKey.current = null; idempotencyKey.current = null;
+          const failure = await saved.json().catch(() => ({})) as { error?: string };
+          throw new Error(failure.error ?? "The note for the resident could not be saved.");
+        }
+      }
       // Only clean evidence is ever sent. The button is already gated on this, but the completion
       // command is the authority and would reject anything else regardless.
       const evidenceDocumentIds = transition === "complete" ? clean.map((item) => item.documentId) : undefined;
@@ -242,7 +258,12 @@ export function WorkOrderActions({ workOrderId, organizationId, status, version,
       <div className="space-y-2"><Label htmlFor="wo-end">Visit end</Label><Input id="wo-end" type="datetime-local" value={scheduledEnd} onChange={(event) => { setScheduledEnd(event.target.value); changed(); }} /></div>
     </fieldset> : null}
     {primary === "complete" ? <div className="space-y-4 rounded-lg border p-4">
-      <div className="space-y-2"><Label htmlFor="wo-summary">Completion notes</Label><Textarea id="wo-summary" required minLength={3} maxLength={4000} placeholder="Replaced the trap and tightened the supply line." value={completionSummary} disabled={busy} onChange={(event) => { setCompletionSummary(event.target.value); changed(); }} /></div>
+      <div className="space-y-2"><Label htmlFor="wo-summary">Completion notes (staff only)</Label><Textarea id="wo-summary" required minLength={3} maxLength={4000} placeholder="Replaced the trap and tightened the supply line." value={completionSummary} disabled={busy} onChange={(event) => { setCompletionSummary(event.target.value); changed(); }} /></div>
+      <div className="space-y-2">
+        <Label htmlFor="wo-resident-note">Note for the resident (optional)</Label>
+        <Textarea id="wo-resident-note" maxLength={1000} placeholder="We replaced the leaking valve. Let us know if you see any more water." value={residentNote} disabled={busy} onChange={(event) => { setResidentNote(event.target.value); noteKey.current = null; changed(); }} />
+        <p className="text-xs text-muted-foreground">The resident sees this on their request and in the completion email. Leave out costs and internal details.</p>
+      </div>
       <div className="space-y-2"><Label htmlFor="wo-actual-cost">Actual cost (optional)</Label><Input id="wo-actual-cost" inputMode="decimal" placeholder="0.00" value={actualCost} disabled={busy} onChange={(event) => { setActualCost(event.target.value); changed(); }} /></div>
 
       <div className="space-y-3">

@@ -57,6 +57,7 @@ export const maintenanceCopy = {
     issueDetails: "Issue details",
     draft: "Your text draft stays on this device while you work. Photos upload only when you submit.",
     scheduledVisit: "Scheduled visit",
+    completionNote: "Note from your property team",
     visitUpdate: "Visit update",
     latestVisit: "Latest recorded visit update",
     visitLabels,
@@ -102,6 +103,7 @@ export const maintenanceCopy = {
     issueDetails: "Detalles del problema",
     draft: "El borrador de texto se queda en este dispositivo mientras trabajas. Las fotos solo se suben al enviar la solicitud.",
     scheduledVisit: "Visita programada",
+    completionNote: "Nota de tu administrador",
     visitUpdate: "Actualización de la visita",
     latestVisit: "Última actualización registrada de la visita",
     visitLabels: {

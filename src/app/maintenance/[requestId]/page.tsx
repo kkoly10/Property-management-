@@ -34,7 +34,7 @@ export default async function ResidentMaintenanceDetailPage({
   const statusLabel = maintenanceStatuses[locale];
   const result = await getResidentMaintenanceDetail(requestId);
   if (!result.item && result.mode !== "error") notFound();
-  const { item, scheduledVisit, latestVisitUpdate: visit } = result;
+  const { item, scheduledVisit, latestVisitUpdate: visit, completionNote } = result;
   const replacement = visit?.action === "reschedule" && visit.scheduledStart && visit.scheduledEnd
     ? { start: visit.scheduledStart, end: visit.scheduledEnd } : null;
   const recordedReplacement = replacement && (replacement.start !== scheduledVisit?.start || replacement.end !== scheduledVisit?.end)
@@ -74,6 +74,12 @@ export default async function ResidentMaintenanceDetailPage({
             </header>
 
             <LivingRequestProgress locale={locale} status={item.residentVisibleStatus} />
+
+            {completionNote ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label={copy.completionNote}>
+              <h2 className="font-semibold">{copy.completionNote}</h2>
+              <p className="whitespace-pre-line text-sm leading-6">{completionNote.note}</p>
+              <p className="text-xs text-muted-foreground"><time dateTime={completionNote.updatedAt}>{formatPropertyTime(completionNote.updatedAt)}</time></p>
+            </section> : null}
 
             {scheduledVisit ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label={copy.scheduledVisit}>
               <h2 className="font-semibold">{copy.scheduledVisit}</h2>

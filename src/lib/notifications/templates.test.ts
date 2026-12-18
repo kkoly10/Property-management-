@@ -514,3 +514,33 @@ describe("visit mail", () => {
     expect(arranged.body).toMatch(/The first visit is booked for Tue, Jan 12, 3:00\s?(AM)?\s?–\s?6:00\s?PM UTC\./);
   });
 });
+
+describe("resident note mail", () => {
+  const requestId = "10000000-0000-4000-8000-000000000003";
+  const note = "We replaced the leaking valve.\nThe shutoff is now labeled <under> the heater.";
+
+  it("adds the note to the completion email, flattened and without markup", () => {
+    const en = renderNotification({ templateCode: "maintenance_request_update", locale: "en-US",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "completed", residentNote: note } })!;
+    expect(en.subject).toBe("Your maintenance request is complete");
+    expect(en.body).toContain("Your property team wrote:");
+    expect(en.body).toContain("We replaced the leaking valve. The shutoff is now labeled under the heater.");
+    expect(JSON.stringify(en.paragraphs)).not.toContain("<under>");
+    const plain = renderNotification({ templateCode: "maintenance_request_update", locale: "en-US",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "completed" } })!;
+    expect(plain.body).not.toContain("Your property team wrote:");
+  });
+
+  it("sends a note added after completion on its own, in the resident's language, and keeps it whole", () => {
+    const long = "a".repeat(990) + " end.";
+    const es = renderNotification({ templateCode: "maintenance_request_update", locale: "es-MX",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "note", residentNote: long } })!;
+    expect(es.subject).toBe("Una nota de tu administrador sobre tu reparación");
+    expect(es.body).toContain("Tu administrador agregó una nota a MR-ABC123:");
+    expect(es.body).toContain(long);
+    const fr = renderNotification({ templateCode: "maintenance_request_update", locale: "fr-CA",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "note", residentNote: "Le plombier revient vendredi." } })!;
+    expect(fr.heading).toBe("Note sur votre réparation");
+    expect(fr.body).toContain("Le plombier revient vendredi.");
+  });
+});

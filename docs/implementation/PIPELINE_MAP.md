@@ -67,9 +67,10 @@ command (security definer)
 | `work_order.created / completed`, `maintenance_request.closed_without_work_order` | ✅ `maintenance_request_update` stage arranged / completed / closed (20261218090000; arranged carries the visit window when the order is created already booked, 20261218130000) | the resident who reported it | — |
 | `work_order.status_changed` to `scheduled`, `work_order.visit_recorded` action `reschedule` | ✅ `maintenance_request_update` stage scheduled / rescheduled, with the window and the property's time zone; keyed by correlation id, so one email per change (20261218130000) | the resident who reported it | — |
 | other `work_order.status_changed` (start, cancel, no-show…) | — | — | the portal shows them; no email |
+| `work_order.resident_note_set` on a completed or closed order | ✅ `maintenance_request_update` stage `note` (20261218150000). A note saved before completion rides on the completion email instead; clearing a note sends nothing | the resident who reported it | — |
 | `work_order.assigned` (vendor) | ❌ | vendor | later (vendor portal) |
 | `owner_approval.requested` (revised estimate, cost review) | ✅ `owner_approval_requested` (20261218090000) | each owner the request is addressed to | — |
-| `work_order.created` with owner approval required (first round, written by the work_orders insert trigger) | ✅ `owner_approval_requested` (20261218130000). Approval mail is keyed `owner-approval:<approval>:<user>`, so the two paths can never both mail one request | each owner the request is addressed to | — |
+| `work_order.created` with owner approval required (first round: creation also writes `owner_approval.requested`, but without a `round`, so the 20261218090000 branch matched no approval and sent nothing) | ✅ `owner_approval_requested` (20261218130000). Approval mail is keyed `owner-approval:<approval>:<user>`, so the two paths can never both mail one request | each owner the request is addressed to | — |
 | `owner_statement.finalized` | ✅ `owner_statement_ready` (20261218090000) | owner | — |
 | `owner_remittance.recorded` | ✅ `owner_remittance_recorded` (20261218090000) | owner | — |
 | `charge.posted` (rent due today) | ✅ `payment_due` (20261218090000) | residents | — |
@@ -141,4 +142,11 @@ for that property, an image, and its **current** version scan-clean. Every list 
 Decision: owners see the resident's photos only when asked to pay for that repair, never the resident's
 file name or upload title, and the resident is told at upload. The completion note stays staff-only: the
 form calls it "Completion notes" and never says residents read it, and spec R-06 hides internal notes.
-A separate resident-facing completion note would need its own field.
+
+## Note for the resident (20261218150000)
+
+`work_orders.resident_note`, written through `set_work_order_resident_note` (maintenance.manage on the
+property), is what staff choose to tell the resident about finished work. The completion form saves it
+just before completing; the "Note for the resident" panel edits it afterwards (and while an order waits
+for owner approval). Residents read it through `get_resident_maintenance_detail.completionNote` only once
+the order is completed or closed. Staff completion notes never reach the resident or their email.

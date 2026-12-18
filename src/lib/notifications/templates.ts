@@ -369,6 +369,12 @@ function day(value: unknown, language: NotificationLanguage): string {
 
 // A booked visit, in the property's time zone with its abbreviation, so the email shows the same local
 // time as the portal. Anything unparseable gives "" and the template falls back to "open the request".
+/** The note staff wrote for the resident, whitespace-trimmed and capped like the database column. */
+function residentNote(p: Record<string, unknown>): string {
+  if (typeof p.residentNote !== "string") return "";
+  return p.residentNote.replace(/\s*[\r\n]+\s*/g, " ").replace(/[<>]/g, "").trim().slice(0, 1000);
+}
+
 function visitWindow(p: Record<string, unknown>, language: NotificationLanguage): string {
   const start = new Date(typeof p.scheduledStart === "string" ? p.scheduledStart : "");
   const end = new Date(typeof p.scheduledEnd === "string" ? p.scheduledEnd : "");
@@ -499,6 +505,12 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
       const ref = text(p.publicReference, "your request");
       const stage = text(p.stage);
       const window = visitWindow(p, "en");
+      const note = residentNote(p);
+      if (stage === "note" && note) {
+        return compose({ subject: "A note from your property team about your repair", heading: "Note about your repair",
+          paragraphs: [`Your property team added a note to ${ref}:`, note],
+          ctaLabel: "View your request", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "en");
+      }
       if (stage === "scheduled" || stage === "rescheduled") {
         const moved = stage === "rescheduled";
         return compose({ subject: moved ? "Your repair visit has a new time" : "A repair visit is booked",
@@ -518,13 +530,20 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           : { subject: "Work is arranged for your maintenance request", heading: "Work is arranged",
             line: window ? `Your property team has arranged work for ${ref}. The first visit is booked for ${window}.`
               : `Your property team has arranged work for ${ref}. Visit times and updates will show on the request.` };
-      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+      return compose({ subject: copy.subject, heading: copy.heading,
+        paragraphs: stage === "completed" && note ? [copy.line, "Your property team wrote:", note] : [copy.line],
         ctaLabel: "View your request", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "en");
     },
     es: (p) => {
       const ref = text(p.publicReference, "tu solicitud");
       const stage = text(p.stage);
       const window = visitWindow(p, "es");
+      const note = residentNote(p);
+      if (stage === "note" && note) {
+        return compose({ subject: "Una nota de tu administrador sobre tu reparación", heading: "Nota sobre tu reparación",
+          paragraphs: [`Tu administrador agregó una nota a ${ref}:`, note],
+          ctaLabel: "Ver tu solicitud", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "es");
+      }
       if (stage === "scheduled" || stage === "rescheduled") {
         const moved = stage === "rescheduled";
         return compose({ subject: moved ? "Tu visita de reparación cambió de horario" : "Se programó una visita de reparación",
@@ -544,13 +563,20 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           : { subject: "Se organizó el trabajo para tu solicitud", heading: "El trabajo está organizado",
             line: window ? `Tu administrador organizó el trabajo para ${ref}. La primera visita es el ${window}.`
               : `Tu administrador organizó el trabajo para ${ref}. Los horarios de visita y las novedades aparecerán en la solicitud.` };
-      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+      return compose({ subject: copy.subject, heading: copy.heading,
+        paragraphs: stage === "completed" && note ? [copy.line, "Tu administrador escribió:", note] : [copy.line],
         ctaLabel: "Ver tu solicitud", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "es");
     },
     fr: (p) => {
       const ref = text(p.publicReference, "votre demande");
       const stage = text(p.stage);
       const window = visitWindow(p, "fr");
+      const note = residentNote(p);
+      if (stage === "note" && note) {
+        return compose({ subject: "Une note de votre gestionnaire sur votre réparation", heading: "Note sur votre réparation",
+          paragraphs: [`Votre gestionnaire a ajouté une note à ${ref}:`, note],
+          ctaLabel: "Voir votre demande", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "fr");
+      }
       if (stage === "scheduled" || stage === "rescheduled") {
         const moved = stage === "rescheduled";
         return compose({ subject: moved ? "Votre visite de réparation a changé d'heure" : "Une visite de réparation est prévue",
@@ -570,7 +596,8 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           : { subject: "Des travaux sont prévus pour votre demande", heading: "Les travaux sont prévus",
             line: window ? `Votre gestionnaire a prévu des travaux pour ${ref}. La première visite est prévue le ${window}.`
               : `Votre gestionnaire a prévu des travaux pour ${ref}. Les heures de visite et les mises à jour apparaîtront sur la demande.` };
-      return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
+      return compose({ subject: copy.subject, heading: copy.heading,
+        paragraphs: stage === "completed" && note ? [copy.line, "Votre gestionnaire a écrit :", note] : [copy.line],
         ctaLabel: "Voir votre demande", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "fr");
     },
   },

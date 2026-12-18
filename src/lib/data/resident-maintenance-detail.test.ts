@@ -29,6 +29,15 @@ it("reads the authorized initial schedule without fetching a second snapshot", a
   expect(rpc).toHaveBeenCalledExactlyOnceWith("get_resident_maintenance_detail", request);
 });
 
+it("carries the note staff wrote for the resident, and drops a malformed one", async () => {
+  const completionNote = { note: "We replaced the leaking valve.", updatedAt: "2026-12-18T15:00:00+00:00" };
+  rpc.mockResolvedValueOnce({ data: { items: [item], scheduledVisit: null, latestVisitUpdate: null, completionNote }, error: null })
+    .mockResolvedValueOnce({ data: { items: [item], scheduledVisit: null, latestVisitUpdate: null, completionNote: { note: "" } }, error: null });
+
+  expect((await getResidentMaintenanceDetail(requestId)).completionNote).toEqual(completionNote);
+  expect((await getResidentMaintenanceDetail(requestId)).completionNote).toBeUndefined();
+});
+
 it("keeps the existing authorized event when the older projection omits visit data", async () => {
   rpc.mockResolvedValueOnce({ data: { items: [item] }, error: null })
     .mockResolvedValueOnce({ data: latestVisitUpdate, error: null });
