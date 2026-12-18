@@ -243,16 +243,24 @@ describe("requiresPublishedLegalDocuments", () => {
  * addresses and 1.0.0 is kept verbatim, because a consent record naming it has to stay checkable
  * against the bytes that were actually shown.
  *
+ * Privacy Notice 1.0.2 then added two facts 1.0.1 left out — uploaded files are scanned for malware by
+ * Crecy's own scanning service, and what rental applicants send is passed to the listing's landlord —
+ * and 1.0.1 was archived verbatim the same way. The Terms stay at 1.0.1.
+ *
  * These assertions are what stop the two halves from blurring — an archive that quietly becomes the
  * active document, or a current document that quietly stops being current.
  */
 describe("the published pilot artifacts", () => {
   const CURRENT_VERSIONS: Record<string, string> = {
     operator_terms: "1.0.1",
-    privacy_notice: "1.0.1",
+    privacy_notice: "1.0.2",
     // Untouched by this release. ESIGN's contact instruction points at the sender of the document, not
     // at Crecy, so it never carried a placeholder address to correct.
     esign_consent: "1.0.0",
+  };
+  const CURRENT_EFFECTIVE_DATES: Record<string, string> = {
+    operator_terms: "2026-09-18",
+    privacy_notice: "2026-12-17",
   };
   const APPROVED_CONTACTS: Record<string, string> = {
     operator_terms: "legal@crecyos.com",
@@ -270,6 +278,8 @@ describe("the published pilot artifacts", () => {
   const PINNED_HASHES: Record<string, string> = {
     "operator_terms@1.0.0": "be0bf7fff53879921ddfb81110a8057d565e87c5e9a1b399ed68a675d17269f3",
     "privacy_notice@1.0.0": "e3b45572ec322c6e2323c2b99166a2b4354f1df0975b494b01495bb9eb091e81",
+    // Captured from the live 1.0.1 artifact before 1.0.2 was written.
+    "privacy_notice@1.0.1": "422303ef24e95f03347493f9d5f6748d5237d061dec99c4c692dabac1cf17c4b",
     "esign_consent@1.0.0": "a1f507cd714448e745d13d1b2e2614549fd7ab44560d5d2f3cef28034f8f2dc7",
   };
 
@@ -284,7 +294,7 @@ describe("the published pilot artifacts", () => {
       const document = current(code);
       expect(document.version, `${code} is not the corrected version`).toBe(CURRENT_VERSIONS[code]);
       expect(document.state, `${code} is not published`).toBe("published");
-      expect(document.effectiveDate).toBe("2026-09-18");
+      expect(document.effectiveDate).toBe(CURRENT_EFFECTIVE_DATES[code]);
     }
   });
 
@@ -321,16 +331,28 @@ describe("the published pilot artifacts", () => {
     }
   });
 
-  it("claims no inspection of uploaded files, because none is active", () => {
-    // Malware scanning is deliberately not switched on for the controlled pilot, so 1.0.0's "service
-    // providers to host the product, deliver messages, scan uploaded files and process payments"
-    // described an inspection that does not happen. The claim is removed rather than reversed: the
-    // documents now say nothing either way, because asserting that files are NOT inspected would be a
-    // new statement rather than the withdrawal of an inaccurate one.
+  it("describes malware scanning only as Crecy's own scanning service, and only in the Privacy Notice", () => {
+    // 1.0.0 said "service providers" scan uploaded files while no scanning was active; 1.0.1 withdrew
+    // that. Scanning is now run by Crecy itself (ClamAV), so 1.0.2 says so. Two failures are guarded:
+    // losing the statement, and scanning creeping back in as something an outside provider does.
+    const scanning = /\b(scan|scans|scanned|scanning|virus|malware)\b/i;
+    expect(flat(current("privacy_notice").body)).toContain("Uploaded files are scanned for malware by Crecy's own scanning service.");
     for (const document of listLegalDocuments()) {
-      expect(document.body, `${document.code}@${document.version} claims uploaded files are inspected`)
-        .not.toMatch(/\b(scan|scans|scanned|scanning|virus|malware)\b/i);
+      for (const sentence of sentences(document.body)) {
+        if (!scanning.test(sentence)) continue;
+        expect(document.code, `${document.code}@${document.version} mentions scanning`).toBe("privacy_notice");
+        expect(sentence, "scanning is described as something other than Crecy's own service").toContain("Crecy's own scanning service");
+        expect(sentence).not.toMatch(/service providers?/i);
+      }
     }
+  });
+
+  it("tells rental applicants what is collected from them and that it goes to the listing's landlord", () => {
+    const privacy = flat(current("privacy_notice").body);
+    expect(privacy).toContain("If you ask about, request a tour of, or apply for a rental listed through Crecy, we collect your contact details and the answers you give");
+    expect(privacy).toContain("we process your contact details and answers to pass them to the landlord of that listing.");
+    const whoSeesIt = flat(current("privacy_notice").body.split(/\n## /).find((section) => section.startsWith("4. Who else sees it")) as string);
+    expect(whoSeesIt).toContain("The landlord of a rental listed through Crecy sees the contact details and answers that people send about that listing.");
   });
 
   it("names vendors as the subject of records, never as people with product access", () => {
@@ -372,8 +394,23 @@ describe("the published pilot artifacts", () => {
     }
   });
 
+  it("archives exactly the superseded artifacts", () => {
+    expect(listArchivedLegalDocuments().map((d) => `${d.code}@${d.version}`).sort())
+      .toEqual(["operator_terms@1.0.0", "privacy_notice@1.0.0", "privacy_notice@1.0.1"]);
+  });
+
+  it("preserves the superseded Privacy Notice 1.0.1 byte for byte", () => {
+    const archived = listArchivedLegalDocuments().find((d) => d.code === "privacy_notice" && d.version === "1.0.1");
+    expect(archived?.contentHash, "privacy_notice@1.0.1 has been edited since it was published").toBe(PINNED_HASHES["privacy_notice@1.0.1"]);
+    expect(archived?.effectiveDate).toBe("2026-09-18");
+    expect(archived?.state).toBe("published");
+    // What 1.0.1 said, including what it did not say: no scanning claim and no applicant statement.
+    expect(archived?.body).not.toMatch(/\b(scan|scanned|malware)\b/i);
+    expect(archived?.body).not.toMatch(/apply for a rental/i);
+  });
+
   it("preserves the superseded 1.0.0 artifacts byte for byte, placeholders and all", () => {
-    const archived = listArchivedLegalDocuments();
+    const archived = listArchivedLegalDocuments().filter((d) => d.version === "1.0.0");
     expect(archived.map((d) => `${d.code}@${d.version}`).sort()).toEqual(["operator_terms@1.0.0", "privacy_notice@1.0.0"]);
     for (const document of archived) {
       const key = `${document.code}@${document.version}`;
@@ -400,7 +437,7 @@ describe("the published pilot artifacts", () => {
     const resolution = resolveOrganizationConsent({ requirePublished: true });
     expect(resolution.ok).toBe(true);
     if (!resolution.ok) return;
-    expect(resolution.binding.version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.1#[0-9a-f]{16}$/);
+    expect(resolution.binding.version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.2#[0-9a-f]{16}$/);
     expect(resolution.unpublished).toEqual([]);
   });
 
@@ -408,12 +445,20 @@ describe("the published pilot artifacts", () => {
     // The decisive property of the correction. If these matched, a record written against 1.0.0 and one
     // written against 1.0.1 would be indistinguishable, and the placeholder addresses would be
     // retroactively laundered into the corrected text.
-    const superseded = buildConsentBinding(listArchivedLegalDocuments());
+    const superseded = buildConsentBinding(listArchivedLegalDocuments().filter((d) => d.version === "1.0.0"));
     const resolution = resolveOrganizationConsent({ requirePublished: true });
     expect(resolution.ok).toBe(true);
     if (!resolution.ok) return;
     expect(superseded.version).toMatch(/^operator_terms@1\.0\.0\+privacy_notice@1\.0\.0#[0-9a-f]{16}$/);
     expect(resolution.binding.version).not.toBe(superseded.version);
+    // A consent recorded while Privacy Notice 1.0.1 was current must stay distinguishable from one
+    // recorded against 1.0.2, or the scanning and applicant statements would be read into it.
+    const previous = buildConsentBinding([
+      findLegalDocument("operator_terms")!,
+      findLegalDocumentVersion("privacy_notice", "1.0.1")!,
+    ]);
+    expect(previous.version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.1#[0-9a-f]{16}$/);
+    expect(resolution.binding.version).not.toBe(previous.version);
   });
 
   it("resolves every canonical public route to the current artifact, never an archived one", () => {
@@ -449,6 +494,8 @@ describe("the published pilot artifacts", () => {
     expect(historical?.contentHash).toBe(PINNED_HASHES["operator_terms@1.0.0"]);
     // The current artifact is reachable through the same lookup...
     expect(findLegalDocumentVersion("operator_terms", "1.0.1")?.version).toBe("1.0.1");
+    expect(findLegalDocumentVersion("privacy_notice", "1.0.1")?.contentHash).toBe(PINNED_HASHES["privacy_notice@1.0.1"]);
+    expect(findLegalDocumentVersion("privacy_notice", "1.0.2")?.version).toBe("1.0.2");
     // ...but a version that was never published resolves to nothing rather than to the closest match.
     expect(findLegalDocumentVersion("operator_terms", "0.9.0")).toBeNull();
     expect(findLegalDocumentVersion("nonexistent_document", "1.0.0")).toBeNull();

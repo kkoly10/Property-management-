@@ -96,15 +96,16 @@ test("the consent version travels with the submission so it cannot drift from wh
  * would pass just as happily if the canonical route had started resolving the archived artifact.
  */
 const CORRECTED = [
-  { slug: "operator-terms", contact: "legal@crecyos.com" },
-  { slug: "privacy-notice", contact: "privacy@crecyos.com" },
+  { slug: "operator-terms", contact: "legal@crecyos.com", version: "1.0.1", effective: "2026-09-18" },
+  // 1.0.2 adds Crecy's own malware scanning and what rental applicants send to a listing's landlord.
+  { slug: "privacy-notice", contact: "privacy@crecyos.com", version: "1.0.2", effective: "2026-12-17" },
 ];
 
 for (const document of CORRECTED) {
-  test(`/legal/${document.slug} publishes 1.0.1 with the real contact address`, async ({ page }) => {
+  test(`/legal/${document.slug} publishes ${document.version} with the real contact address`, async ({ page }) => {
     await page.goto(`/legal/${document.slug}`);
     await expect(page.locator('[data-slot="badge"]').first()).toHaveText("published");
-    await expect(page.getByText("Version 1.0.1 \u00b7 effective 2026-09-18")).toBeVisible();
+    await expect(page.getByText(`Version ${document.version} \u00b7 effective ${document.effective}`)).toBeVisible();
 
     const body = page.getByTestId("legal-document-body");
     await expect(body).toContainText(document.contact);
@@ -126,10 +127,11 @@ test("onboarding offers the corrected versions and binds the submission to them"
   const statement = page.getByTestId("consent-statement");
   await expect(statement).toContainText("Crecy Operator Terms of Service");
   await expect(statement).toContainText("Crecy Privacy Notice");
-  // Both documents, both at the corrected version, stated rather than implied.
-  await expect(statement.getByText("(v1.0.1, effective 2026-09-18)")).toHaveCount(2);
+  // Both documents, each at its current version, stated rather than implied.
+  await expect(statement.getByText("(v1.0.1, effective 2026-09-18)")).toHaveCount(1);
+  await expect(statement.getByText("(v1.0.2, effective 2026-12-17)")).toHaveCount(1);
 
   // The hidden field the server compares against is the same binding, not a stale one left in a cache.
   const version = await page.locator('input[name="consentVersion"]').inputValue();
-  expect(version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.1#[0-9a-f]{16}$/);
+  expect(version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.2#[0-9a-f]{16}$/);
 });
