@@ -28,7 +28,7 @@ export const RENTAL_SETUP_COPY = {
     entityTypes: { individual: "An individual", sole_proprietor: "A sole proprietor", company: "A company" },
     operatorHelp: "Crecy uses these details to organize the rental’s records and currency. This does not connect a bank account or enable payments.",
     space: "Describe the space",
-    spaceTypes: { basement: "basement", room: "room", apartment: "apartment", entire_home: "entire home", other: "other" },
+    spaceTypes: { basement: "Basement", room: "Room", apartment: "Apartment", entire_home: "Entire home", other: "Other" },
     fields: {
       addressLine1: "Street address", addressLine2: "Address line 2 (optional)", propertyName: "Name for this home (optional)",
       locality: "City", subdivisionCode: "State or province", postalCode: "Postal code", countryCode: "Country", timeZone: "Property time zone",
