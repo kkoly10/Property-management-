@@ -12,6 +12,8 @@
 -- transaction (pending invitations superseded, invited relationships revoked) so the old address can
 -- no longer accept, and the operator re-invites the corrected address.
 
+begin;
+
 alter table public.people add column if not exists row_version integer not null default 1 check (row_version > 0);
 alter table public.units add column if not exists row_version integer not null default 1 check (row_version > 0);
 
@@ -577,3 +579,5 @@ end;
 $$;
 revoke all on function public.update_unit_label(uuid,uuid,text,integer,text) from public,anon;
 grant execute on function public.update_unit_label(uuid,uuid,text,integer,text) to authenticated;
+
+commit;
