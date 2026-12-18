@@ -79,7 +79,7 @@ async function submitOrganizationSetup(previous: OrganizationSetupState, formDat
   const checkFields = message("Check the highlighted fields.", "Revisa los campos marcados.");
   const changedDraft = message("This setup changed in another tab or device. Reload to see the latest draft.", "La configuración cambió en otra pestaña o dispositivo. Vuelve a cargar la página para ver el borrador más reciente.");
   const draftFailed = message("The draft could not be saved. Reload to check your setup.", "No pudimos guardar el borrador. Vuelve a cargar la página para revisar tu configuración.");
-  const createFailed = message("We couldn't create your workspace. Try again in a moment.", "No pudimos crear tu espacio de trabajo. Vuelve a intentarlo en un momento.");
+  const createFailed = message("We couldn't create your workspace right now. Please try again in a few minutes.", "No pudimos crear tu espacio de trabajo en este momento. Vuelve a intentarlo en unos minutos.");
   const sessionExpired = message("Your session expired. Sign in and try again.", "Tu sesión venció. Inicia sesión y vuelve a intentarlo.");
   const setup = fields.startPath !== undefined ? organizationSetupContextSchema.safeParse(fields) : null;
   if (setup && !setup.success) {
