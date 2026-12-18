@@ -145,12 +145,31 @@ it("offers the same Pending first page when the RPC rejects a once valid anchor"
 
 const evidence: OwnerApprovalEvidenceFile[] = [
   { documentId: "d3000000-0000-4000-8000-000000000001", title: "Valve before repair", mimeType: "image/jpeg",
-    sizeBytes: 1_887_437, uploadedAt: "2026-12-10T10:00:00Z", availability: "available" },
+    sizeBytes: 1_887_437, uploadedAt: "2026-12-10T10:00:00Z", availability: "available", source: "work_order" },
   { documentId: "d3000000-0000-4000-8000-000000000002", title: "Plumber estimate", mimeType: "application/pdf",
-    sizeBytes: 20_480, uploadedAt: "2026-12-10T10:05:00Z", availability: "checking" },
+    sizeBytes: 20_480, uploadedAt: "2026-12-10T10:05:00Z", availability: "checking", source: "work_order" },
   { documentId: "d3000000-0000-4000-8000-000000000003", title: "Old invoice", mimeType: "application/pdf",
-    sizeBytes: 4_096, uploadedAt: "2026-12-09T10:05:00Z", availability: "unavailable" },
+    sizeBytes: 4_096, uploadedAt: "2026-12-09T10:05:00Z", availability: "unavailable", source: "work_order" },
 ];
+
+it("labels the resident's photos without a title and shows times in the property's zone", async () => {
+  const photos: OwnerApprovalEvidenceFile[] = [
+    { documentId: "d3000000-0000-4000-8000-000000000011", title: "", mimeType: "image/jpeg",
+      sizeBytes: 90_000, uploadedAt: "2026-12-10T09:00:00Z", availability: "available", source: "resident" },
+    { documentId: "d3000000-0000-4000-8000-000000000012", title: "", mimeType: "image/png",
+      sizeBytes: 80_000, uploadedAt: "2026-12-10T09:01:00Z", availability: "checking", source: "resident" },
+    evidence[0],
+  ];
+  detail.mockResolvedValueOnce({ mode: "ready",
+    item: { ...row, evidenceCount: 3, requestedAt: "2026-12-10T15:30:00Z", propertyTimeZone: "America/Chicago" }, evidence: photos });
+  await openDetail({});
+
+  expect(screen.getByRole("link", { name: "Open Photo from the resident 1 (opens in a new tab)" }))
+    .toHaveAttribute("href", `/api/v1/owner-approvals/${approvalId}/evidence/${photos[0].documentId}`);
+  expect(screen.getByText("Photo from the resident 2")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open Valve before repair (opens in a new tab)" })).toBeVisible();
+  expect(screen.getByText(/Dec 10, 2026, 9:30\sAM CST/)).toBeVisible();
+});
 
 it("lists each evidence file and links only the scanned one to its owner-only download", async () => {
   detail.mockResolvedValueOnce({ mode: "ready", item: { ...row, evidenceCount: 3 }, evidence });

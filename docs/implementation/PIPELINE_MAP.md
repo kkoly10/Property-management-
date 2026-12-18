@@ -62,27 +62,28 @@ command (security definer)
 | `message.sent` | 🟡 (`conversation_message_received`, in-app) | other party | (later: email digest) |
 | `announcement.published` | 🟡 in-app job; residents read the announcement list | residents | — |
 | `document.delivered` | ✅ email or secure link | recipient | — |
-| `maintenance_request.submitted` (+ `notification.requested maintenance_request_submitted_operator`) | ❌ | the person responsible for the property | email the assignee |
-| (no event) request assignment | ❌ no assignee exists | assignee | add assignee + `maintenance_request.assigned` |
-| `work_order.created / completed`, `maintenance_request.closed_without_work_order` | ❌ | the resident who reported it | email the resident |
+| `maintenance_request.submitted` | ✅ `maintenance_request_submitted_operator` (20261218090000) | the assignee chosen at intake | — |
+| `maintenance_request.assigned` | ✅ `maintenance_request_assigned` (20261218090000) | the new assignee (not when you take it yourself) | — |
+| `work_order.created / completed`, `maintenance_request.closed_without_work_order` | ✅ `maintenance_request_update` stage arranged / completed / closed (20261218090000; arranged carries the visit window when the order is created already booked, 20261218130000) | the resident who reported it | — |
+| `work_order.status_changed` to `scheduled`, `work_order.visit_recorded` action `reschedule` | ✅ `maintenance_request_update` stage scheduled / rescheduled, with the window and the property's time zone; keyed by correlation id, so one email per change (20261218130000) | the resident who reported it | — |
+| other `work_order.status_changed` (start, cancel, no-show…) | — | — | the portal shows them; no email |
 | `work_order.assigned` (vendor) | ❌ | vendor | later (vendor portal) |
-| `owner_approval.requested` | ❌ | owner | email the owner |
-| `owner_statement.finalized` (+ `notification.requested owner_statement_finalized`) | ❌ | owner | email the owner |
-| `owner_remittance.recorded` (+ `notification.requested owner_remittance_recorded`) | ❌ | owner | email the owner |
-| `charge.posted` (rent due today) | ❌ | residents | email "rent due" |
+| `owner_approval.requested` (revised estimate, cost review) | ✅ `owner_approval_requested` (20261218090000) | each owner the request is addressed to | — |
+| `work_order.created` with owner approval required (first round, written by the work_orders insert trigger) | ✅ `owner_approval_requested` (20261218130000). Approval mail is keyed `owner-approval:<approval>:<user>`, so the two paths can never both mail one request | each owner the request is addressed to | — |
+| `owner_statement.finalized` | ✅ `owner_statement_ready` (20261218090000) | owner | — |
+| `owner_remittance.recorded` | ✅ `owner_remittance_recorded` (20261218090000) | owner | — |
+| `charge.posted` (rent due today) | ✅ `payment_due` (20261218090000) | residents | — |
 | `charge.posted` (late fee, utility, damage… from `post_tenancy_charge`) | ✅ `payment_charge_added` (20261218100000) | residents | — |
 | `charge.voided`, `tenancy.rent_changed` | audit + outbox only | — | no email by design: a void lowers what is owed, and a rent change is not legal notice (the operator serves that) |
-| (no event) rent still unpaid after the due date | ❌ | residents | daily overdue reminder |
-| `receipt.generated` | ❌ (receipt visible in app) | payer | email the receipt link |
-| `payment.failed` (bank return / async failure) | ❌ | payer, staff | email the payer |
+| (no event) rent still unpaid after the due date | ✅ `payment_overdue` from the notifications cron, 3–10 days late (20261218090000) | residents | — |
+| `receipt.generated` (manual and online payments) | ✅ `payment_receipt` (20261218090000) | residents of the paying tenancy | — |
+| `payment.failed` (bank return / async failure) | ✅ `payment_failed` to the payer (20261218090000) | payer | staff: later |
 | `payment.succeeded`, `payment.allocated`, `settlement.*`, `reconciliation*`, `payment_connection.*` | — | — | — |
 | `tenancy.*`, `lease.*`, `unit.*`, `property.*`, `owner.*`, `vendor.*`, `import.*`, `organization*`, `billing.*`, `support.*`, `privacy_request.*`, `condition_inspection.*`, `operational_follow_up.*` | — (audit trail) | — | — |
 
 ## 5. Not a pipeline yet
 
 * SMS, WhatsApp and push: the channel values exist; nothing sends them.
-* Overdue rent: nothing looks at unpaid charges after they post.
-* Deposit return deadline: nothing counts down after move-out.
 * Management fee: nothing posts account 4100.
 
 ## Recon commands
@@ -125,3 +126,19 @@ Read model: `get_tenancy_payment_rules` (residents of the tenancy and its staff)
 
 Reads: `get_tenancy_move_out` (closeout panel, `/app/tenancies/[id]/final-statement` print view with a preview before issue), `get_my_move_outs` (resident page).
 The deposit register stays separate from the ledger: a deduction applied to unpaid rent still needs a payment or write-off in the ledger, and the statement shows both, so staff should check the preview before issuing.
+
+## Resident repair photos (20261218140000)
+
+Residents attach photos to a request (`private.maintenance_request_evidence`). One projection,
+`private.maintenance_request_photo_files`, decides per photo: still the request's active maintenance photo
+for that property, an image, and its **current** version scan-clean. Every list and release reads it.
+
+| Who | List | Open one photo |
+|---|---|---|
+| Staff with `maintenance.read` or `.manage` on the property | `get_maintenance_request_photos` (metadata only; empty for anyone else) | `get_maintenance_request_photo_file` → `/api/v1/maintenance-requests/[id]/photos/[doc]` signs a 60-second inline link |
+| An owner, only through an approval request addressed to them while they hold the property | `get_owner_approval_detail` evidence, `source: "resident"`, no title | `get_owner_approval_evidence_file` (existing owner route), file name `resident-photo-….jpg` |
+
+Decision: owners see the resident's photos only when asked to pay for that repair, never the resident's
+file name or upload title, and the resident is told at upload. The completion note stays staff-only: the
+form calls it "Completion notes" and never says residents read it, and spec R-06 hides internal notes.
+A separate resident-facing completion note would need its own field.

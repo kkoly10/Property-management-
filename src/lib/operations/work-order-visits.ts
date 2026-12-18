@@ -29,6 +29,19 @@ export function formatWorkOrderVisitTime(value: string, propertyTimeZone?: strin
   return utcVisitTime[locale].format(time);
 }
 
+/** A calendar day in the property's zone (UTC when the zone is missing or unsupported). */
+export function formatPropertyDay(value: string, propertyTimeZone?: string, locale: AuthEntryLocale = "en-US"): string {
+  const time = new Date(value);
+  if (!Number.isFinite(time.getTime())) return locale === "es-MX" ? "Fecha no disponible" : "Date unavailable";
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
+  try {
+    if (propertyTimeZone) return new Intl.DateTimeFormat(locale, { ...options, timeZone: propertyTimeZone }).format(time);
+  } catch {
+    // Same fallback as formatWorkOrderVisitTime.
+  }
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(time);
+}
+
 export function deviceVisitWindow(start: string, end: string) {
   const startsAt = new Date(start);
   const endsAt = new Date(end);

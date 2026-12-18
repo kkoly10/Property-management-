@@ -14,6 +14,7 @@ import {
 } from "../approval-copy";
 import { OwnerApprovalForm } from "./owner-approval-form";
 import { localizedTitle } from "@/lib/page-title";
+import { formatPropertyDay, formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 
 export const generateMetadata = localizedTitle("Approval request", "Solicitud de aprobación");
 
@@ -34,11 +35,14 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
   const listHref = locale === "es-MX" && query.view === "history"
     ? { pathname: listPath, query: { view: "history", lang: locale } }
     : portalHref(listPath, locale);
-  const dateFormat = new Intl.DateTimeFormat(locale, {
-    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
-  });
-  const dayFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" });
+  // Times read in the property's own zone, with its abbreviation; never the server's UTC unlabeled.
+  const zone = item?.propertyTimeZone;
+  const when = (value: string) => formatWorkOrderVisitTime(value, zone, locale);
   const evidence = item ? detail.evidence ?? [] : [];
+  // Resident photos carry no title, so they are numbered in the order shown.
+  const residentNumber = new Map(evidence.filter((file) => file.source === "resident").map((file, index) => [file.documentId, index + 1]));
+  const fileLabel = (file: (typeof evidence)[number]) =>
+    file.source === "resident" ? copy.residentPhoto(residentNumber.get(file.documentId) ?? 1) : file.title;
 
   return (
     <OwnerShell chromeLocale={locale} chromeTitle={copy.chromeTitle} chromeDescription={copy.detailChrome}>
@@ -117,11 +121,11 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                             <div className="flex min-w-0 items-start gap-3">
                               <FileIcon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                               <div className="min-w-0">
-                                <p className="break-words text-sm font-medium">{file.title}</p>
+                                <p className="break-words text-sm font-medium">{fileLabel(file)}</p>
                                 <p className="mt-0.5 text-xs text-muted-foreground">
                                   {ownerEvidenceType(file.mimeType, locale)} · {ownerEvidenceSize(file.sizeBytes, locale)}
                                   {Number.isNaN(uploaded.getTime()) ? null : (
-                                    <> · <time dateTime={file.uploadedAt}>{copy.uploaded(dayFormat.format(uploaded))}</time></>
+                                    <> · <time dateTime={file.uploadedAt}>{copy.uploaded(formatPropertyDay(file.uploadedAt, zone, locale))}</time></>
                                   )}
                                 </p>
                               </div>
@@ -134,7 +138,7 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                                       href={`/api/v1/owner-approvals/${encodeURIComponent(item.approvalRequestId)}/evidence/${encodeURIComponent(file.documentId)}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      aria-label={`${copy.open} ${file.title} ${copy.newTab}`}
+                                      aria-label={`${copy.open} ${fileLabel(file)} ${copy.newTab}`}
                                     >
                                       <ExternalLink aria-hidden="true" className="h-4 w-4" />
                                       {copy.open}
@@ -166,13 +170,13 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                     <li className="relative pb-6">
                       <span aria-hidden="true" className="absolute -left-[1.43rem] top-1 h-2.5 w-2.5 rounded-full border-2 border-card bg-primary" />
                       <p className="text-sm font-medium">{copy.requested}</p>
-                      <time dateTime={item.requestedAt} className="mt-1 block text-xs text-muted-foreground">{dateFormat.format(new Date(item.requestedAt))}</time>
+                      <time dateTime={item.requestedAt} className="mt-1 block text-xs text-muted-foreground">{when(item.requestedAt)}</time>
                     </li>
                     <li className="relative">
                       <span aria-hidden="true" className={`absolute -left-[1.43rem] top-1 h-2.5 w-2.5 rounded-full border-2 border-card ${item.decidedAt ? "bg-[var(--finance-accent)]" : "bg-muted-foreground/35"}`} />
                       <p className="text-sm font-medium">{item.decidedAt ? `${copy.recorded} · ${ownerApprovalStatus(item.status, locale, true)}` : copy.awaiting}</p>
                       {item.decidedAt
-                        ? <time dateTime={item.decidedAt} className="mt-1 block text-xs text-muted-foreground">{dateFormat.format(new Date(item.decidedAt))}</time>
+                        ? <time dateTime={item.decidedAt} className="mt-1 block text-xs text-muted-foreground">{when(item.decidedAt)}</time>
                         : <p className="mt-1 text-xs text-muted-foreground">{copy.noDecision}</p>}
                       {item.reason ? <p className="mt-3 border-l-2 border-[var(--finance-accent)] pl-3 text-sm leading-6 text-muted-foreground">{item.reason}</p> : null}
                     </li>

@@ -24,6 +24,8 @@ export type OwnerApprovalItem = {
   requestedAt: string;
   decidedAt: string | null;
   version: number;
+  /** The property's IANA zone, so request and decision times read in local time. */
+  propertyTimeZone?: string;
 };
 
 export type OperatorOwnerApprovalItem = OwnerApprovalItem & { approvalRound?: number; latestRound?: number };
@@ -38,16 +40,18 @@ export type OwnerApprovalEvidenceFile = {
   sizeBytes: number;
   uploadedAt: string;
   availability: OwnerApprovalEvidenceAvailability;
+  /** "resident": a photo the resident sent with the request; it carries no title. */
+  source: "work_order" | "resident";
 };
 
 const previewEvidence: OwnerApprovalEvidenceFile[] = [
   {
     documentId: "d3000000-0000-4000-8000-000000000001", title: "Furnace igniter before repair", mimeType: "image/jpeg",
-    sizeBytes: 1_843_200, uploadedAt: "2026-07-23T16:05:00Z", availability: "available",
+    sizeBytes: 1_843_200, uploadedAt: "2026-07-23T16:05:00Z", availability: "available", source: "work_order",
   },
   {
     documentId: "d3000000-0000-4000-8000-000000000002", title: "Contractor estimate", mimeType: "application/pdf",
-    sizeBytes: 248_000, uploadedAt: "2026-07-23T16:20:00Z", availability: "checking",
+    sizeBytes: 248_000, uploadedAt: "2026-07-23T16:20:00Z", availability: "checking", source: "work_order",
   },
 ];
 
@@ -69,6 +73,7 @@ function normalizeEvidence(data: unknown): OwnerApprovalEvidenceFile[] {
       uploadedAt: String(file.uploadedAt ?? ""),
       availability: evidenceAvailability.has(String(file.availability))
         ? file.availability as OwnerApprovalEvidenceAvailability : "unavailable",
+      source: file.source === "resident" ? "resident" : "work_order",
     }];
   });
 }
@@ -126,6 +131,7 @@ function normalizeItems(data: unknown): OperatorOwnerApprovalItem[] {
       requestedAt: String(item.requestedAt),
       decidedAt: item.decidedAt ? String(item.decidedAt) : null,
       version: Number(item.version),
+      ...(typeof item.propertyTimeZone === "string" && item.propertyTimeZone ? { propertyTimeZone: item.propertyTimeZone } : {}),
       ...(approvalRound && latestRound ? { approvalRound, latestRound } : {}),
     };
   });

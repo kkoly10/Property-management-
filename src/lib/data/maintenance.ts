@@ -8,6 +8,25 @@ import { scheduledResidentVisitSchema, visitUpdateSchema, type ScheduledResident
 import { unassignedMaintenanceDispositionSchema } from "@/lib/validation/maintenance";
 import { maintenanceAssigneesSchema, type MaintenanceAssignees } from "@/lib/validation/maintenance-assignment";
 
+const maintenanceRequestPhotoSchema = z.object({
+  documentId: z.uuid(),
+  mimeType: z.string(),
+  sizeBytes: z.coerce.number().int().nonnegative(),
+  uploadedAt: z.string().nullable(),
+  availability: z.enum(["available", "checking", "unavailable"]),
+});
+export type MaintenanceRequestPhoto = z.infer<typeof maintenanceRequestPhotoSchema>;
+
+/** The resident's photos on a request, as staff may see them. Null when the list cannot be read. */
+export async function getMaintenanceRequestPhotos(organizationId: string, requestId: string): Promise<MaintenanceRequestPhoto[] | null> {
+  if (!getPublicSupabaseConfig() || !queueRecordId(requestId)) return null;
+  const { data, error } = await (await createClient()).rpc("get_maintenance_request_photos", {
+    p_organization_id: organizationId, p_request_id: requestId,
+  });
+  const parsed = z.array(maintenanceRequestPhotoSchema).safeParse(data);
+  return error || !parsed.success ? null : parsed.data;
+}
+
 /** Who may take this request, for the reassignment control. Null when the list cannot be read. */
 export async function getMaintenanceAssignees(organizationId: string, requestId: string): Promise<MaintenanceAssignees | null> {
   if (!getPublicSupabaseConfig() || !queueRecordId(requestId)) return null;

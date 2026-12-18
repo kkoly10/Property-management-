@@ -15,7 +15,7 @@ import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getMaintenanceAssignees, getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
+import { getMaintenanceAssignees, getMaintenanceRequestPhotos, getOperatorVendorDirectory, getOperatorWorkOrderDetail, getUnassignedMaintenanceDisposition, workOrderAssignee } from "@/lib/data/maintenance";
 import { getMaintenanceWorkOrderHistory } from "@/lib/data/maintenance-work-order-history";
 import { getOperatorOwnerApprovalWorkspace } from "@/lib/data/owner-approvals";
 import { getActiveOrganizationId } from "@/lib/organization/context";
@@ -26,6 +26,7 @@ import { unassignedDispositionLabels } from "@/lib/validation/maintenance";
 import { AssignVendorForm } from "./assign-vendor-form";
 import { CloseUnassignedMaintenanceForm } from "./close-unassigned-maintenance-form";
 import { RecordCostForm } from "./record-cost-form";
+import { RequestPhotos } from "./request-photos";
 import { ResponsiblePersonPanel } from "./responsible-person-panel";
 import { VendorSettlementPanel } from "@/components/operations/vendor-settlement-panel";
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
@@ -110,11 +111,13 @@ export default async function OperatorMaintenanceDetailPage({
   const afterApprovalId = queueCursorId(query.after, "approvals");
   const showEstimate = workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
   const showCost = workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
-  const [approvalWorkspace, reviewAuth, assignees] = await Promise.all([
+  const [approvalWorkspace, reviewAuth, assignees, photos] = await Promise.all([
     workOrder ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
     detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign))
       ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
     detail.mode === "ready" && organizationId ? getMaintenanceAssignees(organizationId, item.maintenanceRequestId).catch(() => null) : null,
+    detail.mode === "ready" && organizationId && item.evidenceCount > 0
+      ? getMaintenanceRequestPhotos(organizationId, item.maintenanceRequestId).catch(() => null) : null,
   ]);
   const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const assignment = workOrderAssignee(workOrder);
@@ -211,6 +214,9 @@ export default async function OperatorMaintenanceDetailPage({
                 </dd>
               </div>
             </dl>
+            {item.evidenceCount > 0 ? (
+              <RequestPhotos requestId={item.maintenanceRequestId} photos={photos} timeZone={item.propertyTimeZone} />
+            ) : null}
           </WorkspacePanel>
 
           {workOrder ? (

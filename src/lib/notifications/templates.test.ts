@@ -489,3 +489,28 @@ describe("move-out mail", () => {
     expect(due.subject).toContain("dû maintenant");
   });
 });
+
+describe("visit mail", () => {
+  const requestId = "10000000-0000-4000-8000-000000000002";
+  const window = { scheduledStart: "2027-01-12T15:00:00Z", scheduledEnd: "2027-01-12T18:00:00Z", timeZone: "America/Chicago" };
+
+  it("gives the resident the booked window in the property's local time", () => {
+    const en = renderNotification({ templateCode: "maintenance_request_update", locale: "en-US",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "scheduled", ...window } })!;
+    expect(en.subject).toBe("A repair visit is booked");
+    expect(en.body).toMatch(/A visit for MR-ABC123 is booked for Tue, Jan 12, 9:00\s?(AM)?\s?–\s?12:00\s?PM CST\./);
+    const es = renderNotification({ templateCode: "maintenance_request_update", locale: "es-MX",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "rescheduled", ...window } })!;
+    expect(es.subject).toBe("Tu visita de reparación cambió de horario");
+    expect(es.body).toContain("La visita para MR-ABC123 se movió a");
+  });
+
+  it("falls back to 'open the request' when the window is unusable, and mentions a window on arranged work", () => {
+    const fallback = renderNotification({ templateCode: "maintenance_request_update", locale: "fr-CA",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "scheduled", scheduledStart: "soon", scheduledEnd: null } })!;
+    expect(fallback.body).toContain("Ouvrez la demande pour voir quand.");
+    const arranged = renderNotification({ templateCode: "maintenance_request_update", locale: "en-US",
+      payload: { requestId, publicReference: "MR-ABC123", stage: "arranged", ...window, timeZone: "Not/AZone" } })!;
+    expect(arranged.body).toMatch(/The first visit is booked for Tue, Jan 12, 3:00\s?(AM)?\s?–\s?6:00\s?PM UTC\./);
+  });
+});

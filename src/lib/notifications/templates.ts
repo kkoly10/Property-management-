@@ -367,6 +367,21 @@ function day(value: unknown, language: NotificationLanguage): string {
   return new Intl.DateTimeFormat(MONEY_LOCALE[language], { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 }
 
+// A booked visit, in the property's time zone with its abbreviation, so the email shows the same local
+// time as the portal. Anything unparseable gives "" and the template falls back to "open the request".
+function visitWindow(p: Record<string, unknown>, language: NotificationLanguage): string {
+  const start = new Date(typeof p.scheduledStart === "string" ? p.scheduledStart : "");
+  const end = new Date(typeof p.scheduledEnd === "string" ? p.scheduledEnd : "");
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return "";
+  const options: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+  const zone = typeof p.timeZone === "string" && p.timeZone ? p.timeZone : "UTC";
+  try {
+    return new Intl.DateTimeFormat(MONEY_LOCALE[language], { ...options, timeZone: zone }).formatRange(start, end);
+  } catch {
+    return new Intl.DateTimeFormat(MONEY_LOCALE[language], { ...options, timeZone: "UTC" }).formatRange(start, end);
+  }
+}
+
 function idOf(value: unknown): string | null {
   const parsed = z.uuid().safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -483,6 +498,17 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
     en: (p) => {
       const ref = text(p.publicReference, "your request");
       const stage = text(p.stage);
+      const window = visitWindow(p, "en");
+      if (stage === "scheduled" || stage === "rescheduled") {
+        const moved = stage === "rescheduled";
+        return compose({ subject: moved ? "Your repair visit has a new time" : "A repair visit is booked",
+          heading: moved ? "New visit time" : "Visit booked",
+          paragraphs: [window
+            ? `${moved ? "The visit for" : "A visit for"} ${ref} ${moved ? "has moved to" : "is booked for"} ${window}.`
+            : `${moved ? "The visit for" : "A visit for"} ${ref} ${moved ? "has a new time" : "is booked"}. Open the request to see when.`,
+          "Your property team will tell you if anything changes."],
+          ctaLabel: "View your request", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "en");
+      }
       const copy = stage === "completed"
         ? { subject: "Your maintenance request is complete", heading: "Work is complete",
           line: `The work on ${ref} has been marked complete. If the problem is not fixed, open the request and tell your property team.` }
@@ -490,13 +516,25 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           ? { subject: "Your maintenance request was closed", heading: "Request closed",
             line: `${ref} was closed. Open it to see the note from your property team, or send them a message if you still need help.` }
           : { subject: "Work is arranged for your maintenance request", heading: "Work is arranged",
-            line: `Your property team has arranged work for ${ref}. Visit times and updates will show on the request.` };
+            line: window ? `Your property team has arranged work for ${ref}. The first visit is booked for ${window}.`
+              : `Your property team has arranged work for ${ref}. Visit times and updates will show on the request.` };
       return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
         ctaLabel: "View your request", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "en");
     },
     es: (p) => {
       const ref = text(p.publicReference, "tu solicitud");
       const stage = text(p.stage);
+      const window = visitWindow(p, "es");
+      if (stage === "scheduled" || stage === "rescheduled") {
+        const moved = stage === "rescheduled";
+        return compose({ subject: moved ? "Tu visita de reparación cambió de horario" : "Se programó una visita de reparación",
+          heading: moved ? "Nuevo horario de visita" : "Visita programada",
+          paragraphs: [window
+            ? `${moved ? "La visita para" : "Se programó una visita para"} ${ref} ${moved ? "se movió a" : "el"} ${window}.`
+            : `${moved ? "La visita para" : "Se programó una visita para"} ${ref}${moved ? " tiene un nuevo horario" : ""}. Abre la solicitud para ver cuándo.`,
+          "Tu administrador te avisará si algo cambia."],
+          ctaLabel: "Ver tu solicitud", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "es");
+      }
       const copy = stage === "completed"
         ? { subject: "Tu solicitud de mantenimiento está terminada", heading: "El trabajo está terminado",
           line: `El trabajo de ${ref} se marcó como terminado. Si el problema sigue, abre la solicitud y avísale a tu administrador.` }
@@ -504,13 +542,25 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           ? { subject: "Tu solicitud de mantenimiento se cerró", heading: "Solicitud cerrada",
             line: `${ref} se cerró. Ábrela para ver la nota de tu administrador o envíale un mensaje si todavía necesitas ayuda.` }
           : { subject: "Se organizó el trabajo para tu solicitud", heading: "El trabajo está organizado",
-            line: `Tu administrador organizó el trabajo para ${ref}. Los horarios de visita y las novedades aparecerán en la solicitud.` };
+            line: window ? `Tu administrador organizó el trabajo para ${ref}. La primera visita es el ${window}.`
+              : `Tu administrador organizó el trabajo para ${ref}. Los horarios de visita y las novedades aparecerán en la solicitud.` };
       return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
         ctaLabel: "Ver tu solicitud", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "es");
     },
     fr: (p) => {
       const ref = text(p.publicReference, "votre demande");
       const stage = text(p.stage);
+      const window = visitWindow(p, "fr");
+      if (stage === "scheduled" || stage === "rescheduled") {
+        const moved = stage === "rescheduled";
+        return compose({ subject: moved ? "Votre visite de réparation a changé d'heure" : "Une visite de réparation est prévue",
+          heading: moved ? "Nouvelle heure de visite" : "Visite prévue",
+          paragraphs: [window
+            ? `${moved ? "La visite pour" : "Une visite pour"} ${ref} ${moved ? "est déplacée au" : "est prévue le"} ${window}.`
+            : `${moved ? "La visite pour" : "Une visite pour"} ${ref} ${moved ? "a une nouvelle heure" : "est prévue"}. Ouvrez la demande pour voir quand.`,
+          "Votre gestionnaire vous préviendra si quelque chose change."],
+          ctaLabel: "Voir votre demande", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "fr");
+      }
       const copy = stage === "completed"
         ? { subject: "Votre demande d'entretien est terminée", heading: "Les travaux sont terminés",
           line: `Les travaux pour ${ref} sont marqués comme terminés. Si le problème persiste, ouvrez la demande et prévenez votre gestionnaire.` }
@@ -518,7 +568,8 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
           ? { subject: "Votre demande d'entretien a été fermée", heading: "Demande fermée",
             line: `${ref} a été fermée. Ouvrez-la pour lire la note de votre gestionnaire, ou écrivez-lui si vous avez encore besoin d'aide.` }
           : { subject: "Des travaux sont prévus pour votre demande", heading: "Les travaux sont prévus",
-            line: `Votre gestionnaire a prévu des travaux pour ${ref}. Les heures de visite et les mises à jour apparaîtront sur la demande.` };
+            line: window ? `Votre gestionnaire a prévu des travaux pour ${ref}. La première visite est prévue le ${window}.`
+              : `Votre gestionnaire a prévu des travaux pour ${ref}. Les heures de visite et les mises à jour apparaîtront sur la demande.` };
       return compose({ subject: copy.subject, heading: copy.heading, paragraphs: [copy.line],
         ctaLabel: "Voir votre demande", ctaUrl: idLink("/maintenance", p.requestId, "resident", "/maintenance") }, "fr");
     },

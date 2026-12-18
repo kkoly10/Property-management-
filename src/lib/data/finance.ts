@@ -67,6 +67,8 @@ export type PaymentReceipt = Omit<PaymentSummaryItem, "receivedAt" | "receiptDoc
 };
 type PaymentReferenceChange = { before: string | null; after: string | null };
 export type PaymentDetail = PaymentSummaryItem & {
+  /** The property's IANA zone, so every time on the page reads in local time. */
+  propertyTimeZone?: string;
   organizationId: string; version: number; reason: string | null; journalTransactionId: string | null; canCorrect: boolean;
   canRefund: boolean; refundableMinor: number;
   unappliedMinor?: number;
@@ -452,6 +454,8 @@ export async function getPaymentDetail(organizationId: string | null, paymentId:
     if (detail.error || !detail.data || eligibility.error || !eligibility.data || disputeHistory.error || !disputeHistory.data || settlementHistory.error || !settlementHistory.data || attemptHistory.error || !attemptHistory.data) return { mode: "not_found" };
     const payment = normalizePaymentDetail(detail.data);
     if (payment) {
+      const zone = (detail.data as Record<string, unknown>).propertyTimeZone;
+      if (typeof zone === "string" && zone) payment.propertyTimeZone = zone;
       const refund = eligibility.data as Record<string, unknown>;
       payment.canRefund = Boolean(refund.canRefund);
       payment.refundableMinor = Number(refund.refundableMinor ?? 0);
