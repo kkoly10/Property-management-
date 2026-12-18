@@ -18,6 +18,7 @@ import { SignOutButton } from "@/components/auth/sign-out-button";
 import { Badge } from "@/components/ui/badge";
 import { SESSION_SETTINGS_PATH } from "@/lib/auth/session-settings-path";
 import type { OperatorOrganization } from "@/lib/organization/context";
+import type { PlanBadge } from "@/lib/organization/plan-badge";
 
 function UtilityLink({
   href,
@@ -45,6 +46,7 @@ export function AppShell({
   activeOrganizationId,
   switcherDisabled,
   experience = "property_manager",
+  planBadge = null,
   children,
 }: {
   organizationName: string;
@@ -52,6 +54,8 @@ export function AppShell({
   activeOrganizationId: string | null;
   switcherDisabled?: boolean;
   experience?: "self_managing" | "property_manager";
+  /** The real subscription state, or null to show nothing (unknown, or not visible to this person). */
+  planBadge?: PlanBadge | null;
   children: React.ReactNode;
 }) {
   const showSubscription = organizations.some((organization) => organization.organizationId === activeOrganizationId
@@ -111,7 +115,11 @@ export function AppShell({
             </div>
 
             <div className="hidden shrink-0 items-center gap-2 sm:flex">
-              <Badge variant="success" className="hidden xl:inline-flex">Growth trial</Badge>
+              {planBadge ? (
+                <Link href="/settings/billing" className="hidden rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:inline-flex">
+                  <Badge variant={planBadge.tone}>{planBadge.label}</Badge>
+                </Link>
+              ) : null}
               <Link
                 href="/settings/notifications?returnTo=/app"
                 aria-label="Notification settings"
