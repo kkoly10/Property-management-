@@ -5,6 +5,11 @@ import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import { authEntryLocale, authEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { classifyHost } from "@/lib/runtime/host";
 import { ForgotPasswordForm } from "./forms";
+import { localizedTitle } from "@/components/auth/page-title";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Reset your password", "es-MX": "Restablece tu contraseña" }, searchParams);
+}
 
 export default async function ForgotPasswordPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[]; next?: string | string[] }> }) {
   const [params, request] = await Promise.all([searchParams, headers()]);

@@ -11,8 +11,13 @@ import { getSignupPricingIntent, getOrganizationSetupDraft } from "@/lib/organiz
 import { setupPricingLabel, workspaceHomePath, WORKSPACE_SETUP_COPY } from "@/lib/organization/onboarding-copy";
 import { ClaimedOrganizationForm } from "./claimed-organization-form";
 import { organizationConsentReview } from "./consent-review";
+import { localizedTitle } from "@/components/auth/page-title";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Create your workspace", "es-MX": "Crea tu espacio de trabajo" }, searchParams);
+}
 
 export default async function OrganizationOnboardingPage({
   searchParams,

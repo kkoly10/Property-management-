@@ -14,6 +14,7 @@ import { ArchiveReviewCard, ArchiveReviewRetry } from "./archive-review-card";
 import { IntakePauseCard } from "./intake-pause-card";
 import { PortfolioExportForm } from "./portfolio-export-form";
 import { readinessCoverage, readinessSections } from "./readiness-checks";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +104,8 @@ function WorkspaceClosureReviewCard({
     </CardContent>
   </Card>;
 }
+
+export const metadata: Metadata = { title: "Close workspace" };
 
 export default async function OrganizationClosurePage({
   searchParams,

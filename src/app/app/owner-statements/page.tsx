@@ -8,12 +8,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getOperatorOwnerStatementPreparationPage, ownerStatementPreparationAnchor, ownerStatementPreparationCursor } from "@/lib/data/owner-statements";
 import { InviteOwnerButton } from "./invite-owner-button";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
 const statementsPath = "/app/owner-statements";
 const money = (amountMinor: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amountMinor / 100);
 const dateLabel = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString();
+
+export const metadata: Metadata = { title: "Owner statements" };
 
 export default async function OwnerStatementsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;

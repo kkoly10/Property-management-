@@ -6,6 +6,11 @@ import { AUTH_ENTRY_COPY } from "@/lib/auth/entry-copy";
 import { authEntryLocale, authEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { readPasswordRecovery } from "@/lib/auth/password-recovery";
 import { classifyHost } from "@/lib/runtime/host";
+import { localizedTitle } from "@/components/auth/page-title";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Choose a new password", "es-MX": "Elige una nueva contraseña" }, searchParams);
+}
 
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[]; next?: string | string[] }> }) {
   const [params, request, store] = await Promise.all([searchParams, headers(), cookies()]);

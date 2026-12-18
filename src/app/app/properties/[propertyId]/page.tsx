@@ -25,6 +25,7 @@ import { getPropertyWorkspace, propertyTenancyViews, type PropertyWorkspaceTenan
 import { queueCursorId, queueRecordId } from "@/lib/data/queue-cursor";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { ScheduledReservationStart } from "./scheduled-reservation-start";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +69,8 @@ function SectionPages({ section, first, next }: { section: string; first: LinkPr
     {next && <Button size="sm" variant="outline" asChild><Link href={next} rel="next">Next page</Link></Button>}
   </nav>;
 }
+
+export const metadata: Metadata = { title: "Property" };
 
 export default async function PropertyWorkspacePage({
   params,

@@ -10,6 +10,7 @@ import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { PORTFOLIO_SETUP_COPY } from "./portfolio-setup-copy";
+import { localizedTitle } from "@/components/auth/page-title";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,10 @@ function AssistedImplementationStatus({ item, copy }: { item: AssistedWorkspaceC
     <Link href="/settings/assisted-implementation" prefetch={false}
       className="inline-block text-sm font-semibold text-primary underline underline-offset-4">{copy.assistedSettings}</Link>
   </section>;
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Add your properties", "es-MX": "Agrega tus propiedades" }, searchParams);
 }
 
 export default async function PropertyOnboardingPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {

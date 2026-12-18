@@ -6,8 +6,11 @@ import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { StaffInvitationAcceptance } from "@/app/settings/team/accept/staff-invitation-acceptance";
 import { staffInvitationCopy } from "./staff-invitation-copy";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Join a team" };
 
 export default async function StaffInvitationPage({
   searchParams,

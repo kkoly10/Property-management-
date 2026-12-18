@@ -9,8 +9,11 @@ import { getActiveOrganizationId } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { redirect } from "next/navigation";
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Team access" };
 
 export default async function TeamSettingsPage({ searchParams }: {
   searchParams: Promise<{ workspace?: string | string[]; lang?: string | string[] }>;

@@ -10,6 +10,7 @@ import { safeRedirectPath } from "@/lib/auth/redirect";
 import { getNotificationPreferencesWorkspace } from "@/lib/data/notification-preferences";
 import { operatorNotificationPreferencesHref } from "@/lib/notifications/preference-routes";
 import { portalHref } from "@/lib/portal-href";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ const pageCopy = {
  * resolve the actor from `auth.uid()` alone. There is nothing operator-specific to model — the gap was
  * only ever that operators had no door onto their own preferences.
  */
+export const metadata: Metadata = { title: "Notifications" };
+
 export default async function OperatorNotificationSettingsPage({
   searchParams,
 }: {

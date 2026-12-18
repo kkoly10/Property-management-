@@ -8,8 +8,11 @@ import { getExistingLeaseOptionsPage } from "@/lib/data/leasing";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { leaseSourceRequest, resolveLeaseSources, type ReadLeaseSourcePage } from "./lease-source-state";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Record a lease" };
 
 export default async function RecordExistingLeasePage({ searchParams }: {
   searchParams: Promise<{ propertyId?: string | string[]; unitId?: string | string[]; versionId?: string | string[] }>;

@@ -5,7 +5,12 @@ import { getRentalWorkspace } from "@/lib/data/homeowner-rentals";
 import { getInventorySetupDraft } from "@/lib/organization/setup";
 import { RentalSetupForm } from "./rental-setup-form";
 import { RENTAL_SETUP_COPY } from "./rental-setup-copy";
+import { localizedTitle } from "@/components/auth/page-title";
 export const dynamic = "force-dynamic";
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Add a rental", "es-MX": "Agrega una renta" }, searchParams);
+}
+
 export default async function RentalSetupPage({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
   const [params, workspace] = await Promise.all([searchParams, getRentalWorkspace()]);
   const locale = authEntryLocale(params.lang);

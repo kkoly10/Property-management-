@@ -8,8 +8,11 @@ import { securitySettingsLocale, SESSION_SETTINGS_PATH } from "@/lib/auth/sessio
 import { getPublicSupabaseConfig } from "@/lib/supabase/config";
 import { mfaCopy } from "../security-copy";
 import { MfaSetup } from "./mfa-setup";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Two-step verification" };
 
 export default async function MfaSettingsPage({ searchParams }: { searchParams: Promise<{ returnTo?: string; lang?: string | string[] }> }) {
   const query = await searchParams;

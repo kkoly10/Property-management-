@@ -37,6 +37,7 @@ import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { paymentSetupHref } from "@/lib/organization/payment-setup";
 import { DASHBOARD_COPY, type DashboardCopy } from "./dashboard-copy";
 import { getWorkspaceSetup } from "@/lib/organization/setup";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +115,8 @@ function paymentSetupBook(dashboard: DashboardState) {
   const portfolioBooks = new Set(properties.map((property) => property.accountingBookId));
   return portfolioBooks.size === 1 ? properties[0].accountingBookId : null;
 }
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const [context, params] = await Promise.all([getOrganizationContext(), searchParams]);

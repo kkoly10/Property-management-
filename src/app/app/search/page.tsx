@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { searchOperatorWorkspace, type OperatorSearchKind } from "@/lib/data/search";
 import { parseOperatorSearch } from "@/lib/validation/search";
 import { getActiveOrganizationId } from "@/lib/organization/context";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,8 @@ const icons = {
 } satisfies Record<OperatorSearchKind, typeof Building2>;
 
 const statusLabel = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase());
+
+export const metadata: Metadata = { title: "Search" };
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const parsed = parseOperatorSearch(await searchParams);

@@ -8,10 +8,13 @@ import { getOperatorOwnerApprovalPage } from "@/lib/data/owner-approvals";
 import { queueCursorId } from "@/lib/data/queue-cursor";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { ApprovalStatus, approvalsPath, approvalTypeLabel, formatApprovalAmount } from "./approval-display";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
+export const metadata: Metadata = { title: "Owner approvals" };
 
 export default async function OperatorOwnerApprovalsPage({ searchParams }: {
   searchParams: Promise<{ view?: string; after?: string }>;

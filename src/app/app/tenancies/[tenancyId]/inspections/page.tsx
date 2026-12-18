@@ -17,6 +17,9 @@ import { InspectionEvidenceForm } from "./evidence-form";
 import { InspectionRepairForm } from "./repair-form";
 import { InspectionForm } from "./inspection-form";
 import { ChecklistTemplateDraftForm, SaveChecklistTemplateForm } from "./template-forms";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Condition inspections" };
 
 export default async function ConditionInspectionsPage({ params, searchParams }: {
   params: Promise<{ tenancyId: string }>;

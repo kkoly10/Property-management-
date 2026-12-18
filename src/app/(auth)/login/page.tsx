@@ -11,6 +11,11 @@ import { authSignInCopy, authSurfaceFor } from "@/lib/auth/surface-copy";
 import { getPublicLivingCommunityPresentation } from "@/lib/data/living-community";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { signupResumeFrom } from "@/lib/marketing/acquisition";
+import { localizedTitle } from "@/components/auth/page-title";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string | string[] }> }) {
+  return localizedTitle({ "en-US": "Sign in", "es-MX": "Iniciar sesión" }, searchParams);
+}
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{
   next?: string | string[]; auth_error?: string; password_reset?: string; session_notice?: string; signup_retry?: string | string[]; lang?: string;

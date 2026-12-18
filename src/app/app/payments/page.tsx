@@ -28,6 +28,7 @@ import { PaymentExportForm } from "./payment-export-form";
 import { ResolveExceptionControl } from "./resolve-exception-control";
 import { WriteOffPanel } from "./write-off-panel";
 import { ResidentBalancesPanel } from "./resident-balances-panel";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +83,8 @@ function ReconciliationPages({ lane, page, search }: {
     </nav> : null}
   </div>;
 }
+
+export const metadata: Metadata = { title: "Payments" };
 
 export default async function PaymentsPage({ searchParams }: {
   searchParams: Promise<PaymentRegisterQuery & ReceivableRegisterQuery & SettlementReconciliationQuery & WriteOffQuery>;

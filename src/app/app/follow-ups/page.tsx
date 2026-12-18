@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { followUpAnchor, followUpCursor, followUpFilter, inspectionAppointmentAnchor, waitingReasons, type FollowUpCursor, type FollowUpFilter, type FollowUpItem } from "@/lib/operations/follow-up-contract";
 import { getOperationalAttentionPage } from "@/lib/operations/follow-ups";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,8 @@ function followUpHref(item: FollowUpItem) {
     }
   }
 }
+
+export const metadata: Metadata = { title: "Follow-ups" };
 
 export default async function FollowUpsPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
