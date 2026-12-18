@@ -291,6 +291,9 @@ export function NotificationPreferencesForm({
         </CardContent>
       </PreferenceSection>
 
+      {/* Queue counters, template codes and retry counts are support diagnostics. A resident on a phone
+          cannot act on them, so the resident surface leaves them out; the record is unchanged. */}
+      {audience === "resident" ? null : (
       <PreferenceSection presentation={presentation}>
         <CardHeader>
           <CardTitle>{copy.diagnostics}</CardTitle>
@@ -330,6 +333,7 @@ export function NotificationPreferencesForm({
           ) : <p className={cn("border bg-muted/20 p-6 text-center text-sm text-muted-foreground", presentation !== "owner" && "rounded-xl")}>{copy.noActivity}</p>}
         </CardContent>
       </PreferenceSection>
+      )}
       </div>
 
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
