@@ -57,14 +57,28 @@ const day = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeFormat(
   timeZone: "UTC",
 }).format(new Date(`${value}T12:00:00.000Z`));
 
-const timestamp = (value: string, locale: AuthEntryLocale) => new Intl.DateTimeFormat(locale, {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-  timeZoneName: "short",
-}).format(new Date(value));
+/**
+ * A moment in time, shown in the workspace's own time zone (falling back to UTC when the workspace
+ * has none or it is not a zone this runtime knows). Operators read "11:53 PM UTC" as a typo.
+ */
+const timestamp = (value: string, locale: AuthEntryLocale, timeZone = "UTC") => {
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+  try {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(new Date(value));
+  } catch {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(new Date(value));
+  }
+};
+
+/**
+ * Overdue balances carry the oldest unpaid due DATE, which the database widens to midnight. Showing
+ * it as a time ("Nov 1, 12:00 AM UTC") invents a time nobody chose, so these show the date alone.
+ * The date part of the ISO string is the original calendar date in any session time zone.
+ */
+const attentionWhen = (item: DashboardState["attention"][number], locale: AuthEntryLocale, timeZone: string) =>
+  item.kind === "overdue_balance" && /^\d{4}-\d{2}-\d{2}/.test(item.occurredAt)
+    ? day(item.occurredAt.slice(0, 10), locale)
+    : timestamp(item.occurredAt, locale, timeZone);
 
 const titleCase = (value: string) => value
   .replaceAll(".", " ")
@@ -140,7 +154,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     propertyId: dashboard.scope.propertyId ?? parsed.filters.propertyId,
     accountingBookId: dashboard.scope.accountingBookId ?? parsed.filters.accountingBookId,
   };
-  const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt, locale) : copy.disconnected;
+  const timeZone = context.state === "active" ? context.active.defaultTimeZone ?? "UTC" : "UTC";
+  const cutoff = dashboard.scope.cutoffAt ? timestamp(dashboard.scope.cutoffAt, locale, timeZone) : copy.disconnected;
   const { portfolio, maintenance } = dashboard.domains;
   const wholePortfolio = !filters.propertyId && !filters.accountingBookId;
   const tenancyDates = recordedTenancyDates(portfolio ? dashboard.metrics.totalUnits : null,
@@ -323,7 +338,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
                   <>
                     <span lang="en-US">{item.description}</span>
                     <span aria-hidden="true"> · </span>
-                    {timestamp(item.occurredAt, locale)}
+                    {attentionWhen(item, locale, timeZone)}
                     {item.amountMinor != null && item.currencyCode
                       ? <><span aria-hidden="true"> · </span>{money(item.amountMinor, item.currencyCode, locale)}</>
                       : null}
@@ -344,7 +359,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
         <PropertyPerformance dashboard={dashboard} locale={locale} />
-        <ActivityTimeline dashboard={dashboard} locale={locale} />
+        <ActivityTimeline dashboard={dashboard} locale={locale} timeZone={timeZone} />
       </div>
     </div>
   );
@@ -610,7 +625,7 @@ function PropertyPerformance({ dashboard, locale }: { dashboard: DashboardState;
   );
 }
 
-function ActivityTimeline({ dashboard, locale }: { dashboard: DashboardState; locale: AuthEntryLocale }) {
+function ActivityTimeline({ dashboard, locale, timeZone }: { dashboard: DashboardState; locale: AuthEntryLocale; timeZone: string }) {
   const copy = DASHBOARD_COPY[locale];
   return (
     <WorkspacePanel
@@ -629,7 +644,7 @@ function ActivityTimeline({ dashboard, locale }: { dashboard: DashboardState; lo
                     {item.propertyName} · <span lang="en-US">{titleCase(item.resourceType)} · {titleCase(item.actorType)}</span>
                   </p>
                 </div>
-                <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt, locale)}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{timestamp(item.occurredAt, locale, timeZone)}</span>
               </div>
             );
             return <li key={`${item.resourceType}:${item.resourceId}:${item.occurredAt}:${index}`} className="relative grid grid-cols-[14px_minmax(0,1fr)] gap-3 py-4">

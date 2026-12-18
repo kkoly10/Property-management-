@@ -275,3 +275,23 @@ it("flags an active maintenance request with no target apart from the overdue co
   expect(within(register).queryByRole("link", { name: /^Completed fixture.*Target date needed/ })).not.toBeInTheDocument();
   expect(screen.getByText("Past a recorded operating target")).toBeVisible();
 });
+
+it("shows overdue due dates as dates and other times in the workspace time zone", async () => {
+  services.organization.mockResolvedValue({ state: "active", active: {
+    organizationId, customerPath: "property_manager", roleCode: "property_manager", defaultTimeZone: "America/New_York",
+  } });
+  services.dashboard.mockResolvedValue({
+    ...dashboard,
+    scope: { ...dashboard.scope, cutoffAt: "2026-12-18T04:56:00Z" },
+    attention: [{ kind: "overdue_balance", title: "Overdue resident balance", description: "Fixture property · 1 charge",
+      occurredAt: "2026-11-01T00:00:00+00:00", propertyId: requestId, currencyCode: "USD", amountMinor: 185000, href: "/app/money" }],
+    activity: [{ actionCode: "payment.recorded", resourceType: "payment", resourceId: approvalId,
+      actorType: "user", occurredAt: "2026-12-18T04:53:00Z", propertyId: requestId, propertyName: "Fixture property", href: null }],
+  });
+  render(await DashboardPage({ searchParams: noSearch() }));
+  expect(screen.getByText(/Nov 1, 2026/)).toBeVisible();
+  expect(screen.queryByText(/12:00\s?AM/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Dec 17, 11:56\s?PM EST/)).toBeVisible();
+  expect(screen.getByText(/Dec 17, 11:53\s?PM EST/)).toBeVisible();
+  expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
+});
