@@ -16,6 +16,7 @@ import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { maintenanceCategories, maintenanceCopy } from "@/lib/operations/resident-maintenance-copy";
 import { portalHref } from "@/lib/portal-href";
 import { maintenanceFormCopy, spanishMaintenanceRejections } from "./maintenance-form-copy";
+import { displayPhone } from "@/components/living/property-contact";
 
 type SubmissionState = "idle" | "compressing" | "uploading" | "submitting" | "unconfirmed" | "complete" | "error";
 type Submission = { key: string; body: string };
@@ -72,11 +73,13 @@ async function uploadEvidence(file: File, tenancy: MaintenanceTenancy, title: st
 }
 
 export function MaintenanceRequestForm({
-  tenancies, disabled, locale = "en-US",
+  tenancies, disabled, locale = "en-US", propertyPhoneE164 = null,
 }: {
   tenancies: MaintenanceTenancy[];
   disabled: boolean;
   locale?: AuthEntryLocale;
+  /** The property team's published phone, shown in the emergency notice when there is exactly one. */
+  propertyPhoneE164?: string | null;
 }) {
   const copy = maintenanceFormCopy[locale];
   const router = useRouter();
@@ -208,7 +211,9 @@ export function MaintenanceRequestForm({
     </div>
     <div className="space-y-2"><Label htmlFor="maintenance-access">{copy.access}</Label><Textarea id="maintenance-access" name="accessPermission" maxLength={500} placeholder={copy.accessHint} disabled={locked} className="min-h-20" /></div>
     <fieldset className="space-y-3 rounded-lg border p-4"><legend className="px-1 text-sm font-medium">{copy.window}</legend><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="preferred-start">{copy.from}</Label><Input id="preferred-start" name="preferredStart" type="datetime-local" disabled={locked} /></div><div className="space-y-2"><Label htmlFor="preferred-end">{copy.until}</Label><Input id="preferred-end" name="preferredEnd" type="datetime-local" disabled={locked} /></div></div></fieldset>
-    <Alert variant="warning"><ShieldCheck className="h-5 w-5" /><AlertTitle>{copy.emergencyTitle}</AlertTitle><AlertDescription>{copy.emergency}</AlertDescription></Alert>
+    <Alert variant="warning"><ShieldCheck className="h-5 w-5" /><AlertTitle>{copy.emergencyTitle}</AlertTitle><AlertDescription>{copy.emergency} {propertyPhoneE164
+      ? <>{copy.emergencyCallTeam} <a href={`tel:${propertyPhoneE164}`} className="font-semibold underline underline-offset-2">{displayPhone(propertyPhoneE164)}</a>.</>
+      : copy.emergencyNoPhone}</AlertDescription></Alert>
     {message ? <Alert variant={state === "error" ? "destructive" : "info"}>{state === "complete" ? <CheckCircle2 className="h-5 w-5" /> : <Camera className="h-5 w-5" />}<AlertTitle>{state === "error" ? copy.failed : state === "unconfirmed" ? copy.unconfirmed : copy.complete}</AlertTitle><AlertDescription>{message}</AlertDescription></Alert> : null}
     <Button type="submit" size="lg" className="w-full" disabled={disabled || busy || state === "complete"}>{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}{submitLabel}</Button>
   </form>;
