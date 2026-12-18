@@ -14,6 +14,7 @@ import { UnitForm } from "@/app/app/properties/unit-form";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
+import { TenancyActions } from "@/components/app/tenancy-actions";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -418,9 +419,7 @@ export default async function PropertyWorkspacePage({
                           {rent(tenancy.rentAmountMinor, tenancy.currencyCode)}
                         </p>
                       </div>
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={`/app/tenancies/${tenancy.id}/closeout`}>View closeout</Link>
-                      </Button>
+                      <TenancyActions tenancyId={tenancy.id} status={tenancy.status} canManage={property.canManageLeases} />
                     </li>)}
                   </ul>
                 ) : (

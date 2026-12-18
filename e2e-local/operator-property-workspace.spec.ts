@@ -98,9 +98,9 @@ test("a scoped operator sees actual handover separately from current, scheduled 
       await expect(unit(scheduled.unitCode).getByText(`Next recorded start ${dates.futureStart}`, { exact: true })).toBeVisible();
       await expect(unit(scheduled.unitCode).getByText(scheduled.householdName, { exact: true })).toHaveCount(0);
       await expect(views.getByRole("link", { name: "Current (2)", exact: true })).toHaveAttribute("aria-current", "page");
-      await expect(tenancy("Fixture resident household").getByRole("link", { name: "View closeout" })).toHaveAttribute("href", closeoutPath(original.tenancyId));
+      await expect(tenancy("Fixture resident household").getByRole("link", { name: "Close out" })).toHaveAttribute("href", closeoutPath(original.tenancyId));
       await expect(tenancy(confirmed.householdName).getByText(`Handover confirmed ${dates.today}`, { exact: true })).toBeVisible();
-      await expect(tenancy(confirmed.householdName).getByRole("link", { name: "View closeout" })).toHaveAttribute("href", closeoutPath(confirmed.tenancyId));
+      await expect(tenancy(confirmed.householdName).getByRole("link", { name: "Close out" })).toHaveAttribute("href", closeoutPath(confirmed.tenancyId));
       await expect(tenancy(scheduled.householdName)).toHaveCount(0);
       expect(await page.content()).not.toContain(conditionNote);
     });
@@ -111,7 +111,7 @@ test("a scoped operator sees actual handover separately from current, scheduled 
       const upcoming = tenancy(scheduled.householdName);
       await expect(upcoming.getByText(`Scheduled start ${dates.futureStart}`, { exact: true })).toBeVisible();
       await expect(upcoming.getByText("Future term", { exact: true })).toBeVisible();
-      await expect(upcoming.getByRole("link", { name: "View closeout" })).toHaveAttribute("href", closeoutPath(scheduled.tenancyId));
+      await expect(upcoming.getByRole("link", { name: "Move-in" })).toHaveAttribute("href", `/app/tenancies/${scheduled.tenancyId}/move-in`);
       await expect(unit(scheduled.unitCode).getByText("No current tenancy recorded", { exact: true })).toBeVisible();
       await expect(tenancy(confirmed.householdName)).toHaveCount(0);
 
