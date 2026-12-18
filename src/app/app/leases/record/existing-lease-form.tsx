@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { CheckCircle2, FileCheck2, History, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, FileCheck2, History, LoaderCircle, Mail, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,6 +68,8 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
   const [sourceIssue, setSourceIssue] = useState(initial.issue);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ExistingLeaseActivationReceipt | null>(null);
+  // The receipt carries only ids; keep the words the operator chose so the confirmation can name the home.
+  const [resultHome, setResultHome] = useState<{ household: string; property: string | null; unit: string | null } | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<{ attempt: ActivationAttempt; rejection?: string } | null>(null);
   const inFlight = useRef(false);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -189,6 +191,7 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
       const receipt = response.status === 201 ? readExistingLeaseActivationReceipt(body, attempt.versionId) : null;
       if (receipt) {
         setResult(receipt);
+        setResultHome({ household: draft.householdName.trim(), property: selectedProperty?.name ?? null, unit: selectedUnit?.unitCode ?? null });
         setUnconfirmed(null);
         if (draftKey) {
           try { localStorage.removeItem(draftKey); } catch { /* The activation receipt has already committed. */ }
@@ -248,7 +251,28 @@ export function ExistingLeaseForm({ organizationId, actorId, initial, requested,
   }
 
   if (result) return (
-    <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><span className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-[#dcfae6] text-success"><CheckCircle2 className="h-6 w-6" /></span><CardTitle>{result.possessionStatus === "scheduled" ? "Tenancy scheduled" : "Tenancy activated"}</CardTitle><CardDescription>The household, lease, receivable account, and recurring rent schedule committed together.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="rounded-lg border bg-white p-4 font-mono text-xs text-muted-foreground">Tenancy {result.tenancyId}</div><div className="flex flex-wrap gap-3"><Button asChild><Link href="/app/residents">View residents</Link></Button><Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/closeout`}>Tenancy closeout</Link></Button><Button variant="outline" onClick={() => { updateSourceUrl({ propertyId: "", unitId: "", signedDocumentVersionId: "" }); window.location.reload(); }}>Record another lease</Button></div></CardContent></Card>
+    <Card className="border-[#abefc6] bg-[#f6fef9]">
+      <CardHeader>
+        <span className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-[#dcfae6] text-success"><CheckCircle2 className="h-6 w-6" /></span>
+        <CardTitle>{result.possessionStatus === "scheduled" ? "Tenancy scheduled" : "Tenancy activated"}</CardTitle>
+        <CardDescription>The lease, the household and the rent schedule are saved. No payment was taken.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {resultHome ? <div className="rounded-lg border bg-white p-4">
+          <p className="break-words font-semibold">{resultHome.household}</p>
+          <p className="mt-1 break-words text-sm text-muted-foreground">{[resultHome.property, resultHome.unit ? `Unit ${resultHome.unit}` : null].filter(Boolean).join(" · ")}</p>
+        </div> : null}
+        <div>
+          <p className="text-sm font-medium">Next, invite the residents</p>
+          <p className="mt-1 text-sm text-muted-foreground">They get an email to set up their resident account, where they can see the lease, pay rent and ask for repairs.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild><Link href={`/app/residents?tenancy=${result.tenancyId}`}><Mail aria-hidden="true" className="h-4 w-4" />Invite residents</Link></Button>
+          <Button variant="outline" asChild><Link href={`/app/tenancies/${result.tenancyId}/move-in`}>Record move-in</Link></Button>
+          <Button variant="outline" onClick={() => { updateSourceUrl({ propertyId: "", unitId: "", signedDocumentVersionId: "" }); window.location.reload(); }}>Record another lease</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 
   return (

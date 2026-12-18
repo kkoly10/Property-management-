@@ -316,7 +316,7 @@ test("three households use one unit in order while former residents retain their
           deniedListing.push(response.status());
           await page.goto(closeout(recorded.tenancyId));
         } else {
-          await page.getByRole("link", { name: "Tenancy closeout" }).click();
+          await page.goto(closeout(recorded.tenancyId));
         }
         const recovery = await recordHandover(page, baseURL, recorded.tenancyId, episode.start, index, fixture);
         if (recovery) recoveredCommittedHandover = recovery;

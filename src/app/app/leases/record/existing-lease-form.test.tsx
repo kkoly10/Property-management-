@@ -89,6 +89,13 @@ it("shows and submits the exact PDF version reviewed by the operator", async () 
     lease: { signedDocumentId: documentId, signedDocumentVersionId: versionId },
   });
   expect(await screen.findByText("Tenancy activated")).toBeVisible();
+  // The confirmation names the home in words and leads with inviting the residents of this lease.
+  expect(screen.getByText("Rivera household")).toBeVisible();
+  expect(screen.getByText("Fixture property · Unit 101")).toBeVisible();
+  expect(screen.queryByText(new RegExp(receipt.tenancyId))).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Invite residents" })).toHaveAttribute("href", `/app/residents?tenancy=${receipt.tenancyId}`);
+  expect(screen.getByRole("link", { name: "Record move-in" })).toHaveAttribute("href", `/app/tenancies/${receipt.tenancyId}/move-in`);
+  expect(screen.queryByRole("link", { name: "Tenancy closeout" })).not.toBeInTheDocument();
 });
 
 it.each([
