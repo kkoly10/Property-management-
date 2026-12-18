@@ -15,6 +15,45 @@ import { LivingCommunityIdentity } from "@/components/crecy/living-community-ide
 import { SurfaceTheme } from "@/components/crecy/surface-theme";
 import type { AuthSurface, AuthSurfaceCopy } from "@/lib/auth/surface-copy";
 import type { LivingCommunityPresentation } from "@/lib/data/living-community";
+import { AuthStageText } from "./auth-stage-text";
+
+/**
+ * Panel copy in both languages. Headlines repeat the English in `AUTH_SURFACE_COPY` so that module
+ * stays untouched; the panel is decorative context, and the sign-in card keeps its own copy.
+ */
+const STAGE = {
+  operator: {
+    headline: { en: "Operate every rental relationship from one trusted system.", es: "Administra cada renta desde un solo sistema confiable." },
+    lead: {
+      en: "Sign in to see your properties, residents, rent, repairs and owner reports in one place.",
+      es: "Inicia sesión para ver tus propiedades, residentes, rentas, reparaciones y reportes para propietarios en un solo lugar.",
+    },
+    today: { en: "Today", es: "Hoy" },
+    yourDay: { en: "Your day at a glance", es: "Tu día de un vistazo" },
+    areas: [
+      [Building2, { en: "Portfolio", es: "Portafolio" }, { en: "Properties, residents, leases", es: "Propiedades, residentes, contratos" }],
+      [ReceiptText, { en: "Money", es: "Dinero" }, { en: "Rent and payments", es: "Rentas y pagos" }],
+      [Wrench, { en: "Operations", es: "Operación" }, { en: "Maintenance and vendors", es: "Mantenimiento y proveedores" }],
+    ] as const,
+    attention: { en: "Needs attention", es: "Requiere atención" },
+    items: [
+      [{ en: "Owner approval", es: "Aprobación del propietario" }, { en: "Decision waiting", es: "Decisión pendiente" }],
+      [{ en: "Payment to check", es: "Pago por revisar" }, { en: "Doesn't match the bank yet", es: "Aún no coincide con el banco" }],
+    ] as const,
+  },
+  resident: {
+    lead: {
+      en: "Your resident portal keeps your home simple: what you owe, what you asked to have fixed, what your property team sent, and what changed.",
+      es: "Tu portal de residentes mantiene todo sencillo: lo que debes, lo que pediste reparar, lo que te envió tu equipo de administración y lo que cambió.",
+    },
+  },
+  owner: {
+    lead: {
+      en: "See your final statements, the payments recorded to you, and requests that need your approval, for the properties your manager assigned to you.",
+      es: "Consulta tus estados de cuenta finales, los pagos que se te registraron y las solicitudes que necesitan tu aprobación, de las propiedades que te asignó tu administrador.",
+    },
+  },
+};
 
 export function AuthSurfaceStage({
   surface,
@@ -42,47 +81,38 @@ function OperatorStage({ copy }: { copy: AuthSurfaceCopy }) {
         <div className="relative z-10 my-auto max-w-xl py-12">
           <p className="text-sm font-medium text-white/58">Crecy OS</p>
           <h1 className="mt-4 text-[3.35rem] font-semibold leading-[1.02] tracking-[-0.05em] text-balance xl:text-[3.85rem]">
-            {copy.headline}
+            <AuthStageText text={{ en: copy.headline, es: STAGE.operator.headline.es }} />
           </h1>
           <p className="mt-6 max-w-lg text-base leading-7 text-white/68">
-            Return to the operating system that keeps portfolio work, money, maintenance, and owner reporting connected.
+            <AuthStageText text={STAGE.operator.lead} />
           </p>
 
           <div className="mt-10 overflow-hidden rounded-[1rem] border border-white/12 bg-white/[0.035]">
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-              <span className="text-xs font-semibold text-white/85">Today</span>
-              <span className="text-[10px] text-white/45">Operator command center</span>
+              <span className="text-xs font-semibold text-white/85"><AuthStageText text={STAGE.operator.today} /></span>
+              <span className="text-[10px] text-white/45"><AuthStageText text={STAGE.operator.yourDay} /></span>
             </div>
             <div className="grid sm:grid-cols-[1fr_.8fr]">
               <div className="divide-y divide-white/10">
-                {[
-                  [Building2, "Portfolio", "Properties, residents, leases"],
-                  [ReceiptText, "Money", "Payments and reconciliation"],
-                  [Wrench, "Operations", "Maintenance and vendors"],
-                ].map(([Icon, title, detail]) => {
-                  const Glyph = Icon as typeof Building2;
-                  return (
-                    <div key={String(title)} className="flex items-start gap-3 px-4 py-4">
-                      <Glyph aria-hidden="true" className="mt-0.5 h-4 w-4 text-[#8d8aff]" />
-                      <div>
-                        <p className="text-sm font-semibold">{String(title)}</p>
-                        <p className="mt-1 text-xs text-white/48">{String(detail)}</p>
-                      </div>
+                {STAGE.operator.areas.map(([Glyph, title, detail]) => (
+                  <div key={title.en} className="flex items-start gap-3 px-4 py-4">
+                    <Glyph aria-hidden="true" className="mt-0.5 h-4 w-4 text-[#8d8aff]" />
+                    <div>
+                      <p className="text-sm font-semibold"><AuthStageText text={title} /></p>
+                      <p className="mt-1 text-xs text-white/48"><AuthStageText text={detail} /></p>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
               <div className="border-t border-white/10 bg-white/[0.025] px-4 py-4 sm:border-l sm:border-t-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/40">Attention</p>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/40"><AuthStageText text={STAGE.operator.attention} /></p>
                 <div className="mt-4 space-y-4">
-                  <div>
-                    <p className="text-xs font-semibold">Owner approval</p>
-                    <p className="mt-1 text-[10px] text-white/45">Decision waiting</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold">Payment exception</p>
-                    <p className="mt-1 text-[10px] text-white/45">Needs reconciliation</p>
-                  </div>
+                  {STAGE.operator.items.map(([title, detail]) => (
+                    <div key={title.en}>
+                      <p className="text-xs font-semibold"><AuthStageText text={title} /></p>
+                      <p className="mt-1 text-[10px] text-white/45"><AuthStageText text={detail} /></p>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -141,7 +171,7 @@ function ResidentStage({
             <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
               {community
                 ? `Sign in to ${community.displayName} for payments, maintenance, messages, documents, and community updates.`
-                : "Your resident portal keeps the home relationship simple: what you owe, what you requested, what your property team sent, and what changed."}
+                : <AuthStageText text={STAGE.resident.lead} />}
             </p>
           </div>
 
@@ -181,7 +211,7 @@ function OwnerStage({ copy }: { copy: AuthSurfaceCopy }) {
             {copy.headline}
           </h1>
           <p className="mt-6 max-w-lg text-base leading-7 text-muted-foreground">
-            Read finalized financial records, recorded distributions, and approval requests through the ownership relationship your operator assigned.
+            <AuthStageText text={STAGE.owner.lead} />
           </p>
 
           <div className="mt-10 border-y bg-card/55">
