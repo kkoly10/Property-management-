@@ -91,6 +91,8 @@ export type EmailChrome = {
    * invitation itself lasts longer. The email states the shorter limit: it is the one the reader hits.
    */
   invitationLinkExpiry: string;
+  /** The invitation itself outlives the 24-hour sign-in in its link; this labels the invitation's own end date. */
+  invitationOpenUntilLabel: string;
   /** Column heading style labels used in the detail block. */
   organizationLabel: string;
   roleLabel: string;
@@ -104,7 +106,8 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Sent by {brand}.",
     managePreferences: "Manage email preferences",
     ignoreIfUnexpected: "If you were not expecting this message, you can ignore it. Nothing happens until you open the link above.",
-    invitationLinkExpiry: "This invitation link expires 24 hours after it was sent.",
+    invitationLinkExpiry: "The button signs you in during the first 24 hours. After that, the same link still opens your invitation until the date above, where you can sign in again.",
+    invitationOpenUntilLabel: "Invitation open until",
     organizationLabel: "Organization",
     roleLabel: "Role",
     expiresLabel: "Expires",
@@ -115,7 +118,8 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Enviado por {brand}.",
     managePreferences: "Administrar preferencias de correo",
     ignoreIfUnexpected: "Si no esperabas este mensaje, puedes ignorarlo. No ocurre nada hasta que abras el enlace de arriba.",
-    invitationLinkExpiry: "Este enlace de invitación vence 24 horas después de su envío.",
+    invitationLinkExpiry: "El botón inicia tu sesión durante las primeras 24 horas. Después, el mismo enlace sigue abriendo tu invitación hasta la fecha indicada arriba, donde puedes volver a iniciar sesión.",
+    invitationOpenUntilLabel: "Invitación abierta hasta",
     organizationLabel: "Organización",
     roleLabel: "Función",
     expiresLabel: "Vence",
@@ -126,7 +130,8 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Envoyé par {brand}.",
     managePreferences: "Gérer les préférences d'e-mail",
     ignoreIfUnexpected: "Si vous n'attendiez pas ce message, vous pouvez l'ignorer. Rien ne se passe tant que vous n'ouvrez pas le lien ci-dessus.",
-    invitationLinkExpiry: "Ce lien d'invitation expire 24 heures après son envoi.",
+    invitationLinkExpiry: "Le bouton vous connecte pendant 24 heures après l'envoi. Ensuite, le même lien ouvre toujours votre invitation jusqu'à la date indiquée ci-dessus, où vous pourrez vous reconnecter.",
+    invitationOpenUntilLabel: "Invitation ouverte jusqu'au",
     organizationLabel: "Organisation",
     roleLabel: "Rôle",
     expiresLabel: "Expire le",

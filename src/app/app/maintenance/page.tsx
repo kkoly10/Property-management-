@@ -121,7 +121,7 @@ export default async function OperatorMaintenancePage({
         context="Operations"
         title="Maintenance"
         description="Triage resident reports, open work orders, coordinate vendors, and keep completion evidence tied to the official record."
-        meta={workspace.mode === "ready" ? `${workspace.summary.open + workspace.summary.history} requests in this workspace scope` : undefined}
+        meta={workspace.mode === "ready" ? `${workspace.summary.open + workspace.summary.history} ${workspace.summary.open + workspace.summary.history === 1 ? "request" : "requests"} in this workspace scope` : undefined}
       />
 
       {workspace.mode === "setup" ? (

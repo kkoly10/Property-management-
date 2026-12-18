@@ -5,6 +5,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getOperatorOwnerDetail } from "@/lib/data/owners";
+import { getOperatorOwnerStatementContext } from "@/lib/data/owner-statements";
+import { InviteOwnerButton } from "../../owner-statements/invite-owner-button";
 import { getActiveOrganizationId } from "@/lib/organization/context";
 import { ownershipSetupHref } from "@/lib/organization/ownership-setup";
 import { ordinaryOwnersHref, OwnershipSetupNotice, readOwnershipSetupGuide, type OwnershipSetupQuery } from "../ownership-setup-guide";
@@ -28,6 +30,11 @@ export default async function OperatorOwnerDetailPage({ params, searchParams }: 
   if (setup.mode === "ineligible" && !recorded) return <OwnershipSetupNotice locale={setup.locale} />;
   if (detail.mode === "ready" && !detail.owner) notFound();
   const owner = detail.owner;
+  // Portal access belongs to the owner, not to one property, so any recorded holding gives the
+  // invitation state. Settlement-only owners never get a portal.
+  const holdingId = detail.mode === "ready" ? detail.interests[0]?.propertyId : undefined;
+  const portal = owner && holdingId ? await getOperatorOwnerStatementContext(organizationId, ownerEntityId, holdingId) : null;
+  const portalOwner = portal?.mode === "ready" && portal.owner && !portal.owner.settlementOnly ? portal.owner : null;
   const disabled = detail.mode !== "ready" || !organizationId;
   const guided = setup.mode === "ready" ? setup : null;
   const showForm = setup.mode === "ordinary" || (guided && owner?.status === "active" && !disabled);
@@ -44,6 +51,8 @@ export default async function OperatorOwnerDetailPage({ params, searchParams }: 
       <div><div className="flex flex-wrap items-center gap-2"><h1 className="text-3xl font-semibold tracking-[-0.035em]">{owner.displayName}</h1><Badge variant="neutral">{owner.entityType}</Badge>{owner.status !== "active" ? <Badge variant="warning">{owner.status}</Badge> : null}</div>
         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">{owner.email ? <span className="flex items-center gap-1.5"><Mail aria-hidden="true" className="h-3.5 w-3.5" />{owner.email}</span> : null}{owner.phoneE164 ? <span className="flex items-center gap-1.5"><Phone aria-hidden="true" className="h-3.5 w-3.5" /><span className="font-mono">{owner.phoneE164}</span></span> : null}</div>
       </div>
+      {portalOwner ? <InviteOwnerButton ownerEntityId={ownerEntityId} organizationId={portalOwner.organizationId} email={portalOwner.email}
+        invitationState={portalOwner.invitationState} invitationDelivery={portalOwner.invitationDelivery} disabled={disabled} /> : null}
       <Card>
         <CardHeader><CardTitle>Property holdings</CardTitle><CardDescription>The recorded shares and effective dates for this owner.</CardDescription></CardHeader>
         <CardContent className="p-0">

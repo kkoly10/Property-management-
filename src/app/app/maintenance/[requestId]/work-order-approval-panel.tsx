@@ -3,10 +3,13 @@ import { QueuePagination } from "@/components/crecy/queue-navigation";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { OperatorWorkOrderApprovals } from "@/lib/data/owner-approvals";
+import { formatWorkOrderVisitTime } from "@/lib/operations/work-order-visits";
 import { ApprovalStatus, approvalsPath, approvalRoundLabel, approvalTypeLabel, formatApprovalAmount } from "../../owner-approvals/approval-display";
 
-export function WorkOrderApprovalPanel({ requestId, afterId, workspace, detailPath }: {
+export function WorkOrderApprovalPanel({ requestId, afterId, workspace, detailPath, propertyTimeZone }: {
   requestId: string;
+  /** The server renders in UTC, so approval times are shown in the property's own zone. */
+  propertyTimeZone?: string;
   afterId: string | null;
   workspace?: OperatorWorkOrderApprovals;
   detailPath?: string;
@@ -41,8 +44,8 @@ export function WorkOrderApprovalPanel({ requestId, afterId, workspace, detailPa
                 </Link>
                 <p className="text-sm text-muted-foreground">{[approvalTypeLabel(approval.approvalType), amount, round].filter(Boolean).join(" · ")}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Requested {new Date(approval.requestedAt).toLocaleString()}
-                  {approval.decidedAt ? ` · Decided ${new Date(approval.decidedAt).toLocaleString()}` : ""}
+                  Requested {formatWorkOrderVisitTime(approval.requestedAt, propertyTimeZone)}
+                  {approval.decidedAt ? ` · Decided ${formatWorkOrderVisitTime(approval.decidedAt, propertyTimeZone)}` : ""}
                 </p>
                 {approval.reason ? <p className="mt-2 break-words text-sm text-muted-foreground">{approval.reason}</p> : null}
               </div>

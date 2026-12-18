@@ -167,12 +167,17 @@ export default async function PaymentsPage({ searchParams }: {
         title="Payments"
         description="What residents owe, the payments you've received, and online payouts that need a check, all in one place."
         actions={
+          <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/settings/payments">Online payment setup</Link>
+          </Button>
           <Button asChild>
             <Link href="/app/payments/record">
               <Plus aria-hidden="true" className="h-4 w-4" />
               Record payment
             </Link>
           </Button>
+          </div>
         }
       />
 

@@ -111,6 +111,13 @@ it("refuses a stale dual-workspace review, then passes the original scoped repla
   });
 });
 
+it("explains a received time in the future instead of a generic rejection", async () => {
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "22007", message: "INVALID_RECEIVED_AT" } });
+  const response = await POST(request());
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "The received date and time can't be in the future." });
+});
+
 it("preserves the existing confirmed validation failure and domain message", async () => {
   rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "PAYMENT_EVIDENCE_NOT_READY" } })
     .mockResolvedValueOnce({ data: null, error: { code: "23514", message: "ACCOUNTING_BOOK_NOT_OPEN" } });

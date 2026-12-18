@@ -93,6 +93,6 @@ async function renderHistoricalWorkOrder(
     </WorkspacePanel>
     <WorkOrderVisitPanel organizationId={organizationId} requestId={requestId} workOrderId={order.id}
       beforeVersion={beforeVersion} propertyTimeZone={propertyTimeZone} historyPath={path} />
-    <WorkOrderApprovalPanel requestId={requestId} afterId={after} workspace={approvals} detailPath={path} />
+    <WorkOrderApprovalPanel requestId={requestId} afterId={after} workspace={approvals} detailPath={path} propertyTimeZone={propertyTimeZone} />
   </>;
 }

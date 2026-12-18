@@ -335,7 +335,7 @@ function invitationDetails(
   const details: NotificationDetail[] = [{ label: chrome.organizationLabel, value: options.organization }];
   if (options.withRole) details.push({ label: chrome.roleLabel, value: roleLabel(p.roleCode, language) });
   const expires = dateOnly(p.expiresAt);
-  if (expires) details.push({ label: chrome.expiresLabel, value: expires });
+  if (expires) details.push({ label: chrome.invitationOpenUntilLabel, value: expires });
   return details;
 }
 

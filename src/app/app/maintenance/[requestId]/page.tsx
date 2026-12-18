@@ -162,7 +162,7 @@ export default async function OperatorMaintenanceDetailPage({
         }
         title={item.title}
         description={`${item.propertyName} · Unit ${item.unitCode} · ${label(item.category)}`}
-        meta={`Reported ${new Date(item.createdAt).toLocaleString()}`}
+        meta={`Reported ${formatWorkOrderVisitTime(item.createdAt, item.propertyTimeZone)}`}
         actions={
           <div className="flex flex-wrap gap-2">
             {detail.mode === "ready" ? <Button asChild variant="outline" size="sm">
@@ -270,7 +270,7 @@ export default async function OperatorMaintenanceDetailPage({
             </WorkspacePanel>
           ) : null}
 
-          <WorkOrderApprovalPanel requestId={requestId} afterId={afterApprovalId} workspace={approvalWorkspace} />
+          <WorkOrderApprovalPanel requestId={requestId} afterId={afterApprovalId} workspace={approvalWorkspace} propertyTimeZone={item.propertyTimeZone} />
         </div>
 
         <aside aria-label="Maintenance actions" className="order-first space-y-6 xl:order-none xl:sticky xl:top-28 xl:self-start">
@@ -339,7 +339,7 @@ export default async function OperatorMaintenanceDetailPage({
           /> : null}
           {disposition?.receipt ? <WorkspacePanel
             title="Closed without a work order"
-            description={`Recorded ${new Date(disposition.receipt.recordedAt).toLocaleString()}`}
+            description={`Recorded ${formatWorkOrderVisitTime(disposition.receipt.recordedAt, item.propertyTimeZone)}`}
             bodyClassName="space-y-2 p-5"
           >
             <p className="text-sm font-semibold">{unassignedDispositionLabels[disposition.receipt.disposition]}</p>
