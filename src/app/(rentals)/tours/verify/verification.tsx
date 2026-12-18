@@ -6,12 +6,15 @@ import { CheckCircle2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { prospectTourReference } from "@/lib/rental-conversation";
+import { forgetVerificationToken, takeVerificationToken } from "../../verification-token";
 
 type Result = { verified: boolean; tourReference?: string | null; message?: string };
 
+const SCOPE = "tour";
+
 export function TourVerification() {
   const [token, setToken] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "busy" | "success" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "busy" | "success" | "error" | "expired">("loading");
   const [message, setMessage] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
 
@@ -19,15 +22,14 @@ export function TourVerification() {
     let canceled = false;
     queueMicrotask(() => {
       if (canceled) return;
-      const params = new URLSearchParams(window.location.hash.slice(1));
-      const candidate = params.get("token")?.trim().toLowerCase() ?? "";
-      history.replaceState(null, "", window.location.pathname + window.location.search);
-      if (!/^[0-9a-f]{64}$/.test(candidate)) {
-        setState("error");
-        setMessage("This verification link is invalid or expired.");
+      // Removes the fragment from the address bar but remembers the token for this tab, so a
+      // refresh before or after verifying does not turn a working link into an error.
+      const found = takeVerificationToken(SCOPE, ["token"]);
+      if (!found) {
+        setState("expired");
         return;
       }
-      setToken(candidate);
+      setToken(found.value);
       setState("ready");
     });
     return () => { canceled = true; };
@@ -50,8 +52,9 @@ export function TourVerification() {
         return;
       }
       if (result?.verified !== true) {
-        setState("error");
-        setMessage(result?.message ?? "This verification link is invalid or expired.");
+        forgetVerificationToken(SCOPE);
+        setToken(null);
+        setState("expired");
         return;
       }
       setReference(typeof result.tourReference === "string" ? result.tourReference : null);
@@ -64,6 +67,18 @@ export function TourVerification() {
 
   if (state === "loading") {
     return <p className="text-sm text-muted-foreground">Preparing verification…</p>;
+  }
+
+  if (state === "expired") {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>This link expired — request a new one</AlertTitle>
+        <AlertDescription>
+          This verification link has expired or is no longer valid. Links work for 60 minutes.
+          Open the landlord&apos;s listing link again and send your tour request again to get a new email.
+        </AlertDescription>
+      </Alert>
+    );
   }
 
   if (state === "success") {
