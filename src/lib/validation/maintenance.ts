@@ -175,3 +175,10 @@ export const setWorkOrderResidentNoteSchema = z.strictObject({
   note: z.string().trim().max(1000, "Keep the note for the resident under 1000 characters."),
 });
 export type SetWorkOrderResidentNoteInput = z.infer<typeof setWorkOrderResidentNoteSchema>;
+
+/** The owner approval limit, in minor units; null removes it. Matches the database's 0–1e11 range. */
+export const setOwnerApprovalLimitSchema = z.strictObject({
+  organizationId: z.uuid(),
+  thresholdMinor: z.number().int().min(0).max(100_000_000_000).nullable(),
+  expectedVersion: z.number().int().positive(),
+});

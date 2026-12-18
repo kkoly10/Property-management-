@@ -150,3 +150,12 @@ property), is what staff choose to tell the resident about finished work. The co
 just before completing; the "Note for the resident" panel edits it afterwards (and while an order waits
 for owner approval). Residents read it through `get_resident_maintenance_detail.completionNote` only once
 the order is completed or closed. Staff completion notes never reach the resident or their email.
+
+## Owner approval limit (20261218170000)
+
+`organizations.settings.work_order_owner_approval_threshold_minor` drives three existing rules (approval at
+creation above the estimate, cost approval above the final cost, owner two-step verification at or above it).
+Settings → Repair approvals reads it with `get_owner_approval_limit` (maintenance staff read-only) and admins
+set it with `set_owner_approval_limit` (`organization.manage`, versioned, audited, outbox
+`organization.owner_approval_limit_set`, no email). Per-property limits from the management agreement
+(spec 02) are a later step.
