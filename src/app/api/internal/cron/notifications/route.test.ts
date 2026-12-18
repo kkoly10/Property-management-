@@ -62,7 +62,7 @@ it("reports a stalled receipt body as a timeout and keeps the job key through re
   const jobs = [healthy, stalled, malformed];
   const jobById = new Map(jobs.map((job) => [job.payload.notificationJobId, job]));
   rpc.mockImplementation(async (name, args) => {
-    if (["queue_expired_rental_agreement_notifications", "queue_overdue_rent_reminders", "requeue_stalled_notification_jobs", "record_runtime_deployment_heartbeat"].includes(name)) {
+    if (["queue_expired_rental_agreement_notifications", "queue_overdue_rent_reminders", "queue_deposit_deadline_reminders", "requeue_stalled_notification_jobs", "record_runtime_deployment_heartbeat"].includes(name)) {
       return { data: null, error: null };
     }
     if (name === "claim_notification_jobs_v2") {
@@ -162,6 +162,6 @@ it("keeps an unconfigured relay at 503 without claiming notification work", asyn
   const response = await runCron();
   expect(response.status).toBe(503);
   expect(relay).not.toHaveBeenCalled();
-  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["queue_expired_rental_agreement_notifications", "queue_overdue_rent_reminders", "record_runtime_deployment_heartbeat"]);
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["queue_expired_rental_agreement_notifications", "queue_overdue_rent_reminders", "queue_deposit_deadline_reminders", "record_runtime_deployment_heartbeat"]);
   expect(rpc).toHaveBeenCalledWith("record_runtime_deployment_heartbeat", expect.objectContaining({ p_job: "notifications", p_status: 503 }));
 });

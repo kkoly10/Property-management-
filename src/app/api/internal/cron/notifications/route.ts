@@ -20,6 +20,8 @@ export async function GET(request: Request) {
     // Rent still open 3 to 10 days after its due date gets one reminder per resident. PGRST202 means the
     // migration that adds the sweep has not reached this database yet; the drain below still runs.
     const { error: overdueError } = await supabase.rpc("queue_overdue_rent_reminders", { p_limit: 200 });
+    // A deposit statement due within a week, or up to three days late, reminds whoever recorded the move-out.
+    const { error: depositError } = await supabase.rpc("queue_deposit_deadline_reminders", { p_limit: 200 });
     const result = await runNotificationDispatch(supabase, {
       channel: "email",
       limit: NOTIFICATION_WORKER_BATCH_SIZE,
@@ -30,6 +32,9 @@ export async function GET(request: Request) {
     const summary = result.summary as { claimed: number; failed: number };
     if (overdueError && overdueError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Overdue rent reminders could not be queued." }, { status: 502 });
+    }
+    if (depositError && depositError.code !== "PGRST202") {
+      return NextResponse.json({ ...summary, error: "Deposit deadline reminders could not be queued." }, { status: 502 });
     }
     if (expirationError && expirationError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Agreement expiration notices could not be queued." }, { status: 502 });

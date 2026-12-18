@@ -113,3 +113,15 @@ Read model: `get_operator_tenancy_ledger` → `/app/tenancies/[tenancyId]` (link
 | Partial payments off | Same trigger, for checkout and every manual payment: refused when the amount is below `tenancy_due_now_minor` (open charges due today or earlier in the property's time zone, net of allocations and in-flight checkout reservations). Nothing due now means any amount is accepted. | same |
 
 Read model: `get_tenancy_payment_rules` (residents of the tenancy and its staff) feeds the resident checkout (paused notice, minimum amount) and the "Payment rules" panel on `/app/tenancies/[tenancyId]`. Refusals map to `ONLINE_PAYMENTS_DISABLED` / `PARTIAL_PAYMENT_NOT_ACCEPTED` (422) in the checkout and manual-payment routes.
+
+## Move-out: deposit deadline, forwarding address, final statement (20261218120000)
+
+| Step | Command / job | Email |
+|---|---|---|
+| Property rule: days (1–90) and clock start (`move_out` or later of move-out and forwarding address) | `set_property_deposit_rule` (property.manage or lease.manage) | — |
+| Forwarding address, by the resident (portal `/home/move-out`) or staff (closeout page) | `set_tenancy_forwarding_address`; first time given is kept for the deadline clock | — |
+| Deadline reminder, 7 days ahead and on the day (up to 3 days late) until a statement exists | `queue_deposit_deadline_reminders` from the notifications cron | ✅ `deposit_return_due` to whoever recorded the hand-back (none if they have left the workspace) |
+| Itemized final statement: deposit received, each deduction, refunds, still held, account balance and unpaid charges | `issue_tenancy_final_statement` (finance.manage, after hand-back). Frozen snapshot, append-only; re-issuing makes a new version | ✅ `deposit_final_statement` to financially responsible residents at hand-back (cannot be muted) |
+
+Reads: `get_tenancy_move_out` (closeout panel, `/app/tenancies/[id]/final-statement` print view with a preview before issue), `get_my_move_outs` (resident page).
+The deposit register stays separate from the ledger: a deduction applied to unpaid rent still needs a payment or write-off in the ledger, and the statement shows both, so staff should check the preview before issuing.

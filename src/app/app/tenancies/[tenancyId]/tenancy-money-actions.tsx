@@ -19,7 +19,7 @@ const rejection = z.object({ error: z.string().min(1) });
 type Outcome = { kind: "error" | "done"; text: string } | null;
 
 /** One POST with a stable idempotency key per attempt, the router refreshed on success. */
-function useCommand<T>(receipt: z.ZodType<T>) {
+export function useCommand<T>(receipt: z.ZodType<T>) {
   const router = useRouter();
   const key = useRef<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -54,7 +54,7 @@ function useCommand<T>(receipt: z.ZodType<T>) {
   return { run, pending, outcome, reset: () => { key.current = null; setOutcome(null); } };
 }
 
-function OutcomeAlert({ outcome }: { outcome: Outcome }) {
+export function OutcomeAlert({ outcome }: { outcome: Outcome }) {
   if (!outcome) return null;
   return <Alert variant={outcome.kind === "error" ? "destructive" : "default"} role="status">
     {outcome.kind === "done" ? <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> : null}

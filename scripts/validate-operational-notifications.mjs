@@ -207,7 +207,7 @@ export async function validateOperationalNotifications(db, {
       where organization_id=$1 and owner_entity_id=$2 order by approval_round desc,id limit 1`, [organizationId, ownerEntityId])).rows[0];
     if (approval) {
       await db.exec("set session_replication_role = replica");
-      await db.query("update public.owner_approval_requests set status='pending' where id=$1", [approval.id]);
+      await db.query("update public.owner_approval_requests set status='pending',decided_at=null where id=$1", [approval.id]);
       await db.exec("set session_replication_role = origin");
       await outbox("owner_approval.requested", "work_order", approval.work_order_id, { workOrderId: approval.work_order_id, round: approval.approval_round });
       const asked = await jobs("owner_approval_requested", ownerUser);

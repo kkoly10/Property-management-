@@ -467,3 +467,25 @@ describe("one-off charge mail", () => {
     expect(render("en-US", "<script>x</script>\nInjected").body).not.toMatch(/<script>|\n\s*Injected/);
   });
 });
+
+describe("move-out mail", () => {
+  it("tells the resident their final statement is ready and links to it", () => {
+    const en = renderNotification({ templateCode: "deposit_final_statement", locale: "en-US",
+      payload: { tenancyId: "10000000-0000-4000-8000-000000000001", propertyName: "Maple Court", unitCode: "101", movedOutOn: "2027-01-31", version: 1 } })!;
+    expect(en.subject).toBe("Your final statement for Maple Court, unit 101");
+    expect(en.body).toContain("anything kept from it and why");
+    const es = renderNotification({ templateCode: "deposit_final_statement", locale: "es-MX", payload: { propertyName: "Maple Court" } })!;
+    expect(es.subject).toBe("Tu estado de cuenta final de Maple Court");
+  });
+
+  it("reminds staff of the deadline and links to the move-out", () => {
+    const tenancyId = "10000000-0000-4000-8000-000000000001";
+    const ahead = renderNotification({ templateCode: "deposit_return_due", locale: "en-US",
+      payload: { tenancyId, propertyName: "Maple Court", unitCode: "101", householdName: "Rivera household", dueOn: "2027-02-21", stage: "ahead" } })!;
+    expect(ahead.subject).toContain("Deposit statement due");
+    expect(ahead.subject).toContain("Rivera household, Maple Court, unit 101");
+    expect(ahead.body).toContain(`/app/tenancies/${tenancyId}/closeout`);
+    const due = renderNotification({ templateCode: "deposit_return_due", locale: "fr-CA", payload: { tenancyId, propertyName: "Maple Court", dueOn: "2027-02-21", stage: "due" } })!;
+    expect(due.subject).toContain("dû maintenant");
+  });
+});

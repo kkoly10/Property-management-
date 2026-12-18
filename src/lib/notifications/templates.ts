@@ -372,6 +372,17 @@ function idOf(value: unknown): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+function homeLabel(p: Record<string, unknown>, language: NotificationLanguage): string {
+  const unit = text(p.unitCode);
+  const word = language === "es" ? "unidad" : language === "fr" ? "logement" : "unit";
+  return [text(p.propertyName), unit ? `${word} ${unit}` : ""].filter(Boolean).join(", ");
+}
+
+function moveOutLink(p: Record<string, unknown>): string {
+  const id = idOf(p.tenancyId);
+  return link(id ? `/app/tenancies/${id}/closeout` : "/app/payments", "operator");
+}
+
 function idLink(prefix: string, value: unknown, audience: LinkAudience, fallback: string): string {
   const id = idOf(value);
   return link(id ? `${prefix}/${id}` : fallback, audience);
@@ -622,6 +633,58 @@ const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, Templat
     }, "fr"),
   },
 
+  deposit_final_statement: {
+    en: (p) => compose({
+      subject: `Your final statement${homeLabel(p, "en") ? ` for ${homeLabel(p, "en")}` : ""}`,
+      heading: "Your move-out statement is ready",
+      paragraphs: [`Your property team issued the final statement${homeLabel(p, "en") ? ` for ${homeLabel(p, "en")}` : ""}. It lists your security deposit, anything kept from it and why, any refund, and any balance left on your account.`],
+      details: details([[DETAIL_LABELS.en.property, homeLabel(p, "en")], ["Moved out", day(p.movedOutOn, "en")]]),
+      ctaLabel: "View your statement",
+      ctaUrl: link("/home/move-out", "resident"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Tu estado de cuenta final${homeLabel(p, "es") ? ` de ${homeLabel(p, "es")}` : ""}`,
+      heading: "Tu estado de cuenta de salida está listo",
+      paragraphs: [`El equipo de tu propiedad emitió el estado de cuenta final${homeLabel(p, "es") ? ` de ${homeLabel(p, "es")}` : ""}. Incluye tu depósito de garantía, lo que se retuvo y por qué, cualquier reembolso y cualquier saldo pendiente en tu cuenta.`],
+      details: details([[DETAIL_LABELS.es.property, homeLabel(p, "es")], ["Fecha de salida", day(p.movedOutOn, "es")]]),
+      ctaLabel: "Ver tu estado de cuenta",
+      ctaUrl: link("/home/move-out", "resident"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Votre relevé final${homeLabel(p, "fr") ? ` pour ${homeLabel(p, "fr")}` : ""}`,
+      heading: "Votre relevé de départ est prêt",
+      paragraphs: [`Votre équipe de gestion a émis le relevé final${homeLabel(p, "fr") ? ` pour ${homeLabel(p, "fr")}` : ""}. Il indique votre dépôt de garantie, les montants retenus et pourquoi, tout remboursement et tout solde restant à votre compte.`],
+      details: details([[DETAIL_LABELS.fr.property, homeLabel(p, "fr")], ["Date de départ", day(p.movedOutOn, "fr")]]),
+      ctaLabel: "Voir votre relevé",
+      ctaUrl: link("/home/move-out", "resident"),
+    }, "fr"),
+  },
+  deposit_return_due: {
+    en: (p) => compose({
+      subject: `Deposit statement due ${p.stage === "due" ? "now" : day(p.dueOn, "en")}: ${[text(p.householdName), homeLabel(p, "en")].filter(Boolean).join(", ")}`,
+      heading: p.stage === "due" ? "A deposit deadline has arrived" : "A deposit deadline is coming up",
+      paragraphs: [`You recorded the move-out${text(p.householdName) ? ` for ${text(p.householdName)}` : ""}${homeLabel(p, "en") ? ` at ${homeLabel(p, "en")}` : ""}. Under this property's rule, the deposit refund or itemized statement is due ${day(p.dueOn, "en") || "soon"}. Issue the final statement from the move-out page once deductions and refunds are recorded.`],
+      details: details([[DETAIL_LABELS.en.property, homeLabel(p, "en")], [DETAIL_LABELS.en.due, day(p.dueOn, "en")]]),
+      ctaLabel: "Open the move-out",
+      ctaUrl: moveOutLink(p),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Estado de depósito ${p.stage === "due" ? "vencido hoy" : `con vencimiento el ${day(p.dueOn, "es")}`}: ${[text(p.householdName), homeLabel(p, "es")].filter(Boolean).join(", ")}`,
+      heading: p.stage === "due" ? "Llegó un plazo de depósito" : "Se acerca un plazo de depósito",
+      paragraphs: [`Registraste la salida${text(p.householdName) ? ` de ${text(p.householdName)}` : ""}${homeLabel(p, "es") ? ` en ${homeLabel(p, "es")}` : ""}. Según la regla de esta propiedad, el reembolso del depósito o el estado detallado vence el ${day(p.dueOn, "es") || "pronto"}. Emite el estado de cuenta final desde la página de salida cuando registres las deducciones y los reembolsos.`],
+      details: details([[DETAIL_LABELS.es.property, homeLabel(p, "es")], [DETAIL_LABELS.es.due, day(p.dueOn, "es")]]),
+      ctaLabel: "Abrir la salida",
+      ctaUrl: moveOutLink(p),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Relevé de dépôt ${p.stage === "due" ? "dû maintenant" : `dû le ${day(p.dueOn, "fr")}`} : ${[text(p.householdName), homeLabel(p, "fr")].filter(Boolean).join(", ")}`,
+      heading: p.stage === "due" ? "Un délai de dépôt est arrivé" : "Un délai de dépôt approche",
+      paragraphs: [`Vous avez enregistré le départ${text(p.householdName) ? ` de ${text(p.householdName)}` : ""}${homeLabel(p, "fr") ? ` à ${homeLabel(p, "fr")}` : ""}. Selon la règle de cette propriété, le remboursement du dépôt ou le relevé détaillé est dû le ${day(p.dueOn, "fr") || "bientôt"}. Émettez le relevé final depuis la page de départ une fois les retenues et remboursements enregistrés.`],
+      details: details([[DETAIL_LABELS.fr.property, homeLabel(p, "fr")], [DETAIL_LABELS.fr.due, day(p.dueOn, "fr")]]),
+      ctaLabel: "Ouvrir le départ",
+      ctaUrl: moveOutLink(p),
+    }, "fr"),
+  },
   payment_overdue: {
     en: (p) => compose({
       subject: `Rent is past due${money(p, "en") ? `: ${money(p, "en")} outstanding` : ""}`,

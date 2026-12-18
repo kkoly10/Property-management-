@@ -7,7 +7,9 @@ import { createClient } from "@/lib/supabase/server";
 import { reservationReleaseState } from "@/lib/tenancies/move-in-state";
 import { tenancyCloseout } from "@/lib/validation/tenancy-closeout";
 import { tenancyDeposit } from "@/lib/validation/tenancy-deposit";
+import { tenancyMoveOutSchema } from "@/lib/validation/move-out";
 import { DepositRegister } from "./deposit-register";
+import { MoveOutPanel } from "./move-out-panel";
 import { TenancyCloseoutView } from "./tenancy-closeout-view";
 import type { Metadata } from "next";
 
@@ -45,10 +47,11 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
     p_organization_id: context.active.organizationId,
     p_tenancy_id: tenancyId.data,
   };
-  const [{ data, error }, deposit, release] = await Promise.all([
+  const [{ data, error }, deposit, release, moveOutResult] = await Promise.all([
     supabase.rpc("get_tenancy_closeout", rpcScope),
     supabase.rpc("get_tenancy_deposit", rpcScope),
     supabase.rpc("get_tenancy_reservation_release", rpcScope),
+    supabase.rpc("get_tenancy_move_out", rpcScope),
   ]);
   if (error?.code === "P0002" || error?.code === "42501") notFound();
 
@@ -90,6 +93,8 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
     ? `/api/v1/documents/${pdf.data.document_id}/download?versionId=${versionId}` : null;
 
   const releaseReceipt = reservationReleaseState.safeParse(release.data);
+  // Absent until the move-out migration is applied; the panel simply stays hidden then.
+  const moveOut = moveOutResult.error ? null : tenancyMoveOutSchema.safeParse(moveOutResult.data).data ?? null;
   return <div className="max-w-3xl space-y-6">
     <div className="flex flex-wrap gap-2">
       <Button asChild variant="outline"><Link href={`/app/tenancies/${tenancyId.data}/move-in`}>Move-in handover</Link></Button>
@@ -105,5 +110,6 @@ export default async function TenancyCloseoutPage({ params }: { params: Promise<
       : deposit.error?.code !== "P0002" && deposit.error?.code !== "42501" && closeout.data.accounting
         ? <p role="status" className="text-sm text-muted-foreground">The security deposit register is temporarily unavailable.</p>
         : null}
+    {moveOut && moveOut.tenancyId === closeout.data.tenancyId ? <MoveOutPanel moveOut={moveOut} organizationId={organizationId} /> : null}
   </div>;
 }
