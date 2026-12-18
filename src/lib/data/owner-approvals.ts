@@ -28,6 +28,51 @@ export type OwnerApprovalItem = {
 
 export type OperatorOwnerApprovalItem = OwnerApprovalItem & { approvalRound?: number; latestRound?: number };
 
+/** "checking": the current version is still being scanned. "unavailable": rejected, withdrawn or replaced. */
+export type OwnerApprovalEvidenceAvailability = "available" | "checking" | "unavailable";
+
+export type OwnerApprovalEvidenceFile = {
+  documentId: string;
+  title: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  availability: OwnerApprovalEvidenceAvailability;
+};
+
+const previewEvidence: OwnerApprovalEvidenceFile[] = [
+  {
+    documentId: "d3000000-0000-4000-8000-000000000001", title: "Furnace igniter before repair", mimeType: "image/jpeg",
+    sizeBytes: 1_843_200, uploadedAt: "2026-07-23T16:05:00Z", availability: "available",
+  },
+  {
+    documentId: "d3000000-0000-4000-8000-000000000002", title: "Contractor estimate", mimeType: "application/pdf",
+    sizeBytes: 248_000, uploadedAt: "2026-07-23T16:20:00Z", availability: "checking",
+  },
+];
+
+const evidenceAvailability = new Set<string>(["available", "checking", "unavailable"]);
+
+function normalizeEvidence(data: unknown): OwnerApprovalEvidenceFile[] {
+  const source = (data as Record<string, unknown> | null)?.evidence;
+  if (!Array.isArray(source)) return [];
+  return source.flatMap((raw) => {
+    const file = raw as Record<string, unknown>;
+    const documentId = queueRecordId(file.documentId);
+    if (!documentId) return [];
+    const sizeBytes = Number(file.sizeBytes);
+    return [{
+      documentId,
+      title: String(file.title ?? ""),
+      mimeType: String(file.mimeType ?? ""),
+      sizeBytes: Number.isFinite(sizeBytes) && sizeBytes >= 0 ? sizeBytes : 0,
+      uploadedAt: String(file.uploadedAt ?? ""),
+      availability: evidenceAvailability.has(String(file.availability))
+        ? file.availability as OwnerApprovalEvidenceAvailability : "unavailable",
+    }];
+  });
+}
+
 const previewApproval: OwnerApprovalItem = {
   approvalRequestId: "d0000000-0000-4000-8000-000000000001",
   ownerEntityId: "d1000000-0000-4000-8000-000000000001",
@@ -123,23 +168,26 @@ export async function getOwnerApprovalWorkspace(
   }
 }
 
-export async function getOwnerApprovalDetail(
-  approvalRequestId: string,
-): Promise<{ mode: DataMode; item?: OwnerApprovalItem; actorId?: string | null; requestId?: string }> {
-  if (!getPublicSupabaseConfig()) return {
-    mode: "setup", item: previewApproval.approvalRequestId === approvalRequestId ? previewApproval : undefined,
-  };
+export async function getOwnerApprovalDetail(approvalRequestId: string): Promise<{
+  mode: DataMode; item?: OwnerApprovalItem; evidence?: OwnerApprovalEvidenceFile[]; actorId?: string | null; requestId?: string;
+}> {
+  if (!getPublicSupabaseConfig()) {
+    const preview = previewApproval.approvalRequestId === approvalRequestId;
+    return { mode: "setup", item: preview ? previewApproval : undefined, evidence: preview ? previewEvidence : [] };
+  }
   if (!queueRecordId(approvalRequestId)) return { mode: "ready" };
   try {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("get_owner_approval_detail", { p_approval_id: approvalRequestId });
     if (error || !data) throw error ?? new Error("Owner approval is unavailable.");
     const item = normalizeItems(data)[0];
-    if (item?.status !== "pending") return { mode: "ready", item };
+    // The same read authorizes the item and its evidence list, so an empty item always has no files.
+    const evidence = item ? normalizeEvidence(data) : [];
+    if (item?.status !== "pending") return { mode: "ready", item, evidence };
 
     const auth = await supabase.auth.getUser().catch(() => null);
     const actorId = auth && !auth.error ? auth.data.user?.id ?? null : null;
-    return { mode: "ready", item, actorId };
+    return { mode: "ready", item, evidence, actorId };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };
   }

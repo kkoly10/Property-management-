@@ -33,6 +33,13 @@ const english = {
   evidence: "Evidence on record",
   files: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
   evidenceAsk: "These files aren’t shown in the owner portal. Ask your property team if you want copies.",
+  evidenceFiles: "Evidence files",
+  open: "Open",
+  newTab: "(opens in a new tab)",
+  uploaded: (date: string) => `Uploaded ${date}`,
+  checking: "Still being checked for viruses",
+  fileUnavailable: "Not available. Ask your property team for a copy.",
+  previewFile: "Opens in a connected owner account",
   workOrderState: "Work-order state",
   review: "Review and decide",
   viewRecord: "View decision record",
@@ -101,6 +108,13 @@ export const ownerApprovalCopy: Record<AuthEntryLocale, typeof english> = {
     evidence: "Evidencia registrada",
     files: (count) => `${count} ${count === 1 ? "archivo" : "archivos"}`,
     evidenceAsk: "Estos archivos no se muestran en el portal de propietarios. Pide copias al equipo de tu propiedad si las necesitas.",
+    evidenceFiles: "Archivos de evidencia",
+    open: "Abrir",
+    newTab: "(se abre en una pestaña nueva)",
+    uploaded: (date) => `Subido el ${date}`,
+    checking: "Todavía se está revisando para detectar virus",
+    fileUnavailable: "No disponible. Pide una copia al equipo de tu propiedad.",
+    previewFile: "Se abre con una cuenta de propietario conectada",
     workOrderState: "Estado de la orden de trabajo",
     review: "Revisar y decidir",
     viewRecord: "Ver la decisión registrada",
@@ -173,6 +187,30 @@ export function ownerApprovalType(type: string, locale: AuthEntryLocale) {
 
 export function ownerApprovalWorkOrderState(status: string, locale: AuthEntryLocale) {
   return locale === "es-MX" ? spanishWorkOrderStates[status] ?? titleCase(status) : titleCase(status);
+}
+
+// Plain names for the upload allowlist (src/lib/validation/documents.ts); anything else is just a file.
+const evidenceTypes: Record<string, Record<AuthEntryLocale, string>> = {
+  "application/pdf": { "en-US": "PDF", "es-MX": "PDF" },
+  "image/jpeg": { "en-US": "JPEG image", "es-MX": "Imagen JPEG" },
+  "image/png": { "en-US": "PNG image", "es-MX": "Imagen PNG" },
+  "text/csv": { "en-US": "CSV file", "es-MX": "Archivo CSV" },
+  "application/vnd.ms-excel": { "en-US": "Spreadsheet", "es-MX": "Hoja de cálculo" },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { "en-US": "Spreadsheet", "es-MX": "Hoja de cálculo" },
+  "application/msword": { "en-US": "Word document", "es-MX": "Documento de Word" },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { "en-US": "Word document", "es-MX": "Documento de Word" },
+  "application/zip": { "en-US": "ZIP archive", "es-MX": "Archivo ZIP" },
+};
+
+export function ownerEvidenceType(mimeType: string, locale: AuthEntryLocale) {
+  return evidenceTypes[mimeType]?.[locale] ?? (locale === "es-MX" ? "Archivo" : "File");
+}
+
+export function ownerEvidenceSize(bytes: number, locale: AuthEntryLocale) {
+  const megabytes = bytes >= 1024 * 1024;
+  return new Intl.NumberFormat(locale, {
+    style: "unit", unit: megabytes ? "megabyte" : "kilobyte", unitDisplay: "short", maximumFractionDigits: megabytes ? 1 : 0,
+  }).format(megabytes ? bytes / 1024 / 1024 : Math.max(1, Math.round(bytes / 1024)));
 }
 
 // The decision endpoint still returns its existing readable error messages.
