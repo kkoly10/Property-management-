@@ -1,6 +1,7 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { applicationEvidenceLabels } from "@/lib/validation/rental-listing";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 
 const english = {
   unavailable: "This listing workspace could not be loaded. Refresh to try again.",
@@ -11,7 +12,9 @@ const english = {
   verifiedApplications: "View verified applications",
   label: "Shareable rental listing",
   heading: "Find a renter without waiting for marketplace traffic",
-  introduction: "Publish a listing to share its link with renters. You can then choose to include it in Crecy search.",
+  introduction: RENTAL_DISCOVERY_ENABLED
+    ? "Publish a listing to share its link with renters. You can then choose to include it in Crecy search."
+    : "Publish a listing to share its link with renters.",
   preview: "Listing preview only",
   previewHint: "Connect and sign in to a self-managing workspace to save, upload or publish.",
   error: "Listing not changed",
@@ -140,7 +143,9 @@ const spanish: typeof english = {
   verifiedApplications: "Ver solicitudes verificadas (en inglés)",
   label: "Anuncio de renta para compartir",
   heading: "Prepara un anuncio para tu renta",
-  introduction: "Guarda un borrador privado. Cuando decidas publicarlo, podrás compartir el enlace. Agregarlo a la búsqueda de Crecy es una acción aparte.",
+  introduction: RENTAL_DISCOVERY_ENABLED
+    ? "Guarda un borrador privado. Cuando decidas publicarlo, podrás compartir el enlace. Agregarlo a la búsqueda de Crecy es una acción aparte."
+    : "Guarda un borrador privado. Cuando decidas publicarlo, podrás compartir el enlace.",
   preview: "Vista previa del anuncio",
   previewHint: "Conecta tu espacio de rentas e inicia sesión para guardar, subir archivos o publicar.",
   error: "No se cambió el anuncio",

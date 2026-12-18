@@ -1,3 +1,5 @@
+import { RENTAL_DISCOVERY_ENABLED } from "./rental-discovery";
+
 export type MarketingRoute = { href: string; label: string; description: string };
 
 export const PRIMARY_MARKETING_ROUTES: MarketingRoute[] = [
@@ -16,7 +18,8 @@ export const MARKETING_ROUTES: MarketingRoute[] = [
 
 export const RENTAL_SEARCH_LINK = { href: "/search", label: "Find rentals" };
 
-export const MARKETING_NAV_LINKS = [RENTAL_SEARCH_LINK, ...MARKETING_ROUTES];
+/** "Find rentals" is listed only while public rental discovery is on (see ./rental-discovery). */
+export const MARKETING_NAV_LINKS = RENTAL_DISCOVERY_ENABLED ? [RENTAL_SEARCH_LINK, ...MARKETING_ROUTES] : [...MARKETING_ROUTES];
 
 /** Routes the marketing site links to that are not marketing pages. */
 export const LEGAL_ROUTES: MarketingRoute[] = [

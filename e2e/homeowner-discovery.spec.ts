@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { RENTAL_DISCOVERY_ENABLED } from "../src/lib/marketing/rental-discovery";
 
 const DISCOVERABLE = "83000000-0000-4000-8000-000000000083";
 const UNLISTED = "81000000-0000-4000-8000-000000000081";
 
 for (const width of [390, 1440]) {
   test(`Crecy rental discovery fits ${width}px and reuses the listing pipeline`, async ({ page }) => {
+    test.skip(!RENTAL_DISCOVERY_ENABLED, "Public rental discovery is off for the pilot.");
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/search");
 
@@ -21,7 +23,16 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("with discovery off, /search explains share links and lists no rentals", async ({ page }) => {
+  test.skip(RENTAL_DISCOVERY_ENABLED, "Public rental discovery is on.");
+  await page.goto("/search");
+  await expect(page.getByRole("heading", { name: "Rentals on Crecy are shared by link." })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Garden-level apartment");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/i);
+});
+
 test("discovery filters fail closed without exposing unlisted share links", async ({ page }) => {
+  test.skip(!RENTAL_DISCOVERY_ENABLED, "Public rental discovery is off for the pilot.");
   await page.goto("/search?country=CA");
   await expect(page.getByRole("heading", { name: "No matching rentals" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(UNLISTED);

@@ -5,6 +5,7 @@ import { Section } from "@/components/marketing/sections";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
 import { marketingMetadata } from "@/lib/marketing/metadata";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 
 export const metadata: Metadata = marketingMetadata({
   title: "Property management for self-managing landlords",
@@ -157,13 +158,14 @@ export default async function LandlordsPage({ searchParams }: {
           <div>
             <p className="text-sm font-semibold text-primary">No marketplace dependency</p>
             <h2 className="mt-4 max-w-3xl text-[clamp(2.6rem,4.5vw,4.6rem)] font-normal leading-[0.97] tracking-[-0.055em] text-balance">
-              Bring your own renter—or add the listing to Crecy discovery.
+              {RENTAL_DISCOVERY_ENABLED
+                ? "Bring your own renter—or add the listing to Crecy discovery."
+                : "Bring your own renter, or share one listing link."}
             </h2>
             <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
-              Crecy works even if every renter comes from your own network, Facebook, a yard sign or another
-              channel. A published listing starts as an unlisted share link; when you want another source of
-              leads, you can explicitly add it to Crecy discovery. Both paths feed the same verified questions,
-              tour requests and applications.
+              {RENTAL_DISCOVERY_ENABLED
+                ? "Crecy works even if every renter comes from your own network, Facebook, a yard sign or another channel. A published listing starts as an unlisted share link; when you want another source of leads, you can explicitly add it to Crecy discovery. Both paths feed the same verified questions, tour requests and applications."
+                : "Crecy works even if every renter comes from your own network, Facebook, a yard sign or another channel. A published listing is a share link you post wherever you already find renters, and it feeds verified questions, tour requests and applications into one place."}
             </p>
           </div>
           <div className="rounded-[1.5rem] border bg-card p-6 sm:p-7">

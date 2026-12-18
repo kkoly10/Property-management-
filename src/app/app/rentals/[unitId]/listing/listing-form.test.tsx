@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), refresh: vi.fn(), discovery: false }));
+vi.mock("@/lib/marketing/rental-discovery", () => ({
+  get RENTAL_DISCOVERY_ENABLED() { return mocks.discovery; },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: vi.fn() }) } }),
@@ -61,6 +64,7 @@ function mount(initialListing?: RentalListingRow | null, initialPhotos?: Listing
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.discovery = false;
   vi.stubGlobal("fetch", mocks.fetch);
 });
 afterEach(() => {
@@ -297,6 +301,21 @@ describe("shareable listing recovery", () => {
 });
 
 describe("listing discovery controls", () => {
+  beforeEach(() => { mocks.discovery = true; });
+
+  it("offers no discovery opt-in while public discovery is off for the pilot", () => {
+    mocks.discovery = false;
+    mount({ ...listing, status: "published", version: 3, published_at: "2026-10-09T20:00:00Z" });
+    expect(screen.getByDisplayValue(`https://rent.crecyos.com/l/${PUBLIC}`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to Crecy discovery" })).not.toBeInTheDocument();
+  });
+
+  it("still lets a listing already in discovery be removed while discovery is off", () => {
+    mocks.discovery = false;
+    mount({ ...listing, status: "published", visibility: "discoverable", version: 3, published_at: "2026-10-09T20:00:00Z" });
+    expect(screen.getByRole("button", { name: "Remove from discovery" })).toBeEnabled();
+  });
+
   it("keeps publishing and search enrollment separate in the Spanish editor", async () => {
     mocks.fetch
       .mockImplementationOnce(publicationReceipt)

@@ -23,6 +23,7 @@ import {
 } from "@/lib/validation/rental-listing";
 import type { ListingPhotoOption, RentalListingRow } from "@/lib/data/rental-listings";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import { mixedHomeInventoryCopy } from "@/lib/tenancies/rental-inventory";
 import { rentalListingPath } from "../../listing-path";
 import { LISTING_DRAFT_COPY, SPANISH_LISTING_ERRORS } from "./listing-draft-copy";
@@ -544,7 +545,9 @@ export function RentalListingForm({
               </Button>
             </div>
           ) : null}
-          {listing.status === "published" && (!inventoryBlocked || listing.visibility === "discoverable") ? (
+          {/* While discovery is off for the pilot, only a listing already in discovery shows the control, so it can be removed. */}
+          {listing.status === "published" && (RENTAL_DISCOVERY_ENABLED || listing.visibility === "discoverable")
+            && (!inventoryBlocked || listing.visibility === "discoverable") ? (
             <div className="mt-4 flex flex-col gap-3 rounded-lg bg-muted/45 p-4 sm:flex-row sm:items-center sm:justify-between">
               {!inventoryBlocked ? <p className="max-w-xl text-sm leading-6 text-muted-foreground">
                 {listing.visibility === "discoverable" ? copy.discovery.on : copy.discovery.off}

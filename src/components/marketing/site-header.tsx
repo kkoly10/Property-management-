@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 import { MARKETING_NAV_LINKS, PRIMARY_MARKETING_ROUTES, RENTAL_SEARCH_LINK } from "@/lib/marketing/navigation";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import { MarketingAccountLink } from "./marketing-account-link";
 
 export function SiteHeader() {
@@ -38,9 +39,11 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden min-w-0 flex-wrap items-center justify-end gap-2 lg:flex">
-          <Button asChild variant="ghost" size="sm">
-            <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
-          </Button>
+          {RENTAL_DISCOVERY_ENABLED ? (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
+            </Button>
+          ) : null}
           <Button asChild variant="ghost" size="sm"><MarketingAccountLink route="/login">Sign in</MarketingAccountLink></Button>
           <Button asChild size="sm"><MarketingAccountLink route="/signup">Start free</MarketingAccountLink></Button>
         </div>

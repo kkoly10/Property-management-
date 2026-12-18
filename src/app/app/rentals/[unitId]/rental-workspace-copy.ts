@@ -1,5 +1,6 @@
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { RENTAL_SETUP_COPY } from "../new/rental-setup-copy";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 
 export const rentalFacilities = ["entrance", "kitchen", "bathroom", "laundry"] as const;
 
@@ -29,7 +30,9 @@ export const rentalWorkspaceCopy = {
     tours: "Tour requests",
     questions: "Rental questions",
     propertyDetails: "Property details",
-    unsigned: "Not signed yet? Publish an unlisted Crecy page you can share yourself, then optionally add that published listing to Crecy discovery.",
+    unsigned: RENTAL_DISCOVERY_ENABLED
+      ? "Not signed yet? Publish an unlisted Crecy page you can share yourself, then optionally add that published listing to Crecy discovery."
+      : "Not signed yet? Publish an unlisted Crecy page you can share yourself.",
     scheduledPossession: "Scheduled possession",
     possessionThrough: "through",
     possessionOnwards: "onwards",
@@ -78,7 +81,9 @@ export const rentalWorkspaceCopy = {
     tours: "Solicitudes de visita (en inglés)",
     questions: "Preguntas sobre la renta (en inglés)",
     propertyDetails: "Detalles de la propiedad (en inglés)",
-    unsigned: "¿Todavía no firmas un contrato? Publica un anuncio sin aparecer en las búsquedas y compártelo directamente. Puedes añadirlo a las búsquedas de Crecy después de publicarlo.",
+    unsigned: RENTAL_DISCOVERY_ENABLED
+      ? "¿Todavía no firmas un contrato? Publica un anuncio sin aparecer en las búsquedas y compártelo directamente. Puedes añadirlo a las búsquedas de Crecy después de publicarlo."
+      : "¿Todavía no firmas un contrato? Publica un anuncio sin aparecer en las búsquedas y compártelo directamente.",
     scheduledPossession: "Ocupación programada",
     possessionThrough: "hasta",
     possessionOnwards: "en adelante",
