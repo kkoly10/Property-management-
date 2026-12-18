@@ -278,7 +278,8 @@ test("Mexican Spanish check-email carries only the typed continuation into recov
     .toHaveAttribute("href", `/login?next=${encodeURIComponent(resume)}&lang=es-MX`);
   await expect(page.getByRole("link", { name: "Usar otro correo electrónico" }))
     .toHaveAttribute("href", "/signup?path=property_manager&plan=pro&country=CA&period=annual&lang=es-MX");
-  await expect(page.getByRole("link", { name: "English", exact: true })).toHaveAttribute("href", path);
+  // English is explicit, so the remembered Spanish choice (crecy_lang) is forgotten rather than restored.
+  await expect(page.getByRole("link", { name: "English", exact: true })).toHaveAttribute("href", `${path}&lang=en-US`);
   await page.getByRole("button", { name: "Solicitar un nuevo enlace" }).click();
   const email = page.getByRole("textbox", { name: "Dirección de correo electrónico" });
   await expect(email).toBeFocused();
@@ -300,7 +301,7 @@ test("Mexican Spanish check-email carries only the typed continuation into recov
   expect(await page.evaluate((key) => sessionStorage.getItem(key), storageKey)).toBe(replacementMask);
 
   await page.getByRole("link", { name: "English", exact: true }).click();
-  await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+  await expect(page).toHaveURL((url) => url.pathname + url.search === `${path}&lang=en-US`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await expect(page.getByText(`If a Crecy link is available for ${replacementMask}`, { exact: false })).toBeVisible();

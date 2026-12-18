@@ -14,6 +14,8 @@ it("opens public pricing with the existing English US monthly choices", async ()
   expect(within(countries()).getByRole("button", { name: "United States" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("link", { name: "Start with Pro" })).toHaveAttribute("href", "/signup?plan=pro&country=US&period=monthly");
   expect(screen.getByRole("link", { name: "See the landlord workflow" })).toHaveAttribute("href", "/landlords");
+  expect(screen.getByText("What happens when the trial ends?")).toBeVisible();
+  expect(screen.getByRole("link", { name: "support@crecyos.com" })).toHaveAttribute("href", "mailto:support@crecyos.com");
 });
 
 it("restores the Canadian annual selection and carries Spanish into the newly selected plan without an old intent", async () => {

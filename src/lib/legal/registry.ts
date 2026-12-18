@@ -4,6 +4,7 @@ import { privacyNotice } from "@/lib/legal/documents/privacy-notice";
 import { esignConsent } from "@/lib/legal/documents/esign-consent";
 import { operatorTermsV1_0_0 } from "@/lib/legal/documents/archive/operator-terms-1.0.0";
 import { privacyNoticeV1_0_0 } from "@/lib/legal/documents/archive/privacy-notice-1.0.0";
+import { privacyNoticeV1_0_1 } from "@/lib/legal/documents/archive/privacy-notice-1.0.1";
 import type { LegalDocument, LegalJurisdiction, ResolvedLegalDocument } from "@/lib/legal/types";
 
 /**
@@ -35,7 +36,7 @@ const REGISTRY: LegalDocument[] = [operatorTerms, privacyNotice, esignConsent];
  * Adding a version here is the second half of publishing a new one. `registry.test.ts` pins each
  * archived artifact's content hash and asserts this collection never collides with REGISTRY.
  */
-const ARCHIVE: LegalDocument[] = [operatorTermsV1_0_0, privacyNoticeV1_0_0];
+const ARCHIVE: LegalDocument[] = [operatorTermsV1_0_0, privacyNoticeV1_0_0, privacyNoticeV1_0_1];
 
 /** The documents a person must accept to create an organization. */
 export const ORGANIZATION_CONSENT_CODES = ["operator_terms", "privacy_notice"] as const;

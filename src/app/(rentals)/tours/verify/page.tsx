@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { TourVerification } from "./verification";
 
 export const metadata: Metadata = {
-  title: "Verify your tour request · Crecy",
+  title: "Verify your tour request",
   description: "Verify the email address used for a rental tour request.",
   robots: { index: false, follow: false, noarchive: true },
 };

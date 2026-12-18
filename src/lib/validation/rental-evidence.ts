@@ -4,6 +4,25 @@ export const rentalEvidenceBucket = "private-rental-evidence";
 export const rentalEvidenceMaxBytes = 8 * 1024 * 1024;
 export const evidenceTypes = ["identity", "income_evidence", "credit_evidence"] as const;
 export const evidenceLabels = { identity: "Identity document", income_evidence: "Proof of income", credit_evidence: "Credit report" };
+/**
+ * Document types Crecy no longer offers for new requirements or uploads. A credit report is not
+ * something Crecy asks renters to upload. The type stays in `evidenceTypes` so existing requirements,
+ * files and reviews still parse and display.
+ */
+export const retiredEvidenceTypes: readonly string[] = ["credit_evidence"];
+/**
+ * The types to offer, in their given order: every type that is not retired, plus any retired type in
+ * `keep` (one an existing requirement or landlord request already names, so it can still be met).
+ */
+export function offeredEvidenceTypes<T extends string>(types: readonly T[], keep: readonly string[] = []): T[] {
+  return types.filter((type) => !retiredEvidenceTypes.includes(type) || keep.includes(type));
+}
+/**
+ * Every evidence action requires a recent authenticator check (EVIDENCE_RECENT_MFA_REQUIRED), so the
+ * applicant is told before signing in rather than discovering it halfway through.
+ */
+export const evidenceAuthenticatorNotice =
+  "Private documents are protected with two-step sign-in. You will need an authenticator app on your phone to set it up and to open, upload or submit documents.";
 export const evidenceFileTypes = ["application/pdf", "image/jpeg", "image/png"] as const;
 export const evidenceScoreSources = ["credit_bureau", "bank_or_credit_app", "other"] as const;
 export const evidenceScoreSourceLabels = { credit_bureau: "Credit bureau", bank_or_credit_app: "Bank or credit app", other: "Other source" };

@@ -14,6 +14,7 @@ import { SurfaceTheme } from "@/components/crecy/surface-theme";
 import { Section } from "@/components/marketing/sections";
 import { Button } from "@/components/ui/button";
 import { marketingMetadata } from "@/lib/marketing/metadata";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import {
   GROWTH_TRIAL_COPY,
   PLAN_LABELS,
@@ -73,7 +74,9 @@ export default function HomePage() {
             <p className="text-sm font-semibold text-primary">I rent out a place I own</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-[-0.045em]">The same engine, without the portfolio overhead.</h2>
             <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
-              Bring a renter you already found, publish a shareable listing, optionally add it to Crecy discovery, and carry verified questions, tours and applications into the same tenancy record.
+              {RENTAL_DISCOVERY_ENABLED
+                ? "Bring a renter you already found, publish a shareable listing, optionally add it to Crecy discovery, and carry verified questions, tours and applications into the same tenancy record."
+                : "Bring a renter you already found or publish a listing you share by link, and carry verified questions, tours and applications into the same tenancy record."}
             </p>
             <p className="mt-6"><Link href="/landlords" className="text-sm font-semibold text-primary hover:underline">See Crecy for landlords →</Link></p>
           </div>

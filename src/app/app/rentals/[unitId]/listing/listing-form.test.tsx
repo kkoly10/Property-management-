@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), refresh: vi.fn(), discovery: false }));
+vi.mock("@/lib/marketing/rental-discovery", () => ({
+  get RENTAL_DISCOVERY_ENABLED() { return mocks.discovery; },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: vi.fn() }) } }),
@@ -61,6 +64,7 @@ function mount(initialListing?: RentalListingRow | null, initialPhotos?: Listing
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.discovery = false;
   vi.stubGlobal("fetch", mocks.fetch);
 });
 afterEach(() => {
@@ -124,8 +128,8 @@ describe("shareable listing recovery", () => {
 
   it("previews and saves public criteria together with evidence and alternatives", async () => {
     const applicationRequirements = {
-      criteriaText: "The landlord reviews applicant-provided credit information.",
-      requiredDocumentTypes: ["credit_evidence", "income_evidence"],
+      criteriaText: "The landlord reviews proof of income and ID.",
+      requiredDocumentTypes: ["identity", "income_evidence"],
       acceptedAlternatives: "An offer letter can replace paystubs.",
     };
     mocks.fetch.mockResolvedValueOnce(okay({
@@ -134,13 +138,24 @@ describe("shareable listing recovery", () => {
     }));
     mount();
     fireEvent.change(screen.getByLabelText("Income, credit, and other criteria"), { target: { value: applicationRequirements.criteriaText } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Applicant-provided credit information" }));
+    expect(screen.queryByRole("checkbox", { name: "Applicant-provided credit information" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Government-issued ID" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Paystubs or other proof of income" }));
     fireEvent.change(screen.getByLabelText("Accepted alternatives"), { target: { value: applicationRequirements.acceptedAlternatives } });
     expect(screen.getByText("Preview what renters will see")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await screen.findByText(/Listing draft saved/);
     expect(JSON.parse(mocks.fetch.mock.calls[0][1].body).details.applicationRequirements).toEqual(applicationRequirements);
+  });
+
+  it("keeps a saved credit requirement visible so the landlord can clear it, then stops offering it", () => {
+    mount({ ...listing, application_requirements: {
+      requirementsVersion: VERSION, criteriaText: "Older criteria", requiredDocumentTypes: ["credit_evidence"], acceptedAlternatives: "",
+    } });
+    const credit = screen.getByRole("checkbox", { name: "Applicant-provided credit information" });
+    expect(credit).toBeChecked();
+    fireEvent.click(credit);
+    expect(screen.queryByRole("checkbox", { name: "Applicant-provided credit information" })).not.toBeInTheDocument();
   });
 
   it("preserves Spanish-authored criteria and the evidence codes through the localized editor", async () => {
@@ -297,6 +312,21 @@ describe("shareable listing recovery", () => {
 });
 
 describe("listing discovery controls", () => {
+  beforeEach(() => { mocks.discovery = true; });
+
+  it("offers no discovery opt-in while public discovery is off for the pilot", () => {
+    mocks.discovery = false;
+    mount({ ...listing, status: "published", version: 3, published_at: "2026-10-09T20:00:00Z" });
+    expect(screen.getByDisplayValue(`https://rent.crecyos.com/l/${PUBLIC}`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to Crecy discovery" })).not.toBeInTheDocument();
+  });
+
+  it("still lets a listing already in discovery be removed while discovery is off", () => {
+    mocks.discovery = false;
+    mount({ ...listing, status: "published", visibility: "discoverable", version: 3, published_at: "2026-10-09T20:00:00Z" });
+    expect(screen.getByRole("button", { name: "Remove from discovery" })).toBeEnabled();
+  });
+
   it("keeps publishing and search enrollment separate in the Spanish editor", async () => {
     mocks.fetch
       .mockImplementationOnce(publicationReceipt)

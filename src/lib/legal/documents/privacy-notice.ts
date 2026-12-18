@@ -1,35 +1,26 @@
 import type { LegalDocument } from "@/lib/legal/types";
 
 /**
- * PILOT RELEASE — published for the Crecy controlled pilot on founder approval.
+ * PILOT RELEASE — published for the Crecy controlled pilot.
  *
- * This is version 1.0.1, effective 2026-09-18. It corrects 1.0.0 (2026-09-04) in four respects, all of
- * them statements of fact rather than commitments:
+ * This is version 1.0.2, effective 2026-12-17. It adds two statements of fact that 1.0.1 left out:
  *
- *   * the contact address, which was the placeholder `privacy@crecy.example` and is now the real
- *     `privacy@crecyos.com`;
- *   * section 4 listed "scan uploaded files" among the things service providers do. Malware scanning is
- *     deliberately not active for the controlled pilot, so the notice was describing an inspection that
- *     does not happen. The claim is removed rather than reversed: the notice now simply does not say
- *     anything about scanning, because promising that files are NOT inspected would be a new statement
- *     rather than the withdrawal of an inaccurate one.
- *   * section 4 also named the "vendor" among the people who can see a record. There is no vendor
- *     portal in the launch product, so a vendor cannot see anything. Section 1 still names vendors,
- *     correctly: an operator does enter records ABOUT vendors, which is a different claim from a vendor
- *     having access.
- *   * section 4 stated flatly that service providers "deliver messages and process payments". Hosting
- *     is active; the transactional mail relay and Stripe are built but not configured, so those flows
- *     are not happening yet. They are now described as conditional rather than dropped — dropping them
- *     would under-disclose real processing the moment either feature is switched on, which is the
- *     opposite failure and the worse one for a privacy notice.
+ *   * section 4 now says uploaded files are scanned for malware by Crecy's own scanning service. 1.0.1
+ *     said nothing about scanning on purpose, because no scanning was active. Scanning is being turned
+ *     on (ClamAV, run by Crecy itself rather than by an outside scanning provider), so the notice now
+ *     says so. This version should go live together with the scanner, not before it.
+ *   * sections 2, 3 and 4 now cover people who ask about, request a tour of, or apply for a rental
+ *     listed through Crecy: Crecy collects their contact details and answers and passes them to the
+ *     landlord of that listing. 1.0.1 did not mention them at all, which under-disclosed real processing.
  *
- * Nothing was added and no commitment changed. Removing a claim about a capability that is not active
- * is not a removal of functionality.
+ * Nothing was removed and no other commitment changed.
  *
- * A new version is a new artifact, never an edit of a published one. 1.0.0 was NOT rewritten in place —
- * it is preserved verbatim at `@/lib/legal/documents/archive/privacy-notice-1.0.0.ts` so that a
- * consent record naming it can still be checked against the bytes that were actually accepted. A later
- * revision must bump the version again and archive this one the same way.
+ * A new version is a new artifact, never an edit of a published one. 1.0.1 (effective 2026-09-18, which
+ * itself corrected 1.0.0's placeholder contact, its scanning claim, its vendor claim and its
+ * unconditional messaging and payments claim) is preserved verbatim at
+ * `@/lib/legal/documents/archive/privacy-notice-1.0.1.ts`, and 1.0.0 at `.../privacy-notice-1.0.0.ts`,
+ * so a consent record naming either can still be checked against the bytes that were actually accepted.
+ * A later revision must bump the version again and archive this one the same way.
  *
  * The `**Effective … · Version …**` line inside the body must agree with the metadata above it; a test
  * asserts it, because a body that states a different version than the artifact it lives in would put
@@ -41,13 +32,13 @@ export const privacyNotice: LegalDocument = {
   audience: "public",
   locale: "en-US",
   jurisdictions: ["*"],
-  version: "1.0.1",
-  effectiveDate: "2026-09-18",
+  version: "1.0.2",
+  effectiveDate: "2026-12-17",
   state: "published",
   route: "/legal/privacy-notice",
   body: `# Crecy Privacy Notice
 
-**Effective 2026-09-18 · Version 1.0.1 · Published for the Crecy controlled pilot.**
+**Effective 2026-12-17 · Version 1.0.2 · Published for the Crecy controlled pilot.**
 
 ## 1. Two different roles
 
@@ -65,6 +56,9 @@ Account information (name, email, authentication factors). Operational records a
 (people, households, tenancies, payments, maintenance, documents). Security and audit records of actions
 taken in the product. Technical records needed to deliver the service.
 
+If you ask about, request a tour of, or apply for a rental listed through Crecy, we collect your contact
+details and the answers you give in that question, tour request or application.
+
 We do not sell personal data, and we do not use the operational records in a workspace to advertise to
 anyone.
 
@@ -74,15 +68,21 @@ To provide the product, to keep financial and audit history accurate and tamper-
 accounts, to send transactional messages about your tenancy, payments, maintenance and documents, and to
 meet legal obligations.
 
+When you ask about, request a tour of, or apply for a rental listed through Crecy, we process your
+contact details and answers to pass them to the landlord of that listing.
+
 Transactional messages about access and security — invitations in particular — cannot be turned off,
 because losing one would lock a person out of their own records. Category notifications can.
 
 ## 4. Who else sees it
 
 Only the people in your organization whose role and property scope permit it, and the resident or owner
-the record is about. We use service providers to host the product. When messaging or payment features
-are enabled, service providers may also deliver messages and process payments; each is bound to handle
-data only as instructed.
+the record is about. The landlord of a rental listed through Crecy sees the contact details and answers
+that people send about that listing. We use service providers to host the product. When messaging or
+payment features are enabled, service providers may also deliver messages and process payments; each is
+bound to handle data only as instructed.
+
+Uploaded files are scanned for malware by Crecy's own scanning service.
 
 ## 5. How long we keep it
 

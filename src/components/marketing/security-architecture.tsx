@@ -11,7 +11,7 @@ const relationshipRows = [
 const assuranceRows = [
   ["Tenant isolation", "Row policies, scoped commands and negative tests", "Built control"],
   ["Financial integrity", "Append-only postings, reversals and idempotency", "Built control"],
-  ["Document handling", "Private storage, quarantine and scan lifecycle", "Built control"],
+  ["Document handling", "Private storage, quarantine and malware scanning run by Crecy", "Built control"],
   ["SOC 2", "No independent report currently held", "Not claimed"],
   ["Published uptime", "No declared monitoring period yet", "Not claimed"],
   ["Penetration test", "No signed report and remediation record yet", "Not claimed"],
@@ -110,7 +110,7 @@ export function DocumentCustodyProof() {
   const events = [
     ["09:14:02", "Upload received", "Quarantined", "Unavailable to recipients"],
     ["09:14:03", "File identity verified", "Verified", "Expected hash recorded"],
-    ["09:14:11", "Malware scan completed", "Clean", "Provider result recorded"],
+    ["09:14:11", "Malware scan completed", "Clean", "Crecy scanner result recorded"],
     ["09:14:12", "Version released", "Eligible", "Exact version may be delivered"],
     ["09:16:27", "Owner delivery created", "Delivered", "Access-checked short-lived link"],
   ] as const;

@@ -16,6 +16,7 @@ const english = {
   compareRegion: "Plan feature comparison, scrollable",
   compareCaption: "Feature comparison across the Free, Starter, Growth and Pro plans",
   capability: "Capability",
+  contact: "Questions before you start? Email",
 };
 
 export const PRICING_ENTRY_COPY: Record<AuthEntryLocale, typeof english> = {
@@ -36,5 +37,6 @@ export const PRICING_ENTRY_COPY: Record<AuthEntryLocale, typeof english> = {
     compareRegion: "Comparación de funciones de los planes, con desplazamiento horizontal",
     compareCaption: "Comparación de funciones de los planes Free, Starter, Growth y Pro",
     capability: "Función",
+    contact: "¿Tienes preguntas antes de empezar? Escribe a",
   },
 };

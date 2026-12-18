@@ -153,7 +153,7 @@ describe("createOrganizationAction consent binding", () => {
     // The version persisted on the consent record is the one the registry produced, at the corrected
     // versions, and never a literal.
     expect(args.p_terms_version).toBe(currentBinding());
-    expect(args.p_terms_version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.1#[0-9a-f]{16}$/);
+    expect(args.p_terms_version).toMatch(/^operator_terms@1\.0\.1\+privacy_notice@1\.0\.2#[0-9a-f]{16}$/);
     expect(args.p_terms_version).not.toBe("2026-07-20");
     expect(redirect).toHaveBeenCalledWith("/onboarding/entity");
   });

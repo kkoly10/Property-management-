@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { LEGAL_ROUTES, MARKETING_NAV_LINKS } from "@/lib/marketing/navigation";
+import { SUPPORT_EMAIL } from "@/lib/marketing/pricing";
 import { MarketingAccountLink } from "./marketing-account-link";
+import { MarketingLanguageLink } from "./marketing-language-link";
 
 /**
  * The public footer.
@@ -45,12 +47,18 @@ export function SiteFooter() {
                   <Link href={route.href} className="text-sm text-muted-foreground hover:text-foreground">{route.label}</Link>
                 </li>
               ))}
+              <li>
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-sm text-muted-foreground hover:text-foreground">
+                  Email {SUPPORT_EMAIL}
+                </a>
+              </li>
             </ul>
           </nav>
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} Crecy. All rights reserved.</p>
+          <MarketingLanguageLink className="inline-flex min-h-10 items-center font-semibold text-foreground underline underline-offset-4" />
           <p>North American availability is being prepared. Accessibility target: WCAG 2.2 AA.</p>
         </div>
       </div>

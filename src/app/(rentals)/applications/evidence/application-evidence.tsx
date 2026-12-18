@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { evidenceFileTypes, evidenceLabels, evidencePacketSchema, evidenceScoreSourceLabels, evidenceScoreSources,
-  evidenceUploadGrantSchema, rentalEvidenceBucket, rentalEvidenceMaxBytes, type EvidencePacket, type EvidenceScoreSource,
-  type EvidenceType } from "@/lib/validation/rental-evidence";
+  evidenceAuthenticatorNotice, evidenceUploadGrantSchema, offeredEvidenceTypes, rentalEvidenceBucket, rentalEvidenceMaxBytes, type EvidencePacket,
+  type EvidenceScoreSource, type EvidenceType } from "@/lib/validation/rental-evidence";
 
 const api = "/api/v1/rental-applications/evidence";
 const fileStatus = {
@@ -18,6 +18,12 @@ const fileStatus = {
   clean: "Ready",
   rejected: "Remove and replace this file",
 } satisfies Record<EvidencePacket["files"][number]["status"], string>;
+
+/** Upload choices: retired types (a credit report) only when this application's requirements already name them. */
+function uploadTypes(packet: EvidencePacket) {
+  return offeredEvidenceTypes(packet.allowedDocumentTypes,
+    [...packet.requirements.requiredDocumentTypes, ...packet.requestedDocumentTypes]);
+}
 function needsScan(file: EvidencePacket["files"][number]) {
   return file.status === "quarantined" || file.status === "scanning";
 }
@@ -68,6 +74,7 @@ function ApplicantAccount({ email, returnTo }: { email: string; returnTo: string
 
   return <div className="space-y-4 rounded-xl border bg-card p-5">
     <p className="text-sm text-muted-foreground">Use your application email to secure access to these documents.</p>
+    <p className="rounded-md border bg-muted/40 p-3 text-sm">{evidenceAuthenticatorNotice}</p>
     <form className="space-y-4" onSubmit={authenticate}>
       <div><Label htmlFor="evidence-account-email">Application email</Label><Input id="evidence-account-email" className="mt-2" value={email} readOnly /></div>
       <div><Label htmlFor="evidence-account-password">Password</Label><Input key={mode} id="evidence-account-password" name="password"
@@ -113,7 +120,8 @@ function PacketEditor({ reference, returnTo }: { reference: string; returnTo: st
     setScoreObservedOn(parsed.scoreObservedOn ?? "");
     setAcknowledgedVersion(undefined);
     setAlternatives(parsed.alternativeDocumentTypes);
-    setDocumentType((value) => value && parsed.allowedDocumentTypes.includes(value) ? value : parsed.allowedDocumentTypes[0] ?? "");
+    const offered = uploadTypes(parsed);
+    setDocumentType((value) => value && offered.includes(value) ? value : offered[0] ?? "");
   }, []);
   const report = useCallback((cause: unknown) => {
     if (cause instanceof EvidenceRequestError && cause.code === "EVIDENCE_RECENT_MFA_REQUIRED") setNeedsMfa(true);
@@ -249,6 +257,9 @@ function PacketEditor({ reference, returnTo }: { reference: string; returnTo: st
   const requirementsChanged = packet.currentRequirementsVersion !== packet.requirements.requirementsVersion;
   const acknowledgeRequirementsChange = acknowledgedVersion === packet.currentRequirementsVersion;
   const incompleteFiles = packet.files.some((item) => item.status !== "clean");
+  const offeredTypes = uploadTypes(packet);
+  // Crecy no longer asks for a self-reported credit score. One saved earlier stays visible so it can be cleared.
+  const showScore = packet.allowScore && packet.score !== null;
 
   return <div className="space-y-6">
     <section className="space-y-3 rounded-xl border bg-card p-5">
@@ -268,10 +279,10 @@ function PacketEditor({ reference, returnTo }: { reference: string; returnTo: st
       <h2 className="font-semibold">Share your documents</h2>
       <p className="whitespace-pre-wrap break-words text-sm">{packet.noticeText}</p>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /> I agree to share the information described above.</label>
-      {packet.allowScore ? <div><Label htmlFor="evidence-score">Self-reported credit score (optional, unverified)</Label>
+      {showScore ? <div><Label htmlFor="evidence-score">Self-reported credit score (optional, unverified)</Label>
         <Input id="evidence-score" className="mt-2 max-w-36" type="number" inputMode="numeric" min={1} max={999}
           value={score} onChange={(event) => setScore(event.target.value)} /></div> : null}
-      {packet.allowScore && score ? <div className="grid gap-3 sm:grid-cols-2">
+      {showScore && score ? <div className="grid gap-3 sm:grid-cols-2">
         <div><Label htmlFor="evidence-score-source">Score source (optional)</Label><select id="evidence-score-source" className="mt-2 block max-w-full rounded-md border p-2 text-base"
           value={scoreSource} onChange={(event) => setScoreSource(evidenceScoreSources.find((source) => source === event.target.value) ?? "")}>
           <option value="">Choose the source</option>
@@ -304,8 +315,8 @@ function PacketEditor({ reference, returnTo }: { reference: string; returnTo: st
       </li>)}</ul>
       {editable && packet.consented && consent ? <div className="space-y-3">
         <Label htmlFor="evidence-document-type">Document type</Label><select id="evidence-document-type" className="block max-w-full rounded-md border p-2 text-sm"
-          value={documentType} onChange={(event) => setDocumentType(packet.allowedDocumentTypes.find((type) => type === event.target.value) ?? "")}>
-          {packet.allowedDocumentTypes.map((type) => <option key={type} value={type}>{evidenceLabels[type]}</option>)}</select>
+          value={documentType} onChange={(event) => setDocumentType(offeredTypes.find((type) => type === event.target.value) ?? "")}>
+          {offeredTypes.map((type) => <option key={type} value={type}>{evidenceLabels[type]}</option>)}</select>
         <p className="text-sm text-muted-foreground">Redact sensitive account or government identification numbers in the file before uploading.</p>
         <Input ref={fileInput} aria-label="Application document" type="file" accept={evidenceFileTypes.join(",")}
           onChange={(event) => setFile(event.target.files?.[0] ?? null)} />

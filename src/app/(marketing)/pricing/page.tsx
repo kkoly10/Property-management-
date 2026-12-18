@@ -7,7 +7,10 @@ import { authEntryLocale, authEntryPath } from "@/lib/auth/entry-locale";
 import { billingPeriodFrom, customerPathFrom, priceBookFrom } from "@/lib/marketing/acquisition";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 import { PRICING_ENTRY_COPY } from "@/lib/marketing/pricing-entry-copy";
-import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, PAYMENT_DISCLOSURE } from "@/lib/marketing/pricing";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
+import {
+  CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, GROWTH_TRIAL_END_COPY, PAYMENT_DISCLOSURE, SUPPORT_EMAIL,
+} from "@/lib/marketing/pricing";
 
 export const metadata: Metadata = marketingMetadata({
   title: "Pricing for the United States, Canada and Mexico",
@@ -17,10 +20,11 @@ export const metadata: Metadata = marketingMetadata({
 });
 
 const FAQ: { question: string; answer: string }[] = [
-  { question: "Is Crecy also for one rental I manage myself?", answer: "Yes. The Free plan includes one active unit, and the self-managing workspace removes professional portfolio overhead. You can manage an existing renter or publish a shareable listing and later opt it into Crecy discovery." },
+  { question: "Is Crecy also for one rental I manage myself?", answer: `Yes. The Free plan includes one active unit, and the self-managing workspace removes professional portfolio overhead. You can manage an existing renter or publish a shareable listing${RENTAL_DISCOVERY_ENABLED ? " and later opt it into Crecy discovery" : ""}.` },
   { question: "What counts as an active unit?", answer: "An operational unit that is not archived or retired during the billing day. Usage is sampled daily. Archiving a unit stops it counting going forward, but it cannot erase usage that already happened." },
   { question: "What happens if I go above my plan's units?", answer: "On Pro, additional active units are metered at the rate shown for your price book. On the other plans you either archive units or move up a plan — a downgrade is blocked while your usage is above the destination limit." },
   { question: "Does the trial need a card?", answer: "No. The Growth trial runs for 30 days without a card. It does not bypass connected-account verification or the production payment gates, so online payment collection still requires that verification to complete." },
+  { question: "What happens when the trial ends?", answer: GROWTH_TRIAL_END_COPY },
   { question: "Does Crecy take a percentage of rent?", answer: "No. Crecy charges no transaction or application fee on resident rent, and there is no mandatory resident convenience fee. You pay for the software; rent moves separately." },
   { question: "Which currency am I billed in?", answer: "The currency of your country's price book — USD, CAD or MXN. Crecy publishes localized price books rather than converting a single currency at checkout." },
   { question: `What if I run ${CUSTOM_AGREEMENT_UNITS} or more units?`, answer: "Request an implementation assessment to discuss a custom agreement for your portfolio." },
@@ -141,6 +145,10 @@ export default async function PricingPage({ searchParams }: {
             </h2>
             <p className="mt-5 text-lg leading-8 text-muted-foreground">
               North American availability is being prepared. Start free, or use the pilot to work through migration and configuration with real operating data.
+            </p>
+            <p lang={locale} className="mt-4 text-sm text-muted-foreground">
+              {copy.contact}{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-foreground underline underline-offset-4">{SUPPORT_EMAIL}</a>
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

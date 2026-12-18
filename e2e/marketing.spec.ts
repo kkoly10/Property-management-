@@ -146,10 +146,9 @@ test.describe("public marketing surface", () => {
     await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-describedby", /signup-password-error/);
   });
 
-  test("desktop navigation reaches the marketing pages and rental search", async ({ page }) => {
+  test("desktop navigation reaches the marketing pages", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     for (const [label, path] of [
-      ["Find rentals", "/search"],
       ["Product", "/product"],
       ["Landlords", "/landlords"],
       ["Pricing", "/pricing"],
@@ -191,14 +190,16 @@ test.describe("public marketing surface", () => {
     const mobileNav = page.getByRole("navigation", { name: "Primary mobile" });
     // The menu is a CSS disclosure, so its links exist in the DOM but must not be reachable until it is
     // opened — otherwise a phone visitor gets an invisible tab stop through five links.
-    await expect(mobileNav.getByRole("link", { name: "Find rentals" })).toBeHidden();
+    await expect(mobileNav.getByRole("link", { name: "Pricing" })).toBeHidden();
     // The toggle is a <label> wrapping an icon; clicking the label is what a visitor does, and the
     // inner <svg> would otherwise intercept a text-targeted click.
     await page.locator('label[for="marketing-menu"]').click();
-    await expect(mobileNav.getByRole("link", { name: "Find rentals" })).toBeVisible();
-    await mobileNav.getByRole("link", { name: "Find rentals" }).click();
-    await page.waitForURL("**/search");
-    await expect(page.getByRole("heading", { name: /Find a rental/i })).toBeVisible();
+    // Public rental discovery is off for the pilot, so "Find rentals" is not in the menu.
+    await expect(mobileNav.getByRole("link", { name: "Find rentals" })).toHaveCount(0);
+    await expect(mobileNav.getByRole("link", { name: "Pricing" })).toBeVisible();
+    await mobileNav.getByRole("link", { name: "Pricing" }).click();
+    await page.waitForURL("**/pricing");
+    await expect(page.locator("h1")).toHaveCount(1);
   });
 
   test("the footer exposes the required destinations on every page", async ({ page }) => {
@@ -206,7 +207,7 @@ test.describe("public marketing surface", () => {
     for (const path of ["/", "/pricing", "/security"]) {
       await page.goto(path);
       const footer = page.locator("footer");
-      for (const label of ["Find rentals", "Product", "Landlords", "Pricing", "Crecy Living", "Security", "Pilot", "Log in", "Start free", "Legal documents"]) {
+      for (const label of ["Product", "Landlords", "Pricing", "Crecy Living", "Security", "Pilot", "Log in", "Start free", "Legal documents"]) {
         await expect(footer.getByRole("link", { name: label, exact: true }), `${path} footer is missing ${label}`).toBeVisible();
       }
     }
@@ -390,7 +391,7 @@ test.describe("shared header at 200% text-only enlargement", () => {
         await page.locator('label[for="marketing-menu"]').click();
       }
 
-      for (const label of ["Product", "Landlords", "Pricing", "Find rentals", "Sign in", "Start free"]) {
+      for (const label of ["Product", "Landlords", "Pricing", "Sign in", "Start free"]) {
         await expect(header.getByRole("link", { name: label, exact: true }), `${label} unreachable at ${width}px`).toBeVisible();
       }
       const secondaryLinks = isDesktop ? page.getByRole("contentinfo") : header;

@@ -3,6 +3,7 @@ import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 import { MARKETING_NAV_LINKS, PRIMARY_MARKETING_ROUTES, RENTAL_SEARCH_LINK } from "@/lib/marketing/navigation";
 import { authEntryPath } from "@/lib/auth/entry-locale";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import { originForAudience } from "@/lib/runtime/host";
 import { MarketingAccountLink } from "./marketing-account-link";
 
@@ -53,9 +54,11 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden min-w-0 flex-wrap items-center justify-end gap-2 lg:flex">
-          <Button asChild variant="ghost" size="sm">
-            <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
-          </Button>
+          {RENTAL_DISCOVERY_ENABLED ? (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
+            </Button>
+          ) : null}
           {portals.map((portal) => (
             <Button key={portal.label} asChild variant="ghost" size="sm"><a href={portal.href}>{portal.label}</a></Button>
           ))}

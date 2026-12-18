@@ -4,27 +4,29 @@ import { useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { forgetVerificationToken, takeVerificationToken } from "../../verification-token";
 
 type Result = { verified: boolean; inquiryReference?: string | null; message?: string };
 
+const SCOPE = "inquiry";
+
 export function InquiryVerification() {
   const tokenRef = useRef<string | null>(null);
-  const [state, setState] = useState<"ready" | "busy" | "success" | "error">("ready");
+  const [state, setState] = useState<"ready" | "busy" | "success" | "error" | "expired">("ready");
   const [message, setMessage] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
 
   async function verify() {
     if (state === "busy" || state === "success") return;
     if (!tokenRef.current) {
-      const params = new URLSearchParams(window.location.hash.slice(1));
-      const candidate = params.get("token")?.trim().toLowerCase() ?? "";
-      history.replaceState(null, "", window.location.pathname + window.location.search);
-      if (!/^[0-9a-f]{64}$/.test(candidate)) {
-        setState("error");
-        setMessage("This verification link is invalid or expired.");
+      // The fragment is read only on an explicit click. The token is remembered for this tab so a
+      // refresh after the fragment is removed still verifies instead of reporting a dead link.
+      const found = takeVerificationToken(SCOPE, ["token"]);
+      if (!found) {
+        setState("expired");
         return;
       }
-      tokenRef.current = candidate;
+      tokenRef.current = found.value;
     }
     const token = tokenRef.current;
     setState("busy");
@@ -42,8 +44,9 @@ export function InquiryVerification() {
         return;
       }
       if (result?.verified !== true) {
-        setState("error");
-        setMessage(result?.message ?? "This verification link is invalid or expired.");
+        forgetVerificationToken(SCOPE);
+        tokenRef.current = null;
+        setState("expired");
         return;
       }
       setReference(typeof result.inquiryReference === "string" ? result.inquiryReference : null);
@@ -61,6 +64,18 @@ export function InquiryVerification() {
         <AlertDescription>
           The landlord can now see it in Crecy.
           {reference ? <> Reference <span className="font-mono">{reference}</span>.</> : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (state === "expired") {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>This link expired — request a new one</AlertTitle>
+        <AlertDescription>
+          This verification link has expired or is no longer valid. Links work for 60 minutes.
+          Open the landlord&apos;s listing link again and send your question again to get a new email.
         </AlertDescription>
       </Alert>
     );

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
 import { routeForHost } from "@/lib/runtime/host-routing";
+import { rememberEntryLocale, rememberedEntryLocaleRedirect } from "@/lib/auth/entry-locale-cookie";
 
 export async function proxy(request: NextRequest) {
   // Host canonicalization FIRST, and before any session work. None of these decisions needs a session,
@@ -28,7 +29,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(location, decision.permanent ? 308 : 307);
   }
 
-  return updateSession(request);
+  // The remembered language choice (`crecy_lang`): restore it on entry pages, then record any new one.
+  const localeRedirect = rememberedEntryLocaleRedirect(request);
+  if (localeRedirect) return localeRedirect;
+
+  return rememberEntryLocale(request, await updateSession(request));
 }
 
 export const config = {

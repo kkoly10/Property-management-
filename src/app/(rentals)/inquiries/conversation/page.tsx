@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { conversationReference } from "@/lib/rental-conversation";
 import { PrivateRentalConversation } from "./private-conversation";
 
-export const metadata: Metadata = { title: "Your rental conversation · Crecy", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Your rental conversation", robots: { index: false, follow: false } };
 
 export default async function RentalConversationPage({ searchParams }: { searchParams: Promise<{ ref?: string | string[] }> }) {
   const initialReference = conversationReference.safeParse((await searchParams).ref);

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { rentalApplicationProgressSchema, type RentalApplicationProgress } from "@/lib/validation/rental-application";
+import { evidenceAuthenticatorNotice } from "@/lib/validation/rental-evidence";
 import { ApplicationRecoveryForm } from "./recovery-form";
 
 const progressCopy = {
@@ -24,6 +25,9 @@ export function ApplicationStatus({ reference: validatedReference }: { reference
   const [data, setData] = useState<RentalApplicationProgress | null>(null);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  // Withdrawal is irreversible here, so the first click only asks. A retry after an interrupted
+  // response skips the question: the applicant already confirmed that exact operation.
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const operationKey = useRef<string | null>(null);
   const reference = useRef<string | null>(null);
@@ -54,6 +58,7 @@ export function ApplicationStatus({ reference: validatedReference }: { reference
   async function withdraw() {
     if (busy || state !== "ready" || !data || !("version" in data)) return;
     operationKey.current ??= crypto.randomUUID();
+    setConfirming(false);
     setBusy(true);
     setError(null);
     try {
@@ -160,15 +165,33 @@ export function ApplicationStatus({ reference: validatedReference }: { reference
         The response was interrupted. Retry this same withdrawal to confirm it.
       </p> : null}
       {data.evidenceAvailable ? (
-        <Button asChild><Link href={`/applications/evidence?ref=${encodeURIComponent(data.applicationReference)}`}>
-          {needsDocuments ? "Continue to private documents" : "View private application documents"}
-        </Link></Button>
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">{evidenceAuthenticatorNotice}</p>
+          <Button asChild><Link href={`/applications/evidence?ref=${encodeURIComponent(data.applicationReference)}`}>
+            {needsDocuments ? "Continue to private documents" : "View private application documents"}
+          </Link></Button>
+        </div>
       ) : needsDocuments ? (
         <p className="text-sm text-muted-foreground">Private document collection is paused. Contact the landlord for next steps.</p>
       ) : null}
-      <Button type="button" variant="outline" disabled={busy} onClick={withdraw}>
-        {busy ? "Withdrawing…" : uncertain ? "Retry withdrawal" : "Withdraw my application"}
-      </Button>
+      {confirming ? (
+        <div role="group" aria-labelledby="withdraw-confirm-title" className="space-y-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
+          <p id="withdraw-confirm-title" className="text-sm font-semibold">Withdraw this application?</p>
+          <p className="text-sm text-muted-foreground">
+            The landlord will see that you withdrew, and your private access to this application ends.
+            You can&apos;t undo this. To be considered again, you would need to apply again.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="destructive" disabled={busy} onClick={withdraw}>Yes, withdraw</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirming(false)}>Keep my application</Button>
+          </div>
+        </div>
+      ) : (
+        <Button type="button" variant="outline" disabled={busy}
+          onClick={uncertain ? withdraw : () => { setError(null); setConfirming(true); }}>
+          {busy ? "Withdrawing…" : uncertain ? "Retry withdrawal" : "Withdraw my application"}
+        </Button>
+      )}
       <p className="text-xs leading-5 text-muted-foreground">
         Withdrawal cannot be reversed here. If your landlord has already activated a signed lease,
         contact them about your tenancy rather than this application.

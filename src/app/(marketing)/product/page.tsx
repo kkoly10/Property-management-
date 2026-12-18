@@ -11,6 +11,7 @@ import {
 import { Section } from "@/components/marketing/sections";
 import { Button } from "@/components/ui/button";
 import { marketingMetadata } from "@/lib/marketing/metadata";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import { GROWTH_TRIAL_COPY } from "@/lib/marketing/pricing";
 
 export const metadata: Metadata = marketingMetadata({
@@ -78,7 +79,9 @@ export default function ProductPage() {
             </div>
             <div className="grid gap-3 py-6 sm:grid-cols-[190px_1fr]">
               <p className="font-semibold">Prospect → resident</p>
-              <p className="text-sm leading-6 text-muted-foreground">Crecy discovery does not create a second marketplace database. A discovered listing flows through the same application and tenancy path as a landlord-shared link.</p>
+              <p className="text-sm leading-6 text-muted-foreground">{RENTAL_DISCOVERY_ENABLED
+                ? "Crecy discovery does not create a second marketplace database. A discovered listing flows through the same application and tenancy path as a landlord-shared link."
+                : "A prospect who opens a landlord's listing link asks questions, requests tours and applies there. Once an agreement is signed, the same record continues into the tenancy."}</p>
             </div>
             <div className="py-6">
               <Link href="/landlords" className="text-sm font-semibold text-primary hover:underline">See the self-managing landlord experience →</Link>

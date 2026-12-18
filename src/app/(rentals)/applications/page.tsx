@@ -3,7 +3,7 @@ import { ApplicationStatus } from "./status";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "My rental application · Crecy",
+  title: "My rental application",
   description: "Privately view or withdraw your verified rental application.",
   robots: { index: false, follow: false, noarchive: true },
 };

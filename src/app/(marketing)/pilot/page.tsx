@@ -9,7 +9,7 @@ import {
 import { Section } from "@/components/marketing/sections";
 import { Button } from "@/components/ui/button";
 import { marketingMetadata } from "@/lib/marketing/metadata";
-import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY } from "@/lib/marketing/pricing";
+import { CUSTOM_AGREEMENT_UNITS, GROWTH_TRIAL_COPY, GROWTH_TRIAL_END_COPY, SUPPORT_EMAIL } from "@/lib/marketing/pricing";
 
 export const metadata: Metadata = marketingMetadata({
   title: "Join the Crecy pilot",
@@ -133,7 +133,11 @@ export default function PilotPage() {
               Bring the operating reality. Crecy will show you where the record is ready—and where it is not.
             </h2>
             <p className="mt-5 text-lg leading-8 text-muted-foreground">
-              No card is required to begin. No customer logos, implementation claims or future capabilities are being invented for this pilot page.
+              No card is required to begin. {GROWTH_TRIAL_END_COPY} No customer logos, implementation claims or future capabilities are being invented for this pilot page.
+            </p>
+            <p className="mt-4 text-sm text-muted-foreground">
+              Questions about the pilot? Email{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-foreground underline underline-offset-4">{SUPPORT_EMAIL}</a>.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApplicationStatus } from "./status";
 
@@ -28,6 +28,7 @@ describe("applicant progress", () => {
     render(<ApplicationStatus reference={reference} />);
     expect(await screen.findByText(label)).toBeVisible();
     expect(screen.getByRole("link", { name: action })).toHaveAttribute("href", `/applications/evidence?ref=${reference}`);
+    expect(screen.getByText(/You will need an authenticator app on your phone/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Withdraw my application" })).toBeVisible();
   });
 
@@ -38,6 +39,42 @@ describe("applicant progress", () => {
     expect(screen.getByText(reference)).toBeVisible();
     expect(screen.queryByRole("link", { name: /private document/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /withdraw/ })).not.toBeInTheDocument();
+  });
+
+  it("asks before withdrawing and sends nothing until the applicant confirms", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...active, status: "submitted" }))
+      .mockResolvedValueOnce(Response.json({ withdrawn: true, applicationReference: reference, status: "withdrawn", version: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ApplicationStatus reference={reference} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw my application" }));
+    expect(screen.getByText("Withdraw this application?")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep my application" }));
+    expect(screen.queryByText("Withdraw this application?")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw my application" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, withdraw" }));
+    expect(await screen.findByText("Application withdrawn")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(`/api/v1/rental-applications/withdraw?ref=${reference}`);
+  });
+
+  it("retries an interrupted withdrawal without asking again", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...active, status: "submitted" }))
+      .mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValueOnce(Response.json({ withdrawn: true, applicationReference: reference, status: "withdrawn", version: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ApplicationStatus reference={reference} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw my application" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, withdraw" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry withdrawal" }));
+    expect(await screen.findByText("Application withdrawn")).toBeVisible();
+    const keys = fetchMock.mock.calls.slice(1).map(([, init]) => (init as RequestInit).headers as Record<string, string>);
+    expect(keys[0]["idempotency-key"]).toBe(keys[1]["idempotency-key"]);
   });
 
   it("shows the paused message rather than a dead document link", async () => {

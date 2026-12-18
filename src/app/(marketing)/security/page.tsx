@@ -51,7 +51,8 @@ export default function SecurityPage() {
             <p className="mt-5 text-lg leading-8 text-muted-foreground">
               The operator works from the property record. A resident receives the tenancy-facing projection.
               An owner receives the ownership-facing projection. Each relationship is intentionally smaller
-              than the operating system behind it.
+              than the operating system behind it. A prospective renter&rsquo;s question, tour request or
+              application, with their contact details, goes to the landlord of that listing.
             </p>
           </div>
           <RelationshipProjectionProof />
@@ -81,9 +82,9 @@ export default function SecurityPage() {
               A document is unavailable until it earns release.
             </h2>
             <p className="mt-5 text-lg leading-8 text-muted-foreground">
-              Files live in private storage. A lease, notice or statement must pass the quarantine and scan
-              lifecycle before an access-checked, short-lived link can expose an exact version to an
-              authorized recipient.
+              Files live in private storage, and uploads are scanned for malware by Crecy&rsquo;s own scanning
+              service. A lease, notice or statement must pass the quarantine and scan lifecycle before an
+              access-checked, short-lived link can expose an exact version to an authorized recipient.
             </p>
             <p className="mt-6 text-sm leading-6 text-muted-foreground">
               Versions supersede instead of overwrite, preserving the artifact a resident or owner actually

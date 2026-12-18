@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { searchPublicRentalListings } from "@/lib/data/rental-listings";
+import { RENTAL_DISCOVERY_ENABLED } from "@/lib/marketing/rental-discovery";
 import { exactMoneyMinor } from "@/lib/validation/homeowner-lease";
 import { rentalDiscoverySearchSchema } from "@/lib/validation/rental-listing";
 
@@ -13,8 +14,10 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: "Find rentals · Crecy",
-  description: "Browse rental listings that landlords have explicitly added to Crecy discovery.",
+  title: RENTAL_DISCOVERY_ENABLED ? "Find rentals" : "Rental listings",
+  description: RENTAL_DISCOVERY_ENABLED
+    ? "Browse rental listings that landlords have explicitly added to Crecy discovery."
+    : "Rental listings on Crecy are shared by each landlord with a direct link.",
   robots: { index: false, follow: true, noarchive: true },
 };
 
@@ -37,11 +40,34 @@ function money(amountMinor: number, currencyCode: string) {
   }).format(amountMinor / 100);
 }
 
+/** What `/search` shows while public discovery is off for the pilot. It queries nothing. */
+function DiscoveryOff() {
+  return (
+    <div className="mx-auto max-w-[1180px] px-5 py-10 lg:px-8 lg:py-14">
+      <header className="max-w-3xl">
+        <p className="text-sm font-semibold text-primary">Rentals on Crecy</p>
+        <h1 className="mt-3 text-[clamp(2.6rem,5vw,5rem)] font-normal leading-[0.95] tracking-[-0.06em] text-balance">
+          Rentals on Crecy are shared by link.
+        </h1>
+        <p className="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
+          There is no public rental search right now. Each landlord shares their listing with its own link.
+          If a landlord sent you one, open it to see the rental, ask a question, request a tour or apply.
+        </p>
+      </header>
+      <div className="mt-8 flex flex-wrap gap-3">
+        <Button asChild variant="outline"><Link href="/applications">Check an application I sent</Link></Button>
+        <Button asChild variant="ghost"><Link href="/landlords">I&apos;m a landlord</Link></Button>
+      </div>
+    </div>
+  );
+}
+
 export default async function RentalSearchPage({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  if (!RENTAL_DISCOVERY_ENABLED) return <DiscoveryOff />;
   const raw = await searchParams;
   const minBedroomsRaw = one(raw, "minBedrooms");
   const parsed = rentalDiscoverySearchSchema.safeParse({
