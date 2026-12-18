@@ -57,9 +57,25 @@ describe("the token-hash confirmation route", () => {
     expect(response.headers.get("location")).toBe(`${link.origin}/invitations/accept?token=${invitationToken}&lang=es-MX`);
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 
+    // An expired or used sign-in must not lose the invitation: it reopens the acceptance page.
     verifyOtp.mockResolvedValueOnce({ error: { message: "Expired credential." } });
     const expired = await GET(confirmRequest(link.search, link.origin));
-    expect(expired.headers.get("location")).toBe(`${link.origin}/login?auth_error=1&lang=es-MX`);
+    expect(expired.headers.get("location")).toBe(`${link.origin}/invitations/accept?token=${invitationToken}&lang=es-MX&link_expired=1`);
+  });
+
+  it("sends an expired staff invitation sign-in to sign-in with the invitation as next", async () => {
+    verifyOtp.mockResolvedValueOnce({ error: { message: "Expired credential." } });
+    const query = new URLSearchParams({ type: "magiclink", token_hash: GOOD_HASH, next: "/settings/team/accept?token=staff-TOKEN_1" });
+    const response = await GET(confirmRequest(`?${query}`));
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/login");
+    expect(Object.fromEntries(location.searchParams)).toEqual({ next: "/settings/team/accept?token=staff-TOKEN_1", auth_error: "1" });
+  });
+
+  it("does not treat a malformed invitation token as an invitation to keep", async () => {
+    const query = new URLSearchParams({ type: "magiclink", token_hash: "bad", next: "/invitations/accept?token=<script>" });
+    const response = await GET(confirmRequest(`?${query}`));
+    expect(new URL(response.headers.get("location")!).pathname).toBe("/login");
   });
 
   it("carries Spanish and an exact signup continuation after redeeming the same OTP", async () => {
@@ -354,7 +370,10 @@ describe("the token-hash confirmation route", () => {
 
     verifyOtp.mockResolvedValueOnce({ error: { message: "Expired credential." } });
     const expired = await GET(confirmRequest(built.search));
-    expect(expired.headers.get("location")).toBe(`https://app.crecyos.com/login?auth_error=1${spanish ? "&lang=es-MX" : ""}`);
+    // An expired sign-in keeps the staff invitation as the place to return to after signing in.
+    const resume = new URLSearchParams({ next: `/settings/team/accept?token=tok-abc_123${spanish ? "&lang=es-MX" : ""}`, auth_error: "1" });
+    if (spanish) resume.set("lang", "es-MX");
+    expect(expired.headers.get("location")).toBe(`https://app.crecyos.com/login?${resume}`);
   });
 
   it("redeems a replay exactly once, because the second attempt fails upstream", async () => {

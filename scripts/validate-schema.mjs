@@ -863,6 +863,71 @@ async function createOrganizationAsServer(db, actorId, argsSql, { aal } = {}) {
   return result;
 }
 
+/**
+ * Owners see unit counts for the properties they own today -- and nothing else. Runs inside a rolled-back
+ * transaction so the extra owner, units and relationship it creates never reach later assertions.
+ */
+async function validateOwnerPropertyOccupancy(db, { organizationId, propertyId, admin, resident }) {
+  const owner = "c4100000-0000-4000-8000-000000000041";
+  const entity = "c4200000-0000-4000-8000-000000000042";
+  const read = async (who) => {
+    await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${who}'; set request.jwt.claim.aal='aal1'`);
+    const result = (await db.query("select public.get_owner_property_occupancy() as result")).rows[0].result;
+    await db.exec("reset role");
+    return result;
+  };
+  await db.exec("reset role; begin");
+  try {
+    await db.exec(`insert into auth.users(id) values ('${owner}');
+      insert into public.owner_entities(id,organization_id,display_name,entity_type)
+        values ('${entity}','${organizationId}','Occupancy Owner','person');
+      insert into public.ownership_interests(organization_id,property_id,owner_entity_id,ownership_fraction,effective_from)
+        values ('${organizationId}','${propertyId}','${entity}',0.1,current_date-1);
+      insert into public.user_relationships(user_id,organization_id,relationship_type,relationship_id,status)
+        values ('${owner}','${organizationId}','owner_entity','${entity}','active');`);
+    // Counted independently of the function: units in service, and units with someone living there today.
+    const expected = (await db.query(`select
+      (select count(*)::int from public.units u where u.property_id=$1 and u.operational_status<>'retired' and u.archived_at is null) as total,
+      (select count(distinct t.unit_id)::int from public.tenancies t join public.units u on u.id=t.unit_id
+        where u.property_id=$1 and u.operational_status<>'retired' and u.archived_at is null
+          and t.status in ('active','notice_given','move_out_in_progress')
+          and daterange(t.possession_start,coalesce(t.possession_end,'infinity'::date),'[]') @> current_date) as occupied,
+      (select name from public.properties where id=$1) as name`, [propertyId])).rows[0];
+    const first = await read(owner);
+    assert(first.items.length === 1, "Owner occupancy did not return exactly the one owned property.");
+    const [row] = first.items;
+    assert(JSON.stringify(Object.keys(row).sort()) === JSON.stringify(["occupiedUnits", "propertyId", "propertyName", "totalUnits", "vacantUnits"]),
+      "Owner occupancy returned fields beyond the property counts.");
+    assert(row.propertyId === propertyId && row.propertyName === expected.name, "Owner occupancy named the wrong property.");
+    assert(row.totalUnits === expected.total && row.occupiedUnits === expected.occupied
+      && row.vacantUnits === expected.total - expected.occupied, "Owner occupancy counts disagree with the units and tenancies.");
+
+    await db.exec(`insert into public.units(organization_id,property_id,unit_code,operational_status)
+      values ('${organizationId}','${propertyId}','OCC-VACANT','active'),('${organizationId}','${propertyId}','OCC-RETIRED','retired');`);
+    const added = (await read(owner)).items[0];
+    assert(added.totalUnits === row.totalUnits + 1 && added.vacantUnits === row.vacantUnits + 1 && added.occupiedUnits === row.occupiedUnits,
+      "A new vacant unit was not counted, or a retired unit was.");
+
+    for (const who of [admin, resident]) {
+      assert((await read(who)).items.length === 0, "Someone who does not own the property saw its occupancy.");
+    }
+    await db.exec(`update public.ownership_interests set effective_from=current_date+1 where owner_entity_id='${entity}'`);
+    assert((await read(owner)).items.length === 0, "An ownership interest that starts tomorrow already showed occupancy.");
+    await db.exec(`update public.ownership_interests set effective_from=current_date-1 where owner_entity_id='${entity}';
+      update public.user_relationships set status='revoked' where user_id='${owner}';`);
+    assert((await read(owner)).items.length === 0, "A revoked owner still saw occupancy.");
+  } finally {
+    await db.exec("reset role; rollback");
+  }
+  for (const role of ["anon", "service_role"]) {
+    await expectDatabaseError(() => db.exec(`set role ${role}; select public.get_owner_property_occupancy()`), "permission denied");
+    await db.exec("reset role");
+  }
+  await db.exec("set role authenticated; reset request.jwt.claim.sub");
+  await expectDatabaseError(() => db.query("select public.get_owner_property_occupancy()"), "AUTHENTICATION_REQUIRED");
+  await db.exec("reset role");
+}
+
 async function validateRecurringCharges() {
   const db = createDatabase();
   await prepareSupabasePrelude(db);
@@ -6630,9 +6695,13 @@ async function validateRecurringCharges() {
     "20261204022720_page_owner_portal_statement_history.sql",
     "20261204022730_page_management_agreement_evidence_options.sql",
     "20261204022740_restore_terminal_application_signing_links.sql",
+    "20261217100000_owner_property_occupancy.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
+  await validateOwnerPropertyOccupancy(db, {
+    organizationId: organization.organizationId, propertyId: property.propertyId, admin, resident,
+  });
   await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
   rentalAgreements.terminalApplicationRecovery = true;
   Object.assign(rentalAgreements, await validateRentalAgreementWorkspaceBindingUpgrade(db, { assert, expectDatabaseError }));

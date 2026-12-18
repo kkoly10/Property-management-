@@ -36,8 +36,8 @@ export function ConversationList({
           <MessageSquareText aria-hidden="true" className="mx-auto h-7 w-7 text-primary" />
           <h2 className="mt-4 font-semibold">{spanish ? "Aún no hay conversaciones" : "No conversations yet"}</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{spanish
-            ? "Aquí aparecerán los mensajes del equipo que administra tu vivienda."
-            : "Messages from your property team will appear here when a conversation is connected to your home."}</p>
+            ? "Tu equipo de administración todavía no tiene una conversación contigo aquí. Para comunicarte ahora, usa sus datos de contacto."
+            : "Your property team doesn’t have a conversation with you here yet. To reach them now, use their contact details."}</p>
         </div>
       );
     }

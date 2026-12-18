@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
 export default async function RelationshipInvitationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string; lang?: string | string[] }>;
+  searchParams: Promise<{ token?: string; lang?: string | string[]; link_expired?: string | string[] }>;
 }) {
-  const { token, lang } = await searchParams;
+  const { token, lang, link_expired: linkExpired } = await searchParams;
   const locale = authEntryLocale(lang);
   const copy = invitationCopy[locale];
   /*
@@ -56,7 +56,7 @@ export default async function RelationshipInvitationPage({
             <CardTitle>{copy.title}</CardTitle>
             <CardDescription>{copy.description}</CardDescription>
           </CardHeader>
-          <CardContent><RelationshipInvitationAcceptance token={token ?? null} signedIn={Boolean(auth.user)} locale={locale} /></CardContent>
+          <CardContent><RelationshipInvitationAcceptance token={token ?? null} signedIn={Boolean(auth.user)} linkExpired={linkExpired === "1"} locale={locale} /></CardContent>
         </Card>
       </div>
     </main>

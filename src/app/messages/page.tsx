@@ -1,10 +1,12 @@
 import { CircleAlert, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/crecy/page-header";
 import { LivingShell } from "@/components/living/living-shell";
+import { PropertyContactCard } from "@/components/living/property-contact";
 import { ConversationNotifications, MessageNotificationsLink } from "@/components/messaging/conversation-notifications";
 import { ConversationList } from "@/components/messaging/conversation-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
+import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getConversationWorkspace } from "@/lib/data/messaging";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,10 @@ export default async function ResidentMessagesPage({ searchParams }: {
   const locale = authEntryLocale(query.lang);
   const spanish = locale === "es-MX";
   const workspace = query.view === "notifications" ? null : await getConversationWorkspace();
+  // An empty inbox is a dead end unless it says how else to reach the team.
+  const contacts = workspace?.mode === "ready" && !workspace.items.length
+    ? [...new Map((await getResidentLivingCommunityPresentations()).items.map((item) => [item.subdomain, item])).values()]
+    : null;
 
   return (
     <LivingShell locale={locale} maxWidth="max-w-3xl">
@@ -47,6 +53,9 @@ export default async function ResidentMessagesPage({ searchParams }: {
           ) : null}
 
           <ConversationList items={workspace.items} routeBase="/messages" presentation="living" readLocale={locale} />
+          {contacts ? (contacts.length
+            ? contacts.map((contact) => <PropertyContactCard key={contact.subdomain} id={`property-contact-${contact.subdomain}`} contact={contact} locale={locale} />)
+            : <PropertyContactCard locale={locale} />) : null}
         </> : <ConversationNotifications audience="resident" after={query.after} locale={locale} />}
       </div>
     </LivingShell>

@@ -313,11 +313,11 @@ describe("the transactional template matrix", () => {
     }
   });
 
-  it("states the 72-hour expiry and what to do if the invitation was unexpected", () => {
+  it("states the 24-hour sign-in link expiry and what to do if the invitation was unexpected", () => {
     const expectations = {
-      en: ["72 hours", "not expecting"],
-      es: ["72 horas", "no esperabas"],
-      fr: ["72 heures", "n'attendiez pas"],
+      en: ["24 hours", "not expecting"],
+      es: ["24 horas", "no esperabas"],
+      fr: ["24 heures", "n'attendiez pas"],
     } as const;
     for (const templateCode of INVITATIONS) {
       for (const [language, locale] of LANGUAGES) {

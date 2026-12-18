@@ -28,7 +28,7 @@ describe("Crecy Living home design contract", () => {
     render(<LivingShell>{null}</LivingShell>);
     const mobile = within(screen.getByRole("navigation", { name: "Resident" }));
     expect(mobile.getAllByRole("link").map((item) => item.getAttribute("href")))
-      .toEqual(["/home", "/payments/new", "/maintenance/new", "/messages", "/more/preferences"]);
+      .toEqual(["/home", "/payments/new", "/maintenance/new", "/messages", "/more"]);
     expect(mobile.getByRole("link", { name: "New maintenance request" })).toHaveAttribute("href", "/maintenance/new");
   });
 

@@ -102,7 +102,7 @@ it("reuses the exact Mexican Spanish owner acknowledgement after an unconfirmed 
   expect(screen.getByText("Contrato de arrendamiento firmado · Versión 1")).toBeVisible();
   expect(screen.getByRole("link", { name: "Volver al registro de documentos" })).toHaveAttribute("href", "/owner/documents?lang=es-MX");
   expect(screen.getByRole("link", { name: "Descargar documento original" })).toHaveAttribute("href", `/api/v1/document-deliveries/${deliveryId}/download`);
-  expect(screen.getByRole("link", { name: "Revisar y firmar en inglés" })).toHaveAttribute("href", `/documents/${deliveryId}/sign`);
+  expect(screen.getByRole("link", { name: "Revisar y firmar en inglés" })).toHaveAttribute("href", `/documents/${deliveryId}/sign?from=owner`);
   fireEvent.click(screen.getByRole("button", { name: "Confirmar recepción" }));
   expect(await screen.findByText("No se pudo confirmar el acuse")).toBeVisible();
   expect(mocks.refresh).not.toHaveBeenCalled();
@@ -140,6 +140,19 @@ it("keeps a coded owner authorization rejection distinct from a lost response", 
   expect(mocks.refresh).not.toHaveBeenCalled();
 });
 
+it.each([
+  { audience: "resident", lang: "en-US", needed: "Signature needed", acknowledged: "Acknowledged" },
+  { audience: "owner", lang: "es-MX", needed: "Falta tu firma", acknowledged: "Acuse registrado" },
+])("keeps asking a $audience for a signature after they only confirmed receipt", async ({ audience, lang, needed, acknowledged }) => {
+  result({ ...empty, items: [{ ...record, acknowledgements: [{ type: "received", acknowledgedAt: signedAt }] }] });
+  const query: Record<string, string> = lang === "es-MX" ? { delivery: deliveryId, lang } : { delivery: deliveryId };
+  await (audience === "owner" ? renderOwner(query) : renderResident(query));
+
+  expect(screen.getByText(needed, { exact: true })).toBeVisible();
+  expect(screen.getByText(acknowledged, { exact: true })).toBeVisible();
+  expect(screen.queryByText("Signed", { exact: true })).not.toBeInTheDocument();
+});
+
 it("keeps a signed historical owner copy and certificate without offering a new signature", async () => {
   result({ ...empty, items: [{
     ...record, activeRelationship: false, status: "revoked", expiresAt: signedAt,
@@ -148,7 +161,7 @@ it("keeps a signed historical owner copy and certificate without offering a new 
   await renderOwner({ delivery: deliveryId });
 
   expect(screen.getByText("Signed", { exact: true })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Certificate" })).toHaveAttribute("href", `/documents/${deliveryId}/certificate`);
+  expect(screen.getByRole("link", { name: "Certificate" })).toHaveAttribute("href", `/documents/${deliveryId}/certificate?from=owner`);
   expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Review & sign" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Acknowledge receipt" })).not.toBeInTheDocument();

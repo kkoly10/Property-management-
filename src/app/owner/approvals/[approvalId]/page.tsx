@@ -89,6 +89,7 @@ export default async function OwnerApprovalDetailPage({ params, searchParams }: 
                   <div className="border-b px-5 py-5 sm:border-r sm:border-b-0 sm:px-6">
                     <p className="text-xs font-medium text-muted-foreground">{copy.evidence}</p>
                     <p className="mt-2 flex items-center gap-2 text-base font-semibold"><Camera aria-hidden="true" className="h-4 w-4 text-muted-foreground" />{copy.files(item.evidenceCount)}</p>
+                    {item.evidenceCount > 0 ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.evidenceAsk}</p> : null}
                   </div>
                   <div className="px-5 py-5 sm:px-6">
                     <p className="text-xs font-medium text-muted-foreground">{copy.workOrderState}</p>

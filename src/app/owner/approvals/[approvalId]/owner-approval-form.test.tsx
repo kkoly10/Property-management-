@@ -49,6 +49,8 @@ it.each(["transport", "JSON 502"])("recovers the exact decision after an uncerta
   const comment = screen.getByRole("textbox", { name: "Comentario" });
   fireEvent.change(comment, { target: { value: `  ${reason}  ` } });
   fireEvent.click(reject);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Sí, rechazar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar la decisión.");
   expect(comment).toHaveAttribute("readonly");
   expect(screen.queryByRole("button", { name: "Aprobar" })).not.toBeInTheDocument();
@@ -71,10 +73,23 @@ it.each(["transport", "JSON 502"])("recovers the exact decision after an uncerta
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it("asks before sending a decision and lets the owner go back", () => {
+  render(<OwnerApprovalForm {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+
+  expect(screen.getByRole("alert")).toHaveTextContent("¿Aprobar este trabajo?");
+  expect(screen.getByRole("textbox", { name: "Comentario" })).toHaveAttribute("readonly");
+  fireEvent.click(screen.getByRole("button", { name: "Regresar" }));
+  expect(screen.getByRole("button", { name: "Aprobar" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Sí, aprobar" })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("localizes the existing optimistic-concurrency refusal", async () => {
   send.mockResolvedValueOnce(stale());
   render(<OwnerApprovalForm {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, aprobar" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("La solicitud cambió desde que la abriste.");
   expect(screen.getByRole("button", { name: "Aprobar" })).toBeEnabled();
@@ -102,6 +117,7 @@ it.each([
   render(<OwnerApprovalForm {...props} />);
   fireEvent.change(screen.getByRole("textbox", { name: "Comentario" }), { target: { value: "Reason" } });
   fireEvent.click(screen.getByRole("button", { name: "Rechazar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, rechazar" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos confirmar la decisión.");
   expect(refresh).not.toHaveBeenCalled();
@@ -112,6 +128,7 @@ it("does not unlock an uncertain decision when the later request is refused or t
   const { rerender } = render(<OwnerApprovalForm {...props} />);
   const retry = () => screen.getByRole("button", { name: "Reintentar la misma decisión" });
   fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, aprobar" }));
   await screen.findByRole("button", { name: "Reintentar la misma decisión" });
   fireEvent.click(retry());
   expect(await screen.findByText("La solicitud cambió desde que la abriste. Actualiza la página para ver la decisión registrada.")).toBeVisible();

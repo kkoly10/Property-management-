@@ -97,11 +97,18 @@ export default async function OwnerDocumentsPage({ searchParams }: {
 
                     <div>
                       <p className="mb-2 text-xs text-muted-foreground lg:hidden">{copy.record}</p>
+                      {/* Confirming receipt is not signing: a document that asks for a signature keeps
+                          saying so until it is actually signed. */}
                       {signed ? (
                         <Badge variant="success"><PenLine aria-hidden="true" className="h-3.5 w-3.5" />{copy.signed}</Badge>
+                      ) : item.signatureRequested ? (
+                        <span className="flex flex-wrap gap-2">
+                          <Badge variant="warning">{item.signable ? copy.signatureRequested : copy.signingUnavailable}</Badge>
+                          {acknowledged ? <Badge variant="neutral"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge> : null}
+                        </span>
                       ) : acknowledged ? (
                         <Badge variant="success"><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />{copy.acknowledged}</Badge>
-                      ) : <Badge variant="warning">{item.signable ? copy.signatureRequested : item.signatureRequested ? copy.signingUnavailable : copy.awaitingResponse}</Badge>}
+                      ) : <Badge variant="warning">{copy.awaitingResponse}</Badge>}
                     </div>
 
                     <div className="grid gap-2 sm:flex sm:flex-wrap lg:max-w-[210px] lg:justify-end">
@@ -112,12 +119,12 @@ export default async function OwnerDocumentsPage({ searchParams }: {
                       ) : null}
                       {signed ? (
                         <Button asChild size="sm" variant="secondary" className="w-full sm:w-auto">
-                          <Link href={`/documents/${item.deliveryId}/certificate`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />{copy.certificate}</Link>
+                          <Link href={`/documents/${item.deliveryId}/certificate?from=owner`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />{copy.certificate}</Link>
                         </Button>
                       ) : (
                         <>
                           {item.signable ? <Button asChild size="sm" className="w-full sm:w-auto">
-                            <Link href={`/documents/${item.deliveryId}/sign`}><PenLine aria-hidden="true" className="h-4 w-4" />{copy.sign}</Link>
+                            <Link href={`/documents/${item.deliveryId}/sign?from=owner`}><PenLine aria-hidden="true" className="h-4 w-4" />{copy.sign}</Link>
                           </Button> : null}
                           <DocumentAcknowledgeForm
                             deliveryId={item.deliveryId}

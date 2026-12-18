@@ -32,6 +32,7 @@ const english = {
   noAmount: "No amount supplied",
   evidence: "Evidence on record",
   files: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
+  evidenceAsk: "These files aren’t shown in the owner portal. Ask your property team if you want copies.",
   workOrderState: "Work-order state",
   review: "Review and decide",
   viewRecord: "View decision record",
@@ -57,6 +58,12 @@ const english = {
   commentHint: "Optional for approval; required for rejection.",
   approve: "Approve",
   reject: "Reject",
+  confirmApproveTitle: "Approve this work?",
+  confirmRejectTitle: "Reject this work?",
+  confirmDetail: "This records your decision for your property team. Check the amount and your comment first.",
+  confirmApprove: "Yes, approve",
+  confirmReject: "Yes, reject",
+  goBack: "Go back",
 };
 
 export const ownerApprovalCopy: Record<AuthEntryLocale, typeof english> = {
@@ -93,6 +100,7 @@ export const ownerApprovalCopy: Record<AuthEntryLocale, typeof english> = {
     noAmount: "No se indicó un importe",
     evidence: "Evidencia registrada",
     files: (count) => `${count} ${count === 1 ? "archivo" : "archivos"}`,
+    evidenceAsk: "Estos archivos no se muestran en el portal de propietarios. Pide copias al equipo de tu propiedad si las necesitas.",
     workOrderState: "Estado de la orden de trabajo",
     review: "Revisar y decidir",
     viewRecord: "Ver la decisión registrada",
@@ -118,6 +126,12 @@ export const ownerApprovalCopy: Record<AuthEntryLocale, typeof english> = {
     commentHint: "Opcional para aprobar. Obligatorio para rechazar.",
     approve: "Aprobar",
     reject: "Rechazar",
+    confirmApproveTitle: "¿Aprobar este trabajo?",
+    confirmRejectTitle: "¿Rechazar este trabajo?",
+    confirmDetail: "Esto registra tu decisión para el equipo de tu propiedad. Revisa antes el importe y tu comentario.",
+    confirmApprove: "Sí, aprobar",
+    confirmReject: "Sí, rechazar",
+    goBack: "Regresar",
   },
 };
 

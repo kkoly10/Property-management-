@@ -3,7 +3,6 @@ import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 import type { ResidentMoveIn } from "@/lib/data/resident-move-in";
-import { portalHref } from "@/lib/portal-href";
 
 const copyByLocale = {
   "en-US": {
@@ -22,6 +21,7 @@ const copyByLocale = {
       "Check the unit’s condition at handover and share any concerns with your property team.",
     ],
     message: "Message your property team",
+    noConversation: "Messages with your property team aren’t open yet. Use the phone number or email in your lease to reach them.",
   },
   "es-MX": {
     title: "Lista para la mudanza",
@@ -39,6 +39,7 @@ const copyByLocale = {
       "Revisa el estado de la unidad al recibirla e informa al equipo de la propiedad si detectas algún problema.",
     ],
     message: "Envía un mensaje al equipo de la propiedad",
+    noConversation: "Los mensajes con el equipo de tu propiedad todavía no están disponibles. Comunícate con ellos al teléfono o correo que aparece en tu contrato.",
   },
 };
 
@@ -54,9 +55,14 @@ function DateLabel({ value, locale }: { value: string; locale: AuthEntryLocale }
   return <time dateTime={value}>{dateFormats[locale].format(new Date(`${value}T12:00:00Z`))}</time>;
 }
 
-export function ResidentMoveInChecklist({ moveIn, canMessage = false, locale = "en-US" }: {
+export function ResidentMoveInChecklist({ moveIn, messageHref, locale = "en-US" }: {
   moveIn: ResidentMoveIn;
-  canMessage?: boolean;
+  /**
+   * Where "Message your property team" goes. Leave it out where the checklist has no contact row;
+   * pass `null` when the resident has no open conversation yet, so the checklist says how to reach
+   * the team instead of linking to an empty inbox.
+   */
+  messageHref?: string | null;
   locale?: AuthEntryLocale;
 }) {
   const copy = copyByLocale[locale];
@@ -90,7 +96,8 @@ export function ResidentMoveInChecklist({ moveIn, canMessage = false, locale = "
           {copy.tasks.map((task) => <li key={task}>{task}</li>)}
         </ol>
       )}
-      {canMessage ? <Button asChild size="sm" variant="outline"><Link href={portalHref("/messages", locale)}>{copy.message}</Link></Button> : null}
+      {messageHref ? <Button asChild size="sm" variant="outline"><Link href={messageHref}>{copy.message}</Link></Button>
+        : messageHref === null ? <p className="text-sm text-muted-foreground">{copy.noConversation}</p> : null}
     </section>
   );
 }

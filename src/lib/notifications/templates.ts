@@ -566,7 +566,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "en", { organization: org, withRole: true }),
         ctaLabel: "Accept the invitation",
         ctaUrl: invitationCta(p, "/settings/team/accept", "operator"),
-        securityNote: `${EMAIL_CHROME.en.expiresIn72Hours} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.en.invitationLinkExpiry} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
       }, "en");
     },
     es: (p) => {
@@ -581,7 +581,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "es", { organization: org, withRole: true }),
         ctaLabel: "Aceptar la invitación",
         ctaUrl: invitationCta(p, "/settings/team/accept", "operator", "es-MX"),
-        securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.es.invitationLinkExpiry} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
     fr: (p) => {
@@ -596,7 +596,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "fr", { organization: org, withRole: true }),
         ctaLabel: "Accepter l'invitation",
         ctaUrl: invitationCta(p, "/settings/team/accept", "operator"),
-        securityNote: `${EMAIL_CHROME.fr.expiresIn72Hours} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.fr.invitationLinkExpiry} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
       }, "fr");
     },
   },
@@ -616,7 +616,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "en", { organization: org }),
         ctaLabel: "Open my resident portal",
         ctaUrl: invitationCta(p, "/invitations/accept", "resident"),
-        securityNote: `${EMAIL_CHROME.en.expiresIn72Hours} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.en.invitationLinkExpiry} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
       }, "en");
     },
     es: (p) => {
@@ -631,7 +631,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de residente",
         ctaUrl: invitationCta(p, "/invitations/accept", "resident", "es-MX"),
-        securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.es.invitationLinkExpiry} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
     fr: (p) => {
@@ -646,7 +646,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "fr", { organization: org }),
         ctaLabel: "Ouvrir mon portail résident",
         ctaUrl: invitationCta(p, "/invitations/accept", "resident"),
-        securityNote: `${EMAIL_CHROME.fr.expiresIn72Hours} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.fr.invitationLinkExpiry} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
       }, "fr");
     },
   },
@@ -664,7 +664,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "en", { organization: org }),
         ctaLabel: "Open my owner portal",
         ctaUrl: invitationCta(p, "/invitations/accept", "owner"),
-        securityNote: `${EMAIL_CHROME.en.expiresIn72Hours} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.en.invitationLinkExpiry} ${EMAIL_CHROME.en.ignoreIfUnexpected}`,
       }, "en");
     },
     es: (p) => {
@@ -679,7 +679,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "es", { organization: org }),
         ctaLabel: "Abrir mi portal de propietario",
         ctaUrl: invitationCta(p, "/invitations/accept", "owner", "es-MX"),
-        securityNote: `${EMAIL_CHROME.es.expiresIn72Hours} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.es.invitationLinkExpiry} ${EMAIL_CHROME.es.ignoreIfUnexpected}`,
       }, "es");
     },
     fr: (p) => {
@@ -694,7 +694,7 @@ const TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> =
         details: invitationDetails(p, "fr", { organization: org }),
         ctaLabel: "Ouvrir mon portail propriétaire",
         ctaUrl: invitationCta(p, "/invitations/accept", "owner"),
-        securityNote: `${EMAIL_CHROME.fr.expiresIn72Hours} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
+        securityNote: `${EMAIL_CHROME.fr.invitationLinkExpiry} ${EMAIL_CHROME.fr.ignoreIfUnexpected}`,
       }, "fr");
     },
   },

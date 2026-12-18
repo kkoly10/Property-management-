@@ -2,9 +2,24 @@ import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 import { MARKETING_NAV_LINKS, PRIMARY_MARKETING_ROUTES, RENTAL_SEARCH_LINK } from "@/lib/marketing/navigation";
+import { authEntryPath } from "@/lib/auth/entry-locale";
+import { originForAudience } from "@/lib/runtime/host";
 import { MarketingAccountLink } from "./marketing-account-link";
 
+/**
+ * Residents and owners sign in on their own portals, not the operator sign-in. Each link goes to the
+ * portal's own origin (crecyliving.com, owner.crecyos.com) and also names its landing page, so the
+ * link still lands in the right portal where every portal shares one host (preview deployments).
+ */
+function portalSignInLinks() {
+  return [
+    { label: "Resident sign-in", href: `${originForAudience("resident")}${authEntryPath("/login", "en-US", { next: "/home" })}` },
+    { label: "Owner sign-in", href: `${originForAudience("owner")}${authEntryPath("/login", "en-US", { next: "/owner" })}` },
+  ];
+}
+
 export function SiteHeader() {
+  const portals = portalSignInLinks();
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-card/96 backdrop-blur supports-[backdrop-filter]:bg-card/92">
       {/* Allow the bar to grow if text-only zoom makes its controls wrap. */}
@@ -41,6 +56,9 @@ export function SiteHeader() {
           <Button asChild variant="ghost" size="sm">
             <Link href={RENTAL_SEARCH_LINK.href}>{RENTAL_SEARCH_LINK.label}</Link>
           </Button>
+          {portals.map((portal) => (
+            <Button key={portal.label} asChild variant="ghost" size="sm"><a href={portal.href}>{portal.label}</a></Button>
+          ))}
           <Button asChild variant="ghost" size="sm"><MarketingAccountLink route="/login">Sign in</MarketingAccountLink></Button>
           <Button asChild size="sm"><MarketingAccountLink route="/signup">Start free</MarketingAccountLink></Button>
         </div>
@@ -69,6 +87,9 @@ export function SiteHeader() {
           <div className="mt-5 grid grid-cols-2 gap-2">
             <Button asChild variant="outline"><MarketingAccountLink route="/login">Sign in</MarketingAccountLink></Button>
             <Button asChild><MarketingAccountLink route="/signup">Start free</MarketingAccountLink></Button>
+            {portals.map((portal) => (
+              <Button key={portal.label} asChild variant="ghost"><a href={portal.href}>{portal.label}</a></Button>
+            ))}
           </div>
         </div>
       </div>

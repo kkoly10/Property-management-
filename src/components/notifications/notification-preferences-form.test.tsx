@@ -63,3 +63,14 @@ it("uses a localized conflict recovery message and keeps the existing baseline v
   expect(JSON.parse(save.mock.calls[0][1].body).expectedVersion).toBe(3);
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it("leaves delivery diagnostics off the resident surface", () => {
+  render(<NotificationPreferencesForm audience="resident" profile={profile} initialChannels={channels} deliverySummary={{ ...summary, failed: 2 }}
+    recentDeliveries={[{ notificationJobId: "notice-2", templateCode: "resident_receipt", channel: "email", status: "failed", attempts: 3,
+      createdAt: "2026-12-01T12:00:00Z", latestDeliveryStatus: null, latestDeliveryAt: null }]}
+    disabled={false} />);
+
+  expect(screen.queryByText("resident receipt")).not.toBeInTheDocument();
+  expect(screen.queryByText(/3 attempts/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save preferences" })).toBeVisible();
+});

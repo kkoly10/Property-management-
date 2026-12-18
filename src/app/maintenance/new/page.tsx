@@ -2,10 +2,12 @@ import Link from "next/link";
 import { ArrowLeft, CircleAlert, ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/crecy/page-header";
 import { LivingShell } from "@/components/living/living-shell";
+import { PropertyContactCard } from "@/components/living/property-contact";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { authEntryLocale } from "@/lib/auth/entry-locale";
 import { portalHref } from "@/lib/portal-href";
 import { maintenanceCopy } from "@/lib/operations/resident-maintenance-copy";
+import { getResidentLivingCommunityPresentations } from "@/lib/data/living-community";
 import { getResidentMaintenanceWorkspace } from "@/lib/data/maintenance";
 import { MaintenanceRequestForm } from "./maintenance-request-form";
 
@@ -14,7 +16,14 @@ export const dynamic = "force-dynamic";
 export default async function NewMaintenanceRequestPage({ searchParams }: { searchParams: Promise<{ lang?: string }> }) {
   const locale = authEntryLocale((await searchParams).lang);
   const copy = maintenanceCopy[locale];
-  const workspace = await getResidentMaintenanceWorkspace();
+  const [workspace, communities] = await Promise.all([getResidentMaintenanceWorkspace(), getResidentLivingCommunityPresentations()]);
+  const tenancyIds = new Set(workspace.tenancies.map((item) => item.tenancyId));
+  const contacts = [...new Map(communities.items
+    .filter((item) => item.tenancyId && tenancyIds.has(item.tenancyId))
+    .map((item) => [item.subdomain, item])).values()];
+  // Only name a number in the emergency notice when it is unambiguous for every home on the form.
+  const phones = new Set(contacts.map((item) => item.leasingPhoneE164));
+  const propertyPhoneE164 = contacts.length && phones.size === 1 ? [...phones][0] : null;
 
   return (
     <LivingShell locale={locale} maxWidth="max-w-3xl">
@@ -51,9 +60,13 @@ export default async function NewMaintenanceRequestPage({ searchParams }: { sear
             <p className="mt-1 text-xs leading-5 text-muted-foreground">{copy.draft}</p>
           </div>
           <div className="p-5 sm:p-6">
-            <MaintenanceRequestForm locale={locale} tenancies={workspace.tenancies} disabled={workspace.mode !== "ready"} />
+            <MaintenanceRequestForm locale={locale} tenancies={workspace.tenancies} disabled={workspace.mode !== "ready"} propertyPhoneE164={propertyPhoneE164} />
           </div>
         </section>
+
+        {contacts.length
+          ? contacts.map((contact) => <PropertyContactCard key={contact.subdomain} id={`property-contact-${contact.subdomain}`} contact={contact} locale={locale} />)
+          : workspace.tenancies.length ? <PropertyContactCard locale={locale} /> : null}
       </div>
     </LivingShell>
   );
