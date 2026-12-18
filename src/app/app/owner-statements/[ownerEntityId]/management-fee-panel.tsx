@@ -115,7 +115,7 @@ export function ManagementFeePanel({ initial, organizationId, disabled }: {
     } catch (caught) { forget("post"); throw caught; }
     forget("post");
     await refresh();
-    return "Fee posted. Calculate the statement again to see it.";
+    return "Fee posted. Calculate the statement again to include it; if that period is already finalized, finalize a corrected version.";
   });
 
   const reverse = (postingId: string) => run("reverse", async () => {
@@ -126,7 +126,7 @@ export function ManagementFeePanel({ initial, organizationId, disabled }: {
     forget(`reverse:${postingId}`);
     setReversing(null); setReason("");
     await refresh();
-    return "Fee reversed. Calculate the statement again to see the change.";
+    return "Fee reversed. Calculate the statement again; if that period is already finalized, finalize a corrected version.";
   });
 
   const locked = disabled || busy !== null;

@@ -34,7 +34,7 @@ it("posts exactly the amount the person saw, then shows the posted fee", async (
   render(<ManagementFeePanel initial={base} organizationId={organizationId} disabled={false} />);
   expect(screen.getByText("8% of the property's income for each statement period.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Post $148.00 fee" }));
-  await screen.findByText("Fee posted. Calculate the statement again to see it.");
+  await screen.findByText("Fee posted. Calculate the statement again to include it; if that period is already finalized, finalize a corrected version.");
   expect(calls[0]).toEqual({ method: "POST", body: { action: "post", organizationId, periodStart: "2026-11-01", periodEnd: "2026-11-30", expectedAmountMinor: 14800 } });
   expect(screen.getByText("A fee is already posted for part of this period.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Reverse" })).toBeInTheDocument();
