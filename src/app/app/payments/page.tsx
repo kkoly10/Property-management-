@@ -162,7 +162,7 @@ export default async function PaymentsPage({ searchParams }: {
       <PageHeader
         context="Money"
         title="Payments"
-        description="Journal-derived balances, controlled receipts, provider settlement reconciliation, and exception handling in one financial workspace."
+        description="What residents owe, the payments you've received, and online payouts that need a check, all in one place."
         actions={
           <Button asChild>
             <Link href="/app/payments/record">
@@ -184,8 +184,8 @@ export default async function PaymentsPage({ searchParams }: {
       {workspace.mode === "error" ? (
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
-          <AlertTitle>Payments unavailable</AlertTitle>
-          <AlertDescription>Refresh and try again. Request {workspace.requestId}.</AlertDescription>
+          <AlertTitle>We couldn&apos;t load your payments</AlertTitle>
+          <AlertDescription>Refresh the page to try again.</AlertDescription>
         </Alert>
       ) : null}
 
@@ -195,7 +195,7 @@ export default async function PaymentsPage({ searchParams }: {
 
       <WorkspacePanel
         title="Recent payments"
-        description="Successful receipts are immutable; reconciliation remains a separate control."
+        description="A recorded payment can't be edited. To fix a mistake, reverse it and record it again."
         bodyClassName="p-0"
       >
         <div id="recent-payments" className="space-y-3 border-b px-5 py-4 scroll-mt-24 sm:px-6">
@@ -348,7 +348,7 @@ export default async function PaymentsPage({ searchParams }: {
           <EmptyState
             icon={WalletCards}
             title="No payments recorded"
-            description="Record an externally received payment against an open charge."
+            description="Record a payment you received outside Crecy, such as cash or a check, against rent that's due."
             action={<Button asChild variant="outline" size="sm"><Link href="/app/payments/record">Record payment</Link></Button>}
           />
         )}
@@ -361,7 +361,7 @@ export default async function PaymentsPage({ searchParams }: {
       <section id="settlement-reconciliation" aria-label="Settlement reconciliation" className="grid scroll-mt-24 gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)]">
         <WorkspacePanel
           title="Provider settlements"
-          description="Paid provider batches post only when imported items and gross, fee, and net totals reconcile."
+          description="Online payouts to your bank. A payout is added to your books only when its payments, fees and total all match."
           bodyClassName="p-0"
         >
           {settlements.total === null ? <EmptyState icon={CircleAlert} title="Provider settlements unavailable"
@@ -424,7 +424,7 @@ export default async function PaymentsPage({ searchParams }: {
 
         <WorkspacePanel
           title="Exception queue"
-          description="Mismatches remain open until an operator records an explicit resolution."
+          description="Payouts that don't match. Each one stays here until someone on your team decides how to resolve it."
           actions={exceptions.total === null ? null : <Badge variant={exceptions.total ? "warning" : "neutral"}>{exceptions.total} open</Badge>}
           bodyClassName="p-0"
         >

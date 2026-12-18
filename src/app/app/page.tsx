@@ -303,7 +303,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" className="h-5 w-5" />
           <AlertTitle>{copy.unavailable}</AlertTitle>
-          <AlertDescription>{copy.retry} {dashboard.requestId ? `${copy.request} ${dashboard.requestId}.` : null}</AlertDescription>
+          <AlertDescription>{copy.retry}</AlertDescription>
         </Alert>
       ) : null}
 
