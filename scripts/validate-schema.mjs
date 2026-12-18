@@ -6980,6 +6980,7 @@ async function validateRecurringCharges() {
     "20261218170000_owner_approval_limit_setting.sql",
     "20261218180000_rent_roll_and_receivable_aging.sql",
     "20261218190000_property_management_fees.sql",
+    "20261218190100_enable_rls_on_management_fee_tables.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }

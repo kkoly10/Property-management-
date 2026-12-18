@@ -38,6 +38,10 @@ export async function validateManagementFees(db, {
     await db.query(`update public.ownership_interests set effective_from='2026-09-01'
       where property_id=$1 and owner_entity_id not in ($2,$3) and effective_from<='2026-08-31'
         and coalesce(effective_to,'9999-12-31')>='2026-09-01'`, [propertyId, ownerEntityA, ownerEntityB]);
+    const locked = (await db.query(`select count(*)::int as n from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='private' and c.relname in ('management_fee_policies','management_fee_postings') and c.relrowsecurity
+        and not has_table_privilege('authenticated',c.oid,'SELECT') and not has_table_privilege('anon',c.oid,'SELECT')`)).rows[0].n;
+    assert(locked === 2, "The management fee tables are readable by a browser role or lack row-level security.");
     const empty = await read("2026-08-01", "2026-08-31");
     assert(empty.policy === null && empty.quote.postable === false && empty.quote.blockedReason === "no_policy" && empty.canManage,
       "A property with no fee policy offered a fee to post.");
