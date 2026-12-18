@@ -80,7 +80,7 @@ export function AppShell({
 
         <div className="border-t px-3 py-3">
           <div className="space-y-0.5">
-            <UtilityLink href="/settings/payments" label="Settings" icon={Settings} />
+            <UtilityLink href="/settings" label="Settings" icon={Settings} />
             {showSubscription && <UtilityLink href="/settings/billing" label="Subscription" icon={CreditCard} />}
             <UtilityLink href="/settings/team" label="Team access" icon={UsersRound} />
             <UtilityLink href="/settings/notifications?returnTo=/app" label="Notifications" icon={Bell} />

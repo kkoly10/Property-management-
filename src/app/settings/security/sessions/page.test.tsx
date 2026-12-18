@@ -58,5 +58,5 @@ it("uses a local fallback for an external return and retains the existing Englis
   render(await MfaSettingsPage({ searchParams: Promise.resolve({}) }));
   expect(screen.getByRole("main")).toHaveAttribute("lang", "en-US");
   expect(screen.getByRole("status")).toHaveAttribute("data-challenge", "false");
-  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/settings/payments");
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/settings");
 });

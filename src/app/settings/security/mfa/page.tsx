@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function MfaSettingsPage({ searchParams }: { searchParams: Promise<{ returnTo?: string; lang?: string | string[] }> }) {
   const query = await searchParams;
-  const returnTo = safeRedirectPath(query.returnTo, "/settings/payments");
+  const returnTo = safeRedirectPath(query.returnTo, "/settings");
   const requireChallenge = new URL(returnTo, "https://crecy.invalid").pathname === SESSION_SETTINGS_PATH;
   const configured = Boolean(getPublicSupabaseConfig());
   const locale = securitySettingsLocale(query.lang, returnTo);

@@ -125,7 +125,7 @@ export default async function OrganizationClosurePage({
 
   return <main className="min-h-screen gutter-5 py-5 lg:gutter-8 lg:py-10">
     <div className="mx-auto max-w-4xl space-y-6">
-      <Button variant="ghost" asChild><Link href="/settings/payments"><ArrowLeft className="h-4 w-4" />Back to settings</Link></Button>
+      <Button variant="ghost" asChild><Link href="/settings"><ArrowLeft className="h-4 w-4" />Back to settings</Link></Button>
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Organization closure readiness</h1>
         {"workspaceName" in workspace && <p className="mt-2 text-muted-foreground">{workspace.workspaceName}</p>}
