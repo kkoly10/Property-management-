@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bell, FileText, MessageSquareText } from "lucide-react";
 import { Wordmark } from "@/components/brand/wordmark";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { SurfaceTheme } from "@/components/crecy/surface-theme";
 import { OwnerNavigation } from "@/components/owner/owner-navigation";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
@@ -80,6 +81,7 @@ export function OwnerShell({
                 <Link href={portalHref("/owner/preferences", chromeLocale)} aria-label={copy.preferences} className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-9 sm:w-9">
                   <Bell aria-hidden="true" className="h-[1.05rem] w-[1.05rem]" />
                 </Link>
+                <SignOutButton compact locale={chromeLocale} />
               </div>
             </div>
           </header>
