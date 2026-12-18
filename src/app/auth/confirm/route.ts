@@ -4,6 +4,8 @@ import { isPlausibleTokenHash } from "@/lib/auth/invitation-link";
 import { authEntryPath, authEntryQueryLocale, isDirectSignupRetryPath, onboardingEntryPath, recoverySetupPath } from "@/lib/auth/entry-locale";
 import { isPasswordRecoveryProof, passwordRecoveryCookieOptions, PASSWORD_RECOVERY_COOKIES, PASSWORD_RECOVERY_TTL_SECONDS } from "@/lib/auth/password-recovery";
 import { safeRedirectPath } from "@/lib/auth/redirect";
+import { relationshipInvitationPath } from "@/lib/auth/relationship-invitation-path";
+import { staffInvitationPath } from "@/lib/auth/staff-invitation-path";
 import { classifyHost } from "@/lib/runtime/host";
 import { signupResumeFrom } from "@/lib/marketing/acquisition";
 
@@ -73,6 +75,22 @@ function confirmationOrigin(request: NextRequest): string {
   return resolved.origin;
 }
 
+/**
+ * Where a failed invitation sign-in goes. The emailed one-time sign-in expires after 24 hours (or
+ * once used), but the invitation behind it lasts longer, so a failure must keep the invitation token
+ * instead of dropping the recipient on a bare sign-in page with nothing to accept. Resident and owner
+ * invitations reopen their acceptance page, which offers sign-in; staff invitations go to sign-in with
+ * the acceptance page as `next`. Every rejection for the same link still lands in one place.
+ */
+function invitationFailurePath(next: string, origin: string, locale: Parameters<typeof relationshipInvitationPath>[1]): string | null {
+  const target = new URL(next, origin);
+  const token = target.searchParams.get("token") ?? "";
+  if (!/^[A-Za-z0-9_-]{1,512}$/.test(token)) return null;
+  if (target.pathname === "/invitations/accept") return `${relationshipInvitationPath(token, locale)}&link_expired=1`;
+  if (target.pathname === "/settings/team/accept") return authEntryPath("/login", locale, { auth_error: "1", next: staffInvitationPath(token, locale) });
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams;
   const tokenHash = search.get("token_hash");
@@ -93,7 +111,8 @@ export async function GET(request: NextRequest) {
     const host = classifyHost(request.nextUrl.host).kind;
     if (host === "app" || host === "development") failureUrl.searchParams.set("signup_retry", "1");
   }
-  const failure = privateRedirect(failureUrl);
+  const invitationFailure = invitationFailurePath(next, origin, locale);
+  const failure = privateRedirect(invitationFailure ? new URL(invitationFailure, origin) : failureUrl);
 
   if (!isEmailOtpType(type) || !isPlausibleTokenHash(tokenHash)) return failure;
   if (recoveryHost) {

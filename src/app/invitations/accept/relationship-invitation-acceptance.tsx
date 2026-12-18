@@ -12,8 +12,10 @@ import { invitationAcceptError, invitationCopy } from "./invitation-copy";
 
 type Result = { redirectSurface?: "crecy_living" | "crecy_owner" };
 
-export function RelationshipInvitationAcceptance({ token, signedIn, locale }: {
+export function RelationshipInvitationAcceptance({ token, signedIn, linkExpired = false, locale }: {
   token: string | null; signedIn: boolean; locale: AuthEntryLocale;
+  /** Set by /auth/confirm when the emailed one-time sign-in could not be redeemed. */
+  linkExpired?: boolean;
 }) {
   const router = useRouter();
   const copy = invitationCopy[locale];
@@ -50,7 +52,7 @@ export function RelationshipInvitationAcceptance({ token, signedIn, locale }: {
     const next = relationshipInvitationPath(token, locale);
     return (
       <div className="space-y-4">
-        <Alert variant="info"><LogIn className="h-5 w-5" /><AlertDescription>{copy.signInDetail}</AlertDescription></Alert>
+        <Alert variant={linkExpired ? "warning" : "info"}><LogIn className="h-5 w-5" /><AlertDescription>{linkExpired ? copy.linkExpired : copy.signInDetail}</AlertDescription></Alert>
         <Button asChild><Link href={authEntryPath("/login", locale, { next })}>{copy.signIn}</Link></Button>
       </div>
     );

@@ -36,6 +36,17 @@ it("opens a Spanish sign-in handoff with the same token and same-origin acceptan
   expect(screen.queryByRole("button", { name: "Aceptar invitación" })).not.toBeInTheDocument();
 });
 
+it.each([
+  { lang: "en-US", text: /Your sign-in link has expired or was already used/, signIn: "Sign in to continue" },
+  { lang: "es-MX", text: /Tu enlace de inicio de sesión venció o ya se usó/, signIn: "Iniciar sesión para continuar" },
+])("explains an expired emailed sign-in and keeps the invitation in $lang", async ({ lang, text, signIn }) => {
+  await open({ token, lang, link_expired: "1" });
+
+  expect(screen.getByRole("alert")).toHaveTextContent(text);
+  const login = new URL(screen.getByRole("link", { name: signIn }).getAttribute("href")!, "https://crecyliving.com");
+  expect(login.searchParams.get("next")).toContain(`/invitations/accept?token=${token}`);
+});
+
 it.each([{ lang: undefined }, { lang: "es" }, { lang: ["es-MX", "en-US"] }])("retains the English path for presentation language $lang", async ({ lang }) => {
   await open({ token, lang });
 

@@ -86,7 +86,11 @@ export type EmailChrome = {
   managePreferences: string;
   /** Shown when a message carries no explicit security note. */
   ignoreIfUnexpected: string;
-  expiresIn72Hours: string;
+  /**
+   * The emailed sign-in link is a Supabase one-time token, which expires after 24 hours even though the
+   * invitation itself lasts longer. The email states the shorter limit: it is the one the reader hits.
+   */
+  invitationLinkExpiry: string;
   /** Column heading style labels used in the detail block. */
   organizationLabel: string;
   roleLabel: string;
@@ -100,7 +104,7 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Sent by {brand}.",
     managePreferences: "Manage email preferences",
     ignoreIfUnexpected: "If you were not expecting this message, you can ignore it. Nothing happens until you open the link above.",
-    expiresIn72Hours: "This invitation link expires 72 hours after it was sent.",
+    invitationLinkExpiry: "This invitation link expires 24 hours after it was sent.",
     organizationLabel: "Organization",
     roleLabel: "Role",
     expiresLabel: "Expires",
@@ -111,7 +115,7 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Enviado por {brand}.",
     managePreferences: "Administrar preferencias de correo",
     ignoreIfUnexpected: "Si no esperabas este mensaje, puedes ignorarlo. No ocurre nada hasta que abras el enlace de arriba.",
-    expiresIn72Hours: "Este enlace de invitación vence 72 horas después de su envío.",
+    invitationLinkExpiry: "Este enlace de invitación vence 24 horas después de su envío.",
     organizationLabel: "Organización",
     roleLabel: "Función",
     expiresLabel: "Vence",
@@ -122,7 +126,7 @@ export const EMAIL_CHROME: Record<NotificationLanguage, EmailChrome> = {
     sentBy: "Envoyé par {brand}.",
     managePreferences: "Gérer les préférences d'e-mail",
     ignoreIfUnexpected: "Si vous n'attendiez pas ce message, vous pouvez l'ignorer. Rien ne se passe tant que vous n'ouvrez pas le lien ci-dessus.",
-    expiresIn72Hours: "Ce lien d'invitation expire 72 heures après son envoi.",
+    invitationLinkExpiry: "Ce lien d'invitation expire 24 heures après son envoi.",
     organizationLabel: "Organisation",
     roleLabel: "Rôle",
     expiresLabel: "Expire le",
