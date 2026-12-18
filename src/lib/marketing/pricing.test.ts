@@ -84,6 +84,11 @@ describe("the entitlement comparison", () => {
     }
   });
 
+  it("does not advertise maintenance automations or branding tiers that do not exist", () => {
+    const cells = ENTITLEMENTS.flatMap((row) => [row.capability, ...Object.values(row.values)]).join(" | ");
+    expect(cells).not.toMatch(/automation|co-branded|branding/i);
+  });
+
   it("never says 'unlimited' without the spec's own qualification", () => {
     // File 11 §7 names bare "unlimited" as a claim the images got wrong.
     for (const row of ENTITLEMENTS) {

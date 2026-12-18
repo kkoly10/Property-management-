@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Wordmark } from "@/components/brand/wordmark";
 import { LEGAL_ROUTES, MARKETING_NAV_LINKS } from "@/lib/marketing/navigation";
+import { SUPPORT_EMAIL } from "@/lib/marketing/pricing";
 import { MarketingAccountLink } from "./marketing-account-link";
 
 /**
@@ -45,6 +46,11 @@ export function SiteFooter() {
                   <Link href={route.href} className="text-sm text-muted-foreground hover:text-foreground">{route.label}</Link>
                 </li>
               ))}
+              <li>
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-sm text-muted-foreground hover:text-foreground">
+                  Email {SUPPORT_EMAIL}
+                </a>
+              </li>
             </ul>
           </nav>
         </div>

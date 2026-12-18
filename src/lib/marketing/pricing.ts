@@ -93,6 +93,15 @@ export const CUSTOM_AGREEMENT_UNITS = 500;
 export const GROWTH_TRIAL_COPY = `${GROWTH_TRIAL_DAYS}-day Growth trial, no card required`;
 
 /**
+ * What happens when the trial ends, as the billing guards enforce it: nothing converts or charges on its
+ * own, records stay, and only growth (new properties, units or staff seats) waits for a plan choice.
+ */
+export const GROWTH_TRIAL_END_COPY = `When the ${GROWTH_TRIAL_DAYS}-day trial ends, nothing is charged and nothing is deleted; adding properties, units or staff pauses until you choose the Free plan (one active unit) or a paid plan.`;
+
+/** The support inbox Crecy's operator and owner mail already uses as its default Reply-To (src/lib/notifications/sender.ts). */
+export const SUPPORT_EMAIL = "support@crecyos.com";
+
+/**
  * Format a minor-unit price the way the spec writes it: whole units where the amount is whole, which
  * every listed price is. Money is never converted at runtime — file 11 §1: localized price books, not
  * runtime FX.
@@ -117,6 +126,10 @@ export type EntitlementRow = { capability: string; values: Record<PlanCode, stri
 /**
  * The comparison table, transcribed from file 11 §3. Every cell is the spec's own wording; nothing is
  * upgraded, softened, or invented, and nothing that file 18 prohibits appears here.
+ *
+ * Two deliberate departures from file 11: Growth maintenance reads "Full", not "Full + automations",
+ * and the Branding row is left out. Neither maintenance automations nor co-branded or advanced branding
+ * exists in the product, so listing them would advertise something a customer cannot use.
  */
 export const ENTITLEMENTS: EntitlementRow[] = [
   { capability: "Active units", values: { free: "1", starter: "10", growth: "50", pro: "150 + metered" } },
@@ -124,7 +137,7 @@ export const ENTITLEMENTS: EntitlementRow[] = [
   { capability: "Resident portal", values: { free: "Yes", starter: "Yes", growth: "Yes", pro: "Yes" } },
   { capability: "Online payments", values: { free: "After verification", starter: "Yes", growth: "Yes", pro: "Yes" } },
   { capability: "Manual payment recording", values: { free: "Yes", starter: "Yes", growth: "Yes", pro: "Yes" } },
-  { capability: "Maintenance requests", values: { free: "Basic", starter: "Full", growth: "Full + automations", pro: "Full + advanced controls" } },
+  { capability: "Maintenance requests", values: { free: "Basic", starter: "Full", growth: "Full", pro: "Full + advanced controls" } },
   { capability: "Documents", values: { free: "1 GB", starter: "5 GB", growth: "25 GB", pro: "100 GB" } },
   { capability: "Existing lease upload", values: { free: "Yes", starter: "Yes", growth: "Yes", pro: "Yes" } },
   { capability: "Bulk import wizard", values: { free: "No", starter: "Basic CSV", growth: "Full import + mapping", pro: "Full + assisted migration" } },
@@ -133,7 +146,6 @@ export const ENTITLEMENTS: EntitlementRow[] = [
   { capability: "Owner portal", values: { free: "No", starter: "No", growth: "Standard", pro: "Advanced" } },
   { capability: "Ownership interests", values: { free: "No", starter: "No", growth: "Basic", pro: "Advanced / multiple interests" } },
   { capability: "Owner approvals", values: { free: "No", starter: "No", growth: "Basic", pro: "Thresholds and workflows" } },
-  { capability: "Branding", values: { free: "Crecy", starter: "Crecy", growth: "Co-branded", pro: "Advanced branding" } },
   { capability: "Support", values: { free: "Community / email", starter: "Email", growth: "Priority email", pro: "Priority + implementation assistance" } },
 ];
 
