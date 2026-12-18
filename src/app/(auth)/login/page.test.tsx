@@ -19,7 +19,8 @@ describe("unpriced signup confirmation recovery", () => {
     expect(screen.getByText("Usa el correo electrónico que ingresaste al registrarte.")).toBeVisible();
     expect(container.querySelector('input[name="next"]')).toHaveValue(next);
     const english = screen.getByRole("link", { name: "English" });
-    expect(english).toHaveAttribute("href", `/login?${new URLSearchParams({ next, auth_error: "1", signup_retry: "1" })}`);
+    // English is explicit, so the remembered Spanish choice (crecy_lang) is forgotten rather than restored.
+    expect(english).toHaveAttribute("href", `/login?${new URLSearchParams({ next, auth_error: "1", signup_retry: "1", lang: "en-US" })}`);
     expect(requestSignInLinkAction).not.toHaveBeenCalled();
   });
 

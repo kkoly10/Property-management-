@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { authEntryLocale, authEntryPath, authEntryQueryLocale, onboardingEntryPath, pricingReviewPath, professionalSignupSignInPath, signupSignInNext } from "./entry-locale";
+import {
+  authEntryLocale, authEntryPath, authEntryQueryLocale, authLanguageSwitchPath, entryLocaleToRemember, onboardingEntryPath, pricingReviewPath,
+  professionalSignupSignInPath, rememberedEntryLocalePath, resolveEntryLocale, signupSignInNext,
+} from "./entry-locale";
 
 describe("account entry locale continuity", () => {
   it("keeps only allowed language and navigation parameters", () => {
@@ -71,5 +74,56 @@ describe("account entry locale continuity", () => {
       plain.replace("property_manager", "self_managing"), "/onboarding/organization?path=property_manager&entry=sign-in",
     ]) expect(onboardingEntryPath(next, "es-MX")).not.toContain("entry=");
     expect(onboardingEntryPath(`https://outside.invalid${plain}`, "es-MX")).toBeNull();
+  });
+});
+
+describe("the remembered language choice", () => {
+  const query = (value: string) => new URLSearchParams(value);
+
+  it("resolves an explicit lang first, then the remembered choice, then English", () => {
+    expect(resolveEntryLocale(query("lang=es-MX"), undefined)).toBe("es-MX");
+    expect(resolveEntryLocale(query("lang=en-US"), "es-MX")).toBe("en-US");
+    // An explicit but unusable lang still wins over the cookie, and resolves to English like it always has.
+    expect(resolveEntryLocale(query("lang=fr"), "es-MX")).toBe("en-US");
+    expect(resolveEntryLocale(query("lang=es-MX&lang=es-MX"), "es-MX")).toBe("en-US");
+    expect(resolveEntryLocale(query("lang="), "es-MX")).toBe("en-US");
+    expect(resolveEntryLocale(query("country=CA"), "es-MX")).toBe("es-MX");
+    expect(resolveEntryLocale(query(""), undefined)).toBe("en-US");
+    expect(resolveEntryLocale(query(""), "en-US")).toBe("en-US");
+    expect(resolveEntryLocale(query(""), "fr")).toBe("en-US");
+  });
+
+  it("remembers only a change the request states explicitly", () => {
+    expect(entryLocaleToRemember(query("lang=es-MX"), undefined)).toBe("es-MX");
+    expect(entryLocaleToRemember(query("lang=es-MX"), "es-MX")).toBeNull();
+    expect(entryLocaleToRemember(query("lang=en-US"), "es-MX")).toBe("en-US");
+    expect(entryLocaleToRemember(query("lang=es-MX&lang=en-US"), "es-MX")).toBe("en-US");
+    expect(entryLocaleToRemember(query("lang=en-US"), undefined)).toBeNull();
+    expect(entryLocaleToRemember(query("country=CA"), "es-MX")).toBeNull();
+    expect(entryLocaleToRemember(query("country=CA"), undefined)).toBeNull();
+  });
+
+  it("puts the remembered Spanish back only on entry pages that arrived without lang", () => {
+    for (const path of ["/pricing", "/landlords", "/login", "/signup", "/forgot-password", "/reset-password"]) {
+      expect(rememberedEntryLocalePath(path, query(""), "es-MX")).toBe(`${path}?lang=es-MX`);
+    }
+    expect(rememberedEntryLocalePath("/signup", query("path=self_managing&plan=pro"), "es-MX"))
+      .toBe("/signup?path=self_managing&plan=pro&lang=es-MX");
+    expect(rememberedEntryLocalePath("/login", query("next=%2Fapp"), "es-MX")).toBe("/login?next=%2Fapp&lang=es-MX");
+    expect(rememberedEntryLocalePath("/login", query("lang=en-US"), "es-MX")).toBeNull();
+    expect(rememberedEntryLocalePath("/login", query("lang=es-MX"), "es-MX")).toBeNull();
+    expect(rememberedEntryLocalePath("/login", query(""), undefined)).toBeNull();
+    expect(rememberedEntryLocalePath("/login", query(""), "en-US")).toBeNull();
+    for (const path of ["/", "/product", "/home", "/app", "/pricing/extra", "/api/v1/rental-applications", "/auth/confirm"]) {
+      expect(rememberedEntryLocalePath(path, query(""), "es-MX")).toBeNull();
+    }
+  });
+
+  it("switches to English explicitly so the remembered Spanish does not come back", () => {
+    expect(authLanguageSwitchPath("/login", "en-US")).toBe("/login?lang=en-US");
+    expect(authLanguageSwitchPath("/login", "en-US", { next: "/app" })).toBe("/login?next=%2Fapp&lang=en-US");
+    expect(authLanguageSwitchPath("/login", "es-MX", { next: "/app" })).toBe(authEntryPath("/login", "es-MX", { next: "/app" }));
+    expect(authLanguageSwitchPath("/signup", "en-US", { signup: { path: "self_managing", pricing: null } }))
+      .toBe("/signup?path=self_managing&lang=en-US");
   });
 });
