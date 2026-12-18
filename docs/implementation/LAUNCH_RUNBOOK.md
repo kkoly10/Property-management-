@@ -60,6 +60,27 @@ data, that is the first thing to check.
 | `SUPABASE_AUTH_HOOK_SECRET` | **Copy it from Supabase → Authentication → Hooks**, which generates it. Do NOT invent one — see *Transactional email* below for the format, which is not a plain random string | The Send Email Auth Hook answers **500**. Harmless while the hook is disabled; stops all authentication mail once it is enabled |
 | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` | Stripe dashboard → API keys (`sk_test_…`), and Developers → Webhooks → your endpoint → signing secret (`whsec_…`) | Payment routes report 503; manual payment recording still works |
 
+### Stripe webhook endpoint
+
+Create one endpoint per Stripe environment (sandbox, then live) at
+`https://app.crecyos.com/api/internal/providers/stripe/webhook`, listening to **events on Connected
+accounts** (rent is charged on each landlord's own Stripe account, so platform-account events never
+carry a resident payment). Subscribe to all of these:
+
+- `payment_intent.processing`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`
+- `checkout.session.completed`, `checkout.session.async_payment_failed`, `checkout.session.expired`
+- `refund.created`, `refund.updated`, `refund.failed`
+- `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`
+- `payout.created`, `payout.updated`, `payout.paid`, `payout.failed`
+
+The `payment_intent.*` events are the ones that post cash. Crecy deliberately ignores
+`checkout.session.completed` for card payments and records the money only on
+`payment_intent.succeeded`. An endpoint without the `payment_intent.*` events leaves every online
+payment `pending` with its charge reserved; it fails quietly, because Stripe reports the events it
+did send as delivered. This happened in the 2026-12-18 sandbox walkthrough. To recover, add the
+events and resend each missed `payment_intent.succeeded` from the Stripe dashboard (or
+`stripe events resend <evt> --webhook-endpoint <we_…> --account <acct_…>`). Replays are idempotent.
+
 ### Optional
 
 `STAFF_INVITATION_TOKEN_SECRET` and `RELATIONSHIP_INVITATION_TOKEN_SECRET` are dedicated HMAC secrets
