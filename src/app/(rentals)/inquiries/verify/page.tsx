@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { InquiryVerification } from "./verification";
 
 export const metadata: Metadata = {
-  title: "Verify your rental question · Crecy",
+  title: "Verify your rental question",
   description: "Verify the email address used for a rental inquiry.",
   robots: { index: false, follow: false, noarchive: true },
 };

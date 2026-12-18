@@ -29,10 +29,12 @@ function localDateAfterDays(timeZone: string, dayOffset: number) {
 
 export async function generateMetadata({ params }: { params: Promise<{ publicId: string }> }): Promise<Metadata> {
   const { publicId } = await params;
-  if (!z.uuid().safeParse(publicId).success) return { title: "Rental listing · Crecy", robots: { index: false, follow: false } };
+  // The root layout's title template already appends "· Crecy", so titles here name the page only.
+  // A listing keeps its "Crecy Rentals" brand by opting out of the template with `absolute`.
+  if (!z.uuid().safeParse(publicId).success) return { title: "Rental listing", robots: { index: false, follow: false } };
   const listing = await getPublicRentalListing(publicId);
   return {
-    title: listing ? `${listing.title} · Crecy Rentals` : "Rental listing · Crecy",
+    title: listing ? { absolute: `${listing.title} · Crecy Rentals` } : "Rental listing",
     description: listing?.summary.slice(0, 160),
     robots: { index: false, follow: false, noarchive: true },
   };

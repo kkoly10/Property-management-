@@ -9,7 +9,7 @@ import { evidenceReferenceSchema } from "@/lib/validation/rental-evidence";
 import { ApplicationEvidence } from "./application-evidence";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Private application documents · Crecy", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Private application documents", robots: { index: false, follow: false } };
 
 export default async function ApplicationEvidencePage({ searchParams }: { searchParams: Promise<{ ref?: string }> }) {
   if (!rentalEvidenceEnabled()) notFound();

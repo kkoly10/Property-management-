@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ApplicationVerification } from "./verification";
 
 export const metadata: Metadata = {
-  title: "Verify your rental application · Crecy",
+  title: "Verify your rental application",
   description: "Verify the email address associated with your rental application.",
   robots: { index: false, follow: false, noarchive: true },
 };

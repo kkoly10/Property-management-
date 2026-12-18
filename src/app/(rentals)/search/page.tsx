@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: "Find rentals · Crecy",
+  title: "Find rentals",
   description: "Browse rental listings that landlords have explicitly added to Crecy discovery.",
   robots: { index: false, follow: true, noarchive: true },
 };
