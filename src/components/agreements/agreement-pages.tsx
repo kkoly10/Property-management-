@@ -219,7 +219,7 @@ export async function AgreementDetail({ surface, agreementId, locale = "en-US" }
         : filing.documentId ? <>
           <p className="text-sm text-muted-foreground">{filing.applicationId
             ? "Continue the linked setup and review the signed PDF and confirmed terms."
-            : "Review this filed agreement in tenancy setup. Enter the verified signing addresses for the responsible renters."}</p>
+            : "Review this filed agreement in tenancy setup. The renters who signed are filled in for you; add the lease dates and rent."}</p>
           {filing.applicationId ? filing.applicationSetupId ? (
             <Button asChild><Link href={`/app/rentals/${filing.unitId}/setup?setupId=${filing.applicationSetupId}`}>Continue application lease setup</Link></Button>
           ) : <p className="text-sm">The original application lease setup is unavailable to this account.</p>
