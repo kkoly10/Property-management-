@@ -119,12 +119,12 @@ export default async function OwnerDocumentsPage({ searchParams }: {
                       ) : null}
                       {signed ? (
                         <Button asChild size="sm" variant="secondary" className="w-full sm:w-auto">
-                          <Link href={`/documents/${item.deliveryId}/certificate`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />{copy.certificate}</Link>
+                          <Link href={`/documents/${item.deliveryId}/certificate?from=owner`}><BadgeCheck aria-hidden="true" className="h-4 w-4" />{copy.certificate}</Link>
                         </Button>
                       ) : (
                         <>
                           {item.signable ? <Button asChild size="sm" className="w-full sm:w-auto">
-                            <Link href={`/documents/${item.deliveryId}/sign`}><PenLine aria-hidden="true" className="h-4 w-4" />{copy.sign}</Link>
+                            <Link href={`/documents/${item.deliveryId}/sign?from=owner`}><PenLine aria-hidden="true" className="h-4 w-4" />{copy.sign}</Link>
                           </Button> : null}
                           <DocumentAcknowledgeForm
                             deliveryId={item.deliveryId}

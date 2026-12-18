@@ -24,15 +24,20 @@ function Row({ label, children, mono }: { label: string; children: React.ReactNo
   </div>;
 }
 
-export default async function SignatureCertificatePage({ params }: { params: Promise<{ deliveryId: string }> }) {
-  const { deliveryId } = await params;
+export default async function SignatureCertificatePage({ params, searchParams }: {
+  params: Promise<{ deliveryId: string }>;
+  searchParams?: Promise<{ from?: string | string[] }>;
+}) {
+  const [{ deliveryId }, query] = await Promise.all([params, searchParams ?? Promise.resolve({ from: undefined })]);
+  // Owners opened this from the owner document register; Back returns them there.
+  const backHref = query.from === "owner" ? "/owner/documents" : "/documents";
   const state = await getSignatureCertificate(deliveryId);
 
   return <div className="min-h-screen bg-[#f6f8fb] pb-24 print:bg-white">
     <header className="border-b bg-white print:hidden"><div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5"><Wordmark /><Badge variant="info">Secure signing</Badge></div></header>
     <main className="mx-auto max-w-3xl space-y-5 p-5 sm:py-8">
       <div className="flex items-center justify-between print:hidden">
-        <Button asChild variant="ghost" size="sm"><Link href="/documents"><ArrowLeft className="h-4 w-4" />Documents</Link></Button>
+        <Button asChild variant="ghost" size="sm"><Link href={backHref}><ArrowLeft className="h-4 w-4" />Documents</Link></Button>
         {state.mode === "ready" || state.mode === "setup" ? <PrintButton /> : null}
       </div>
 

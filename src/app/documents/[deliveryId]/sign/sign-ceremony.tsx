@@ -20,6 +20,7 @@ export function SignCeremony({
   versionNumber,
   esignConsent,
   disabled,
+  certificateHref,
 }: {
   deliveryId: string;
   organizationId: string;
@@ -29,6 +30,8 @@ export function SignCeremony({
   versionNumber: number | null;
   esignConsent: EsignConsentSummary | null;
   disabled: boolean;
+  /** Where to go once signed; keeps owners in the owner portal. */
+  certificateHref?: string;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -72,7 +75,7 @@ export function SignCeremony({
         throw new Error(body.error ?? "Your signature could not be recorded.");
       }
       if (!body.signatureId) throw new Error("The signing result could not be confirmed. Retry to check the result.");
-      router.replace(`/documents/${deliveryId}/certificate`);
+      router.replace(certificateHref ?? `/documents/${deliveryId}/certificate`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Your signature could not be recorded.");
