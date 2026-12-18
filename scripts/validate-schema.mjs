@@ -928,6 +928,195 @@ async function validateOwnerPropertyOccupancy(db, { organizationId, propertyId, 
   await db.exec("reset role");
 }
 
+/**
+ * Owners open the evidence files on an approval request addressed to their owner entity -- and nothing
+ * else. Every refusal must be the same not-found error. Runs inside a rolled-back transaction so the
+ * documents, versions and ownership changes it makes never reach later assertions.
+ */
+async function validateOwnerApprovalEvidence(db, {
+  organizationId, propertyId, otherOrganizationId, otherPropertyId, admin, resident, coordinator,
+  ownerA, ownerB, ownerEntityA, ownerEntityB, approvalA, approvalB, evidenceDocumentId, workOrderId, otherWorkOrderId,
+}) {
+  const notFound = "OWNER_APPROVAL_EVIDENCE_NOT_FOUND";
+  const actAs = (who) => db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${who}'; set request.jwt.claim.aal='aal1'`);
+  const open = async (who, approvalId, documentId) => {
+    await actAs(who);
+    const result = (await db.query("select public.get_owner_approval_evidence_file($1,$2) as result", [approvalId, documentId])).rows[0].result;
+    await db.exec("reset role");
+    return result;
+  };
+  const detail = async (who, approvalId) => {
+    await actAs(who);
+    const result = (await db.query("select public.get_owner_approval_detail($1) as result", [approvalId])).rows[0].result;
+    await db.exec("reset role");
+    return result;
+  };
+  // A raised error aborts the surrounding transaction, so each refusal runs inside its own savepoint.
+  let refusals = 0;
+  const refused = async (label, who, approvalId, documentId) => {
+    await db.exec("reset role; savepoint owner_evidence_refusal");
+    try {
+      await expectDatabaseError(() => open(who, approvalId, documentId), notFound);
+    } catch (error) {
+      throw new Error(`${label}: ${error.message}`);
+    } finally {
+      await db.exec("rollback to savepoint owner_evidence_refusal; release savepoint owner_evidence_refusal; reset role");
+    }
+    refusals += 1;
+  };
+  const evidenceOf = async (who, approvalId, documentId) =>
+    (await detail(who, approvalId)).evidence.find((file) => file.documentId === documentId);
+  const currentVersion = async (documentId) => (await db.query(`select d.title,dv.id,dv.original_filename,dv.mime_type,
+      dv.storage_bucket,dv.storage_path,dv.size_bytes::integer as size_bytes
+    from public.documents d join public.document_versions dv on dv.document_id=d.id and dv.organization_id=d.organization_id
+    where d.id=$1 order by dv.version_number desc limit 1`, [documentId])).rows[0];
+  const addEvidence = (documentId, versionId, organization, property, uploadStatus, attachTo) => db.exec(`
+    insert into public.documents(id,organization_id,property_id,document_type,title,status)
+      values ('${documentId}','${organization}','${property}','work_order_evidence','Synthetic evidence ${documentId.slice(-4)}','active');
+    insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+      mime_type,size_bytes,sha256_hex,original_filename,upload_status)
+      values ('${versionId}','${organization}','${documentId}',1,'private-documents',
+        'organizations/${organization}/work_order/${attachTo ?? documentId}/${versionId}/evidence.pdf',
+        'application/pdf',2048,'${"a".repeat(64)}','evidence-${documentId.slice(-4)}.pdf','${uploadStatus}');
+    ${attachTo ? `insert into private.work_order_evidence(organization_id,work_order_id,document_id)
+      values ('${organization}','${attachTo}','${documentId}');` : ""}`);
+
+  await db.exec("reset role; begin");
+  try {
+    // The owner the request is addressed to receives exactly the current clean version's coordinates.
+    const expected = await currentVersion(evidenceDocumentId);
+    const file = await open(ownerA, approvalA, evidenceDocumentId);
+    assert(JSON.stringify(Object.keys(file).sort())
+      === JSON.stringify(["documentId", "fileName", "mimeType", "storageBucket", "storagePath", "versionId"]),
+    "The evidence release returned fields beyond the file's storage coordinates.");
+    assert(file.documentId === evidenceDocumentId && file.versionId === expected.id && file.storageBucket === expected.storage_bucket
+      && file.storagePath === expected.storage_path && file.fileName === expected.original_filename && file.mimeType === expected.mime_type,
+    "The evidence release did not return the current clean version of the requested file.");
+
+    const ownDetail = await detail(ownerA, approvalA);
+    assert(ownDetail.items.length === 1 && ownDetail.evidence.length === ownDetail.items[0].evidenceCount,
+      "The owner's evidence list disagrees with the approval's evidence count.");
+    const listed = ownDetail.evidence.find((item) => item.documentId === evidenceDocumentId);
+    assert(listed && JSON.stringify(Object.keys(listed).sort())
+      === JSON.stringify(["availability", "documentId", "mimeType", "sizeBytes", "title", "uploadedAt"]),
+    "The owner's evidence list returned fields beyond the file metadata.");
+    assert(listed.availability === "available" && listed.title === expected.title && listed.mimeType === expected.mime_type
+      && Number(listed.sizeBytes) === Number(expected.size_bytes), "The owner's evidence list misdescribed the clean file.");
+    assert(!JSON.stringify(ownDetail).includes(expected.storage_path), "The approval detail leaked a storage path.");
+
+    // A co-owner opens the same file through the request addressed to their own owner entity only. The
+    // chain edits co-owner B's interest earlier, so its dates are pinned here rather than inherited.
+    await db.exec(`update public.ownership_interests set effective_to=current_date-1
+      where owner_entity_id='${ownerEntityB}' and property_id='${propertyId}'`);
+    await refused("A co-owner whose ownership ended yesterday released evidence", ownerB, approvalB, evidenceDocumentId);
+    await db.exec(`update public.ownership_interests set effective_to=null
+      where owner_entity_id='${ownerEntityB}' and property_id='${propertyId}'`);
+    assert((await open(ownerB, approvalB, evidenceDocumentId)).versionId === expected.id,
+      "A co-owner could not open the evidence on their own approval request.");
+    await refused("Another owner entity's approval released evidence", ownerB, approvalA, evidenceDocumentId);
+    await refused("An approval addressed to another owner entity released evidence", ownerA, approvalB, evidenceDocumentId);
+    const crossDetail = await detail(ownerB, approvalA);
+    assert(crossDetail.items.length === 0 && crossDetail.evidence.length === 0,
+      "Another owner entity saw the evidence list on an approval not addressed to them.");
+    await refused("A resident opened owner approval evidence", resident, approvalA, evidenceDocumentId);
+    await refused("A staff user with no owner relationship opened owner approval evidence", admin, approvalA, evidenceDocumentId);
+    await refused("A property-scoped coordinator opened owner approval evidence", coordinator, approvalA, evidenceDocumentId);
+    assert((await detail(admin, approvalA)).evidence.length === 0, "Staff without an owner relationship saw the owner evidence list.");
+    await refused("A missing approval id released evidence", ownerA, null, evidenceDocumentId);
+    await refused("A missing document id released evidence", ownerA, approvalA, null);
+    await refused("A document id used as an approval id released evidence", ownerA, evidenceDocumentId, evidenceDocumentId);
+
+    // The same gate as the approval read: ownership in effect today, an active relationship, an active
+    // entity. Each change is undone by its savepoint, so the next case starts from the owner's real access.
+    for (const [label, change] of [
+      ["An ownership interest that ended yesterday", `update public.ownership_interests set effective_to=current_date-1
+        where owner_entity_id='${ownerEntityA}' and property_id='${propertyId}'`],
+      ["An ownership interest that starts tomorrow", `update public.ownership_interests set effective_from=current_date+1,effective_to=null
+        where owner_entity_id='${ownerEntityA}' and property_id='${propertyId}'`],
+      ["A revoked owner relationship", `update public.user_relationships set status='revoked'
+        where user_id='${ownerA}' and relationship_id='${ownerEntityA}'`],
+      ["An inactive owner entity", `update public.owner_entities set status='inactive' where id='${ownerEntityA}'`],
+    ]) {
+      await db.exec(`reset role; savepoint owner_evidence_gate; ${change}`);
+      try {
+        await refused(`${label} released evidence`, ownerA, approvalA, evidenceDocumentId);
+        assert((await detail(ownerA, approvalA)).evidence.length === 0, `${label} still listed the approval's evidence.`);
+      } finally {
+        await db.exec("rollback to savepoint owner_evidence_gate; release savepoint owner_evidence_gate; reset role");
+      }
+    }
+    assert((await open(ownerA, approvalA, evidenceDocumentId)).versionId === expected.id,
+      "Restoring the owner's access did not restore the evidence release.");
+
+    // A clean evidence file on another work order of the same property is not this approval's evidence.
+    const elsewhere = "c4300000-0000-4000-8000-000000000043";
+    await addEvidence(elsewhere, "c4310000-0000-4000-8000-000000000043", organizationId, propertyId, "clean", otherWorkOrderId);
+    await refused("Evidence attached to another work order released through this approval", ownerA, approvalA, elsewhere);
+    const unattached = "c4400000-0000-4000-8000-000000000044";
+    await addEvidence(unattached, "c4410000-0000-4000-8000-000000000044", organizationId, propertyId, "clean", null);
+    await refused("A clean document attached to no work order released through this approval", ownerA, approvalA, unattached);
+
+    // A clean file in another organization can neither be released nor attached across organizations.
+    const foreign = "c4500000-0000-4000-8000-000000000045";
+    await addEvidence(foreign, "c4510000-0000-4000-8000-000000000045", otherOrganizationId, otherPropertyId, "clean", null);
+    await refused("Another organization's document released through this approval", ownerA, approvalA, foreign);
+    for (const organization of [organizationId, otherOrganizationId]) {
+      await db.exec("savepoint owner_evidence_cross_org");
+      await expectDatabaseError(() => db.exec(`insert into private.work_order_evidence(organization_id,work_order_id,document_id)
+        values ('${organization}','${workOrderId}','${foreign}')`), "violates foreign key constraint");
+      await db.exec("rollback to savepoint owner_evidence_cross_org; release savepoint owner_evidence_cross_org");
+    }
+    assert(!(await detail(ownerA, approvalA)).evidence.some((item) => [elsewhere, unattached, foreign].includes(item.documentId)),
+      "The owner's evidence list named a file that is not attached to the approval's work order.");
+
+    // Only a current version that passed malware scanning is released; every other state is listed, never served.
+    const scanned = "c4600000-0000-4000-8000-000000000046";
+    await addEvidence(scanned, "c4610000-0000-4000-8000-000000000046", organizationId, propertyId, "quarantined", workOrderId);
+    for (const [status, availability] of [["quarantined", "checking"], ["scanning", "checking"], ["rejected", "unavailable"], ["deleted", "unavailable"]]) {
+      await db.exec(`update public.document_versions set upload_status='${status}' where document_id='${scanned}'`);
+      assert((await evidenceOf(ownerA, approvalA, scanned))?.availability === availability,
+        `An evidence file whose version is ${status} was not listed as ${availability}.`);
+      await refused(`An evidence file whose version is ${status} was released`, ownerA, approvalA, scanned);
+    }
+    await db.exec(`update public.document_versions set upload_status='clean' where document_id='${scanned}'`);
+    assert((await open(ownerA, approvalA, scanned)).versionId === "c4610000-0000-4000-8000-000000000046",
+      "A clean evidence file was withheld from the owner.");
+    await db.exec(`update public.documents set status='void' where id='${scanned}'`);
+    assert((await evidenceOf(ownerA, approvalA, scanned))?.availability === "unavailable", "A voided evidence file was listed as available.");
+    await refused("A voided evidence file was released", ownerA, approvalA, scanned);
+
+    // A newer version still being scanned withholds the file; the older clean version is not served in its place.
+    await db.exec(`insert into public.document_versions(id,organization_id,document_id,version_number,storage_bucket,storage_path,
+        mime_type,size_bytes,sha256_hex,original_filename,upload_status,supersedes_version_id)
+      values ('c4700000-0000-4000-8000-000000000047','${organizationId}','${evidenceDocumentId}',2,'private-documents',
+        'organizations/${organizationId}/work_order/${workOrderId}/c4700000-0000-4000-8000-000000000047/after-v2.jpg',
+        'image/jpeg',512,'${"b".repeat(64)}','after-v2.jpg','quarantined','${expected.id}')`);
+    assert((await evidenceOf(ownerA, approvalA, evidenceDocumentId))?.availability === "checking",
+      "A file whose newest version is unscanned was still listed as available.");
+    await refused("An older clean version was served while the newest version is unscanned", ownerA, approvalA, evidenceDocumentId);
+  } finally {
+    await db.exec("rollback");
+    await db.exec("reset role");
+  }
+
+  // Nobody reaches the release or the raw evidence projection without an authenticated session.
+  for (const role of ["anon", "service_role"]) {
+    await expectDatabaseError(() => db.exec(`set role ${role};
+      select public.get_owner_approval_evidence_file('${approvalA}','${evidenceDocumentId}')`), "permission denied");
+    await db.exec("reset role");
+  }
+  for (const role of ["anon", "authenticated", "service_role"]) {
+    await expectDatabaseError(() => db.exec(`set role ${role};
+      select * from private.owner_approval_evidence_files('${approvalA}')`), "permission denied");
+    await db.exec("reset role");
+  }
+  await db.exec("set role authenticated; reset request.jwt.claim.sub");
+  await expectDatabaseError(() => db.query("select public.get_owner_approval_evidence_file($1,$2)", [approvalA, evidenceDocumentId]),
+    "AUTHENTICATION_REQUIRED");
+  await db.exec("reset role");
+  return { refusals };
+}
+
 async function validateRecurringCharges() {
   const db = createDatabase();
   await prepareSupabasePrelude(db);
@@ -6696,11 +6885,19 @@ async function validateRecurringCharges() {
     "20261204022730_page_management_agreement_evidence_options.sql",
     "20261204022740_restore_terminal_application_signing_links.sql",
     "20261217100000_owner_property_occupancy.sql",
+    "20261217120000_owner_approval_evidence.sql",
   ]) {
     await db.exec(await readFile(resolve(root, "supabase/migrations", filename), "utf8"));
   }
   await validateOwnerPropertyOccupancy(db, {
     organizationId: organization.organizationId, propertyId: property.propertyId, admin, resident,
+  });
+  const ownerApprovalEvidence = await validateOwnerApprovalEvidence(db, {
+    organizationId: organization.organizationId, propertyId: property.propertyId,
+    otherOrganizationId: ctxOrgB.organizationId, otherPropertyId: ctxPropertyB.propertyId,
+    admin, resident, coordinator: scopedCoordinator, ownerA, ownerB, ownerEntityA, ownerEntityB,
+    approvalA: approvalA.id, approvalB: approvalB.id, evidenceDocumentId: evidenceDocument.documentId,
+    workOrderId: highCostWorkOrder.workOrderId, otherWorkOrderId: workOrder.workOrderId,
   });
   await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
   rentalAgreements.terminalApplicationRecovery = true;
@@ -6715,7 +6912,7 @@ async function validateRecurringCharges() {
     "Authorized historical payment disappeared when the workspace closed.");
   const closureWorkerCounts = await validateWorkspaceClosureWorkerCounts(db);
   await db.close();
-  return { professionalApplication, namedCoLesseeAgreement, delegatedAgreement, jointFirstTimeAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, closureWorkerCounts, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, inspectionTemplates: true, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
+  return { ownerApprovalEvidence, professionalApplication, namedCoLesseeAgreement, delegatedAgreement, jointFirstTimeAgreement, signedImportChoices, unappliedRentCash, vendorSettlement, portfolioExport, closureWorkerCounts, assistedImplementation, assistedCutover, onboardingInputDrafts, enterpriseAssessment, financeContinuity, operationalFollowUps, operationalQueues, inspectionTemplates: true, onboardingSetup, resendReceipts, tenancyRenewal, signedImport, tenancyDeposit, tenancyMoveIn, privacyFulfillment, privacyRequestContinuity, rentalAgreements, tenancyCloseout, tenancyEpisodes, maintenanceCostApproval, rentalMarketplace, rentalApplication, rentalTour, rentalInquiry, sharedListing, homeownerLease, homeownerRental, generatedCharges: generated.generatedCount, replayedCharge: replay.replayed, manualPayments: 1, paymentCorrections: 3, providerConnections: providerTraces.connections, residentPaymentSessions: 5, persistedRefunds: operatorRefunds, paymentDisputes: 3, settlementBatches: 2, reconciliationExceptions: 2, maintenanceRequests: 1, vendors: 1, workOrders: 2, workOrderTransitions: workOrderTraces.statuschanges, ownerRemittances: workOrderTraces.remittanceevents, conversationMessages: messageTraces.messages, announcements: announcementTraces.announcements, announcementDeliveries: announcementTraces.deliveries, privacyRequests: privacyTraces.requests, privacyRequestJobs: privacyTraces.jobs, staffInvitations: staffTraces.invitations, staffInvitationNotifications: staffTraces.notification_jobs, staffRevocations: staffTraces.revoked_audits, notificationPreferenceUpdates: preferenceTraces.audits, relationshipInvitations: relationshipInviteTraces.invited, relationshipActivations: relationshipInviteTraces.activated, workOrderCostMinor: workOrderCost.amountMinor, receivableWriteOffMinor: writeOff.writtenOffMinor, balanceMinor: residentSummary.items[0].balanceMinor, outsiderCharges, documentDeliveries: 1, documentAcknowledgements: documentDeliveryTrace.acknowledged_audits, documentScanJobs: scanLifecycle.enqueued, scanCleanedVersions: 1, scanRejectedVersions: 1, scanDeadLettered: scanLifecycle.deadLettered, scanStallSwept: scanLifecycle.stallSwept , schedulerZones: schedulerTimeZones.zones, schedulerBoundaryDueZones: schedulerTimeZones.boundaryDueZones, sweptUploadGrants: schedulerTimeZones.expiredUploadGrants, sweptIdempotencyRecords: schedulerTimeZones.purgedIdempotencyRecords , switcherOrganizations: organizationContext.switcherOrganizations, unscopedSurfacesClosed: organizationContext.unscopedSurfacesClosed, auditedScopedSurfaces: organizationContext.auditedSurfaces , blockedSchedulesReported: reviewCorrections.blockedSchedulesReported, privacyOrganizationsWhenScoped: reviewCorrections.privacyOrganizationsWhenScoped , organizationBypassesBlocked: organizationBoundary.bypassAttemptsBlocked, growthTrialDays: organizationBoundary.trialDays , scanDeadLetterRecovered: scanRecovery.recoveredToClean , onboardingRowsLeaked: twoOrgOnboarding.rowsLeakedToPriorOrganization , diagnosticDeadLetters: runtimeDiagnostics.deadLetterScans, diagnosticBlocked: runtimeDiagnostics.blockedSchedules };
 }
 
 try {
