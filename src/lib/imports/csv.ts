@@ -1,3 +1,5 @@
+import { classifyImportMoneyHeader, importMoneyFields } from "./money";
+
 export const maximumImportRows = 10_000;
 export const maximumImportColumns = 100;
 
@@ -78,11 +80,10 @@ const columnAliases: Record<string, string[]> = {
   primaryPhone: ["phone", "phone number", "resident phone", "tenant phone"],
   leaseStartDate: ["lease start", "lease start date", "start date", "start"],
   leaseEndDate: ["lease end", "lease end date", "end date", "end"],
-  rentAmountMinor: ["rent", "rent amount", "monthly rent", "rent amount minor"],
+  // rentAmountMinor and openingBalanceMinor are matched by money.ts, below.
   rentFrequency: ["rent frequency", "frequency", "cadence"],
   currencyCode: ["currency", "currency code"],
   externalReference: ["external reference", "reference", "lease id"],
-  openingBalanceMinor: ["opening balance", "balance", "opening balance minor"],
   firstChargeDueDate: ["first charge due", "first due date", "due date"],
   // Residents leg uses unprefixed person columns.
   firstName: ["first name", "first"],
@@ -98,8 +99,15 @@ const columnAliases: Record<string, string[]> = {
 
 export function autoMapImportColumns(headers: string[]) {
   const byNormalizedHeader = new Map(headers.map((header) => [header.trim().toLocaleLowerCase(), header]));
-  return Object.fromEntries(Object.entries(columnAliases).flatMap(([canonical, aliases]) => {
+  const mapped: Record<string, string> = Object.fromEntries(Object.entries(columnAliases).flatMap(([canonical, aliases]) => {
     const match = aliases.map((alias) => byNormalizedHeader.get(alias)).find(Boolean);
     return match ? [[canonical, match]] : [];
   }));
+  // Money fields map only to a column money.ts recognizes: those are the only columns converted from
+  // dollars to minor units when the job is created.
+  for (const field of importMoneyFields) {
+    const match = headers.find((header) => classifyImportMoneyHeader(header)?.field === field);
+    if (match) mapped[field] = match;
+  }
+  return mapped;
 }

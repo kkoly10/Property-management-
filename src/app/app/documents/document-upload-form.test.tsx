@@ -91,3 +91,64 @@ it("still submits an ordinary signed lease PDF and shows its exact document link
   expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({ documentType: "signed_lease", mimeType: "application/pdf" });
   expect(mocks.refresh).toHaveBeenCalledOnce();
 });
+
+function mockScanningUpload(...statuses: string[]) {
+  mockChecksum();
+  mocks.fetch
+    .mockResolvedValueOnce(new Response(JSON.stringify({ uploadUrl: "http://127.0.0.1/upload?token=synthetic", grantId: documentId, storagePath: uploadPath })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ documentId, scanStatus: "pending" })));
+  for (const uploadStatus of statuses) {
+    mocks.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ versions: [{ documentId, filename: "lease.pdf", uploadStatus }] })));
+  }
+  mocks.upload.mockResolvedValue({ error: null });
+}
+
+it("checks the file right after upload and reports it ready once the scan clears it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mockScanningUpload("quarantined", "clean");
+    render(<DocumentUploadForm organizationId={organizationId} properties={[]} disabled={false} showRegisterLink />);
+    submitFile("lease.pdf", "application/pdf", "Title", "Upload securely");
+    expect(await screen.findByText("Checking file…")).toBeVisible();
+    expect(screen.queryByText(/quarantined while malware scanning completes/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await screen.findByText("File ready")).toBeVisible();
+    expect(mocks.fetch.mock.calls.slice(2).map(([path]) => path)).toEqual([
+      `/api/v1/documents/scan-status?ids=${documentId}`, `/api/v1/documents/scan-status?ids=${documentId}`,
+    ]);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("tells a Spanish operator when the scan rejects the spreadsheet", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mockScanningUpload("rejected");
+    render(<DocumentUploadForm organizationId={organizationId} properties={[]} spreadsheetLocale="es-MX" disabled={false} />);
+    submitFile("portfolio.csv", "text/csv", "Título de la hoja de cálculo", "Sube la hoja de cálculo de forma segura");
+    expect(await screen.findByText("Revisando el archivo…")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await screen.findByText("Archivo rechazado")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("no se puede importar");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("falls back to the quarantine notice when the scan has not finished after two minutes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mockScanningUpload(...Array.from({ length: 40 }, () => "scanning"));
+    render(<DocumentUploadForm organizationId={organizationId} properties={[]} disabled={false} />);
+    submitFile("lease.pdf", "application/pdf", "Title", "Upload securely");
+    expect(await screen.findByText("Checking file…")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(40 * 3_000);
+    expect(await screen.findByText(/quarantined while malware scanning completes/)).toBeVisible();
+    expect(mocks.fetch).toHaveBeenCalledTimes(42);
+  } finally {
+    vi.useRealTimers();
+  }
+});

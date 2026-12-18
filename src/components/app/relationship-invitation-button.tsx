@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { EditResidentContact } from "@/components/app/record-edits/edit-resident-contact";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { INVITATION_DELIVERY_COPY } from "@/lib/notifications/delivery-copy";
 import type { InvitationDeliveryState } from "@/lib/data/invitation-delivery";
@@ -98,7 +99,10 @@ export function RelationshipInvitationButton({ relationshipId, relationshipType,
       {pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : invitationState === "invited" ? <Mail className="h-4 w-4" /> : <Send className="h-4 w-4" />}
       {invitationState === "invited" ? action.resend : action.invite}
     </Button>
-    {!email ? <span className="text-xs text-muted-foreground">Add an email to invite</span> : null}
+    {/* No email means no invitation can be sent: open the resident's contact editor right here. Owner
+        emails live on the owner record, which this button cannot edit. */}
+    {!email ? owner ? <span className="text-xs text-muted-foreground">Add an email to the owner record to invite</span>
+      : <EditResidentContact organizationId={organizationId} personId={relationshipId} disabled={disabled} label="Add an email to invite" emphasis="ghost" /> : null}
     {error ? <span role="alert" className="max-w-[220px] text-right text-xs text-destructive">
       {error}{retrying ? " Retry to confirm the same invitation and language." : null}
     </span> : null}

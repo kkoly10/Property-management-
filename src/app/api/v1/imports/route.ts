@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { CsvImportError, parseCsv } from "@/lib/imports/csv";
+import { describeImportAmountIssues, normalizeImportMoney } from "@/lib/imports/money";
 import { importSourceMimeTypes, XLSX_MIME_TYPE } from "@/lib/imports/source-mime";
 import { parseXlsx, XlsxImportError } from "@/lib/imports/xlsx";
 import { createClient } from "@/lib/supabase/server";
@@ -43,6 +44,14 @@ export async function POST(request: Request) {
     if (error instanceof CsvImportError || error instanceof XlsxImportError) return errorResponse(error.message, 422);
     return errorResponse("The source file could not be parsed.", 422);
   }
+  // Rent rolls are written in dollars; the import commands read minor units. Convert the recognized
+  // money columns here, and refuse the file rather than guess at an ambiguous amount.
+  const money = normalizeImportMoney(parsed.data.importType, table.headers, table.rows);
+  if (!money.ok) {
+    return NextResponse.json({ error: describeImportAmountIssues(money.issues), code: "IMPORT_AMOUNT_UNCLEAR",
+      issues: money.issues.slice(0, 20) }, { status: 422 });
+  }
+  table = { headers: table.headers, rows: money.rows };
 
   const created = await supabase.rpc("create_import_job", {
     p_organization_id: parsed.data.organizationId,

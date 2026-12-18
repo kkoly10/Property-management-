@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { canceledImportStageReceiptHref } from "@/app/settings/assisted-implementation/possession-navigation";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { getImportCancellation, getImportJobDetail } from "@/lib/data/imports";
+import { importRowPreview } from "@/lib/imports/money";
 import { getOrganizationContext } from "@/lib/organization/context";
 import { workspaceHomePath } from "@/lib/organization/onboarding-copy";
 import { portalHref } from "@/lib/portal-href";
@@ -158,7 +159,7 @@ export default async function ImportDetailPage({ params, searchParams }: {
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs">{row.row}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{row.source["Property Name"] ?? row.source["property_name"] ?? Object.values(row.source)[0] ?? copy.row}</p>
-                  <p className="mt-1 truncate text-sm text-muted-foreground">{Object.entries(row.source).slice(0, 4).map(([key, value]) => `${key}: ${value}`).join(" · ")}</p>
+                  <p className="mt-1 truncate text-sm text-muted-foreground">{importRowPreview(job.importType, job.sourceHeaders, row.source, job.mapping.columns ?? {})}</p>
                   {row.errors.map((error) => <p key={`${error.field}-${error.code}`} lang={spanish ? "en-US" : undefined} className="mt-2 text-sm font-medium text-destructive">
                     {error.field ? `${error.field}: ` : ""}{error.message}
                   </p>)}

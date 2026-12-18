@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, LoaderCircle, UploadCloud } from "lucide-react";
+import { CheckCircle2, LoaderCircle, ShieldAlert, UploadCloud } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,12 @@ import { createClient } from "@/lib/supabase/client";
 import { documentMimeTypes, maximumDocumentSizeBytes } from "@/lib/validation/documents";
 
 type UploadState = "idle" | "hashing" | "uploading" | "finalizing" | "complete" | "error";
+/** What the security scan said about the file just uploaded, watched through the existing status route. */
+type ScanWatch = "checking" | "clean" | "rejected" | "waiting" | null;
+// The scan starts as soon as the upload is finalized; most files settle in seconds. Past two minutes the
+// scheduled drain owns it and the form falls back to the quarantine notice instead of polling forever.
+const SCAN_POLL_INTERVAL_MS = 3_000;
+const SCAN_POLL_ATTEMPTS = 40;
 const ownerRemittanceEvidence = "owner_remittance_evidence";
 const spreadsheetCopy = {
   "en-US": {
@@ -26,6 +32,9 @@ const spreadsheetCopy = {
     permissionDenied: "Your account cannot upload spreadsheets in this workspace. Ask a workspace administrator to upload the file.",
     failure: "The spreadsheet could not be uploaded. Check your file and workspace access, then try again.",
     received: "The upload was verified. The spreadsheet stays in quarantine until it passes the security scan.",
+    scanChecking: "Checking file…", scanCheckingDetail: "The upload was verified. The spreadsheet stays in quarantine until it passes the security scan, which is running now and usually takes a few seconds.",
+    scanCleanTitle: "Spreadsheet ready", scanClean: "The spreadsheet passed the security scan and is ready to import.",
+    scanRejectedTitle: "File rejected", scanRejected: "The security scan rejected this spreadsheet, so it cannot be imported. Check the file and upload a clean copy.",
   },
   "es-MX": {
     title: "Título de la hoja de cálculo", example: "Primer portafolio", file: "Archivo CSV o Excel",
@@ -35,8 +44,16 @@ const spreadsheetCopy = {
     permissionDenied: "Tu cuenta no puede subir hojas de cálculo en este espacio de trabajo. Pide a un administrador del espacio que suba el archivo.",
     failure: "No pudimos subir la hoja de cálculo. Revisa el archivo y tu acceso al espacio de trabajo e inténtalo de nuevo.",
     received: "Verificamos la carga. La hoja de cálculo permanece en cuarentena hasta que pase el análisis de seguridad.",
+    scanChecking: "Revisando el archivo…", scanCheckingDetail: "Verificamos la carga. La hoja de cálculo permanece en cuarentena hasta que pase el análisis de seguridad, que ya está en curso y suele tardar unos segundos.",
+    scanCleanTitle: "Hoja de cálculo lista", scanClean: "La hoja de cálculo pasó el análisis de seguridad y está lista para importarse.",
+    scanRejectedTitle: "Archivo rechazado", scanRejected: "El análisis de seguridad rechazó esta hoja de cálculo, así que no se puede importar. Revisa el archivo y sube una copia limpia.",
   },
 } satisfies Record<AuthEntryLocale, object>;
+const documentScanCopy = {
+  scanChecking: "Checking file…", scanCheckingDetail: "Upload verified. The document stays quarantined while the security scan runs, which usually takes a few seconds.",
+  scanCleanTitle: "File ready", scanClean: "The file passed the security scan and is ready to use.",
+  scanRejectedTitle: "File rejected", scanRejected: "The security scan rejected this file, so it cannot be used. Check the file and upload a clean copy.",
+};
 
 type UploadPurpose = {
   spreadsheetLocale?: undefined;
@@ -66,12 +83,39 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
   const [state, setState] = useState<UploadState>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [registerDocumentId, setRegisterDocumentId] = useState<string | null>(null);
+  const [scan, setScan] = useState<ScanWatch>(null);
+  // Each upload gets a new watch; bumping this cancels the previous one (and any watch on unmount).
+  const scanWatchRun = useRef(0);
+  useEffect(() => () => { scanWatchRun.current += 1; }, []);
   const busy = !["idle", "complete", "error"].includes(state);
+  const scanCopy = spreadsheet ?? documentScanCopy;
+
+  async function watchScan(documentId: string, run: number) {
+    for (let attempt = 0; attempt < SCAN_POLL_ATTEMPTS; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, SCAN_POLL_INTERVAL_MS));
+      if (scanWatchRun.current !== run) return;
+      const response = await fetch(`/api/v1/documents/scan-status?ids=${documentId}`, { cache: "no-store" }).catch(() => null);
+      const body = response?.ok ? await response.json().catch(() => null) as { versions?: Array<{ documentId?: string; uploadStatus?: string }> } | null : null;
+      if (scanWatchRun.current !== run) return;
+      const status = body?.versions?.find((version) => version.documentId === documentId)?.uploadStatus;
+      if (status === "clean") {
+        setScan("clean"); setMessage(scanCopy.scanClean); router.refresh(); return;
+      }
+      if (status === "rejected") {
+        setScan("rejected"); setMessage(scanCopy.scanRejected); router.refresh(); return;
+      }
+    }
+    if (scanWatchRun.current !== run) return;
+    setScan("waiting");
+    setMessage(spreadsheet?.received ?? "Upload verified. The document is quarantined while malware scanning completes.");
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
     setRegisterDocumentId(null);
+    setScan(null);
+    const scanRun = scanWatchRun.current += 1;
     const form = new FormData(event.currentTarget);
     const file = form.get("file");
     const propertyId = spreadsheet ? "" : depositEvidenceProperty?.id ?? String(form.get("propertyId") ?? "");
@@ -123,13 +167,25 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
         headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({ grantId: grant.grantId, sha256Hex: checksum }),
       });
-      const finalized = await finalizeResponse.json() as { documentId?: unknown; error?: string };
+      const finalized = await finalizeResponse.json() as { documentId?: unknown; scanStatus?: unknown; error?: string };
       if (!finalizeResponse.ok) throw new Error(finalized.error ?? "The document could not be finalized.");
 
       formRef.current?.reset();
       setState("complete");
-      setMessage(spreadsheet?.received ?? "Upload verified. The document is quarantined while malware scanning completes.");
-      if (showRegisterLink) setRegisterDocumentId(queueRecordId(finalized.documentId));
+      const scannedDocumentId = queueRecordId(finalized.documentId);
+      const awaitingScan = Boolean(scannedDocumentId) && (finalized.scanStatus === "pending" || finalized.scanStatus === "quarantined" || finalized.scanStatus === "scanning");
+      if (awaitingScan && scannedDocumentId) {
+        // The finalize route already started the scan; watch it here instead of asking the operator to come back.
+        setScan("checking");
+        setMessage(scanCopy.scanCheckingDetail);
+        void watchScan(scannedDocumentId, scanRun);
+      } else if (finalized.scanStatus === "clean") {
+        setScan("clean");
+        setMessage(scanCopy.scanClean);
+      } else {
+        setMessage(spreadsheet?.received ?? "Upload verified. The document is quarantined while malware scanning completes.");
+      }
+      if (showRegisterLink) setRegisterDocumentId(scannedDocumentId);
       if (!spreadsheet) router.refresh();
     } catch (error) {
       setState("error");
@@ -149,9 +205,11 @@ export function DocumentUploadForm({ organizationId, properties, disabled, depos
         <div className="space-y-2"><Label htmlFor="document-property">Location</Label><NativeSelect id="document-property" name="propertyId" defaultValue="" disabled={disabled || busy}><option value="">Organization-wide</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</NativeSelect></div>
       </>}
       <div className="space-y-2"><Label htmlFor="document-file">{spreadsheet?.file ?? "File"}</Label><Input id="document-file" name="file" type="file" accept={signedLeaseUnitId ? "application/pdf" : allowedMimeTypes.join(",")} required disabled={disabled || busy} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{spreadsheet?.sizeLimit ?? (signedLeaseUnitId ? "PDF. Maximum 25 MB." : "PDF, CSV, Word, PNG, JPEG, or ZIP. Maximum 25 MB.")}</p></div>
-      {message ? <Alert variant={state === "error" ? "destructive" : "info"}>
-        {state === "complete" ? <CheckCircle2 className="h-5 w-5" /> : <UploadCloud className="h-5 w-5" />}
-        <AlertTitle>{state === "error" ? spreadsheet?.failedTitle ?? "Upload stopped" : spreadsheet?.receivedTitle ?? "Upload received"}</AlertTitle>
+      {message ? <Alert variant={state === "error" || scan === "rejected" ? "destructive" : scan === "clean" ? "success" : "info"}>
+        {scan === "checking" ? <LoaderCircle className="h-5 w-5 animate-spin" /> : scan === "rejected" ? <ShieldAlert className="h-5 w-5" />
+          : state === "complete" ? <CheckCircle2 className="h-5 w-5" /> : <UploadCloud className="h-5 w-5" />}
+        <AlertTitle>{state === "error" ? spreadsheet?.failedTitle ?? "Upload stopped" : scan === "checking" ? scanCopy.scanChecking
+          : scan === "clean" ? scanCopy.scanCleanTitle : scan === "rejected" ? scanCopy.scanRejectedTitle : spreadsheet?.receivedTitle ?? "Upload received"}</AlertTitle>
         <AlertDescription>
           {message}
           {registerDocumentId && <Link className="mt-2 block w-fit font-semibold underline" href={{

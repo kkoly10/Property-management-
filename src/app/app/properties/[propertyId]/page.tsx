@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { LivingCommunityForm } from "@/app/app/properties/[propertyId]/living-community-form";
 import { UnitForm } from "@/app/app/properties/unit-form";
+import { PropertyRecordEdits } from "@/components/app/record-edits/property-record-edits";
 import { EmptyState } from "@/components/crecy/empty-state";
 import { MetricStrip, type MetricStripItem } from "@/components/crecy/metric-strip";
 import { PageHeader } from "@/components/crecy/page-header";
@@ -450,6 +451,7 @@ export default async function PropertyWorkspacePage({
             bodyClassName="p-5 sm:p-6"
           >
             <UnitForm organizationId={property.organizationId} propertyId={property.id} />
+            <PropertyRecordEdits organizationId={property.organizationId} propertyId={property.id} units={units.items} />
           </WorkspacePanel>
         </aside> : null}
       </div>

@@ -83,6 +83,10 @@ const english = {
   requiredHelp: "Map these fields first. Validation cannot pass without them.",
   optional: "Optional mappings",
   fieldCount: (count: number) => `${count} fields`,
+  rentHint: "Rent for each period in Rent frequency, usually monthly, written in dollars: 1850, 1,850.00 and $1,850 all mean $1,850.00. A number is never read as cents — 185000 means $185,000.00.",
+  openingBalanceHint: "Amount owed when the lease is imported, in dollars (1,850.00). Use a minus sign or (parentheses) for a credit.",
+  moneyCentsHint: "This column's header says cents, so each value is read as whole cents: 185000 means $1,850.00.",
+  moneyColumnMissing: (names: string) => `No column in this file is named ${names} or similar. Rename the amount column and upload the file again.`,
   dedupe: "Duplicate handling",
   strict: "Strict — block duplicate units",
   review: "Review — flag duplicates for review",
@@ -186,6 +190,10 @@ export const IMPORT_COPY = {
     requiredHelp: "Asigna estos campos primero para poder completar la validación.",
     optional: "Campos opcionales",
     fieldCount: (count: number) => `${count} campos`,
+    rentHint: "Renta de cada periodo indicado en la frecuencia, normalmente mensual, en pesos o dólares: 1850, 1,850.00 y $1,850 significan $1,850.00. Un número nunca se interpreta como centavos: 185000 significa $185,000.00.",
+    openingBalanceHint: "Monto adeudado al importar el contrato, en pesos o dólares (1,850.00). Usa un signo menos o (paréntesis) para un saldo a favor.",
+    moneyCentsHint: "El encabezado de esta columna indica centavos, así que cada valor se lee en centavos: 185000 significa $1,850.00.",
+    moneyColumnMissing: (names: string) => `Ninguna columna del archivo se llama ${names} o similar. Cambia el nombre de la columna del monto y vuelve a cargar el archivo.`,
     dedupe: "Manejo de duplicados",
     strict: "Estricto — bloquea las unidades duplicadas",
     review: "Revisión — marca los duplicados para revisarlos",
@@ -240,8 +248,8 @@ export const SPANISH_IMPORT_FIELDS: Record<string, string> = {
   unitCode: "Código de unidad", unitType: "Tipo de unidad", bedrooms: "Recámaras", bathrooms: "Baños", squareFeet: "Pies cuadrados",
   householdName: "Nombre del hogar", primaryFirstName: "Nombre del residente principal", primaryLastName: "Apellidos del residente principal",
   primaryEmail: "Correo del residente principal", primaryPhone: "Teléfono del residente principal (E.164)", leaseStartDate: "Fecha de inicio del contrato",
-  leaseEndDate: "Fecha de término del contrato", rentAmountMinor: "Renta (unidades menores de la moneda)", rentFrequency: "Frecuencia de la renta",
-  currencyCode: "Código de moneda", externalReference: "Referencia externa", openingBalanceMinor: "Saldo inicial (unidades menores de la moneda)",
+  leaseEndDate: "Fecha de término del contrato", rentAmountMinor: "Monto de la renta ($)", rentFrequency: "Frecuencia de la renta",
+  currencyCode: "Código de moneda", externalReference: "Referencia externa", openingBalanceMinor: "Saldo inicial ($)",
   firstChargeDueDate: "Vencimiento del primer cargo", firstName: "Nombre del residente", lastName: "Apellidos del residente", email: "Correo del residente",
   phone: "Teléfono del residente (E.164)", financiallyResponsible: "Responsable de los pagos (true/false)", startsOn: "Miembro del hogar desde",
   effectiveDate: "Fecha efectiva", memo: "Nota",
@@ -275,5 +283,12 @@ export function importError(locale: AuthEntryLocale, error: unknown, fallback: s
   const message = error instanceof Error ? error.message : error;
   if (typeof message !== "string" || !message) return fallback;
   if (locale === "en-US") return message;
+  // Amount refusals name the operator's own rows and columns, so they keep that detail after the summary.
+  if (message.startsWith("Some amounts could not be read:")) {
+    return `Algunos montos no se pudieron leer. Escribe los montos como 1850, 1,850.00 o $1,850 y vuelve a cargar el archivo. Detalle: ${message}`;
+  }
+  if (/^(Rent|Opening balance) can only come from a column named/.test(message)) {
+    return `El monto debe venir de una columna llamada “Rent” u “Opening balance” para leerse correctamente. Detalle: ${message}`;
+  }
   return Object.hasOwn(SPANISH_IMPORT_ERRORS, message) ? SPANISH_IMPORT_ERRORS[message] : fallback;
 }
