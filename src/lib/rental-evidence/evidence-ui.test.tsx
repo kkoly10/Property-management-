@@ -22,20 +22,18 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("private applicant workspace", () => {
   it("captures exact notice acceptance before the file controls become available", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json(packet))
-      .mockResolvedValueOnce(Response.json({ ...packet, version: 4, consented: true, score: 705 }));
+      .mockResolvedValueOnce(Response.json({ ...packet, version: 4, consented: true }));
     vi.stubGlobal("fetch", fetch);
     render(<ApplicationEvidence reference={reference} returnTo={`/applications/evidence?ref=${reference}`} />);
     expect(await screen.findByText(packet.noticeText)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Upload document" })).toBeNull();
     expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /agree to share/i }));
-    fireEvent.change(screen.getByLabelText(/Self-reported credit score/), { target: { value: "705" } });
-    fireEvent.change(screen.getByLabelText("Score source (optional)"), { target: { value: "credit_bureau" } });
-    fireEvent.change(screen.getByLabelText("Score date (optional)"), { target: { value: "2026-01-01" } });
+    // Credit information is no longer requested: with no score saved earlier, no score field is offered.
+    expect(screen.queryByLabelText(/Self-reported credit score/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await screen.findByRole("button", { name: "Upload document" })).toBeVisible();
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ action: "save", reference, version: 3,
-      score: 705, scoreSource: "credit_bureau", scoreObservedOn: "2026-01-01",
       noticeVersion: packet.noticeVersion, noticeSha256: packet.noticeSha256 });
   });
 
@@ -58,7 +56,8 @@ describe("private applicant workspace", () => {
   it("updates scan status automatically without erasing a score draft or acknowledging changed criteria", async () => {
     vi.useFakeTimers();
     const file = { id: scope.unitId, documentType: "income_evidence", sizeBytes: 85 };
-    const pending = { ...packet, consented: true, currentRequirementsVersion: scope.unitId,
+    // A score saved before credit requests were retired keeps its field, so the applicant can clear it.
+    const pending = { ...packet, consented: true, score: 700, currentRequirementsVersion: scope.unitId,
       files: [{ ...file, status: "quarantined" }] };
     const fetch = vi.fn().mockResolvedValueOnce(Response.json(pending)).mockResolvedValueOnce(Response.json({
       ...pending, currentRequirementsVersion: scope.organizationId, files: [{ ...file, status: "clean" }],
