@@ -24,15 +24,18 @@ export default async function ReceiptPage({ params, searchParams }: {
     const instant = new Date(value);
     return locale === "es-MX" && Number.isFinite(instant.getTime()) ? `${dateTime.format(instant)} UTC` : instant.toLocaleString(locale);
   };
+  // Residents are the default audience: only an operator link (which says so) returns to the
+  // operator payments register. Anyone else lands on their own receipt history.
+  const backHref = from === "operator" ? "/app/payments"
+    : receiptLanguageHref(from === "resident-home" ? "/home" : receiptHistoryPath, locale);
   const state = await getPaymentReceipt(documentId);
-  if (!state.receipt) return <main lang={locale} className="mx-auto max-w-2xl p-6">
+  if (!state.receipt) return <main lang={locale} className="mx-auto max-w-2xl space-y-4 p-6">
+    <Button asChild variant="ghost" size="sm" className="-ml-3"><Link href={backHref}><ArrowLeft className="h-4 w-4" />{copy.back}</Link></Button>
     <Alert variant="destructive"><CircleAlert className="h-5 w-5" /><AlertTitle>{copy.receiptUnavailable}</AlertTitle>
       <AlertDescription>{copy.receiptUnavailableDetail}{state.requestId ? ` ${copy.request(state.requestId)}` : null}</AlertDescription>
     </Alert>
   </main>;
   const receipt = state.receipt;
-  const residentReturn = from === "receipt-history" ? receiptHistoryPath : from === "resident-home" ? "/home" : null;
-  const backHref = residentReturn ? receiptLanguageHref(residentReturn, locale) : "/app/payments";
   return <main lang={locale} className="min-h-screen bg-[#f6f8fb] gutter-5 py-5 sm:py-10 print:bg-white print:p-0"><article className="mx-auto max-w-2xl overflow-hidden rounded-2xl border bg-white shadow-sm print:border-0 print:shadow-none">
     <header className="border-b p-6 sm:p-8"><div className="flex items-start justify-between gap-4"><div><Button asChild variant="ghost" size="sm" className="-ml-3 mb-5 print:hidden"><Link href={backHref}><ArrowLeft className="h-4 w-4" />{copy.back}</Link></Button><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-primary"><ReceiptText className="h-5 w-5" /></span><div><p className="text-sm text-muted-foreground">{receipt.organizationName}</p><h1 className="text-2xl font-semibold">{copy.receiptHeading}</h1></div></div></div><Badge variant={receipt.status === "succeeded" ? "success" : "warning"}>{residentHomePaymentStatus(locale, receipt.status)}</Badge></div></header>
     <div className="space-y-7 p-6 sm:p-8"><div><p className="text-sm text-muted-foreground">{copy.amount}</p><p className="mt-2 font-mono text-4xl font-semibold tracking-tight">{money(receipt.amountMinor, receipt.currencyCode)}</p><p className="mt-2 text-sm text-muted-foreground"><time dateTime={receipt.receivedAt}>{timestamp(receipt.receivedAt)}</time> · {receiptSource(locale, receipt.source)}</p></div>

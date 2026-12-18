@@ -103,7 +103,14 @@ it("keeps a prior summary without the new field and refuses a receipt outside sc
   rpc.mockResolvedValueOnce({ data: null, error: { code: "P0002", message: "RECEIPT_NOT_FOUND" } });
   await open();
   expect(screen.getByText("Receipt unavailable")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/home/receipts");
   expect(screen.queryByText("PAY-FORMER")).not.toBeInTheDocument();
+});
+
+it("returns a resident with no return hint to their receipt history, never the operator register", async () => {
+  rpc.mockResolvedValue({ data: { ...receipt, postedAdjustments: [] }, error: null });
+  await open("", "es-MX");
+  expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute("href", "/home/receipts?lang=es-MX");
 });
 
 it("localizes the exact resident receipt and its return link without changing the posted evidence", async () => {

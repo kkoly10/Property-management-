@@ -97,7 +97,7 @@ export function ManualPaymentForm({ options, organizationId, actorId, disabled }
     setError(null);
   }
 
-  if (result) return <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><CheckCircle2 className="mb-2 h-10 w-10 text-success" /><CardTitle>Payment recorded</CardTitle><CardDescription>{result.publicReference} posted and allocated atomically. Its reconciliation status is {result.reconciliationStatus}.</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-3"><Button asChild><Link href={`/receipts/${result.receiptDocumentId}`}><ReceiptText className="h-4 w-4" />Open receipt</Link></Button><Button asChild variant="outline"><Link href="/app/payments">Return to payments</Link></Button></CardContent></Card>;
+  if (result) return <Card className="border-[#abefc6] bg-[#f6fef9]"><CardHeader><CheckCircle2 className="mb-2 h-10 w-10 text-success" /><CardTitle>Payment recorded</CardTitle><CardDescription>{result.publicReference} posted and allocated atomically. Its reconciliation status is {result.reconciliationStatus}.</CardDescription></CardHeader><CardContent className="flex flex-wrap gap-3"><Button asChild><Link href={`/receipts/${result.receiptDocumentId}?from=operator`}><ReceiptText className="h-4 w-4" />Open receipt</Link></Button><Button asChild variant="outline"><Link href="/app/payments">Return to payments</Link></Button></CardContent></Card>;
 
   const unconfirmed = error?.kind === "unconfirmed";
   return <form onSubmit={submit} className="space-y-6">

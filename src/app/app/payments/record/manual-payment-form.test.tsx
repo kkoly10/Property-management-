@@ -62,7 +62,7 @@ it("locks a reviewed payment through a gateway loss and retries the exact partia
   expect(screen.getByLabelText("Scanned-clean evidence")).toBeDisabled();
   expect(screen.getByLabelText("Apply")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry payment confirmation" }));
-  expect(await screen.findByRole("link", { name: "Open receipt" })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
+  expect(await screen.findByRole("link", { name: "Open receipt" })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}?from=operator`);
   expect(submit).toHaveBeenCalledTimes(2);
   expect(submit.mock.calls[0]).toEqual(submit.mock.calls[1]);
   const [path, request] = submit.mock.calls[0];
@@ -96,7 +96,7 @@ it("freezes the actor and bytes at Final review and retains the same confirmatio
   expect(screen.getByText("Payment outcome unconfirmed")).toBeVisible();
   expect(screen.getByLabelText("Reason")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry payment confirmation" }));
-  expect(await screen.findByRole("link", { name: "Open receipt" })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}`);
+  expect(await screen.findByRole("link", { name: "Open receipt" })).toHaveAttribute("href", `/receipts/${receipt.receiptDocumentId}?from=operator`);
   expect(submit.mock.calls).toEqual(Array.from({ length: 4 }, () => submit.mock.calls[0]));
 });
 
