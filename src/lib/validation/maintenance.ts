@@ -41,7 +41,7 @@ export const submitMaintenanceRequestSchema = z.object({
   category: z.string().trim().min(2).max(80),
   title: z.string().trim().min(3).max(160),
   description: z.string().trim().min(10).max(4000),
-  priorityRequested: z.enum(["low", "medium", "high"]).optional(),
+  priorityRequested: z.enum(["low", "medium", "high", "emergency"]).optional(),
   accessPermission: z.string().trim().min(2).max(500).optional(),
   preferredTimes: z.array(preferredTimeSchema).max(5).default([]),
   evidenceDocumentIds: z.array(z.uuid()).max(5).refine((items) => new Set(items).size === items.length, "Evidence images must be unique.").default([]),

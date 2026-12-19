@@ -59,6 +59,7 @@ export const TEMPLATE_AUDIENCE: Record<string, MailAudience> = {
   announcement_published: "resident",
   conversation_message_received: "resident",
   maintenance_request_submitted_operator: "operator",
+  urgent_repair_page: "operator",
   maintenance_request_assigned: "operator",
   work_order_vendor_assigned: "operator",
   maintenance_request_update: "resident",
@@ -200,6 +201,7 @@ const RECIPIENT_AUDIENCE: Record<string, MailAudience | null> = {
   announcement_published: "resident",
   conversation_message_received: "resident",
   maintenance_request_submitted_operator: "operator",
+  urgent_repair_page: "operator",
   maintenance_request_assigned: "operator",
   // An outside vendor has no account and so no preferences page to link to.
   work_order_vendor_assigned: null,

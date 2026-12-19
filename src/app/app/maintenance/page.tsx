@@ -148,6 +148,7 @@ export default async function OperatorMaintenancePage({
           ? "The repairs assigned to you. Open a job to book the visit, start it, and finish it with a summary and photos."
           : "Triage resident reports, open work orders, coordinate vendors, and keep completion evidence tied to the official record."}
         meta={workspace.mode === "ready" ? `${workspace.summary.open + workspace.summary.history} ${workspace.summary.open + workspace.summary.history === 1 ? "request" : "requests"} in this workspace scope` : undefined}
+        actions={technician ? undefined : <Button asChild variant="outline" size="sm"><Link href="/app/maintenance/on-call">On-call schedule</Link></Button>}
       />
 
       {workspace.mode === "setup" ? (

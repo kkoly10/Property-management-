@@ -35,3 +35,12 @@ it("accepts what people type for US, Canadian and Mexican mobiles and nothing el
   expect(normalizeMobileNumber("555-0142")).toBeNull();
   expect(normalizeMobileNumber("(012) 555-0142")).toBeNull();
 });
+
+it("puts the place first in an urgent repair page", async () => {
+  const { renderNotification } = await import("./templates");
+  const rendered = renderNotification({ templateCode: "urgent_repair_page", locale: "en-US",
+    payload: { requestId: "33333333-3333-4333-8333-333333333333", title: "Water through the ceiling", propertyName: "Harbor Court", unitCode: "101", priorityRequested: "emergency", stage: "paged" } });
+  expect(rendered?.subject).toMatch(/^Urgent repair at Harbor Court.*101.*: Water through the ceiling$/);
+  const escalated = renderNotification({ templateCode: "urgent_repair_page", locale: "es-MX", payload: { title: "Fuga", stage: "escalated" } });
+  expect(escalated?.subject).toContain("Reparación urgente");
+});

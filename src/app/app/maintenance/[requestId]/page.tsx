@@ -34,6 +34,8 @@ import { VendorSettlementPanel } from "@/components/operations/vendor-settlement
 import { FollowUpPanel } from "@/components/operations/follow-up-panel";
 import { ResidentNotePanel } from "./resident-note-panel";
 import { WorkOrderActions } from "./work-order-actions";
+import { UrgentPagePanel } from "./urgent-page-panel";
+import { getMaintenancePage } from "@/lib/data/on-call";
 
 /** Mirrors the completion command: photos are required unless the organization set the rule to false. */
 async function completionEvidenceRequired(organizationId: string | null) {
@@ -136,7 +138,7 @@ export default async function OperatorMaintenanceDetailPage({
   const afterApprovalId = queueCursorId(query.after, "approvals");
   const showEstimate = canManage && workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
   const showCost = canManage && workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
-  const [approvalWorkspace, reviewAuth, assignees, photos, staffPhotos] = await Promise.all([
+  const [approvalWorkspace, reviewAuth, assignees, photos, staffPhotos, urgentPage] = await Promise.all([
     workOrder && canManage ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
     detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign && (canManage || technician)))
       ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
@@ -144,6 +146,8 @@ export default async function OperatorMaintenanceDetailPage({
     detail.mode === "ready" && organizationId && item.evidenceCount > 0
       ? getMaintenanceRequestPhotos(organizationId, item.maintenanceRequestId).catch(() => null) : null,
     detail.mode === "ready" && organizationId ? getStaffPhotos(organizationId).catch(() => null) : null,
+    detail.mode === "ready" && organizationId && item.priorityRequested === "emergency"
+      ? getMaintenancePage(organizationId, item.maintenanceRequestId).catch(() => null) : null,
   ]);
   const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const assignment = workOrderAssignee(workOrder);
@@ -204,6 +208,22 @@ export default async function OperatorMaintenanceDetailPage({
           </div>
         }
       />
+
+      {urgentPage?.paged && organizationId ? (
+        <UrgentPagePanel
+          requestId={item.maintenanceRequestId}
+          organizationId={organizationId}
+          canAnswer={canManage || item.canWork === true}
+          page={{
+            pagedNames: urgentPage.pagedNames,
+            pagedAtLabel: formatWorkOrderVisitTime(urgentPage.pagedAt, item.propertyTimeZone),
+            onCall: urgentPage.onCall,
+            acknowledgedBy: urgentPage.acknowledgedAt ? urgentPage.acknowledgedBy ?? "A team member" : null,
+            acknowledgedAtLabel: urgentPage.acknowledgedAt ? formatWorkOrderVisitTime(urgentPage.acknowledgedAt, item.propertyTimeZone) : null,
+            escalatedCount: urgentPage.escalatedAt ? urgentPage.escalatedCount : null,
+          }}
+        />
+      ) : null}
 
       {detail.mode === "setup" ? (
         <Alert variant="info">

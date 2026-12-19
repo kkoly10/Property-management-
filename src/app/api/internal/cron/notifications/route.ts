@@ -24,6 +24,9 @@ export async function GET(request: Request) {
     const { error: overdueError } = await supabase.rpc("queue_overdue_rent_reminders", { p_limit: 200 });
     // A deposit statement due within a week, or up to three days late, reminds whoever recorded the move-out.
     const { error: depositError } = await supabase.rpc("queue_deposit_deadline_reminders", { p_limit: 200 });
+    // An emergency page nobody answered within 20 minutes, on a request still untriaged, goes to the
+    // property's coordinators, managers and admins. Queued first so this run already sends it.
+    const { error: escalationError } = await supabase.rpc("escalate_maintenance_pages", { p_after_minutes: 20, p_limit: 50 });
     const result = await runNotificationDispatch(supabase, {
       channel: "email",
       limit: NOTIFICATION_WORKER_BATCH_SIZE,
@@ -48,6 +51,9 @@ export async function GET(request: Request) {
     }
     if (depositError && depositError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Deposit deadline reminders could not be queued." }, { status: 502 });
+    }
+    if (escalationError && escalationError.code !== "PGRST202") {
+      return NextResponse.json({ ...summary, error: "Unanswered emergency pages could not be escalated." }, { status: 502 });
     }
     if (expirationError && expirationError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Agreement expiration notices could not be queued." }, { status: 502 });

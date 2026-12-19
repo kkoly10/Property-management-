@@ -89,6 +89,7 @@ export function MaintenanceRequestForm({
   const [state, setState] = useState<SubmissionState>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [fileCount, setFileCount] = useState(0);
+  const [priority, setPriority] = useState("medium");
   const busy = state === "compressing" || state === "uploading" || state === "submitting";
   const locked = disabled || busy || state === "unconfirmed" || state === "complete";
 
@@ -206,7 +207,7 @@ export function MaintenanceRequestForm({
     <div className="space-y-2"><Label htmlFor="maintenance-title">{copy.title}</Label><Input id="maintenance-title" name="title" required minLength={3} maxLength={160} placeholder={copy.titleHint} disabled={locked} /></div>
     <div className="space-y-2"><Label htmlFor="maintenance-description">{copy.description}</Label><Textarea id="maintenance-description" name="description" required minLength={10} maxLength={4000} placeholder={copy.descriptionHint} disabled={locked} /></div>
     <div className="grid gap-5 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="maintenance-priority">{copy.urgency}</Label><NativeSelect id="maintenance-priority" name="priorityRequested" defaultValue="medium" disabled={locked}>{Object.entries(copy.priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect><p className="text-xs leading-5 text-muted-foreground">{copy.priorityHint}</p></div>
+      <div className="space-y-2"><Label htmlFor="maintenance-priority">{copy.urgency}</Label><NativeSelect id="maintenance-priority" name="priorityRequested" defaultValue="medium" disabled={locked} onChange={(event) => setPriority(event.target.value)} aria-describedby="maintenance-priority-hint">{Object.entries(copy.priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect><p id="maintenance-priority-hint" className={priority === "emergency" ? "text-xs font-medium leading-5 text-foreground" : "text-xs leading-5 text-muted-foreground"}>{priority === "emergency" ? copy.emergencyPriorityHint : copy.priorityHint}</p></div>
       <div className="space-y-2"><Label htmlFor="maintenance-evidence">{copy.photos}</Label><Input id="maintenance-evidence" name="evidence" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={(event) => setFileCount(event.target.files?.length ?? 0)} className="file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-semibold" /><p className="text-xs leading-5 text-muted-foreground">{fileCount ? `${copy.photoCount(fileCount)} · ` : ""}{copy.photoHint}</p></div>
     </div>
     <div className="space-y-2"><Label htmlFor="maintenance-access">{copy.access}</Label><Textarea id="maintenance-access" name="accessPermission" maxLength={500} placeholder={copy.accessHint} disabled={locked} className="min-h-20" /></div>

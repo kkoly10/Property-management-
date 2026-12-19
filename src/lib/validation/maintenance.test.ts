@@ -17,8 +17,9 @@ describe("maintenance request validation", () => {
     expect(submitMaintenanceRequestSchema.parse(valid)).toMatchObject({ category: "plumbing", priorityRequested: "medium" });
   });
 
-  it("rejects emergency priority and inverted visit windows", () => {
-    expect(submitMaintenanceRequestSchema.safeParse({ ...valid, priorityRequested: "emergency" }).success).toBe(false);
+  it("accepts an emergency, rejects unknown priorities and inverted visit windows", () => {
+    expect(submitMaintenanceRequestSchema.safeParse({ ...valid, priorityRequested: "emergency" }).success).toBe(true);
+    expect(submitMaintenanceRequestSchema.safeParse({ ...valid, priorityRequested: "critical" }).success).toBe(false);
     expect(submitMaintenanceRequestSchema.safeParse({ ...valid, preferredTimes: [{ start: valid.preferredTimes[0].end, end: valid.preferredTimes[0].start }] }).success).toBe(false);
   });
 

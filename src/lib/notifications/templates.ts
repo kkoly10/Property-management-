@@ -416,9 +416,9 @@ const DETAIL_LABELS: Record<NotificationLanguage, Record<"reference" | "category
 };
 
 const PRIORITY_LABELS: Record<NotificationLanguage, Record<string, string>> = {
-  en: { low: "Low", medium: "Medium", high: "High" },
-  es: { low: "Baja", medium: "Media", high: "Alta" },
-  fr: { low: "Basse", medium: "Moyenne", high: "Haute" },
+  en: { low: "Low", medium: "Medium", high: "High", emergency: "Emergency" },
+  es: { low: "Baja", medium: "Media", high: "Alta", emergency: "Emergencia" },
+  fr: { low: "Basse", medium: "Moyenne", high: "Haute", emergency: "Urgence" },
 };
 
 function details(rows: Array<[string, string]>): NotificationDetail[] {
@@ -458,6 +458,50 @@ function vendorJobDetails(p: Record<string, unknown>, language: NotificationLang
 }
 
 const OPERATIONAL_TEMPLATES: Record<string, Record<NotificationLanguage, TemplateBuilder>> = {
+  // A page: a resident reported an emergency and this person is on call, or nobody answered the first page.
+  // The subject leads with the place so a lock screen or a text says where to go.
+  urgent_repair_page: {
+    en: (p) => compose({
+      subject: `Urgent repair at ${formatHomeLabel(text(p.propertyName), text(p.unitCode), "en") || "a property"}: ${text(p.title, "emergency reported")}`,
+      heading: p.stage === "escalated" ? "Nobody has answered an urgent repair" : "A resident reported an emergency",
+      paragraphs: [
+        p.stage === "escalated"
+          ? "The person on call has not responded and the request is still untriaged. You are receiving this as a backup."
+          : "You are on call for this property, or responsible for the request. Contact the resident and arrange help now.",
+        "Open the request and choose \u201cI\u2019m on it\u201d so the rest of the team is not paged. Anyone in danger should call 911.",
+      ],
+      details: requestDetails(p, "en"),
+      ctaLabel: "Open the request",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "en"),
+    es: (p) => compose({
+      subject: `Reparación urgente en ${formatHomeLabel(text(p.propertyName), text(p.unitCode), "es") || "una propiedad"}: ${text(p.title, "emergencia reportada")}`,
+      heading: p.stage === "escalated" ? "Nadie ha respondido a una reparación urgente" : "Un residente reportó una emergencia",
+      paragraphs: [
+        p.stage === "escalated"
+          ? "La persona de guardia no ha respondido y la solicitud sigue sin revisar. Recibes este aviso como respaldo."
+          : "Estás de guardia para esta propiedad o eres responsable de la solicitud. Contacta al residente y organiza ayuda ahora.",
+        "Abre la solicitud y elige \u201cMe encargo\u201d para que no se avise al resto del equipo. Si alguien está en peligro, debe llamar al 911.",
+      ],
+      details: requestDetails(p, "es"),
+      ctaLabel: "Abrir la solicitud",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "es"),
+    fr: (p) => compose({
+      subject: `Réparation urgente à ${formatHomeLabel(text(p.propertyName), text(p.unitCode), "fr") || "une propriété"} : ${text(p.title, "urgence signalée")}`,
+      heading: p.stage === "escalated" ? "Personne n'a répondu à une réparation urgente" : "Un résident a signalé une urgence",
+      paragraphs: [
+        p.stage === "escalated"
+          ? "La personne de garde n'a pas répondu et la demande n'est toujours pas traitée. Vous recevez ce message en renfort."
+          : "Vous êtes de garde pour cette propriété ou responsable de la demande. Contactez le résident et organisez l'aide maintenant.",
+        "Ouvrez la demande et choisissez \u00ab Je m'en occupe \u00bb pour que le reste de l'équipe ne soit pas alerté. En cas de danger, appelez le 911.",
+      ],
+      details: requestDetails(p, "fr"),
+      ctaLabel: "Ouvrir la demande",
+      ctaUrl: idLink("/app/maintenance", p.requestId, "operator", "/app/maintenance"),
+    }, "fr"),
+  },
+
   maintenance_request_submitted_operator: {
     en: (p) => compose({
       subject: `New maintenance request: ${text(p.title, "a resident needs help")}`,
