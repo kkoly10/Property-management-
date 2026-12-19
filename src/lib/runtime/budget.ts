@@ -91,3 +91,5 @@ export const RECURRING_CHARGE_MAX_DURATION_SECONDS = 60;
 export const RECURRING_CHARGE_WORK_BUDGET_MS = 44_000;
 export const RECURRING_CHARGE_RPC_TIMEOUT_MS = 8_000;
 export const RECURRING_CHARGE_WORKER_CONCURRENCY = 4;
+/** Late fee assessment runs after rent generation, inside the same function budget. */
+export const LATE_FEE_RPC_TIMEOUT_MS = 6_000;

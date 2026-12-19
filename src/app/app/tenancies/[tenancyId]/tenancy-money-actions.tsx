@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
-  paymentRulesReceiptSchema, postedChargeSchema, rentChangeReceiptSchema, tenancyChargeTypeLabels, tenancyChargeTypes, voidedChargeSchema,
-  type TenancyChargeType,
+  endedRecurringChargeSchema, lateFeeRuleReceiptSchema, paymentRulesReceiptSchema, postedChargeSchema, recurringChargeReceiptSchema,
+  recurringChargeTypes, rentChangeReceiptSchema, tenancyChargeTypeLabels, tenancyChargeTypes, voidedChargeSchema,
+  type RecurringChargeType, type TenancyChargeType,
 } from "@/lib/validation/tenancy-charges";
 import { formatDay, formatMinor, proratedMinor, toMinor } from "@/lib/tenancies/charge-money";
 
@@ -266,4 +267,205 @@ export function PaymentRulesForm({ organizationId, tenancyId, onlinePaymentsAllo
     </Button>
     <OutcomeAlert outcome={command.outcome} />
   </form>;
+}
+
+/** The days between move-in and the first scheduled rent, billed in one click at the daily rate for that month. */
+export function MoveInProrationForm({ organizationId, tenancyId, currencyCode, from, through, monthlyRentMinor, disabled }: {
+  organizationId: string; tenancyId: string; currencyCode: string; from: string; through: string; monthlyRentMinor: number; disabled: boolean;
+}) {
+  const command = useCommand(postedChargeSchema);
+  const proration = proratedMinor(monthlyRentMinor, from, through);
+  if (!proration) return null;
+  const description = `Prorated rent, ${formatDay(from)} to ${formatDay(through)} (${proration.days} of ${proration.daysInMonth} days)`;
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!proration) return;
+    await command.run(`/api/v1/tenancies/${tenancyId}/charges`,
+      { organizationId, chargeType: "rent", description, amountMinor: proration.amountMinor, dueDate: from },
+      (result) => `Billed ${formatMinor(result.amountMinor, currencyCode)} for the first ${proration.days} days.`);
+  }
+  return <form className="space-y-3" onSubmit={submit} aria-label="Bill the first partial month">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <dt className="text-muted-foreground">Days</dt><dd className="text-right">{formatDay(from)} – {formatDay(through)}</dd>
+      <dt className="text-muted-foreground">Daily rate</dt>
+      <dd className="text-right">{proration.days} of {proration.daysInMonth} days × {formatMinor(monthlyRentMinor, currencyCode)}</dd>
+      <dt className="font-medium">Amount</dt><dd data-financial-value className="text-right font-semibold">{formatMinor(proration.amountMinor, currencyCode)}</dd>
+    </dl>
+    <Button type="submit" className="w-full" disabled={disabled || command.pending || command.outcome?.kind === "done"}>
+      {command.pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+      {command.pending ? "Billing…" : `Bill ${formatMinor(proration.amountMinor, currencyCode)}`}
+    </Button>
+    <OutcomeAlert outcome={command.outcome} />
+  </form>;
+}
+
+export function AddRecurringChargeForm({ organizationId, tenancyId, currencyCode, defaultFirstDue, disabled }: {
+  organizationId: string; tenancyId: string; currencyCode: string; defaultFirstDue: string; disabled: boolean;
+}) {
+  const [chargeType, setChargeType] = useState<RecurringChargeType>("parking");
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [firstDueDate, setFirstDueDate] = useState(defaultFirstDue);
+  const [endsOn, setEndsOn] = useState("");
+  const command = useCommand(recurringChargeReceiptSchema);
+  const amountMinor = toMinor(amount);
+  const changed = () => command.reset();
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!amountMinor) return;
+    const saved = await command.run(`/api/v1/tenancies/${tenancyId}/recurring-charges`,
+      { organizationId, chargeType, description: description.trim(), amountMinor, firstDueDate, endsOn: endsOn || null },
+      (result) => `${result.description}: ${formatMinor(result.amountMinor, currencyCode)} a month from ${formatDay(result.firstDueDate)}.`);
+    if (saved) { setDescription(""); setAmount(""); setEndsOn(""); }
+  }
+
+  return <form className="space-y-3" onSubmit={submit} aria-label="Add a monthly charge">
+    <div className="grid grid-cols-2 gap-3">
+      <div className="space-y-1.5">
+        <Label htmlFor="recurring-type">Charge for</Label>
+        <NativeSelect id="recurring-type" value={chargeType} disabled={disabled || command.pending}
+          onChange={(event) => { setChargeType(event.target.value as RecurringChargeType); changed(); }}>
+          {recurringChargeTypes.map((type) => <option key={type} value={type}>{tenancyChargeTypeLabels[type]}</option>)}
+        </NativeSelect>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="recurring-amount">Monthly ({currencyCode})</Label>
+        <Input id="recurring-amount" inputMode="decimal" placeholder="75.00" value={amount} disabled={disabled || command.pending}
+          onChange={(event) => { setAmount(event.target.value); changed(); }} />
+      </div>
+    </div>
+    <div className="space-y-1.5">
+      <Label htmlFor="recurring-description">Description (optional)</Label>
+      <Input id="recurring-description" maxLength={120} value={description} disabled={disabled || command.pending}
+        placeholder={chargeType === "parking" ? "Parking space 12" : tenancyChargeTypeLabels[chargeType]}
+        onChange={(event) => { setDescription(event.target.value); changed(); }} />
+    </div>
+    <div className="grid grid-cols-2 gap-3">
+      <div className="space-y-1.5">
+        <Label htmlFor="recurring-first">First due</Label>
+        <Input id="recurring-first" type="date" value={firstDueDate} disabled={disabled || command.pending}
+          onChange={(event) => { setFirstDueDate(event.target.value); changed(); }} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="recurring-ends">Last month (optional)</Label>
+        <Input id="recurring-ends" type="date" value={endsOn} min={firstDueDate} disabled={disabled || command.pending}
+          onChange={(event) => { setEndsOn(event.target.value); changed(); }} />
+      </div>
+    </div>
+    <p className="text-xs text-muted-foreground">Billed on the same day each month until you end it or the household moves out.</p>
+    <Button type="submit" variant="outline" className="w-full" disabled={disabled || command.pending || !amountMinor || !firstDueDate}>
+      {command.pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+      {command.pending ? "Adding…" : amountMinor ? `Add ${formatMinor(amountMinor, currencyCode)} a month` : "Add monthly charge"}
+    </Button>
+    <OutcomeAlert outcome={command.outcome} />
+  </form>;
+}
+
+export function EndRecurringChargeButton({ organizationId, scheduleId, description }: {
+  organizationId: string; scheduleId: string; description: string;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const command = useCommand(endedRecurringChargeSchema);
+  if (!confirming) {
+    return <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(true)} aria-label={`End ${description}`}>End</Button>;
+  }
+  return <div className="flex flex-wrap items-center justify-end gap-2">
+    <span className="text-xs text-muted-foreground">Stop billing it?</span>
+    <Button type="button" size="sm" variant="destructive" disabled={command.pending}
+      onClick={() => command.run(`/api/v1/charge-schedules/${scheduleId}/end`, { organizationId }, () => "Ended.")}>
+      {command.pending ? "Ending…" : "End charge"}
+    </Button>
+    <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirming(false); command.reset(); }}>Keep</Button>
+    {command.outcome?.kind === "error" ? <p role="alert" className="w-full text-right text-xs text-destructive">{command.outcome.text}</p> : null}
+  </div>;
+}
+
+/**
+ * The automatic late fee. Crecy charges it once per late rent charge, the day after the grace period ends, and
+ * never for rent that was due before the rule was saved. State caps are not checked yet, so staff confirm them.
+ */
+export function LateFeeRuleForm({ organizationId, tenancyId, currencyCode, current, disabled }: {
+  organizationId: string; tenancyId: string; currencyCode: string; disabled: boolean;
+  current: { kind: "flat" | "percent"; amountMinor: number | null; percentBps: number | null; graceDays: number } | null;
+}) {
+  const [enabled, setEnabled] = useState(current !== null);
+  const [kind, setKind] = useState<"flat" | "percent">(current?.kind ?? "flat");
+  const [amount, setAmount] = useState(current?.amountMinor ? (current.amountMinor / 100).toFixed(2) : "");
+  const [percent, setPercent] = useState(current?.percentBps ? String(current.percentBps / 100) : "");
+  const [grace, setGrace] = useState(String(current?.graceDays ?? 5));
+  const [acknowledged, setAcknowledged] = useState(false);
+  const command = useCommand(lateFeeRuleReceiptSchema);
+  const changed = () => command.reset();
+  const amountMinor = toMinor(amount);
+  const percentNumber = Number(percent);
+  const percentBps = /^\d+(\.\d{1,2})?$/.test(percent.trim()) ? Math.round(percentNumber * 100) : null;
+  const graceDays = /^\d{1,2}$/.test(grace.trim()) ? Number(grace) : null;
+  const valid = !enabled || (graceDays !== null && graceDays <= 30 && acknowledged
+    && (kind === "flat" ? amountMinor !== null && amountMinor >= 100 && amountMinor <= 100_000 : percentBps !== null && percentBps >= 1 && percentBps <= 2000));
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!valid) return;
+    const body = enabled
+      ? { organizationId, kind, amountMinor: kind === "flat" ? amountMinor : null, percentBps: kind === "percent" ? percentBps : null, graceDays, acknowledged }
+      : { organizationId, kind: null, amountMinor: null, percentBps: null, graceDays: null, acknowledged: false };
+    const saved = await command.run(`/api/v1/tenancies/${tenancyId}/late-fee-rule`, body,
+      (result) => !result.changed ? "Nothing changed." : result.kind
+        ? `Saved. Applies to rent due from ${formatDay(result.effectiveOn ?? "")}.` : "Late fees are off.");
+    if (saved) setAcknowledged(false);
+  }
+
+  return <form className="space-y-3" onSubmit={submit} aria-label="Late fee">
+    <label className="flex items-start gap-2 text-sm">
+      <input className="mt-1" type="checkbox" checked={enabled} disabled={disabled || command.pending}
+        onChange={(event) => { setEnabled(event.target.checked); changed(); }} />
+      <span><span className="font-medium">Charge a late fee automatically</span>
+        <span className="block text-xs text-muted-foreground">Once per late rent charge, the day after the grace period ends.</span></span>
+    </label>
+    {enabled ? <>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="late-kind">Fee</Label>
+          <NativeSelect id="late-kind" value={kind} disabled={disabled || command.pending}
+            onChange={(event) => { setKind(event.target.value as "flat" | "percent"); changed(); }}>
+            <option value="flat">Flat amount</option>
+            <option value="percent">Percent of the rent</option>
+          </NativeSelect>
+        </div>
+        {kind === "flat" ? <div className="space-y-1.5">
+          <Label htmlFor="late-amount">Amount ({currencyCode})</Label>
+          <Input id="late-amount" inputMode="decimal" placeholder="50.00" value={amount} disabled={disabled || command.pending}
+            onChange={(event) => { setAmount(event.target.value); changed(); }} />
+        </div> : <div className="space-y-1.5">
+          <Label htmlFor="late-percent">Percent</Label>
+          <Input id="late-percent" inputMode="decimal" placeholder="5" value={percent} disabled={disabled || command.pending}
+            onChange={(event) => { setPercent(event.target.value); changed(); }} />
+        </div>}
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="late-grace">Grace days after the due date</Label>
+        <Input id="late-grace" inputMode="numeric" value={grace} disabled={disabled || command.pending}
+          onChange={(event) => { setGrace(event.target.value); changed(); }} />
+        {graceDays !== null ? <p className="text-xs text-muted-foreground">
+          Rent due on the 1st gets the fee on the {ordinal(graceDays + 2)} if any of it is still unpaid.
+        </p> : null}
+      </div>
+      <label className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs">
+        <input className="mt-0.5" type="checkbox" checked={acknowledged} disabled={disabled || command.pending}
+          onChange={(event) => { setAcknowledged(event.target.checked); changed(); }} />
+        <span>The lease allows this fee, and it follows state and local limits on amount and timing. Crecy does not check those limits yet.</span>
+      </label>
+    </> : null}
+    <Button type="submit" size="sm" disabled={disabled || command.pending || !valid}>
+      {command.pending ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+      Save late fee
+    </Button>
+    <OutcomeAlert outcome={command.outcome} />
+  </form>;
+}
+
+function ordinal(day: number) {
+  const suffix = day % 10 === 1 && day !== 11 ? "st" : day % 10 === 2 && day !== 12 ? "nd" : day % 10 === 3 && day !== 13 ? "rd" : "th";
+  return `${day}${suffix}`;
 }

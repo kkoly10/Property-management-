@@ -388,3 +388,17 @@ first-time renters through claim slots; standalone leases now use the same slots
   The agreement page shows "Renters invited by email" with status and resend.
 
 Tests: `scripts/validate-standalone-first-time-renters.mjs`.
+
+## Recurring charges, late fees and the move-in gap (20261219070000)
+
+| Command | Journal | Guards |
+|---|---|---|
+| `add_recurring_tenancy_charge` | none at creation; the generator posts each month 1100 DR / 4200 CR, `tenant_charge`, "{description} due {date}" | finance.manage on the property; workspace open; tenancy scheduled or active; type parking, pet_fee, utility, cleaning or other; first due today to a year out (never back-dated); at most ten active per tenancy |
+| `end_recurring_tenancy_charge` | none: status `ended`, next run cleared; billed charges stay | finance.manage; never a rent schedule (`RENT_SCHEDULE_NOT_ENDABLE`) |
+| `set_tenancy_late_fee_rule` | none | finance.manage; flat $1–$1,000 or 0.01–20% of the late rent charge; 0–30 grace days; staff confirm lease and local law; a changed rule applies to rent due from today |
+| `assess_due_late_fees` (service_role, hourly from `/api/internal/cron/recurring-charges`) | one `late_fee` charge per late rent charge via `post_tenant_charge` (audited as the system), 1100 DR / 4200 CR, due today | the day after due date + grace days in the property's time zone; rent due on or after the rule took effect; charge row locked before its balance is read; skipped while an online payment for it is in flight; unique index `charges_one_late_fee_per_charge` |
+
+* `generate_recurring_charges` is unchanged for rent; other schedules book to 4200 with their own description and memo.
+* `get_operator_receivables_summary`, `get_resident_balance_summary` and `get_operator_receivable_page` add up every schedule due on the earliest date for "next due", skipping a schedule already past its own end.
+* `get_operator_tenancy_ledger` adds `recurringCharges`, `lateFee` and `moveInGap` (move-in to the day before the first scheduled rent, inside one month, within 180 days, nothing billed for it yet); the page bills the gap through `post_tenancy_charge` at the actual-days-in-month rate.
+* Residents hear about each monthly charge and each late fee through the existing `payment_charge_added` email.

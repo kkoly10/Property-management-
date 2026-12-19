@@ -10,7 +10,10 @@ import { getOrganizationContext } from "@/lib/organization/context";
 import { createClient } from "@/lib/supabase/server";
 import { tenancyChargeTypeLabels, tenancyLedgerSchema, tenancyPaymentRulesSchema, type TenancyLedgerCharge } from "@/lib/validation/tenancy-charges";
 import { formatDay, formatMinor } from "@/lib/tenancies/charge-money";
-import { AddChargeForm, PaymentRulesForm, RentChangeForm, VoidChargeControl } from "./tenancy-money-actions";
+import {
+  AddChargeForm, AddRecurringChargeForm, EndRecurringChargeButton, LateFeeRuleForm, MoveInProrationForm, PaymentRulesForm, RentChangeForm,
+  VoidChargeControl,
+} from "./tenancy-money-actions";
 import type { Metadata } from "next";
 import { homeLabel } from "@/lib/format/home-label";
 
@@ -100,7 +103,7 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
               <div className="min-w-0">
                 <p className={`font-medium ${charge.status === "voided" ? "text-muted-foreground line-through" : ""}`}>{charge.description}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {type}{charge.recurring ? " · Scheduled rent" : ""} · Due {formatDay(charge.dueDate)}
+                  {type}{charge.recurring ? (charge.chargeType === "rent" ? " · Scheduled rent" : " · Monthly") : ""} · Due {formatDay(charge.dueDate)}
                   {charge.paidMinor > 0 ? ` · ${money(charge.paidMinor)} paid` : ""}
                 </p>
               </div>
@@ -122,10 +125,39 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
       </WorkspacePanel>
 
       <aside aria-label="Tenancy money actions" className="space-y-6 xl:sticky xl:top-28 xl:self-start">
+        {ledger.moveInGap ? <WorkspacePanel title="Bill the first partial month"
+          description={`The household moved in ${formatDay(ledger.moveInGap.from)}, but scheduled rent starts ${formatDay(nextDay(ledger.moveInGap.through))}.`}>
+          <MoveInProrationForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode}
+            from={ledger.moveInGap.from} through={ledger.moveInGap.through} monthlyRentMinor={ledger.moveInGap.monthlyRentMinor} disabled={false} />
+        </WorkspacePanel> : null}
         {ledger.canManage ? <WorkspacePanel title="Add a charge" description="Late fees, utilities, damages, or prorated rent. The resident sees it in their portal and can pay it.">
           <AddChargeForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode} today={today}
             monthlyRentMinor={ledger.rent && ledger.rent.cadence === "monthly" ? ledger.rent.amountMinor : null}
             disabled={false} />
+        </WorkspacePanel> : null}
+        {ledger.canManage || ledger.recurringCharges.length > 0 ? <WorkspacePanel title="Monthly charges"
+          description={ledger.recurringCharges.length ? "Billed with the rent schedule, each on its own day." : "Parking, a pet fee or a utility share billed every month."}>
+          {ledger.recurringCharges.length ? <ul className="mb-4 divide-y rounded-lg border">
+            {ledger.recurringCharges.map((item) => <li key={item.scheduleId} className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{item.description}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatMinor(item.amountMinor, ledger.currencyCode)} a month{item.nextRunOn ? ` · next ${formatDay(item.nextRunOn)}` : ""}
+                  {item.endsOn ? ` · until ${formatDay(item.endsOn)}` : ""}
+                </p>
+              </div>
+              {ledger.canManage ? <EndRecurringChargeButton organizationId={ledger.organizationId} scheduleId={item.scheduleId} description={item.description} /> : null}
+            </li>)}
+          </ul> : null}
+          {ledger.canManage && (ledger.tenancyStatus === "active" || ledger.tenancyStatus === "scheduled")
+            ? <AddRecurringChargeForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode}
+              defaultFirstDue={ledger.rent?.nextRunOn && ledger.rent.nextRunOn >= today ? ledger.rent.nextRunOn : today} disabled={false} />
+            : null}
+        </WorkspacePanel> : null}
+        {ledger.canManage && ledger.tenancyStatus !== "closed" ? <WorkspacePanel title="Late fee"
+          description={ledger.lateFee ? `${ledger.lateFee.kind === "flat" ? formatMinor(ledger.lateFee.amountMinor ?? 0, ledger.currencyCode) : `${(ledger.lateFee.percentBps ?? 0) / 100}% of the rent`} after ${ledger.lateFee.graceDays} grace day${ledger.lateFee.graceDays === 1 ? "" : "s"}, for rent due from ${formatDay(ledger.lateFee.effectiveOn)}.` : "Off. Late rent is only reminded, never charged a fee."}>
+          <LateFeeRuleForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode} disabled={false}
+            current={ledger.lateFee ? { kind: ledger.lateFee.kind, amountMinor: ledger.lateFee.amountMinor, percentBps: ledger.lateFee.percentBps, graceDays: ledger.lateFee.graceDays } : null} />
         </WorkspacePanel> : null}
         {canChangeRent && ledger.rent ? <WorkspacePanel title="Change the rent"
           description={ledger.pendingRent ? `A change to ${money(ledger.pendingRent.amountMinor)} from ${formatDay(ledger.pendingRent.effectiveOn)} is planned. A new change replaces it.` : "For a month-to-month tenancy, from an upcoming rent date."}>
@@ -145,4 +177,10 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
       </aside>
     </div>
   </div>;
+}
+
+function nextDay(isoDate: string) {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 }

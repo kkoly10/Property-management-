@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GET, maxDuration } from "@/app/api/internal/cron/recurring-charges/route";
-import { RECURRING_CHARGE_MAX_DURATION_SECONDS, RECURRING_CHARGE_WORK_BUDGET_MS, SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS } from "./budget";
+import {
+  LATE_FEE_RPC_TIMEOUT_MS, RECURRING_CHARGE_MAX_DURATION_SECONDS, RECURRING_CHARGE_WORK_BUDGET_MS, SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS,
+} from "./budget";
 import { runRecurringChargeGeneration } from "./jobs";
 
 type Args = Record<string, unknown>;
@@ -10,6 +12,7 @@ const date = "2026-09-26";
 const start = "start_due_homeowner_tenancies";
 const list = "list_due_workspace_charge_batches";
 const generate = "generate_workspace_recurring_charges";
+const lateFees = "assess_due_late_fees";
 const ok = (data: unknown) => ({ data, error: null, status: 200 });
 const failure = (code: string, status = 400) => ({ data: null, error: { code, message: "private server diagnostics" }, status });
 const batch = (organizationId = randomUUID(), timeZone = "America/New_York", scheduleCount = 1) => ({
@@ -40,6 +43,7 @@ function mockPlan(batches: Batch[], dispatch: (args: Args) => unknown, scheduleL
     if (name === start) return ok({ started: 1, limitReached: false });
     if (name === list) return ok({ evaluatedAt: args.p_at, batches, scheduleLimitReached, invalidTimeZones: [], blockedSchedules: [] });
     if (name === generate) return dispatch(args);
+    if (name === lateFees) return ok({ postedCount: 0, skippedCount: 0, feeChargeIds: [] });
     throw new Error(`Unexpected RPC ${name}`);
   });
 }
@@ -164,8 +168,50 @@ describe("workspace recurring rent scheduler", () => {
     expect(response.status).toBe(207);
     expect(await response.json()).toMatchObject({ attemptedBatches: 1, generatedCharges: 1,
       deferredBudgetBatches: 1, deferredBudgetSchedules: 2, unconfirmedBatches: [] });
-    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list, generate]);
+    expect(respond.mock.calls.map(([name]) => name)).toEqual([start, list, generate, lateFees]);
     expect(maxDuration).toBe(RECURRING_CHARGE_MAX_DURATION_SECONDS);
-    expect(RECURRING_CHARGE_WORK_BUDGET_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(maxDuration * 1000);
+    expect(RECURRING_CHARGE_WORK_BUDGET_MS + LATE_FEE_RPC_TIMEOUT_MS + SCHEDULED_HEARTBEAT_RPC_TIMEOUT_MS).toBeLessThan(maxDuration * 1000);
+  });
+});
+
+describe("late fees after rent generation", () => {
+  const due = batch();
+  const plan = (lateFeeResult: unknown) => respond.mockImplementation((name, args) => {
+    if (name === start) return ok({ started: 0, limitReached: false });
+    if (name === list) return ok({ evaluatedAt: args.p_at, batches: [due], scheduleLimitReached: false, invalidTimeZones: [], blockedSchedules: [] });
+    if (name === generate) return receipt(due);
+    if (name === lateFees) return lateFeeResult;
+    throw new Error(`Unexpected RPC ${name}`);
+  });
+
+  it("assesses late fees once per run and reports how many it posted", async () => {
+    plan(ok({ postedCount: 2, skippedCount: 0, feeChargeIds: [randomUUID(), randomUUID()], failedChargeIds: [] }));
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ generatedCharges: 1, lateFeesPosted: 2, lateFeesFailed: 0 });
+    expect(respond.mock.calls.filter(([name]) => name === lateFees).map(([, args]) => args)).toEqual([{ p_at: null, p_limit: 200 }]);
+  });
+
+  it("keeps rent generation when the late fee migration is missing", async () => {
+    plan(failure("PGRST202", 404));
+    const missing = await GET(request());
+    expect(missing.status).toBe(200);
+    expect(await missing.json()).toMatchObject({ generatedCharges: 1, lateFeesPosted: 0 });
+  });
+
+  it("reports a charge it could not book as a partial run", async () => {
+    plan(ok({ postedCount: 1, skippedCount: 0, feeChargeIds: [randomUUID()], failedChargeIds: [randomUUID()] }));
+    const partial = await GET(request());
+    expect(partial.status).toBe(207);
+    expect(await partial.json()).toMatchObject({ lateFeesPosted: 1, lateFeesFailed: 1 });
+  });
+
+  it("reports a late fee job that fails outright", async () => {
+    plan(failure("XX000", 500));
+    const failed = await GET(request());
+    expect(failed.status).toBe(502);
+    const body = await failed.json();
+    expect(body).toMatchObject({ generatedCharges: 1, error: "Late fees could not be assessed." });
+    expect(JSON.stringify(body)).not.toContain("private server diagnostics");
   });
 });
