@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, LoaderCircle, UserRound } from "lucide-react";
+import { CheckCircle2, LoaderCircle } from "lucide-react";
 import { z } from "zod";
 import { WorkspacePanel } from "@/components/crecy/workspace-panel";
+import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -24,9 +25,9 @@ const rejection = z.object({ error: z.string().min(1) });
  * coordinator scoped to the property (then the property manager, then an administrator, then the
  * owner); that person is emailed, and so is anyone it is handed to.
  */
-export function ResponsiblePersonPanel({ organizationId, requestId, assignee, assignees, disabled }: {
+export function ResponsiblePersonPanel({ organizationId, requestId, assignee, assignees, disabled, membersWithPhoto = [] }: {
   organizationId: string; requestId: string; assignee: MaintenanceAssignee | null | undefined;
-  assignees: MaintenanceAssignees | null; disabled: boolean;
+  assignees: MaintenanceAssignees | null; disabled: boolean; membersWithPhoto?: string[];
 }) {
   const router = useRouter();
   const current = assignee && assignee.active ? assignee : null;
@@ -36,7 +37,9 @@ export function ResponsiblePersonPanel({ organizationId, requestId, assignee, as
   const key = useRef<string | null>(null);
 
   const options = assignees?.items ?? [];
-  const canChange = Boolean(assignees?.canAssign) && options.length > 1 && !disabled;
+  // With nobody responsible yet, a single eligible person (often the owner of a one-person workspace) can still
+  // be made responsible; once someone is, a change needs a second person to hand it to.
+  const canChange = Boolean(assignees?.canAssign) && !disabled && (options.length > 1 || (!current && options.length === 1));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -75,15 +78,18 @@ export function ResponsiblePersonPanel({ organizationId, requestId, assignee, as
     <WorkspacePanel title="Responsible person" description="Who on your team owns this request until it is resolved.">
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-muted text-muted-foreground">
-            <UserRound aria-hidden="true" className="h-4 w-4" />
-          </span>
+          <StaffAvatar membershipId={current?.membershipId ?? ""} name={current?.displayName ?? null}
+            alt={current ? current.displayName : "No one responsible yet"} size="md"
+            hasPhoto={Boolean(current && membersWithPhoto.includes(current.membershipId))}
+            className={current ? undefined : "bg-muted text-muted-foreground"} />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">
               {current ? (current.isMe ? `${current.displayName} (you)` : current.displayName) : "No one yet"}
             </p>
             <p className="text-xs text-muted-foreground">
               {current ? ROLE_LABELS[current.roleCode] ?? "Team member"
+                : canChange ? "Choose who owns this request. The resident sees their name and photo."
+                : options.length > 0 ? "Nobody owns this request."
                 : "Nobody on your team can manage maintenance at this property. Invite a maintenance coordinator or property manager and give them this property."}
             </p>
           </div>

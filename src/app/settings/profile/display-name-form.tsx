@@ -12,13 +12,13 @@ export const displayNameCopy = {
   "en-US": {
     label: "Your name", placeholder: "Marcus Delgado",
     hint: "Residents see your first name and last initial. Colleagues see your full name.",
-    save: "Save name", saving: "Saving…", saved: (name: string) => `Saved. Residents see you as ${name}.`,
+    save: "Save name", saving: "Saving…", saved: "Your name is saved.",
     failed: "Your name could not be saved. Try again.",
   },
   "es-MX": {
     label: "Tu nombre", placeholder: "Marcus Delgado",
     hint: "Los residentes ven tu nombre y la inicial de tu apellido. Tus colegas ven tu nombre completo.",
-    save: "Guardar nombre", saving: "Guardando…", saved: (name: string) => `Guardado. Los residentes te ven como ${name}.`,
+    save: "Guardar nombre", saving: "Guardando…", saved: "Guardamos tu nombre.",
     failed: "No se pudo guardar tu nombre. Inténtalo de nuevo.",
   },
 };
@@ -53,7 +53,7 @@ export function DisplayNameForm({ initialName, disabled, locale = "en-US" }: {
         headers: { "content-type": "application/json", "idempotency-key": idempotencyKey.current },
         body: JSON.stringify(parsed.data),
       });
-      const body = await response.json().catch(() => ({})) as { displayName?: string; publicName?: string | null; error?: string };
+      const body = await response.json().catch(() => ({})) as { displayName?: string; error?: string };
       if (!response.ok || !body.displayName) {
         idempotencyKey.current = null;
         return setMessage({ kind: "error", text: body.error ?? copy.failed });
@@ -61,7 +61,7 @@ export function DisplayNameForm({ initialName, disabled, locale = "en-US" }: {
       idempotencyKey.current = null;
       setName(body.displayName);
       setSaved(body.displayName);
-      setMessage({ kind: "done", text: copy.saved(body.publicName ?? body.displayName) });
+      setMessage({ kind: "done", text: copy.saved });
       router.refresh();
     } catch {
       idempotencyKey.current = null;

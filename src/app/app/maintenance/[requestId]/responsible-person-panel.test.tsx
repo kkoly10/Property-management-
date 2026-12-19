@@ -55,4 +55,19 @@ describe("ResponsiblePersonPanel", () => {
     expect(screen.getByText(/Invite a maintenance coordinator or property manager/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Make responsible" })).toBeNull();
   });
+
+  it("lets the only eligible person take a request nobody owns yet", () => {
+    render(<ResponsiblePersonPanel organizationId={ORG} requestId={REQUEST} assignee={null}
+      assignees={{ ...assignees, assigneeMembershipId: null, items: [assignees.items[1]] }} disabled={false} />);
+    expect(screen.getByText("No one yet")).toBeTruthy();
+    expect(screen.getByText(/Choose who owns this request/)).toBeTruthy();
+    expect(screen.queryByText(/Invite a maintenance coordinator/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Make responsible" })).toBeTruthy();
+  });
+
+  it("needs a second person before a request that has an owner can be handed over", () => {
+    render(<ResponsiblePersonPanel organizationId={ORG} requestId={REQUEST} assignee={current}
+      assignees={{ ...assignees, items: [assignees.items[0]] }} disabled={false} />);
+    expect(screen.queryByRole("button", { name: "Make responsible" })).toBeNull();
+  });
 });

@@ -1,3 +1,4 @@
+import { getStaffPhotos } from "@/lib/data/staff-photos";
 import { maintenanceCategories } from "@/lib/operations/resident-maintenance-copy";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -135,13 +136,14 @@ export default async function OperatorMaintenanceDetailPage({
   const afterApprovalId = queueCursorId(query.after, "approvals");
   const showEstimate = canManage && workOrder?.ownerApprovalRequired && ["draft", "assigned", "accepted", "scheduled"].includes(workOrder.status);
   const showCost = canManage && workOrder && ["awaiting_approval", "completed", "closed"].includes(workOrder.status) && !workOrder.cost;
-  const [approvalWorkspace, reviewAuth, assignees, photos] = await Promise.all([
+  const [approvalWorkspace, reviewAuth, assignees, photos, staffPhotos] = await Promise.all([
     workOrder && canManage ? getOperatorOwnerApprovalWorkspace(organizationId, workOrder.workOrderId, afterApprovalId) : undefined,
     detail.mode === "ready" && (showEstimate || showCost || (!workOrder && canAssign && (canManage || technician)))
       ? createClient().then((client) => client.auth.getUser()).catch(() => null) : null,
     detail.mode === "ready" && organizationId ? getMaintenanceAssignees(organizationId, item.maintenanceRequestId).catch(() => null) : null,
     detail.mode === "ready" && organizationId && item.evidenceCount > 0
       ? getMaintenanceRequestPhotos(organizationId, item.maintenanceRequestId).catch(() => null) : null,
+    detail.mode === "ready" && organizationId ? getStaffPhotos(organizationId).catch(() => null) : null,
   ]);
   const reviewActorId = reviewAuth?.error ? null : reviewAuth?.data.user?.id ?? null;
   const assignment = workOrderAssignee(workOrder);
@@ -315,7 +317,8 @@ export default async function OperatorMaintenanceDetailPage({
           {item.assignee !== undefined ? (
             <ResponsiblePersonPanel key={`${item.maintenanceRequestId}:${assignees?.version ?? 0}`}
               organizationId={item.organizationId} requestId={item.maintenanceRequestId}
-              assignee={item.assignee} assignees={assignees} disabled={detail.mode !== "ready"} />
+              assignee={item.assignee} assignees={assignees} disabled={detail.mode !== "ready"}
+              membersWithPhoto={staffPhotos?.photos?.membersWithPhoto ?? []} />
           ) : null}
           {workOrder ? (
             <>

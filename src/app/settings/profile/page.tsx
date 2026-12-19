@@ -21,7 +21,7 @@ const pageCopy = {
     back: "Back", section: "Settings", title: "Your profile",
     description: "Residents see your first name, last initial and photo on repair requests assigned to you, so they know who is coming. Colleagues in this workspace see them too.",
     photo: "Photo", nameHeading: "Name",
-    seenAs: (name: string) => `Residents see you as ${name}.`,
+    seenAs: (name: string) => `Residents see you as ${name.replace(/\.$/, "")}.`,
     noName: "Add your name so residents know who is coming.",
     unavailable: "Your photo cannot be loaded right now", refresh: "Refresh the page in a moment.",
   },
@@ -29,7 +29,7 @@ const pageCopy = {
     back: "Volver", section: "Configuración", title: "Tu perfil",
     description: "Los residentes ven tu nombre, la inicial de tu apellido y tu foto en las solicitudes de reparación que tienes asignadas, para saber quién va a ir. Tus colegas de este espacio de trabajo también los ven.",
     photo: "Foto", nameHeading: "Nombre",
-    seenAs: (name: string) => `Los residentes te ven como ${name}.`,
+    seenAs: (name: string) => `Los residentes te ven como ${name.replace(/\.$/, "")}.`,
     noName: "Agrega tu nombre para que los residentes sepan quién va a ir.",
     unavailable: "No se puede cargar tu foto en este momento", refresh: "Actualiza la página en un momento.",
   },
@@ -72,6 +72,9 @@ export default async function StaffProfilePage({ searchParams }: {
           <section aria-labelledby="profile-name" className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
             <h2 id="profile-name" className="text-base font-semibold">{text.nameHeading}</h2>
             <DisplayNameForm initialName={displayName} disabled={result.mode !== "ready"} locale={locale} />
+            <p className="border-t pt-4 text-sm text-muted-foreground">
+              {result.photos.publicName ? text.seenAs(result.photos.publicName) : text.noName}
+            </p>
           </section>
           <section aria-labelledby="profile-photo" className="space-y-4 rounded-xl border bg-card p-5 sm:p-6">
             <h2 id="profile-photo" className="text-base font-semibold">{text.photo}</h2>
@@ -79,9 +82,6 @@ export default async function StaffProfilePage({ searchParams }: {
               initialStatus={result.photos.photoUploadStatus}
               hasPhoto={result.photos.membersWithPhoto.includes(result.photos.membershipId)}
               disabled={result.mode !== "ready"} locale={locale} />
-            <p className="border-t pt-4 text-sm text-muted-foreground">
-              {result.photos.publicName ? text.seenAs(result.photos.publicName) : text.noName}
-            </p>
           </section>
           </>
         )}
