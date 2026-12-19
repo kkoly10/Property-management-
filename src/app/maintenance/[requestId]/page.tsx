@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarDays, Camera, CircleAlert, KeyRound, MapPin } from "
 import { notFound } from "next/navigation";
 import { LivingRequestProgress } from "@/components/living/living-request-progress";
 import { LivingShell } from "@/components/living/living-shell";
+import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getResidentMaintenanceDetail } from "@/lib/data/maintenance";
@@ -34,7 +35,7 @@ export default async function ResidentMaintenanceDetailPage({
   const statusLabel = maintenanceStatuses[locale];
   const result = await getResidentMaintenanceDetail(requestId);
   if (!result.item && result.mode !== "error") notFound();
-  const { item, scheduledVisit, latestVisitUpdate: visit, completionNote } = result;
+  const { item, scheduledVisit, latestVisitUpdate: visit, completionNote, assignedStaff } = result;
   const replacement = visit?.action === "reschedule" && visit.scheduledStart && visit.scheduledEnd
     ? { start: visit.scheduledStart, end: visit.scheduledEnd } : null;
   const recordedReplacement = replacement && (replacement.start !== scheduledVisit?.start || replacement.end !== scheduledVisit?.end)
@@ -74,6 +75,19 @@ export default async function ResidentMaintenanceDetailPage({
             </header>
 
             <LivingRequestProgress locale={locale} status={item.residentVisibleStatus} />
+
+            {assignedStaff ? <section className="rounded-xl border bg-card p-5" aria-label={copy.assignedStaff[assignedStaff.role]}>
+              <div className="flex items-center gap-4">
+                <StaffAvatar membershipId={assignedStaff.membershipId} name={assignedStaff.name} hasPhoto={assignedStaff.hasPhoto}
+                  size="lg" alt={copy.staffPhotoAlt(assignedStaff.name)} />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{copy.assignedStaff[assignedStaff.role]}</p>
+                  <p className="truncate text-base font-semibold">{assignedStaff.name ?? copy.staffRole[assignedStaff.role]}</p>
+                  {assignedStaff.name ? <p className="text-sm text-muted-foreground">{copy.staffRole[assignedStaff.role]}</p> : null}
+                </div>
+              </div>
+              {assignedStaff.role === "technician" ? <p className="mt-3 border-t pt-3 text-xs leading-5 text-muted-foreground">{copy.staffVerify}</p> : null}
+            </section> : null}
 
             {completionNote ? <section className="space-y-2 rounded-xl border bg-card p-5" aria-label={copy.completionNote}>
               <h2 className="font-semibold">{copy.completionNote}</h2>

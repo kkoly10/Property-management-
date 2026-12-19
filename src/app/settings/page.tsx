@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Bell, ChevronRight, CreditCard, FileLock2, Landmark, Monitor, ShieldCheck, Store, UsersRound, Wrench } from "lucide-react";
+import { ArrowLeft, Bell, ChevronRight, CircleUserRound, CreditCard, FileLock2, Landmark, Monitor, ShieldCheck, Store, UsersRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authEntryLocale, type AuthEntryLocale } from "@/lib/auth/entry-locale";
 import { SESSION_SETTINGS_PATH } from "@/lib/auth/session-settings-path";
@@ -18,6 +18,7 @@ const ADMIN_ROLES = new Set(["org_owner", "org_admin"]);
 type Entry = { key: string; href: string; icon: typeof Bell; adminOnly?: boolean; returns?: boolean };
 
 const ENTRIES: Entry[] = [
+  { key: "profile", href: "/settings/profile", icon: CircleUserRound, returns: true },
   { key: "payments", href: "/settings/payments", icon: Landmark },
   { key: "billing", href: "/settings/billing", icon: CreditCard, adminOnly: true },
   { key: "team", href: "/settings/team", icon: UsersRound },
@@ -35,6 +36,7 @@ const COPY = {
     heading: "Settings",
     lead: "Manage how your workspace gets paid, who can use it, and how your account is protected.",
     entries: {
+      profile: ["Your photo", "Add a photo residents see on repairs assigned to you."],
       payments: ["Rent payments", "Connect a bank account so residents can pay rent online."],
       billing: ["Subscription", "Your Crecy plan, trial and invoices."],
       team: ["Team access", "Invite people, choose what they can do, and remove access."],
@@ -51,6 +53,7 @@ const COPY = {
     heading: "Configuración",
     lead: "Administra cómo recibe pagos tu espacio de trabajo, quién puede usarlo y cómo se protege tu cuenta.",
     entries: {
+      profile: ["Tu foto", "Agrega una foto que los residentes ven en las reparaciones que tienes asignadas."],
       payments: ["Pagos de renta", "Conecta una cuenta bancaria para que los residentes paguen la renta en línea."],
       billing: ["Suscripción", "Tu plan de Crecy, la prueba y las facturas."],
       team: ["Acceso del equipo", "Invita personas, elige lo que pueden hacer y retira el acceso."],

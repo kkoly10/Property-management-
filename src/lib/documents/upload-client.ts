@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
  * same three server steps as the Documents upload form, so the file lands quarantined and is usable only
  * once the scanner clears it.
  */
-export type UploadParent = { type: "organization" | "property" | "unit"; id: string };
+export type UploadParent = { type: "organization" | "property" | "unit" | "organization_membership"; id: string };
 export type UploadStage = "hashing" | "uploading" | "finalizing";
 
 async function sha256Hex(file: File) {

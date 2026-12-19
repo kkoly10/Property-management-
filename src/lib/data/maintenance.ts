@@ -245,10 +245,16 @@ type MaintenanceDetail<Item> = { mode: DataMode; item?: Item; requestId?: string
 /** What staff wrote for the resident about finished work. Present only once the work is completed. */
 const completionNoteSchema = z.object({ note: z.string().min(1).max(1000), updatedAt: z.string() });
 export type ResidentCompletionNote = z.infer<typeof completionNoteSchema>;
+/** The staff member assigned to the request: a first name and initial, and whether a scan-clean photo exists. */
+const assignedStaffSchema = z.object({
+  membershipId: z.uuid(), name: z.string().min(1).max(60).nullable(), hasPhoto: z.boolean(), role: z.enum(["technician", "coordinator"]),
+});
+export type ResidentAssignedStaff = z.infer<typeof assignedStaffSchema>;
 type ResidentMaintenanceDetail = MaintenanceDetail<ResidentMaintenanceItem> & {
   scheduledVisit?: ScheduledResidentVisit;
   latestVisitUpdate?: VisitUpdate;
   completionNote?: ResidentCompletionNote;
+  assignedStaff?: ResidentAssignedStaff;
 };
 
 export async function getResidentMaintenanceDetail(requestId: string): Promise<ResidentMaintenanceDetail> {
@@ -270,6 +276,7 @@ export async function getResidentMaintenanceDetail(requestId: string): Promise<R
       scheduledVisit: scheduledResidentVisitSchema.safeParse(data.scheduledVisit).data,
       latestVisitUpdate: visitUpdateSchema.safeParse(latest).data,
       completionNote: completionNoteSchema.safeParse(data.completionNote).data,
+      assignedStaff: assignedStaffSchema.safeParse(data.assignedStaff).data,
     };
   } catch {
     return { mode: "error", requestId: crypto.randomUUID() };

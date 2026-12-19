@@ -8,7 +8,7 @@ import { StaffMemberCard } from "@/app/settings/team/staff-member-card";
 type TeamManagerProps = Pick<
   StaffWorkspace,
   "authenticatorLevel" | "organization" | "staffSeatCount" | "staffSeatLimit" | "members" | "invitations" | "roles" | "properties"
-> & { disabled: boolean };
+> & { disabled: boolean; membersWithPhoto?: string[] };
 
 export function TeamManager({
   authenticatorLevel,
@@ -20,6 +20,7 @@ export function TeamManager({
   roles,
   properties,
   disabled,
+  membersWithPhoto = [],
 }: TeamManagerProps) {
   if (!organization) {
     return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">No organization with team-management permission is available.</CardContent></Card>;
@@ -91,6 +92,8 @@ export function TeamManager({
             properties={properties}
             authenticatorLevel={authenticatorLevel}
             disabled={disabled}
+            organizationId={organization.organizationId}
+            hasPhoto={membersWithPhoto.includes(member.membershipId)}
           />
         ))}
       </section>

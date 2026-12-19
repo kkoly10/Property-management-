@@ -5,6 +5,7 @@ import { useState } from "react";
 import { KeyRound, LoaderCircle, Save, ShieldCheck, UserX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { StaffMember, StaffProperty, StaffRole } from "@/lib/data/staff";
+import { StaffAvatar } from "@/components/staff/staff-avatar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,8 @@ type StaffMemberCardProps = {
   properties: StaffProperty[];
   authenticatorLevel: "aal1" | "aal2";
   disabled: boolean;
+  organizationId?: string;
+  hasPhoto?: boolean;
 };
 
 async function mutate(url: string, method: "PATCH" | "POST" | "PUT", body: unknown) {
@@ -38,6 +41,8 @@ export function StaffMemberCard({
   properties,
   authenticatorLevel,
   disabled,
+  organizationId,
+  hasPhoto = false,
 }: StaffMemberCardProps) {
   const router = useRouter();
   const [roleCode, setRoleCode] = useState(member.roleCode);
@@ -70,7 +75,9 @@ export function StaffMemberCard({
     <Card>
       <CardContent className="space-y-5 p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+          <div className="flex min-w-0 items-start gap-3">
+            <StaffAvatar membershipId={member.membershipId} name={member.displayName} hasPhoto={hasPhoto} alt={`Photo of ${member.displayName}`} />
+            <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold">{member.displayName}</h3>
               {member.isCurrentUser ? <Badge variant="info">You</Badge> : null}
@@ -78,6 +85,18 @@ export function StaffMemberCard({
               {member.mfaRequired ? <Badge variant="info"><ShieldCheck className="h-3 w-3" />MFA required</Badge> : null}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{member.email ?? "Email unavailable"} · v{member.version}</p>
+            {member.isCurrentUser ? (
+              <Link href="/settings/profile?returnTo=/settings/team" className="mt-1 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">
+                {hasPhoto ? "Change your photo" : "Add your photo"}
+              </Link>
+            ) : hasPhoto && organizationId ? (
+              <Button type="button" variant="ghost" size="sm" className="-ml-2 mt-1 h-8 px-2 text-muted-foreground" disabled={disabled || Boolean(busyAction)}
+                onClick={() => run("photo", () => mutate(`/api/v1/staff/${member.membershipId}/photo`, "PUT", { organizationId, documentId: null }),
+                  "Photo removed. Residents and colleagues now see initials.")}>
+                {busyAction === "photo" ? "Removing photo…" : "Remove photo"}
+              </Button>
+            ) : null}
+            </div>
           </div>
           <p className="text-xs text-muted-foreground">
             {member.endsAt ? `Ends ${new Date(member.endsAt).toLocaleDateString()}` : "No scheduled end"}

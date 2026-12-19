@@ -402,3 +402,14 @@ Tests: `scripts/validate-standalone-first-time-renters.mjs`.
 * `get_operator_receivables_summary`, `get_resident_balance_summary` and `get_operator_receivable_page` add up every schedule due on the earliest date for "next due", skipping a schedule already past its own end.
 * `get_operator_tenancy_ledger` adds `recurringCharges`, `lateFee` and `moveInGap` (move-in to the day before the first scheduled rent, inside one month, within 180 days, nothing billed for it yet); the page bills the gap through `post_tenancy_charge` at the actual-days-in-month rate.
 * Residents hear about each monthly charge and each late fee through the existing `payment_charge_added` email.
+
+## Staff profile photos (20261219080000)
+
+| Step | Command / read | Guards |
+|---|---|---|
+| Upload | `create_document_upload_grant` with parent `organization_membership` and type `staff_profile_photo` → signed upload → `finalize_document` → malware scan | only the staff member themself, while their membership is active (`user_can_manage_document_parent`); zod: PNG or JPEG, 2 MB; the browser re-draws the photo as a 512px square JPEG so camera metadata (location) never leaves the device |
+| Set or remove | `set_staff_profile_photo` → `organization_memberships.profile_photo_document_id` | self only; a workspace manager (`organization.manage`) may only remove; the document must be a staff photo this person uploaded for this membership, PNG/JPEG, not rejected by the scan; audit + outbox `staff.profile_photo_changed` |
+| Read | `get_staff_photos` (any active staff: own photo state, colleagues with a clean photo); `get_resident_maintenance_detail.assignedStaff` (first name + last initial, never an email address, role, hasPhoto) | the file is released only once its scan is clean |
+| Serve | `GET /api/v1/staff/{membershipId}/photo` → `get_staff_photo_file` → 5-minute signed URL | a colleague in the same workspace, or a resident with a repair request assigned to that staff member; one `STAFF_PHOTO_NOT_FOUND` for every refusal |
+
+Staff messages to residents stay signed with the company name; photos are not added to messaging.

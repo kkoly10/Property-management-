@@ -13,6 +13,7 @@ export const documentMimeTypes = [
 ] as const;
 
 export const maximumDocumentSizeBytes = 25 * 1024 * 1024;
+export const maximumStaffPhotoBytes = 2 * 1024 * 1024;
 
 export const createUploadGrantSchema = z.object({
   organizationId: z.uuid(),
@@ -22,6 +23,7 @@ export const createUploadGrantSchema = z.object({
     z.object({ type: z.literal("unit"), id: z.uuid() }),
     z.object({ type: z.literal("tenancy"), id: z.uuid() }),
     z.object({ type: z.literal("work_order"), id: z.uuid() }),
+    z.object({ type: z.literal("organization_membership"), id: z.uuid() }),
   ]),
   documentType: z.string().trim().min(1).max(80),
   title: z.string().trim().min(1).max(200),
@@ -38,6 +40,13 @@ export const createUploadGrantSchema = z.object({
   if (value.parent.type === "tenancy") {
     if (value.documentType !== "maintenance_evidence") context.addIssue({ code: "custom", path: ["documentType"], message: "Tenancy uploads must be maintenance evidence." });
     if (value.mimeType !== "image/png" && value.mimeType !== "image/jpeg") context.addIssue({ code: "custom", path: ["mimeType"], message: "Maintenance evidence must be a PNG or JPEG image." });
+  }
+  if ((value.parent.type === "organization_membership") !== (value.documentType === "staff_profile_photo")) {
+    context.addIssue({ code: "custom", path: ["documentType"], message: "A profile photo belongs to your own staff profile." });
+  }
+  if (value.documentType === "staff_profile_photo") {
+    if (value.mimeType !== "image/png" && value.mimeType !== "image/jpeg") context.addIssue({ code: "custom", path: ["mimeType"], message: "A profile photo must be a PNG or JPEG image." });
+    if (value.sizeBytes > maximumStaffPhotoBytes) context.addIssue({ code: "custom", path: ["sizeBytes"], message: "A profile photo must be 2 MB or smaller." });
   }
   if (value.parent.type === "work_order" && value.documentType !== "work_order_evidence") {
     context.addIssue({ code: "custom", path: ["documentType"], message: "Work order uploads must be work order evidence." });

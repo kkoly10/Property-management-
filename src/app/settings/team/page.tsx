@@ -1,3 +1,4 @@
+import { getStaffPhotos } from "@/lib/data/staff-photos";
 import Link from "next/link";
 import { ArrowLeft, CircleAlert, ShieldCheck, UsersRound } from "lucide-react";
 import { TeamManager } from "@/app/settings/team/team-manager";
@@ -25,7 +26,10 @@ export default async function TeamSettingsPage({ searchParams }: {
   // Without a selection there is nothing to show and no way to choose from here — send the operator to
   // the shell, which is where the picker lives. (Preview mode has no context and renders sample data.)
   if (!organizationId && getPublicSupabaseConfig()) redirect(dashboardPath);
-  const workspace = await getStaffWorkspace(organizationId);
+  const [workspace, photos] = await Promise.all([
+    getStaffWorkspace(organizationId),
+    organizationId ? getStaffPhotos(organizationId) : Promise.resolve(null),
+  ]);
   return (
     <main lang="en-US" className="min-h-screen gutter-5 py-5 lg:gutter-8 lg:py-10">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -54,6 +58,7 @@ export default async function TeamSettingsPage({ searchParams }: {
           roles={workspace.roles}
           properties={workspace.properties}
           disabled={workspace.mode !== "ready"}
+          membersWithPhoto={photos?.photos?.membersWithPhoto ?? []}
         />
       </div>
     </main>
