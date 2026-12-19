@@ -2,7 +2,7 @@ import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 
 const english = {
   claimTitle: "Open your rental agreement",
-  claimHelp: "Use the verified email from your application to review and sign this agreement.",
+  claimHelp: "Continue with the email address this invitation was sent to. We will send a sign-in link there if you are not signed in.",
   claimLoading: "Preparing your invitation…",
   claimBusy: "Checking access…",
   claimContinue: "Continue to agreement",
@@ -52,7 +52,7 @@ const english = {
 
 const spanish: typeof english = {
   claimTitle: "Abre tu contrato de arrendamiento",
-  claimHelp: "Usa el correo verificado de tu solicitud para revisar y firmar este contrato.",
+  claimHelp: "Continúa con el correo al que llegó esta invitación. Si no has iniciado sesión, te enviaremos ahí un enlace para entrar.",
   claimLoading: "Preparando la invitación…",
   claimBusy: "Verificando el acceso…",
   claimContinue: "Continuar al contrato",
