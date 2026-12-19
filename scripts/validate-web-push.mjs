@@ -123,7 +123,7 @@ export async function validateWebPush(db, { assert, expectDatabaseError, organiz
     assert(await count("select count(*) as n from audit.audit_events where action_code='push_subscription.registered' and actor_user_id=$1", [quiet]) === 14,
       "Each registration must write one audit row.");
   } finally {
-    await db.exec("reset role; rollback");
+    await db.exec("rollback; reset role");
   }
   return { credentialsNeverCopied: true, preferencesApply: true, onlyPushServices: true, signOutRemovesDevice: true };
 }

@@ -4,7 +4,8 @@ import { hasValidCronCredential } from "@/lib/runtime/worker-auth";
 import { runNotificationDispatch } from "@/lib/runtime/jobs";
 import { scheduledRunStatus } from "@/lib/runtime/health";
 import { recordScheduledRun } from "@/lib/runtime/heartbeat";
-import { NOTIFICATION_WORKER_BATCH_SIZE, PUSH_WORKER_BATCH_SIZE } from "@/lib/runtime/budget";
+import { NOTIFICATION_WORKER_BATCH_SIZE, PUSH_WORKER_BATCH_SIZE, SMS_WORKER_BATCH_SIZE } from "@/lib/runtime/budget";
+import { runSmsDispatch } from "@/lib/notifications/sms-dispatch";
 import { runPushDispatch } from "@/lib/notifications/push-dispatch";
 
 export const runtime = "nodejs";
@@ -31,11 +32,17 @@ export async function GET(request: Request) {
     });
     // Push runs whatever happened to email: it has its own keys and its own provider, and a missing mail
     // relay is no reason to hold back a push. Without VAPID keys it reports configured: false.
-    const push = await runPushDispatch(supabase, { limit: PUSH_WORKER_BATCH_SIZE })
-      .catch(() => ({ configured: true, claimed: 0, sent: 0, failed: 0, error: "Push notifications could not be sent." }));
-    if (!result.ok) return NextResponse.json({ error: result.error, push }, { status: result.status });
-    const summary = { ...(result.summary as { claimed: number; failed: number }), push };
-    if (push.error) return NextResponse.json({ ...summary, error: push.error }, { status: 207 });
+    // Text messages likewise, side by side with push so the two share one bounded slice of the minute.
+    const [push, sms] = await Promise.all([
+      runPushDispatch(supabase, { limit: PUSH_WORKER_BATCH_SIZE })
+        .catch(() => ({ configured: true, claimed: 0, sent: 0, failed: 0, error: "Push notifications could not be sent." })),
+      runSmsDispatch(supabase, { limit: SMS_WORKER_BATCH_SIZE })
+        .catch(() => ({ configured: true, claimed: 0, sent: 0, failed: 0, error: "Text messages could not be sent." })),
+    ]);
+    if (!result.ok) return NextResponse.json({ error: result.error, push, sms }, { status: result.status });
+    const summary = { ...(result.summary as { claimed: number; failed: number }), push, sms };
+    const sideError = push.error ?? sms.error;
+    if (sideError) return NextResponse.json({ ...summary, error: sideError }, { status: 207 });
     if (overdueError && overdueError.code !== "PGRST202") {
       return NextResponse.json({ ...summary, error: "Overdue rent reminders could not be queued." }, { status: 502 });
     }

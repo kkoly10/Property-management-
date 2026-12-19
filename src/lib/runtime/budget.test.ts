@@ -12,6 +12,9 @@ import {
   PUSH_WORKER_BATCH_SIZE,
   PUSH_WORKER_CONCURRENCY,
   PUSH_WORKER_OVERHEAD_SECONDS,
+  SMS_SEND_TIMEOUT_MS,
+  SMS_WORKER_BATCH_SIZE,
+  SMS_WORKER_CONCURRENCY,
   RENTAL_EVIDENCE_SCAN_BUDGET_MS,
   RENTAL_EVIDENCE_SCAN_CONCURRENCY,
   RENTAL_EVIDENCE_SCAN_RPC_TIMEOUT_MS,
@@ -47,7 +50,10 @@ it("bounds scheduled mail even when every relay call times out", () => {
   // Push runs after the mail in the same call, so both worst cases together must fit.
   expect(route).toContain("PUSH_WORKER_BATCH_SIZE");
   const push = Math.ceil(PUSH_WORKER_BATCH_SIZE / PUSH_WORKER_CONCURRENCY) * PUSH_SEND_TIMEOUT_MS / 1000 + PUSH_WORKER_OVERHEAD_SECONDS;
-  expect(worst + push).toBeLessThan(NOTIFICATION_WORKER_MAX_DURATION_SECONDS);
+  expect(route).toContain("SMS_WORKER_BATCH_SIZE");
+  const sms = Math.ceil(SMS_WORKER_BATCH_SIZE / SMS_WORKER_CONCURRENCY) * SMS_SEND_TIMEOUT_MS / 1000 + PUSH_WORKER_OVERHEAD_SECONDS;
+  // Push and texts run side by side, so the slower of the two is what counts.
+  expect(worst + Math.max(push, sms)).toBeLessThan(NOTIFICATION_WORKER_MAX_DURATION_SECONDS);
 });
 
 describe("the scan worker's execution budget", () => {

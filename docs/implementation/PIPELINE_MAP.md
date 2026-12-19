@@ -429,3 +429,12 @@ A person turns push on per device from the notification preferences page (reside
 - **Device:** `public/push-sw.js` shows the notification and opens or focuses its link. No fetch handler, no caching. Served unredirected on every recognized host.
 - **Config:** `CRECY_VAPID_PUBLIC_KEY`, `CRECY_VAPID_PRIVATE_KEY`, `CRECY_VAPID_SUBJECT` (an https URL or mailto). Local development uses the production pair because it shares the live database.
 - **Platform limits:** iPhone and iPad receive push only in a Home Screen web app (iOS 16.4+); the switch tells a Safari-tab visitor to add the app first. A permission denied in the browser can only be undone in its settings.
+
+## Text messages (20261219110000)
+
+- **Number:** `/more/preferences` and `/settings/notifications` show a phone section only when `CRECY_SMS_RELAY_URL`/`_SECRET` are set. `POST /api/v1/settings/phone` (number + consent box) has the server mint a 6-digit code (`start_phone_verification`, service_role only, 5/user/hour and 10/number/day, 10-minute expiry, only a hash stored) and text it. `POST /api/v1/settings/phone/confirm` calls `confirm_phone_verification` (5 tries; a wrong code spends one and persists). Success stores the number, `phone_verified_at` and the consent version `sms-consent-2026-12-19` with an audit row.
+- **Queueing:** the trigger that queues push beside each email job (`private.queue_push_for_email_job`) also queues an `sms` job when the person is textable (verified, consented, not opted out, US/CA/MX mobile) and has the SMS box checked for that category. Access and security mail never texts. Push now also needs an explicit checked Push box; registering the first device checks all five Push boxes if none was checked.
+- **Sending:** the notifications cron runs push and texts side by side after email (`runSmsDispatch`, 10 jobs, 4 s each). A person who stopped being textable between queueing and sending fails `NO_SMS_CONSENT` without retry. The relay gets the job id as its idempotency key.
+- **Replies:** the relay forwards inbound texts to `/api/internal/sms/inbound`; STOP words set `sms_opted_out_at` for every profile on that number and START clears it (`record_sms_keyword`). A database error answers 503 so the relay retries.
+- **Remove:** `remove_my_phone` clears the number and consent and unchecks every SMS and WhatsApp box.
+- **Provider:** none is chosen. Production stays off until a real relay is configured; locally `scripts/sms-relay-dev.mjs` records texts to a file.

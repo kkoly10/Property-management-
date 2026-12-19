@@ -101,3 +101,10 @@ export const PUSH_WORKER_BATCH_SIZE = 10;
 export const PUSH_WORKER_CONCURRENCY = 10;
 export const PUSH_SEND_TIMEOUT_MS = 4_000;
 export const PUSH_WORKER_OVERHEAD_SECONDS = 6;
+
+// Text messages run in parallel with push, after the email drain, so the two share the same ~10 seconds:
+// one wave of 10, each relay request capped at 4 seconds.
+export const SMS_WORKER_BATCH_SIZE = 10;
+export const SMS_WORKER_CONCURRENCY = 10;
+export const SMS_SEND_TIMEOUT_MS = 4_000;
+export const SMS_VERIFICATION_TIMEOUT_MS = 8_000;

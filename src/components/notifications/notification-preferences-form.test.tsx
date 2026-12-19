@@ -5,6 +5,7 @@ import { NotificationPreferencesForm } from "./notification-preferences-form";
 
 // The device switch has its own tests and its own request; here it would only add a fetch to count.
 vi.mock("./push-device-switch", () => ({ PushDeviceSwitch: () => null }));
+vi.mock("./phone-number-control", () => ({ PhoneNumberControl: () => null }));
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));

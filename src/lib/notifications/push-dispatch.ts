@@ -1,8 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { audienceForRelationshipType } from "@/lib/notifications/sender";
-import { renderNotification, type RenderedNotification } from "@/lib/notifications/templates";
+import { renderClaimedJob } from "@/lib/notifications/render-job";
+import type { RenderedNotification } from "@/lib/notifications/templates";
 import { getVapidKeys, sendPush, type PushSendOutcome } from "@/lib/notifications/web-push";
 import { PUSH_SEND_TIMEOUT_MS, PUSH_WORKER_CONCURRENCY } from "@/lib/runtime/budget";
 import { claimedNotificationJobSchema, type ClaimedNotificationJob } from "@/lib/validation/notification-worker";
@@ -86,16 +86,7 @@ export async function runPushDispatch(supabase: SupabaseClient, input: { limit: 
     const devices = job.recipientUserId ? byUser.get(job.recipientUserId) ?? [] : [];
     if (!devices.length) { await fail(job, "NO_PUSH_DEVICE", false); return; }
 
-    // Same rule as the email worker: a document delivery's portal comes from the delivery row, scoped by
-    // organization because this client bypasses row security.
-    let audience = null as ReturnType<typeof audienceForRelationshipType>;
-    const deliveryId = job.payload.documentDeliveryId;
-    if (job.templateCode === "document_delivered" && typeof deliveryId === "string" && job.organizationId) {
-      const { data: delivery } = await supabase.from("document_deliveries").select("recipient_relationship_type")
-        .eq("id", deliveryId).eq("organization_id", job.organizationId).maybeSingle();
-      audience = audienceForRelationshipType(delivery?.recipient_relationship_type);
-    }
-    const rendered = renderNotification({ templateCode: job.templateCode, locale: job.locale, payload: job.payload, audience });
+    const rendered = await renderClaimedJob(supabase, job);
     if (!rendered) { await fail(job, "UNKNOWN_TEMPLATE_CODE", false); return; }
 
     const message = pushMessageFor(rendered, job);

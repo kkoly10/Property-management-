@@ -35,6 +35,7 @@ import {
   spanishDeliveryStatuses,
   spanishPreferenceErrors,
 } from "./notification-preferences-copy";
+import { PhoneNumberControl } from "./phone-number-control";
 import { PushDeviceSwitch } from "./push-device-switch";
 
 /**
@@ -60,7 +61,17 @@ function PreferenceSection({ presentation, children }: { presentation: "default"
   return <Card>{children}</Card>;
 }
 
-export function NotificationPreferencesForm({
+type NotificationPreferencesFormProps = Parameters<typeof NotificationPreferencesFormInner>[0];
+
+/**
+ * Keyed by the preferences version: turning push on for a device or removing a number changes the
+ * saved boxes on the server, and a remount is what puts the new boxes on screen instead of stale ones.
+ */
+export function NotificationPreferencesForm(props: NotificationPreferencesFormProps) {
+  return <NotificationPreferencesFormInner key={props.profile.version} {...props} />;
+}
+
+function NotificationPreferencesFormInner({
   audience,
   profile,
   initialChannels,
@@ -157,6 +168,7 @@ export function NotificationPreferencesForm({
         </CardHeader>
         <CardContent className="space-y-5">
           <PushDeviceSwitch locale={locale} disabled={disabled} />
+          <PhoneNumberControl locale={locale} disabled={disabled} />
           {/*
             Below md the matrix is a list of per-category groups, not the table.
             Measured: the table needs ~678px to show every channel column, so inside a card at a 390px

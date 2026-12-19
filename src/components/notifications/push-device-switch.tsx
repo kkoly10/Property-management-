@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BellOff, BellRing, LoaderCircle } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { AuthEntryLocale } from "@/lib/auth/entry-locale";
 
@@ -70,6 +71,7 @@ function isStandalone() {
  */
 export function PushDeviceSwitch({ locale = "en-US", disabled = false }: { locale?: AuthEntryLocale; disabled?: boolean }) {
   const text = copy[locale];
+  const router = useRouter();
   const [state, setState] = useState<DeviceState>("checking");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -136,6 +138,8 @@ export function PushDeviceSwitch({ locale = "en-US", disabled = false }: { local
         return;
       }
       setState("on");
+      // Turning a device on may have checked the Push boxes; show them.
+      router.refresh();
     } catch {
       setError(text.failed);
     } finally {
