@@ -36,7 +36,7 @@ const COPY = {
     heading: "Settings",
     lead: "Manage how your workspace gets paid, who can use it, and how your account is protected.",
     entries: {
-      profile: ["Your photo", "Add a photo residents see on repairs assigned to you."],
+      profile: ["Your profile", "Your name and photo, shown to residents on repairs assigned to you."],
       payments: ["Rent payments", "Connect a bank account so residents can pay rent online."],
       billing: ["Subscription", "Your Crecy plan, trial and invoices."],
       team: ["Team access", "Invite people, choose what they can do, and remove access."],
@@ -53,7 +53,7 @@ const COPY = {
     heading: "Configuración",
     lead: "Administra cómo recibe pagos tu espacio de trabajo, quién puede usarlo y cómo se protege tu cuenta.",
     entries: {
-      profile: ["Tu foto", "Agrega una foto que los residentes ven en las reparaciones que tienes asignadas."],
+      profile: ["Tu perfil", "Tu nombre y tu foto, que los residentes ven en las reparaciones que tienes asignadas."],
       payments: ["Pagos de renta", "Conecta una cuenta bancaria para que los residentes paguen la renta en línea."],
       billing: ["Suscripción", "Tu plan de Crecy, la prueba y las facturas."],
       team: ["Acceso del equipo", "Invita personas, elige lo que pueden hacer y retira el acceso."],

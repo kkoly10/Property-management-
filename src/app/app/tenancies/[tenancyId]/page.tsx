@@ -125,17 +125,17 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
       </WorkspacePanel>
 
       <aside aria-label="Tenancy money actions" className="space-y-6 xl:sticky xl:top-28 xl:self-start">
-        {ledger.moveInGap ? <WorkspacePanel title="Bill the first partial month"
+        {ledger.moveInGap ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Bill the first partial month"
           description={`The household moved in ${formatDay(ledger.moveInGap.from)}, but scheduled rent starts ${formatDay(nextDay(ledger.moveInGap.through))}.`}>
           <MoveInProrationForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode}
             from={ledger.moveInGap.from} through={ledger.moveInGap.through} monthlyRentMinor={ledger.moveInGap.monthlyRentMinor} disabled={false} />
         </WorkspacePanel> : null}
-        {ledger.canManage ? <WorkspacePanel title="Add a charge" description="Late fees, utilities, damages, or prorated rent. The resident sees it in their portal and can pay it.">
+        {ledger.canManage ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Add a charge" description="Late fees, utilities, damages, or prorated rent. The resident sees it in their portal and can pay it.">
           <AddChargeForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode} today={today}
             monthlyRentMinor={ledger.rent && ledger.rent.cadence === "monthly" ? ledger.rent.amountMinor : null}
             disabled={false} />
         </WorkspacePanel> : null}
-        {ledger.canManage || ledger.recurringCharges.length > 0 ? <WorkspacePanel title="Monthly charges"
+        {ledger.canManage || ledger.recurringCharges.length > 0 ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Monthly charges"
           description={ledger.recurringCharges.length ? "Billed with the rent schedule, each on its own day." : "Parking, a pet fee or a utility share billed every month."}>
           {ledger.recurringCharges.length ? <ul className="mb-4 divide-y rounded-lg border">
             {ledger.recurringCharges.map((item) => <li key={item.scheduleId} className="flex items-center justify-between gap-3 px-3 py-2.5">
@@ -154,20 +154,20 @@ export default async function TenancyPage({ params }: { params: Promise<{ tenanc
               defaultFirstDue={ledger.rent?.nextRunOn && ledger.rent.nextRunOn >= today ? ledger.rent.nextRunOn : today} disabled={false} />
             : null}
         </WorkspacePanel> : null}
-        {ledger.canManage && ledger.tenancyStatus !== "closed" ? <WorkspacePanel title="Late fee"
+        {ledger.canManage && ledger.tenancyStatus !== "closed" ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Late fee"
           description={ledger.lateFee ? `${ledger.lateFee.kind === "flat" ? formatMinor(ledger.lateFee.amountMinor ?? 0, ledger.currencyCode) : `${(ledger.lateFee.percentBps ?? 0) / 100}% of the rent`} after ${ledger.lateFee.graceDays} grace day${ledger.lateFee.graceDays === 1 ? "" : "s"}, for rent due from ${formatDay(ledger.lateFee.effectiveOn)}.` : "Off. Late rent is only reminded, never charged a fee."}>
           <LateFeeRuleForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode} disabled={false}
             current={ledger.lateFee ? { kind: ledger.lateFee.kind, amountMinor: ledger.lateFee.amountMinor, percentBps: ledger.lateFee.percentBps, graceDays: ledger.lateFee.graceDays } : null} />
         </WorkspacePanel> : null}
-        {canChangeRent && ledger.rent ? <WorkspacePanel title="Change the rent"
+        {canChangeRent && ledger.rent ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Change the rent"
           description={ledger.pendingRent ? `A change to ${money(ledger.pendingRent.amountMinor)} from ${formatDay(ledger.pendingRent.effectiveOn)} is planned. A new change replaces it.` : "For a month-to-month tenancy, from an upcoming rent date."}>
           <RentChangeForm organizationId={ledger.organizationId} tenancyId={ledger.tenancyId} currencyCode={ledger.currencyCode}
             currentMinor={ledger.rent.amountMinor} changeDates={ledger.rent.changeDates} disabled={false} />
-        </WorkspacePanel> : ledger.canManage && ledger.rent && !ledger.monthToMonth && ledger.tenancyStatus !== "closed" ? <WorkspacePanel title="Change the rent">
+        </WorkspacePanel> : ledger.canManage && ledger.rent && !ledger.monthToMonth && ledger.tenancyStatus !== "closed" ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Change the rent">
           <p className="text-sm text-muted-foreground">This lease has a fixed term, so its rent changes at renewal.</p>
           <Button asChild size="sm" variant="outline" className="mt-3"><Link href={`/app/tenancies/${ledger.tenancyId}/renewal`}>Open the renewal</Link></Button>
         </WorkspacePanel> : null}
-        {rules && ledger.canManage && rules.canManage ? <WorkspacePanel title="Payment rules"
+        {rules && ledger.canManage && rules.canManage ? <WorkspacePanel bodyClassName="px-5 py-4 sm:px-6" title="Payment rules"
           description={!rules.onlinePaymentsAllowed || !rules.partialPaymentsAllowed
             ? `Limited: ${[!rules.onlinePaymentsAllowed ? "no online payments" : null, !rules.partialPaymentsAllowed ? "full amount only" : null].filter(Boolean).join(", ")}.`
             : "Every payment method and amount is accepted."}>

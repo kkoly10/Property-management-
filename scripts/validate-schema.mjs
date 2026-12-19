@@ -7106,6 +7106,7 @@ async function validateRecurringCharges() {
   const frictionFixes = await validateFrictionFixes(db, { assert, expectDatabaseError, createOrganizationAsServer });
   await db.exec("reset role");
   await db.exec(await readFile(resolve(root, "supabase/migrations/20261219080000_staff_profile_photos.sql"), "utf8"));
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261219090000_set_my_display_name.sql"), "utf8"));
   const staffProfilePhotos = await validateStaffProfilePhotos(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId, propertyId: property.propertyId,
     tenancyId: activation.tenancyId, admin, resident, coordinator: scopedCoordinator,

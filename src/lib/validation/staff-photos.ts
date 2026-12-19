@@ -22,3 +22,15 @@ export const staffPhotosSchema = z.object({
   membersWithPhoto: z.array(z.uuid()),
 });
 export type StaffPhotos = z.infer<typeof staffPhotosSchema>;
+
+/** The name on your own account. The database applies the same rules; these give an answer before the round trip. */
+export const setDisplayNameSchema = z.object({
+  displayName: z.string()
+    .transform((value) => value.trim().replace(/\s+/g, " "))
+    .pipe(z.string()
+      .min(1, "Enter your name.")
+      .max(80, "Use 80 characters or fewer.")
+      .refine((value) => !value.includes("@"), "Enter your name, not an email address.")
+      .refine((value) => !/\p{Cc}/u.test(value), "Remove the special characters from your name.")),
+});
+export type SetDisplayNameInput = z.infer<typeof setDisplayNameSchema>;

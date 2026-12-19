@@ -27,3 +27,14 @@ export async function getStaffPhotos(organizationId: string): Promise<StaffPhoto
   if (error || !parsed.success) return { mode: "error", photos: null };
   return { mode: "ready", photos: parsed.data };
 }
+
+/** The full name on your own account, read through the self-only profile policy. Null when none is set. */
+export async function getMyDisplayName(): Promise<string | null> {
+  if (!getPublicSupabaseConfig()) return preview.publicName;
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return null;
+  const { data } = await supabase.from("profiles").select("display_name").eq("user_id", auth.user.id).maybeSingle();
+  const name = typeof data?.display_name === "string" ? data.display_name.trim() : "";
+  return name && !name.includes("@") ? name : null;
+}

@@ -413,3 +413,7 @@ Tests: `scripts/validate-standalone-first-time-renters.mjs`.
 | Serve | `GET /api/v1/staff/{membershipId}/photo` → `get_staff_photo_file` → 5-minute signed URL | a colleague in the same workspace, or a resident with a repair request assigned to that staff member; one `STAFF_PHOTO_NOT_FOUND` for every refusal |
 
 Staff messages to residents stay signed with the company name; photos are not added to messaging.
+
+### Your own name (20261219090000)
+
+`PUT /api/v1/settings/display-name` → `set_my_display_name(name, key)` → `profiles.display_name`. Any signed-in person, for their own account only; spaces collapsed, 1–80 characters, never an email address, no control characters; user-scoped idempotency (`SetMyDisplayName`); audit + outbox `profile.display_name_changed` only when the name actually changes. Residents see it as first name + last initial (`staff_public_name`). Before this, a name could only come from the sign-up form, so invited staff were listed by email.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { staffInitials } from "@/components/staff/staff-avatar";
 import { createUploadGrantSchema } from "@/lib/validation/documents";
+import { setDisplayNameSchema } from "@/lib/validation/staff-photos";
 import { squareCrop } from "./photo-crop";
 
 const ORG = "10000000-0000-4000-8000-000000000001";
@@ -28,5 +29,12 @@ describe("staff profile photos", () => {
     expect(staffInitials("Ana")).toBe("A");
     expect(staffInitials("sam@example.test")).toBe("");
     expect(staffInitials(null)).toBe("");
+  });
+
+  it("tidies a name and refuses an email address or an empty one", () => {
+    expect(setDisplayNameSchema.parse({ displayName: "  Marcus   Delgado " }).displayName).toBe("Marcus Delgado");
+    expect(setDisplayNameSchema.safeParse({ displayName: "sam@example.test" }).success).toBe(false);
+    expect(setDisplayNameSchema.safeParse({ displayName: "   " }).success).toBe(false);
+    expect(setDisplayNameSchema.safeParse({ displayName: "x".repeat(81) }).success).toBe(false);
   });
 });

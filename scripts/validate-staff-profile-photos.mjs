@@ -125,6 +125,26 @@ export async function validateStaffProfilePhotos(db, {
       where action_code='staff.profile_photo_changed' and resource_id=$1`, [techMembership])).rows[0].n;
     assert(trail === 2, `Expected two audited photo changes, found ${trail}.`);
 
+    // Anyone signed in sets their own name; an address is never accepted as one.
+    const setName = (name, key) => result('select public.set_my_display_name($1,$2) as result', [name, key]);
+    await as(colleague);
+    const named = await setName('  Sam   Rivera ', 'display-name-0001');
+    const namedReplay = await setName('  Sam   Rivera ', 'display-name-0001');
+    assert(named.displayName === 'Sam Rivera' && named.publicName === 'Sam R.' && named.changed === true && namedReplay.idempotentReplay === true,
+      'The colleague could not set a name.');
+    await refuse(() => setName('Sam Other', 'display-name-0001'), 'IDEMPOTENCY_CONFLICT');
+    await refuse(() => setName('sam@example.test', 'display-name-0002'), 'DISPLAY_NAME_INVALID');
+    await refuse(() => setName('   ', 'display-name-0003'), 'DISPLAY_NAME_LENGTH');
+    await refuse(() => setName('x'.repeat(81), 'display-name-0004'), 'DISPLAY_NAME_LENGTH');
+    assert((await setName('Sam Rivera', 'display-name-0005')).changed === false, 'An unchanged name was rewritten.');
+    assert((await result('select public.get_staff_photos($1) as result', [organizationId])).publicName === 'Sam R.',
+      'The new name did not reach the staff photo page.');
+    await db.exec("reset role; set role anon");
+    await refuse(() => setName('Anon Person', 'display-name-anon'), 'permission denied');
+    await db.exec('reset role');
+    assert(Number((await db.query("select count(*)::int as n from audit.audit_events where action_code='profile.display_name_changed' and actor_user_id=$1", [colleague])).rows[0].n) === 1,
+      'Setting a name must write exactly one audit row.');
+
     // Revoked staff are no longer shown, even to a resident whose request they worked.
     await db.exec("reset role");
     await db.query("update public.organization_memberships set profile_photo_document_id=$2 where id=$1", [techMembership, photoId]);
@@ -145,5 +165,5 @@ export async function validateStaffProfilePhotos(db, {
   } finally {
     await db.exec("reset role; rollback");
   }
-  return { residentSeesAssignedStaff: true, scanGatesPhoto: true, emailNeverShown: true };
+  return { residentSeesAssignedStaff: true, scanGatesPhoto: true, emailNeverShown: true, ownNameSettable: true };
 }
