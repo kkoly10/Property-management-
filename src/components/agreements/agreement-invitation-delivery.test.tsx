@@ -136,3 +136,21 @@ it.each([
   expect(screen.getByRole("link", { name: (accessibleName) => accessibleName === label })).toHaveAttribute("href", href);
   expect(screen.queryByRole("link", { name: /^Continue to tenancy setup$/ })).toBeNull();
 });
+
+it("lists each renter invited by email on a standalone agreement with their own resend", async () => {
+  data.agreement.mockResolvedValue({ mode: "ready", organizationId, agreement: { ...agreement, applicationLinked: false, requiredCount: 3 } });
+  data.delivery.mockResolvedValue({
+    agreementId, state: null, reissue: null, resendEligible: false,
+    additional: [
+      { slotId: "8c000000-0000-4000-8000-00000000008c", email: "new-renter@example.test", state: "delivered", resendEligible: true },
+      { slotId: "8d000000-0000-4000-8000-00000000008d", email: "claimed@example.test", state: "accepted", resendEligible: false },
+    ],
+  });
+  render(await AgreementDetail({ surface: "operator", agreementId }));
+  expect(data.delivery).toHaveBeenCalledWith(organizationId, agreementId);
+  expect(screen.getByRole("region", { name: "Renters invited by email" })).toBeVisible();
+  expect(screen.getByText("Delivered to mail server")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Resend signing invitation to new-renter@example.test" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Resend signing invitation to claimed@example.test" })).toBeNull();
+  expect(screen.queryByText("Primary applicant email delivery")).toBeNull();
+});

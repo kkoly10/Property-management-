@@ -183,3 +183,29 @@ describe.each(cases)("$name", ({ issue, rpc, fields, expected, applicationLinked
     expect(dependencies.revalidate).not.toHaveBeenCalled();
   });
 });
+
+describe("standalone renters invited without an account", () => {
+  const jobIds = ["8d000000-0000-4000-8000-00000000008d", "8e000000-0000-4000-8000-00000000008e"];
+  function form() {
+    const payload = new FormData();
+    for (const [name, value] of Object.entries({ organizationId, expectedActorId: actorId, agreementId, versionId,
+      validDays: "9", authority: "on", unitId, emails: "new@example.test\nsecond-new@example.test" })) payload.set(name, value);
+    return payload;
+  }
+
+  it("sends each new invitation at once, and never again on a replayed receipt", async () => {
+    dependencies.rpc.mockResolvedValueOnce({ data: { agreementId, status: "open", replayed: false, invitationJobIds: jobIds }, error: null })
+      .mockResolvedValueOnce({ data: { agreementId, status: "open", replayed: true }, error: null });
+    expect(await issueAgreementAction(form())).toEqual({ status: "success", agreementId });
+    expect(dependencies.fastMail.mock.calls).toEqual(jobIds.map((jobId) => ["job", jobId]));
+    expect(await issueAgreementAction(form())).toEqual({ status: "success", agreementId });
+    expect(dependencies.fastMail).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains an address that cannot be matched to one person and the landlord's own address", async () => {
+    dependencies.rpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "AGREEMENT_SIGNERS_UNAVAILABLE" } })
+      .mockResolvedValueOnce({ data: null, error: { code: "22023", message: "INVALID_AGREEMENT_PARTIES" } });
+    expect(await issueAgreementAction(form())).toMatchObject({ status: "error", message: expect.stringContaining("more than one Crecy account") });
+    expect(await issueAgreementAction(form())).toMatchObject({ status: "error", message: expect.stringContaining("Your own address") });
+  });
+});

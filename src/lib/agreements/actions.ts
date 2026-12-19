@@ -43,7 +43,8 @@ function agreementError(code: string | undefined) {
     case mixedHomeInventoryCode: return actionError(mixedHomeInventoryCopy["en-US"]);
     case "WORKSPACE_NEW_WORK_UNAVAILABLE": return actionError("This workspace has stopped accepting new signing requests.");
     case "MFA_REQUIRED": return actionError("Verify with your authenticator, then try again.");
-    case "AGREEMENT_SIGNERS_UNAVAILABLE": return actionError("Each renter needs a separate verified Crecy account. Check the addresses with the renters before trying again.");
+    case "AGREEMENT_SIGNERS_UNAVAILABLE": return actionError("One of these addresses matches more than one Crecy account. Check it with the renter, or contact support.");
+    case "INVALID_AGREEMENT_PARTIES": return actionError("Enter each renter's own email address, once. Your own address can't be a renter on your agreement.");
     case "AGREEMENT_SOURCE_CHANGED":
     case "AGREEMENT_SOURCE_UNAVAILABLE": return actionError("The agreement PDF is unavailable or changed. Check the exact version before continuing.");
     case "AGREEMENT_DISCLOSURE_CHANGED": return actionError("The electronic-signature disclosure changed. Reload and review it before signing.");
@@ -90,6 +91,10 @@ function finishIssue(data: unknown, expectedAgreementId: string, applicationLink
     return { status: "uncertain" };
   }
   if (applicationLinked && issued.data.status === "open") scheduleCriticalRentalMail("agreement", expectedAgreementId);
+  // Renters invited without an account wait on their email, so send each invitation now instead of at the next queue run.
+  if (!applicationLinked && !issued.data.replayed) {
+    for (const jobId of issued.data.invitationJobIds ?? []) scheduleCriticalRentalMail("job", jobId);
+  }
   refreshAgreement(issued.data.agreementId);
   return { status: "success", agreementId: issued.data.agreementId };
 }

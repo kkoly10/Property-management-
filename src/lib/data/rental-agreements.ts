@@ -63,6 +63,7 @@ export const agreementArtifactsSchema = z.object({
 
 export const issuedAgreementSchema = z.object({
   agreementId: z.uuid(), status: z.enum(["open", "executed", "declined", "void"]), replayed: z.boolean(),
+  invitationJobIds: z.array(z.uuid()).max(8).optional(),
 });
 export const signedAgreementReceiptSchema = z.object({
   agreementId: z.uuid(), sourceVersionId: z.uuid(), actorId: z.uuid(),
@@ -184,7 +185,7 @@ const invitationDeliverySchema = z.object({
     email: z.email(),
     state: invitationStateSchema,
     resendEligible: z.boolean(),
-  })).max(7).optional(),
+  })).max(8).optional(),
 });
 
 export async function getAgreementInvitationDelivery(organizationId: string, agreementId: string) {

@@ -359,3 +359,32 @@ continues to e-signing; agreement pages link to a preset upload in Documents wit
 "Resume pending setup" shows only when there is one; listings start from the setup's utilities and parking
 notes; rental accounts are named after their owner; a sign-in network timeout returns 503 instead of
 "Sign in with the invited email address".
+
+## Standalone leases to renters without an account (20261219060000)
+
+A lease sent from Lease signing (not from an application) used to accept only renters who already had a
+verified Crecy account (`AGREEMENT_SIGNERS_UNAVAILABLE` otherwise). Application leases already invited
+first-time renters through claim slots; standalone leases now use the same slots.
+
+- **Issue.** `issue_rental_agreement` keeps its signature and replay hash. Each address resolves to one of:
+  a verified account → lessee signer, as before; no verified account and at most one unconfirmed sign-up →
+  a non-primary slot in `private.rental_agreement_signer_claims` with a hashed token, plus a
+  `rental_agreement_signing_requested` email (key `rental-agreement-standalone-invite:<slot>`); more than one
+  account → `AGREEMENT_SIGNERS_UNAVAILABLE`. The landlord's own address → `INVALID_AGREEMENT_PARTIES`. The
+  audit `requiredCount` counts invited renters, and the response returns `invitationJobIds`, which the
+  action sends at once (`scheduleCriticalRentalMail("job", id)`) instead of waiting for the 10-minute queue.
+- **Slots bind to the agreement.** `rental_agreement_signer_claims_workspace_fk` (to application links) is
+  replaced by `rental_agreement_signer_claims_agreement_workspace_fk` → `rental_agreements(organization_id,id)`.
+- **Open and claim.** `begin_rental_application_signer_access` falls back to a non-primary slot on an
+  agreement with no application link; `claim_rental_application_agreement` hands those to
+  `private.claim_standalone_agreement_slot` (unit → agreement → slot locks; exact verified address, active
+  profile, one account at that address, not the issuer). The claim route and page are unchanged.
+- **Unchanged rules that now cover these slots.** Execution waits for every unclaimed slot
+  (`sign_rental_agreement`); the summary's `requiredCount` includes them; void, decline and expiry cancel
+  unsent invitations and email the invited renter (`rental_agreement_renter_closed`).
+- **Owner view and resend.** `get_rental_agreement_invitation_delivery` returns `additional` for a standalone
+  agreement to its issuing owner only; `resend_rental_agreement_signer_invitation` resends one slot through
+  `private.resend_standalone_signer_invitation` (MFA, 5-minute cooldown, 3 resends, old link retired).
+  The agreement page shows "Renters invited by email" with status and resend.
+
+Tests: `scripts/validate-standalone-first-time-renters.mjs`.

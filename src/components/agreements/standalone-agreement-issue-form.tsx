@@ -125,7 +125,7 @@ export function StandaloneAgreementIssueForm({ initial, organizationId, actorId,
         <Label htmlFor="agreement-emails">Renter email addresses</Label>
         <Textarea id="agreement-emails" name="emails" aria-describedby="agreement-emails-help" required
           maxLength={standaloneAgreementRosterMaxLength} rows={3} value={emails} onChange={(event) => setEmails(event.target.value)} />
-        <p id="agreement-emails-help" className="text-sm text-muted-foreground">Enter up to eight verified Crecy account addresses, one per line.</p>
+        <p id="agreement-emails-help" className="text-sm text-muted-foreground">Enter up to eight renter email addresses, one per line. Anyone without a Crecy account gets an email invitation to create one at that address and sign.</p>
       </div>
       <AgreementIssueTerms authorityKey={authorityKey} />
       <Button className="w-fit" type="submit" disabled={loading || !version}>

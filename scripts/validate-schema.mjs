@@ -14,6 +14,7 @@ import { validateVendorAssignmentEmail } from "./validate-vendor-assignment-emai
 import { validateScopedVendorDirectory } from "./validate-scoped-vendor-directory.mjs";
 import { validateFutureRenterInvite } from "./validate-future-renter-invite.mjs";
 import { validateFrictionFixes } from "./validate-friction-fixes.mjs";
+import { validateStandaloneFirstTimeRenters } from "./validate-standalone-first-time-renters.mjs";
 import { validatePortfolioExport } from "./validate-portfolio-export.mjs";
 import { validateAssistedImplementation } from "./validate-assisted-implementation.mjs";
 import { validateAssistedCutover } from "./validate-assisted-cutover.mjs";
@@ -7040,6 +7041,9 @@ async function validateRecurringCharges() {
   await validateFirstTimeAgreementSigning(db, { assert, expectDatabaseError, professional: true, assertTerminalRecovery: true });
   rentalAgreements.terminalApplicationRecovery = true;
   Object.assign(rentalAgreements, await validateRentalAgreementWorkspaceBindingUpgrade(db, { assert, expectDatabaseError }));
+  // After the workspace-binding upgrade, as in production: standalone agreements invite renters without accounts.
+  await db.exec(await readFile(resolve(root, "supabase/migrations/20261219060000_invite_first_time_standalone_renters.sql"), "utf8"));
+  rentalAgreements.firstTimeStandaloneRenters = await validateStandaloneFirstTimeRenters(db, { assert, expectDatabaseError });
   const recordEdits = await validateRecordEdits(db, { assert, expectDatabaseError });
   const operationalNotifications = await validateOperationalNotifications(db, {
     assert, expectDatabaseError, organizationId: organization.organizationId, propertyId: property.propertyId,
