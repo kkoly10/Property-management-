@@ -93,3 +93,11 @@ export const RECURRING_CHARGE_RPC_TIMEOUT_MS = 8_000;
 export const RECURRING_CHARGE_WORKER_CONCURRENCY = 4;
 /** Late fee assessment runs after rent generation, inside the same function budget. */
 export const LATE_FEE_RPC_TIMEOUT_MS = 6_000;
+
+// Web Push runs after the email drain inside the same 60-second scheduled call, whose worst case already
+// takes 44 seconds. So push gets one wave: 10 jobs at once, each push-service request capped at 4 seconds,
+// plus the queue calls around it.
+export const PUSH_WORKER_BATCH_SIZE = 10;
+export const PUSH_WORKER_CONCURRENCY = 10;
+export const PUSH_SEND_TIMEOUT_MS = 4_000;
+export const PUSH_WORKER_OVERHEAD_SECONDS = 6;

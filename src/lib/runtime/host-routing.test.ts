@@ -26,6 +26,13 @@ beforeEach(() => {
 });
 
 describe("host routing", () => {
+  it("serves the push service worker unredirected on every recognized surface", () => {
+    for (const host of ["app.crecyos.com", "owner.crecyos.com", "crecyliving.com", "harbor.crecyliving.com", "localhost:3000"]) {
+      expect(routeForHost(host, "/push-sw.js")).toEqual({ type: "continue" });
+    }
+    expect(routeForHost("evil.example", "/push-sw.js")).toEqual({ type: "reject" });
+  });
+
   it("serves the marketing homepage on the marketing host", () => {
     expect(routeForHost("crecyos.com", "/")).toEqual({ type: "continue" });
     expect(routeForHost("crecyos.com", "/pricing")).toEqual({ type: "continue" });

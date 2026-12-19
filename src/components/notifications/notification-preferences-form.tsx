@@ -35,6 +35,7 @@ import {
   spanishDeliveryStatuses,
   spanishPreferenceErrors,
 } from "./notification-preferences-copy";
+import { PushDeviceSwitch } from "./push-device-switch";
 
 /**
  * The five categories are `private.notification_template_category`'s five non-NULL values, taken from
@@ -155,6 +156,7 @@ export function NotificationPreferencesForm({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
+          <PushDeviceSwitch locale={locale} disabled={disabled} />
           {/*
             Below md the matrix is a list of per-category groups, not the table.
             Measured: the table needs ~678px to show every channel column, so inside a card at a 390px

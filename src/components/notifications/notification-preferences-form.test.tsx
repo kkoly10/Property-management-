@@ -3,6 +3,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { NotificationChannelMatrix } from "@/lib/validation/notification-preferences";
 import { NotificationPreferencesForm } from "./notification-preferences-form";
 
+// The device switch has its own tests and its own request; here it would only add a fetch to count.
+vi.mock("./push-device-switch", () => ({ PushDeviceSwitch: () => null }));
+
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 

@@ -105,7 +105,9 @@ export function routeForHost(rawHost: string | null | undefined, pathname: strin
     return { type: "reject" };
   }
   // All other infrastructure paths remain host-agnostic for webhooks/crawlers.
-  if (pathname.startsWith("/api/") || pathname === "/robots.txt" || pathname === "/sitemap.xml") {
+  // The push service worker must answer on the exact host that registers it: a redirected worker script
+  // fails registration outright, so it is served as-is on every recognized surface.
+  if (pathname.startsWith("/api/") || pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname === "/push-sw.js") {
     return classification.kind === "unknown" ? { type: "reject" } : { type: "continue" };
   }
 
